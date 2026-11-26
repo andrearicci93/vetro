@@ -1627,10 +1627,12 @@ function renderDock(){
  sourceOptions+=sourceOption('useSourceImages','HDMI source images','Uses Samsung’s images for HDMI tiles on the Dock and Sources.');
  sourceOptions+=sourceOption('connectedSourcesOnly','Connected sources only','Sources lists TV and only the HDMI ports Samsung reports with a device plugged in. A port whose device is switched off, or one Samsung does not report at all, is left out until it shows as connected.');
  sourceOptions+=sourceOption('hideTvSource','Hide TV on Sources','Leaves TV out of Sources, for a TV without an antenna. The tuner and remapped keys still use it; with no other source, TV stays.');
+ var scale=d.dockScale||100;
+ var size='<div class="quick-item" data-quick-item="dock-scale"><div><h3>Bar size</h3><p>Makes the launcher bar, its icons and names larger.</p><div class="quick-state">'+chip(scale+'%',scale!==100?'on':'')+'</div><label class="quick-edge">Size <select data-dock-scale aria-label="Bar size"'+(dockBusy||!d.installed?' disabled':'')+'>'+[100,115,130,150].map(function(s){return '<option value="'+s+'"'+(scale===s?' selected':'')+'>'+s+'%</option>'}).join('')+'</select></label></div></div>';
  var names='<div class="quick-item" data-quick-item="name-labels"><div><h3>Names under icons</h3><p>Writes the name of the selected app or source under it. The bar is one row taller, and a long name ends in “…”. Off, the bar stays as it is.</p><div class="quick-state">'+(d.nameLabels?chip('On','on'):chip('Off'))+(d.enabled?'':chip('Applies when the launcher is on'))+'</div></div>'+switchMarkup('data-dock-names',!!d.nameLabels,dockBusy||!d.installed,'Names under icons')+'</div>';
  var idleHomeOn=d.closeIdleHome!==false;
  var idleHome='<div class="quick-item" data-quick-item="close-idle-home"><div><h3>Close idle Samsung Home</h3><p>While Vetro’s launcher is on, Samsung Home and its background parts are closed 25 s after the TV wakes from standby, or after 10 minutes unused. Samsung Home opens again when you choose it, a little slower the first time.</p><div class="quick-state">'+(idleHomeOn?chip('On','on'):chip('Off'))+(d.enabled?'':chip('Applies when the launcher is on'))+(d.idleHomeClears?chip('Closed '+d.idleHomeClears+(d.idleHomeClears===1?' time':' times')+' since Vetro started'):'')+'</div></div>'+switchMarkup('data-dock-idle-home',idleHomeOn,dockBusy||!d.installed,'Close idle Samsung Home')+'</div>';
- var look='<h2 class="section-title" id="dockLookTitle">${sectionIcon('home')}Customization</h2>'+row+store+sourceOptions+names+still+idleHome+fix;
+ var look='<h2 class="section-title" id="dockLookTitle">${sectionIcon('home')}Customization</h2>'+row+store+size+sourceOptions+names+still+idleHome+fix;
  // The preview (a TV picture and the app icons) is drawn again only when it changes; a busy or changed switch redraws the
  // switches beside it, not the pictures.
  var preview=previewMarkup(d),lay=box.firstChild,group=lay&&lay.lastChild,sec=box.lastChild;
@@ -2052,6 +2054,7 @@ $('dock').onchange=function(e){var x=e.target;if(!x.dataset)return;
  if(x.dataset.dockCard!=null){var card=x.dataset.dockCard,name=cardInfo(card).name;return setDock('cards',(x.checked?'Turn on the ':'Turn off the ')+name+' card',{cards:cardsWith(dockData||{},card,!!x.checked)})}
  if(x.dataset.dockStore!=null)return setDock('appStore',x.checked?'Use TV-Store in All apps':'Use Samsung’s store in All apps',{store:x.checked?'tvstore':'samsung'});
  if(x.dataset.dockNames!=null)return setDock('nameLabels',x.checked?'Turn on Names under icons':'Turn off Names under icons',{on:!!x.checked});
+ if(x.dataset.dockScale!=null)return setDock('dockScale','Set the bar size to '+x.value+'%',{scale:+x.value});
  if(x.dataset.dockStill!=null)return setDock('noMotion',x.checked?'Turn on Reduce motion':'Turn off Reduce motion',{on:!!x.checked});
  if(x.dataset.dockIdleHome!=null)return setDock('closeIdleHome',x.checked?'Turn on Close idle Samsung Home':'Turn off Close idle Samsung Home',{on:!!x.checked});
  if(x.dataset.dockSourceOption!=null)return setDock(x.dataset.dockSourceOption,(x.checked?'Turn on ':'Turn off ')+({showHomeSources:'HDMI sources on Home',useSourceImages:'HDMI source images',connectedSourcesOnly:'Connected sources only',hideTvSource:'Hide TV on Sources'}[x.dataset.dockSourceOption]),{on:!!x.checked});
