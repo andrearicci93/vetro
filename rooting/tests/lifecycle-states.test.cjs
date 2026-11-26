@@ -345,4 +345,36 @@ function settle() { return new Promise(r => setImmediate(r)); }
         console.log('PASS package install rejects path traversal and closes SDB after success or failure');
     }
 
+    // --- execute clamps timeout >= 100 ms, stop() and onConnect() clear callbackTimer and agentPort ---
+    {
+        const recorded = [];
+        let agentOpts = null;
+        const t = load({
+            './sdb.js': {
+                connect: () => Promise.resolve({}),
+                exec: () => Promise.resolve('ok'),
+                close: () => {}
+            },
+            './root-agent.js': { RootAgentServer: function (o) {
+                agentOpts = o;
+                this.start = function (cb) { cb(4321); };
+                this.close = function () {};
+                this.log = [];
+                this.execute = function (cmd, ms) { recorded.push({cmd, ms}); return Promise.resolve({exit_code: 0, stdout: 'ok'}); };
+            }}
+        });
+        t.provider.start();
+        await settle(); await settle();
+        assert.ok(t.context.callbackTimer && !t.context.callbackTimer.cleared, 'callbackTimer tracked while awaiting agent callback');
+        agentOpts.onConnect({identity: {pid: 1, uid: 0, gid: 0, cap_eff: '0', smack: ''}, _socket: {destroy() {}}});
+        assert.equal(t.context.callbackTimer, null, 'onConnect clears callbackTimer');
+        await t.provider.execute('id', 25);
+        await t.provider.execute('id', 999999);
+        assert.deepEqual(recorded.map(x => x.ms), [100, 120000]);
+        t.provider.stop();
+        assert.equal(t.context.state.agentPort, null);
+        assert.equal(t.context.callbackTimer, null);
+        console.log('PASS execute clamps timeouts to [100, 120000] ms and stop()/onConnect() clear callbackTimer & agentPort');
+    }
+
 })().catch(e => { console.error(e); process.exit(1); });
