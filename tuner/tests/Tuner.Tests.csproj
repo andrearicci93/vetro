@@ -20,6 +20,8 @@
     <Compile Include="../src/Core/Subtitles.cs" />
     <Compile Include="../src/Core/GuideReply.cs" />
     <Compile Include="../src/Core/GuideStore.cs" />
+    <Compile Include="../src/Core/Features.cs" />
+    <Compile Include="../src/Core/SourcePicker.cs" />
     <Compile Include="../src/Core/GuideGrid.cs" />
     <Compile Include="../src/Core/GuideScene.cs" />
     <Compile Include="../src/Core/Takeover.cs" />

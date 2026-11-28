@@ -125,6 +125,18 @@ namespace Tuner
         private static AudioToastView _audioToast;    // Left: the Audio toast, audio and subtitles
         private static readonly NumberEntry Entry = new NumberEntry();
         private static int _sel;                      // selected row of the channel list
+        private static string _sourceLabel = "";       // current broadcast mode, shown on top of the channel list
+        private static SourcePanelView _sourceView;    // the panel opened by holding Guide
+        private static int _sourceSel;                 // the focused capsule (sources, then filters, then the button)
+        private static int _activeSource;              // the source actually on air: the tick stays here while the focus moves
+        private static string[] _sourceOptions = { "Antenna", "Cable", "Satellite" };   // what the TV reports
+        private static string[] _filterNames = { "All" };                              // the TV's channel-list filters
+        private static int[] _filterModes = { 0 };                                      // Samsung NavigationMode numbers
+        private static ulong[] _filterIds = { 0 };                                      // satellite ids
+        private static int _filterIndex;                                               // selected filter
+        private static bool _openListAfterRead;                                         // a filter was applied: bring the channel list back with the new list
+        private static ChannelList _viewList;          // the list as drawn (a type filter can hide TV Plus channels)
+        private static bool _modeSwitchAvailable;      // the firmware client has SetTvMode (1.3.x; not in 1.1.12)
         private static TimeSpan _utcOffset = TimeSpan.Zero;
         private static int _programAttempt, _repeats;   // programme lookups so far for this channel; auto-repeat events of the key held down
 
@@ -297,6 +309,8 @@ namespace Tuner
             if (_listReadMs >= 0 && _clock.ElapsedMilliseconds - _listReadMs > ListMaxAgeMs) QueueListRead();
             if (_shown != null && !QuietStart()) ShowBanner(_shown);
             StartPrefetch();                                            // schedules may have gone stale while hidden (the store ages them), and a zap may have happened from the pipe
+            QueueSourceRead();
+            QueueOptionsRead();
             if (_list != null) { _resyncLeft = 1; ResyncNow(); }        // Samsung's app may have changed the channel while we were hidden
             Log("shown");
             if (Perf.On) Perf.Handled("show", perfAt);
@@ -306,7 +320,7 @@ namespace Tuner
         /// <param name="hold">Keep the tuner away while Samsung's app stays up (Back, Home). False for Power: the TV goes to standby and wakes on the same app, which must find the tuner on.</param>
         private static void Deactivate(bool hold = true)
         {
-            CloseList(); ClosePad(); CloseGuide(); CloseInfo();
+            CloseList(); ClosePad(); CloseGuide(); CloseInfo(); CloseSource();
             _banner.Hide(); HideToasts();
             Anim.FinishAll();                                           // the window goes: nothing is left half way
             if (hold) TakeoverState.Dismissed();
@@ -343,25 +357,42 @@ namespace Tuner
         {
             string status = "";
             List<Channel> all = null;
-            if (first) all = Tvs.ReadChannels(out status);
-            else try { all = Tvs.ReadChannels(out status); } catch (Exception ex) { status = "list: " + ex.Message; }
+            int fi = Math.Max(0, Math.Min(_filterIndex, _filterModes.Length - 1));
+            int fm = _filterModes[fi];
+            ulong sid = _filterIds[fi];
+            if (first) all = Tvs.ReadChannels(out status, fm, sid);
+            else try { all = Tvs.ReadChannels(out status, fm, sid); } catch (Exception ex) { status = "list: " + ex.Message; }
             Log("tvs: " + status);
             bool usable = all != null && all.Count > 0;
+            bool emptyFilter = status.StartsWith("list r=1");         // the TV answered, it just has no channels for this filter
             Ui(() =>
             {
                 Interlocked.Exchange(ref _listReading, 0);
+                bool showList = _openListAfterRead;
+                _openListAfterRead = false;
                 if (!usable)
                 {
-                    if (_list != null && _list.Count > 0) return;      // the list we have stays
-                    Restart(ref _listRetryTimer, Math.Min(300.0, 5.0 * Math.Pow(2, Math.Min(_listRetries++, 6))), OnListRetry);
+                    if (showList)
+                    {
+                        // Whatever the TV answered, the filter was accepted: go back to the list we have (or its empty result).
+                        ShowToast(emptyFilter ? "No channels for this filter" : "Filter unavailable on this TV");
+                        if (emptyFilter) { _list = new ChannelList(new List<Channel>()); _viewList = null; _grid = null; }
+                        Log("list: reopened after a failed filter");
+                        OpenList();
+                    }
+                    else if (_list != null && _list.Count > 0) return;  // the list we have stays
+                    else Restart(ref _listRetryTimer, Math.Min(300.0, 5.0 * Math.Pow(2, Math.Min(_listRetries++, 6))), OnListRetry);
                     return;
                 }
                 _listRetries = 0;
                 bool had = _list != null && _list.Count > 0;
                 if (had && (_listView.Visible || _padView.Visible || GuideOpen)) return;   // something on screen is walking the old list: the next time
                 _list = new ChannelList(all);
+                _viewList = null;
                 _grid = null;                                          // the guide's grid holds the list it was made with
                 _listReadMs = _clock.ElapsedMilliseconds;
+                QueueSourceRead();
+                QueueOptionsRead();
                 Channel on = _shown;
                 if (on != null) _list.SetCurrent(on.Id);
                 else { _resyncLeft = 1; ResyncNow(); }                 // the first read found nothing on: ask again now that the list is here
@@ -374,6 +405,7 @@ namespace Tuner
                 if (_guideView == null) Restart(ref _guideBuildTimer, IdleWork.FirstDelay, OnGuideBuild);   // the guide's objects, made while nothing happens
                 // A tuner that is not resident shows itself at start (Activate waits for the list); a resident one is shown by the takeover poll.
                 if (!_resident && !_active && Ready()) Activate();
+                if (showList) { Log("list: reopened after filter"); OpenList(); }   // the filter menu closes into the filtered list
             });
             if (!usable) return;
             string logoStatus = "";
@@ -407,6 +439,8 @@ namespace Tuner
             {
                 if (!UiReady.Wait(UiReadyWaitMs)) Log("tvs: the window system is not up after " + UiReadyWaitMs / 1000 + " s, reading the TV anyway");
                 TvsClient.InstallResolver();
+                _modeSwitchAvailable = TvsClient.ModeSwitchAvailable();
+                Log("source: mode switching " + (_modeSwitchAvailable ? "available" : "not available on this firmware"));
                 string status;
                 // A client that never answers (another firmware's) leaves no trace otherwise: say so in the log once.
                 int answered = 0;
@@ -474,6 +508,7 @@ namespace Tuner
             _resyncLeft = 0;                                            // a resync due in the next seconds would read the daemon mid-tune and could put the old channel back
             if (_resyncTimer != IntPtr.Zero) { Efl.ecore_timer_del(_resyncTimer); _resyncTimer = IntPtr.Zero; }
             if (_list != null) _list.Select(c);
+            if (_viewList != null) _viewList.SetCurrent(c.Id);   // CH+/- reads the drawn list: keep its cursor in step with the tuned channel
             SetShown(c);
             Interlocked.Increment(ref _prefetchGen);                    // a pass reading other channels gives way to the tune
             if (_active) { ShowBanner(c, false); ShowKnown(c); }        // the programme is asked for below, once the tune has gone out
@@ -644,7 +679,7 @@ namespace Tuner
             if (_guideView == null) MakeGuideView();                        // not made yet while idle (a key came first, or "guide" was off then)
             if (_grid == null) _grid = new GuideGrid(_list, Store);
             Choreo.Shot from = _banner.Visible ? Choreo.Capture(_banner) : null;   // Banner -> guide: the number and the name fly to their row
-            CloseList(); ClosePad(); CloseInfo(); _banner.Hide();   // Info too: the "guide" command of the control pipe can arrive while it is open (a key closes it first)
+            CloseList(); ClosePad(); CloseInfo(); CloseSource(); _banner.Hide();   // Info too: the "guide" command of the control pipe can arrive while it is open (a key closes it first)
             _grid.Open(Math.Max(0, _list.CurrentIndex), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             GuideChanged(true);
             if (from != null) Choreo.Morph(from, _guideView, Choreo.BannerGuide, Motion.GuideOutSeconds, Motion.Linear);
@@ -789,6 +824,13 @@ namespace Tuner
         // So the repeat is made here: 0.4 s after an Up/Down press with no release yet, a timer steps every 0.1 s (faster the longer it lasts) until the release.
         // It only starts on a device that has been seen sending releases, and never runs for more than 12 s, so a lost release cannot leave it running.
         private const double HoldFirst = 0.40, HoldEvery = 0.12, HoldMaxSeconds = 12.0;
+        private const double HoldGuideSeconds = 0.85;   // Samsung's hold-to-open-list gesture, on the Guide key (130)
+        private static readonly Efl.TaskCb OnGuideHold = d =>
+        {
+            _holdTimer = IntPtr.Zero; _holdCode = 0;
+            if (_active && !LauncherOpen() && KeysAreOurs()) { OpenSource(); Perf.Label("guide hold"); }
+            return 0;
+        };
         private static int _holdCode;
         private static long _holdStarted;
         private static IntPtr _holdTimer;
@@ -810,6 +852,14 @@ namespace Tuner
             _noHold = 0;
             if (!_features.On("hold")) return;
             bool channel = IsChannelKey(code);
+            bool guide = _features.On("sources") && IsGuideKey(code);
+            if (guide)
+            {
+                if (!_active) return;
+                _holdCode = code; _holdStarted = Environment.TickCount64;
+                if (_releasesSeen) _holdTimer = Efl.ecore_timer_add(HoldGuideSeconds, OnGuideHold, IntPtr.Zero);
+                return;
+            }
             if (!_active || (code != KeyUp && code != KeyDown && !channel && !(GuideOpen && (code == KeyLeft || code == KeyRight)))) return;
             if (channel) { if (!GuideOpen && (_listView.Visible || _padView.Visible || InfoOpen)) return; }     // CH+/- repeat while watching and in the guide
             else if (!GuideOpen && !_listView.Visible) return;
@@ -840,7 +890,11 @@ namespace Tuner
             {
                 bool up = _holdCode == KeyChannelUp || _holdCode == KeyChannelUp2;
                 if (GuideOpen) { _grid.MovePage(up ? +1 : -1); GuideChanged(true); }
-                else if (!_listView.Visible && !_padView.Visible && !InfoOpen && _list != null) GoTo(_list.Step(up ? +1 : -1));
+                else if (!_listView.Visible && !_padView.Visible && !InfoOpen)
+                {
+                    ChannelList v = ViewList();
+                    if (v != null && v.Count > 0) GoTo(v.Step(up ? +1 : -1)); else StopHold();
+                }
                 else StopHold();
             }
             else if (GuideOpen) GuideMove(_holdCode);
@@ -909,7 +963,7 @@ namespace Tuner
             Channel c = _shown;
             if (c == null) { ShowToast("Channel not known yet"); return; }
             Choreo.Shot from = _banner.Visible ? Choreo.Capture(_banner) : null;   // Banner -> Info: the shared parts fly, the veil grows
-            CloseList(); ClosePad(); CloseGuide(); _banner.Hide(); HideToasts();
+            CloseList(); ClosePad(); CloseGuide(); CloseSource(); _banner.Hide(); HideToasts();
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             _info = new InfoData { Number = c.Major.ToString(), Name = c.Name, Clock = ProgramClock.Clock(now, _utcOffset), Date = InfoText.Date(now, _utcOffset), Logo = LogoOf(c), LogoRoom = LogosOn };
             ApplyInfoProgram(c, Store.Current(c.Id, now), now, false);   // not read yet is not "none": the title row stays empty until InfoLookup answers
@@ -1028,7 +1082,7 @@ namespace Tuner
             if (code == Key123)
             {
                 // Samsung's own 123 pad is opening and takes the keys (KeyGate then leaves them to it): nothing of ours stays open under it.
-                CloseList(); ClosePad(); CloseGuide(); CloseInfo();
+                CloseList(); ClosePad(); CloseGuide(); CloseInfo(); CloseSource();
                 _banner.Hide(); HideToasts();
                 return;
             }
@@ -1040,6 +1094,24 @@ namespace Tuner
                 if (back || IsInfoKey(code)) return;                    // the others (CH+/-, arrows...) then do their usual job
             }
             if (GuideOpen) { OnGuideKey(code, back); return; }
+            if (SourceOpen)
+            {
+                if (back) { CloseSource(); return; }
+                if (code == KeyUp || code == KeyDown || code == KeyLeft || code == KeyRight)
+                {
+                    bool vertical = code == KeyUp || code == KeyDown;
+                    int delta = code == KeyUp || code == KeyLeft ? -1 : +1;
+                    _sourceSel = SourcePicker.GridMove(_sourceSel, delta, vertical, _sourceOptions.Length, _filterNames.Length, true);
+                    DrawSource(); return;
+                }
+                if (code == KeyEnter)
+                {
+                    if (SourcePicker.IsEdit(_sourceSel, _sourceOptions.Length, _filterNames.Length)) OpenEditChannels();
+                    else ApplySource();
+                    return;
+                }
+                return;                                                 // other keys do nothing while the panel is up
+            }
             if (_listView.Visible)
             {
                 if (back) { CloseList(); return; }
@@ -1047,7 +1119,7 @@ namespace Tuner
                 if (code == KeyDown) { MoveSelection(+1); return; }
                 if (code == KeyLeft) { MoveSelection(-ListView.Rows); return; }     // a page at a time
                 if (code == KeyRight) { MoveSelection(+ListView.Rows); return; }
-                if (code == KeyEnter) { Channel c = _list[_sel]; CloseList(); GoToOrShow(c); return; }
+                if (code == KeyEnter) { Channel c = _viewList[_sel]; CloseList(); GoToOrShow(c); return; }
                 return;
             }
             if (_padView.Visible)
@@ -1083,8 +1155,8 @@ namespace Tuner
             }
             if (IsInfoKey(code)) { OpenInfo(); return; }
             if (code == KeyUp || IsGuideKey(code)) { OpenGuide(); return; }
-            if (code == KeyChannelUp || code == KeyChannelUp2) { if (_list != null) GoTo(_list.Step(+1)); return; }
-            if (code == KeyChannelDown || code == KeyChannelDown2) { if (_list != null) GoTo(_list.Step(-1)); return; }
+            if (code == KeyChannelUp || code == KeyChannelUp2) { ChannelList v = ViewList(); if (v != null && v.Count > 0) GoTo(v.Step(+1)); return; }
+            if (code == KeyChannelDown || code == KeyChannelDown2) { ChannelList v = ViewList(); if (v != null && v.Count > 0) GoTo(v.Step(-1)); return; }
             if (code == KeyRight) { OpenPad(-1); return; }   // not "123" (140): Samsung opens its own pad on that key whatever we do
             if (code == KeyLeft) { CycleAudio(); return; }
             if (code == KeyDown && _audioToast.Visible && _features.On("audio")) { CycleSubtitles(); return; }   // only while the Audio toast is up: otherwise Down does nothing here
@@ -1191,10 +1263,13 @@ namespace Tuner
         {
             if (!_features.On("list")) return;
             if (_list == null || _list.Count == 0) return;
-            _sel = Math.Max(0, _list.CurrentIndex);
+            RefreshViewList();
+            if (_viewList.Count == 0) return;
+            _sel = Math.Max(0, _viewList.CurrentIndex);
             if (_padView.Visible) ClosePad();          // a key closes these first; a word from the control pipe (a Remapper shortcut) does not
             if (GuideOpen) CloseGuide();
             if (InfoOpen) CloseInfo();
+            if (SourceOpen) CloseSource();
             _banner.Hide();
             DrawList();
         }
@@ -1208,9 +1283,9 @@ namespace Tuner
 
         private static void MoveSelection(int delta)
         {
-            if (_list == null || _list.Count == 0) { CloseList(); return; }
-            if (Math.Abs(delta) > 1) _sel = Math.Max(0, Math.Min(_list.Count - 1, _sel + delta));              // a page stops at the ends
-            else _sel = ((_sel + delta) % _list.Count + _list.Count) % _list.Count;                            // a single step wraps round
+            if (_viewList == null || _viewList.Count == 0) { CloseList(); return; }
+            if (Math.Abs(delta) > 1) _sel = Math.Max(0, Math.Min(_viewList.Count - 1, _sel + delta));          // a page stops at the ends
+            else _sel = ((_sel + delta) % _viewList.Count + _viewList.Count) % _viewList.Count;                // a single step wraps round
             DrawList();
         }
 
@@ -1226,21 +1301,185 @@ namespace Tuner
             if (!fromHold && code == _holdCode && _holdTimer != IntPtr.Zero) return;
             if (_active && GuideOpen) { _repeatLog++; if (_repeatLog <= 3 || _repeatLog % 10 == 0) Log("repeat " + code + " #" + _repeatLog); }
             if (_active && GuideOpen && (code == KeyUp || code == KeyDown || code == KeyLeft || code == KeyRight)) { GuideMove(code); return; }   // if the remote does send repeat events
-            if (!_active || !_listView.Visible || _list == null) return;
+            if (!_active || !_listView.Visible || _viewList == null) return;
             if (code != KeyUp && code != KeyDown) return;
             _repeats++;
             if (_repeats == 1) Log("key held " + code);   // tells whether this remote auto-repeats
             int step = _repeats < 8 ? 1 : _repeats < 24 ? 3 : 8;
             int next = _sel + (code == KeyUp ? -step : step);
-            _sel = Math.Max(0, Math.Min(_list.Count - 1, next));                                               // held down it stops at the ends
+            _sel = Math.Max(0, Math.Min(_viewList.Count - 1, next));                                           // held down it stops at the ends
             DrawList();
+        }
+
+        /// <summary>Rebuilds the list as drawn from what the TV returned for the current filter.</summary>
+        private static void RefreshViewList()
+        {
+            var items = new List<Channel>();
+            if (_list != null) for (int i = 0; i < _list.Count; i++) items.Add(_list[i]);
+            _viewList = new ChannelList(items);
+            if (_shown != null) _viewList.SetCurrent(_shown.Id);
+            if (_sel >= _viewList.Count) _sel = Math.Max(0, _viewList.Count - 1);
+        }
+
+        /// <summary>The list as drawn, rebuilt lazily: CH+/- and hold-zap must work before the list panel is ever opened.</summary>
+        private static ChannelList ViewList()
+        {
+            if (_viewList == null) RefreshViewList();
+            return _viewList;
         }
 
         private static void DrawList()
         {
-            _listView.Draw(_list, _sel, LogoOfFn, LogosOn);
+            if (_viewList == null) RefreshViewList();
+            _listView.Draw(_viewList, _sel, LogoOfFn, LogosOn, _sourceLabel, _features.On("sources"));
             Restart(ref _listTimer, ListSeconds, OnListTimeout);
         }
+
+        // ---- source and channel type (hold Guide) ----
+
+        /// <summary>Reads the TV's sources and channel-list filters on the worker, so the panel offers what this set actually has.</summary>
+        private static void QueueOptionsRead()
+        {
+            if (!_features.On("sources")) return;
+            var satellites = new HashSet<int>();
+            if (_list != null) for (int i = 0; i < _list.Count; i++) if (_list[i].SatelliteId >= 0) satellites.Add(_list[i].SatelliteId);
+            Work.Add(() =>
+            {
+                string[] sources = TvsClient.ReadSources();
+                int[] modes;
+                ulong[] ids;
+                string[] filters = TvsClient.ReadFilterOptions(out modes, out ids, satellites);
+                Ui(() =>
+                {
+                    _sourceOptions = sources;
+                    _filterNames = filters;
+                    _filterModes = modes;
+                    _filterIds = ids;
+                    _filterIndex = Math.Min(_filterIndex, filters.Length - 1);
+                    _activeSource = Math.Max(0, Array.IndexOf(sources, _sourceLabel));
+                    Log("source options: " + string.Join(",", sources) + " | filters: " + string.Join(",", filters));
+                    if (SourceOpen) { _sourceSel = Math.Min(_sourceSel, _sourceOptions.Length + _filterNames.Length); DrawSource(); }
+                });
+            });
+        }
+
+        /// <summary>Reads the current broadcast mode on the worker so the list can show its context.</summary>
+        private static void QueueSourceRead()
+        {
+            // The label on the channel list is useful even with the new menu switched off.
+            Work.Add(() =>
+            {
+                string label = "";
+                try { label = Tvs.ReadSource(); } catch (Exception ex) { Log("source: " + ex.Message); }
+                Ui(() =>
+                {
+                    if (label == _sourceLabel) return;
+                    _sourceLabel = label;
+                    _activeSource = Math.Max(0, Array.IndexOf(_sourceOptions, label));
+                    Log("source: " + (label.Length > 0 ? label : "unknown"));
+                    if (_listView.Visible) DrawList();
+                    if (SourceOpen) DrawSource();
+                });
+            });
+        }
+
+        private static bool SourceOpen { get { return _sourceView != null && _sourceView.Visible; } }
+
+        private static void OpenSource()
+        {
+            // With the new menu switched off, a held Guide is Samsung's get-channel-list gesture: hand it straight to them.
+            if (!_features.On("sources")) { OpenSamsungApp("com.samsung.tv.channel-list"); return; }
+            if (!_modeSwitchAvailable) { ShowToast("Source change not available on this TV"); return; }
+            if (!Ready()) { ShowToast("Channels not loaded yet"); return; }
+            CloseList(); ClosePad(); CloseGuide(); CloseInfo();
+            _banner.Hide();
+            _activeSource = Math.Max(0, Array.IndexOf(_sourceOptions, _sourceLabel));
+            _sourceSel = _activeSource;
+            _filterIndex = 0;
+            DrawSource();
+        }
+
+        private static void CloseSource()
+        {
+            if (SourceOpen) StopHold();
+            if (_listTimer != IntPtr.Zero) { Efl.ecore_timer_del(_listTimer); _listTimer = IntPtr.Zero; }
+            if (_sourceView != null) _sourceView.Hide();
+        }
+
+        private static void DrawSource()
+        {
+            // The ice capsule follows the arrows; the ticks stay on the source and filter actually in use.
+            _sourceView.Draw(_sourceSel, _activeSource, _filterIndex, _sourceOptions, _filterNames);
+            Restart(ref _listTimer, ListSeconds, OnSourceTimeout);
+        }
+
+        private static readonly Efl.TaskCb OnSourceTimeout = d => { _listTimer = IntPtr.Zero; CloseSource(); Perf.Label("source timeout"); return 0; };
+
+        /// <summary>Applies the chosen source: Samsung's SetTvMode, read back, then everything that depends on the channel list is rebuilt.</summary>
+        private static void ApplySource()
+        {
+            int want = SourcePicker.WantSource(_sourceSel, _sourceOptions.Length);
+            int filter = SourcePicker.TypeFilter(_sourceSel, _sourceOptions.Length, _filterNames.Length);
+            CloseSource();
+            if (want < 0)
+            {
+                // A filter capsule was pressed: ask the TV for a new list with that NavigationMode, never change the source.
+                _filterIndex = filter < 0 || filter >= _filterNames.Length ? 0 : filter;
+                _openListAfterRead = true;             // show the filtered list as soon as the TV answers
+                QueueListRead();                       // the TV rebuilds the list with the chosen NavigationMode
+                return;
+            }
+            string name = _sourceOptions[want];
+            if (name == _sourceLabel) return;        // the source already on air: nothing to ask the TV
+            Work.Add(() =>
+            {
+                string status;
+                bool ok = TvsClient.SetModeByName(name, out status);
+                Log("source: " + status + " ok=" + ok);
+                Ui(() =>
+                {
+                    if (!ok) { ShowToast("Source change failed"); DrawList(); return; }
+                    _sourceLabel = name;
+                    _activeSource = Math.Max(0, Array.IndexOf(_sourceOptions, name));
+                    _filterIndex = 0;                   // a satellite filter means nothing in another mode
+                    // The TV is now on a channel of the new mode: nothing we knew about the old one is still true.
+                    _shown = null; _previous = null; _lastAntenna = null;
+                    _banner.Hide();
+                    SubtitlesForget();
+                    _viewList = null;
+                    Interlocked.Increment(ref _prefetchGen);
+                    _grid = null;
+                    Store.Clear();
+                    QueueListRead();
+                    QueueSourceRead();
+                    QueueOptionsRead();
+                    ResyncSoon();
+                    ShowToast(_sourceLabel + " \u2014 channels reloaded");
+                });
+            });
+        }
+
+        /// <summary>
+        /// Hands live TV back to Samsung and opens one of its own apps: its ChannelManager (Edit Channels) or its native channel list.
+        /// Launches before hiding: a non-resident tuner exits in Deactivate, which would kill this worker mid-launch.
+        /// </summary>
+        private static void OpenSamsungApp(string appId)
+        {
+            // A Guide press already opened our EPG: take every overlay off screen now, not after the launch returns (~3 s).
+            CloseSource(); CloseGuide(); CloseList(); ClosePad(); CloseInfo(); _banner.Hide();
+            Work.Add(() =>
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start("/usr/bin/app_launcher", "-s " + appId);   // fire and forget: Deactivate may end this process
+                    Log("launched " + appId);
+                }
+                catch (Exception ex) { Log("launch " + appId + " failed: " + ex.Message); }
+                Ui(() => Deactivate(true));
+            });
+        }
+
+        private static void OpenEditChannels() { OpenSamsungApp("com.samsung.tv.channel-manager"); }
 
         // ---- number pad (Right; a real digit key opens it too) ----
 
@@ -1253,6 +1492,7 @@ namespace Tuner
             if (_listView.Visible) CloseList();
             if (GuideOpen) CloseGuide();
             if (InfoOpen) CloseInfo();
+            if (SourceOpen) CloseSource();
             _banner.Hide();
             DrawPad();
         }
@@ -1446,7 +1686,7 @@ namespace Tuner
 
         private static void ShowBanner(Channel c, bool readProgram = true)
         {
-            if (c == null || !_features.On("banner") || _listView.Visible || _padView.Visible || GuideOpen || InfoOpen) return;
+            if (c == null || !_features.On("banner") || _listView.Visible || _padView.Visible || GuideOpen || InfoOpen || SourceOpen) return;
             _banner.ShowChannel(c.Major.ToString(), c.Name, LogoOf(c), LogosOn);
             Restart(ref _bannerTimer, BannerSeconds, OnBannerTimeout);
             if (readProgram) ShowKnown(c);
@@ -1468,6 +1708,7 @@ namespace Tuner
             _toast = new ToastView(s4);
             _audioToast = new AudioToastView(new Surface(evas, assets, ScreenW, ScreenH));
             _infoView = new InfoView(new Surface(evas, assets, ScreenW, ScreenH), _veil);
+            _sourceView = new SourcePanelView(new Surface(evas, assets, ScreenW, ScreenH));
         }
 
         // ---- control pipe (resident mode) ----
@@ -1540,6 +1781,24 @@ namespace Tuner
                 case "audio": if (_active) CycleAudio(); break;
                 case "banner": Activate(); ShowBanner(_list != null ? _list.Current : null); break;   // the channel banner, as after a channel change
                 case "list": Activate(); OpenList(); break;
+                case "sources": Activate(); OpenSource(); break;
+                case "edit-channels": if (_active) OpenEditChannels(); break;
+                // Diagnostics: what this TV actually reports, so the panel can offer real options instead of fixed ones.
+                case "probe-mode": Work.Add(() => Log("probe mode: " + TvsClient.ReadModeRaw() + " | available: " + Tvs.ReadAvailableModesRaw())); break;
+                case "probe-types": Work.Add(() =>
+                {
+                    var list = _list;
+                    if (list == null) { Log("probe types: no list"); return; }
+                    var counts = new Dictionary<int, int>();
+                    var names = new Dictionary<int, string>();
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        Channel c = list[i];
+                        if (!counts.ContainsKey(c.RawType)) { counts[c.RawType] = 0; names[c.RawType] = c.Name; }
+                        counts[c.RawType]++;
+                    }
+                    foreach (var kv in counts) Log("probe type " + kv.Key + " n=" + kv.Value + " e.g. " + names[kv.Key]);
+                }); break;
                 case "pad": Activate(); OpenPad(-1); break;
                 case "info": Activate(); if (InfoOpen) CloseInfo(); else OpenInfo(); break;
                 case "guide": Activate(); if (GuideOpen) CloseGuide(); else OpenGuide(); break;

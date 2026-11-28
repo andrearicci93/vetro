@@ -30,6 +30,20 @@ const {Dock} = require('../service/dock.js');
     await guideRep.event({code: 130, action: "down", decision: "blocked"});
     assert.equal(guideRep.active(), false, "Guide is a toggle: no repeat timer");
     guideRep.stop();
+    // Held Guide: the press still opens the guide, the hold sends the panel word once; a release before it cancels.
+    const guideWords = [];
+    const held = vk.repeater({reinject: () => {}, tuner: n => { guideWords.push(n); }, guideHoldMs: 25});
+    await held.event({code: 130, action: 'down', decision: 'blocked'});
+    assert.deepEqual(guideWords, ['XF86ChannelGuide'], 'the press keeps its old route');
+    await new Promise(r => setTimeout(r, 45));
+    assert.deepEqual(guideWords, ['XF86ChannelGuide', 'VetroGuideHold'], 'the hold opens the source panel');
+    held.event({code: 130, action: 'up', decision: 'blocked'});
+    const short = [];
+    const tap = vk.repeater({reinject: () => {}, tuner: n => { short.push(n); }, guideHoldMs: 60});
+    await tap.event({code: 130, action: 'down', decision: 'blocked'});
+    tap.event({code: 130, action: 'up', decision: 'blocked'});
+    await new Promise(r => setTimeout(r, 80));
+    assert.deepEqual(short, ['XF86ChannelGuide'], 'a release before the hold cancels the panel');
 
     const V = {volume: true}, P = {pad: true};
     const down = {code: 68, action: 'down', decision: 'blocked'};

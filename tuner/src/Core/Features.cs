@@ -11,12 +11,13 @@ namespace Tuner.Core
     /// </summary>
     internal sealed class Features
     {
-        public static readonly string[] Names = { "banner", "list", "guide", "pad", "info", "audio", "hold", "logos", "motion", "focus" };
+        public static readonly string[] Names = { "banner", "list", "guide", "pad", "info", "audio", "hold", "logos", "motion", "focus", "sources" };
 
         private readonly string _path;
         private readonly Func<long> _clock;
         private HashSet<string> _off = new HashSet<string>();
-        private long _readAt = long.MinValue;
+        private long _readAt;
+        private bool _loaded;         // long.MinValue overflows now - _readAt, so the first read needs its own flag
 
         public Features(string path, Func<long> clock = null) { _path = path; _clock = clock ?? (() => Environment.TickCount64); }
 
@@ -39,8 +40,9 @@ namespace Tuner.Core
         {
             if (_path == null) return true;
             long now = _clock();
-            if (now - _readAt >= 500 || now < _readAt)
+            if (!_loaded || now - _readAt >= 500 || now < _readAt)
             {
+                _loaded = true;
                 _readAt = now;
                 try { _off = Parse(File.Exists(_path) ? File.ReadAllText(_path) : null); } catch (Exception) { _off = new HashSet<string>(); }
             }

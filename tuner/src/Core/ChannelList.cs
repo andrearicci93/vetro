@@ -12,6 +12,8 @@ namespace Tuner.Core
         public bool Hidden;     // not shown in the list and skipped by CH+/-
         public bool Virtual;    // a Samsung TV Plus channel (TVS channel type Virtual): streamed and drawn by Samsung, not the antenna
         public int Onid = -1, Tsid = -1, Sid = -1;   // the DVB triplet when the daemon gave it (-1: not known); only the logo lookup uses it
+        public int RawType = -1;     // ServiceDataTag.ChannelType as the daemon gave it; what the tuner can really filter by
+        public int SatelliteId = -1; // ServiceDataTag.SatelliteID (71), for the satellite filter
     }
 
     /// <summary>The channels in the order of the list, the one on screen, and the moves between them (CH+/-, number keys).</summary>

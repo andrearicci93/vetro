@@ -108,18 +108,60 @@ namespace Tuner.Tvs
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        public List<Channel> ReadChannels(out string status)
+        public List<Channel> ReadChannels(out string status, int filterMode = 0, ulong satellite = 0)
         {
             var channels = new List<Channel>();
             var sw = System.Diagnostics.Stopwatch.StartNew();
             using (IServiceNavigation nav = TVServiceAPI.Instance().CreateServiceNavigation(Profile.Main, 0))
             {
                 var list = new List<ServiceData>();
-                int r = nav.GetServiceList(Columns(), list);
+                CriteriaHelper criteria = Columns();
+                var filter = (NavigationMode)filterMode;
+                if (filter != NavigationMode.All)
+                {
+                    if (!NavigationModeHelper.GetNavigationCriteria(filter, satellite, ref criteria))
+                        status = "list: bad criteria " + filter;
+                }
+                int r = nav.GetServiceList(criteria, list);
                 foreach (ServiceData d in list) channels.Add(ToChannel(d));
-                status = "list r=" + r + " n=" + list.Count + " ms=" + sw.ElapsedMilliseconds;
+                status = "list r=" + r + " n=" + list.Count + " filter=" + filter + " ms=" + sw.ElapsedMilliseconds;
             }
             return channels;
+        }
+
+        /// <summary>
+        /// The filter choices of Samsung's own channel list: All, Radio, Scrambled, Free, then the satellites the TV knows.
+        /// The first four are NavigationMode criteria; a satellite name is NavigationMode.Satellite with its SatelliteData.id.
+        /// </summary>
+        public static string[] ReadFilterOptions(out int[] modes, out ulong[] ids, HashSet<int> presentSatellites = null)
+        {
+            var names = new List<string> { "All", "Radio", "Scrambled", "Free" };
+            var modeList = new List<int> { (int)NavigationMode.All, (int)NavigationMode.Radio, (int)NavigationMode.Scrambled, (int)NavigationMode.Free };
+            var idList = new List<ulong> { 0, 0, 0, 0 };
+            try
+            {
+                using (ISatellite sat = TVServiceAPI.Instance().CreateSatellite())
+                {
+                    var list = new List<SatelliteData>();
+                    int r = sat.FindSatelliteList(new CriteriaHelper(), list);
+                    int added = 0;
+                    if (r == 1) foreach (SatelliteData d in list)
+                    {
+                        string name = d.satelliteName;
+                        if (string.IsNullOrEmpty(name) || name == "Unknown") continue;
+                        // The native list shows only satellites that actually carry channels on this TV.
+                        if (presentSatellites != null && !presentSatellites.Contains((int)d.id)) continue;
+                        if (added++ >= 8) break;         // the panel has room for a handful of filters
+                        names.Add(name);
+                        modeList.Add((int)NavigationMode.Satellite);
+                        idList.Add((ulong)(int)d.id);
+                    }
+                }
+            }
+            catch (Exception ex) { names.Add("satellites unavailable"); modeList.Add((int)NavigationMode.All); idList.Add(0); }
+            modes = modeList.ToArray();
+            ids = idList.ToArray();
+            return names.ToArray();
         }
 
         private static Channel ToChannel(ServiceData d)
@@ -128,7 +170,9 @@ namespace Tuner.Tvs
             {
                 Id = d.GetServiceId(), Major = d.GetMajor(), Name = d.Get(ServiceDataTag.ServiceName) as string ?? "",
                 Onid = Number(d, ServiceDataTag.OriginalNetworkID), Tsid = Number(d, ServiceDataTag.TransportStreamID), Sid = Number(d, ServiceDataTag.ProgramNumber),
-                Virtual = Number(d, ServiceDataTag.ChannelType) == (int)ChannelType.Virtual
+                Virtual = Number(d, ServiceDataTag.ChannelType) == (int)ChannelType.Virtual,
+                RawType = Number(d, ServiceDataTag.ChannelType),
+                SatelliteId = Number(d, ServiceDataTag.SatelliteID)
             };
         }
 
@@ -380,6 +424,193 @@ namespace Tuner.Tvs
             }
         }
 
+        /// <summary>
+        /// The sources this TV actually has, from ITunerControl.GetAntennaConnectionStatus. Sat1 and Sat2 are one choice to the viewer.
+        /// Worker thread; the fallback is the three fixed names for a client that cannot answer.
+        /// </summary>
+        public static string[] ReadSources()
+        {
+            var names = new List<string>();
+            try
+            {
+                using (ITunerControl tuner = TVServiceAPI.Instance().CreateTunerControl(Profile.Main, 0))
+                {
+                    var status = new HashSet<AntennaConnectionStatus>();
+                    if (tuner.GetAntennaConnectionStatus(ref status) == 1)
+                    {
+                        if (status.Contains(AntennaConnectionStatus.Terrestrial)) names.Add("Antenna");
+                        if (status.Contains(AntennaConnectionStatus.Cable)) names.Add("Cable");
+                        if (status.Contains(AntennaConnectionStatus.Sat1) || status.Contains(AntennaConnectionStatus.Sat2)) names.Add("Satellite");
+                    }
+                }
+            }
+            catch (Exception) { }
+            if (names.Count == 0) names.AddRange(new[] { "Antenna", "Cable", "Satellite" });
+            return names.ToArray();
+        }
+
+        /// <summary>
+        /// Channel types valid for the mode now on air, from IServiceUtility.GetChannelTypes, with "All" first. The codes are returned
+        /// beside the names so the list can filter by the daemon's real ChannelType values (Virtual, DVB, ...), not a fixed toggle.
+        /// </summary>
+        public static string[] ReadTypeNames(out int[] codes)
+        {
+            var names = new List<string> { "All" };
+            var list = new List<int> { 0 };
+            try
+            {
+                using (IServiceNavigation nav = TVServiceAPI.Instance().CreateServiceNavigation(Profile.Main, 0))
+                {
+                    var mode = new TvMode();
+                    if (nav.GetTvMode(mode) == 1)
+                    {
+                        IServiceUtility utility = TVServiceAPI.Instance().CreateServiceUtility();
+                        foreach (int code in utility.GetChannelTypes(mode))
+                        {
+                            if (list.Contains(code)) continue;
+                            list.Add(code);
+                            names.Add(TypeName(code));
+                        }
+                    }
+                }
+            }
+            catch (Exception) { }
+            codes = list.ToArray();
+            return names.ToArray();
+        }
+
+        private static string TypeName(int code)
+        {
+            switch (code)
+            {
+                case 1: return "Analogue";
+                case 2: return "DTV";
+                case 3: return "Analogue cable";
+                case 4: return "Digital cable";
+                case 7: return "Satellite";
+                case 8: return "Media";
+                case 9: return "TV Plus";
+                case 10: return "Hotel TV";
+                case 11: return "Hotel external";
+                default: return "Type " + code;
+            }
+        }
+
+        /// <summary>The current mode as the daemon gave it: antenna mode and service mode, with their numbers.</summary>
+        public static string ReadModeRaw()
+        {
+            try
+            {
+                using (IServiceNavigation nav = TVServiceAPI.Instance().CreateServiceNavigation(Profile.Main, 0))
+                {
+                    var mode = new TvMode();
+                    int r = nav.GetTvMode(mode);
+                    return "getmode r=" + r + " antenna=" + mode.antennaMode + "(" + (int)mode.antennaMode + ")" +
+                        " service=" + mode.serviceMode + "(" + (int)mode.serviceMode + ")";
+                }
+            }
+            catch (Exception ex) { return "getmode: " + ex.Message; }
+        }
+
+        /// <summary>
+        /// Asks the daemon for its available TV modes (IServiceNavigation function code 44, a getter with no "in" values).
+        /// The client has no managed method for it; this uses the same marshalling path as <see cref="ReadSchedule"/> and returns
+        /// the reply as hex so a new TV can be taught from the log. Diagnostic only, on the worker, never on a key press.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public string ReadAvailableModesRaw()
+        {
+            try
+            {
+                var api = TVServiceAPI.Instance();
+                using (IServiceNavigation nav = api.CreateServiceNavigation(Profile.Main, 0)) { }   // wait for the interface
+                Assembly asm = typeof(TVServiceAPI).Assembly;
+                if (_conn == null)
+                {
+                    _conn = typeof(TVServiceAPI).GetField("pTVSConnection", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(api);
+                    _helperType = asm.GetType("Tizen.TV.Broadcast.TVService.Core.MarshalHelperProxy");
+                    _wrapType = asm.GetType("Tizen.TV.Broadcast.TVService.Types.ValueWrapper");
+                }
+                if (_fmtType == null)
+                {
+                    _fmtType = asm.GetType("Tizen.TV.Broadcast.TVService.Core.Formatter");
+                    _bufType = asm.GetType("Tizen.TV.Broadcast.TVService.Core.MessageBuffer");
+                }
+                object inBuf = Activator.CreateInstance(_bufType, true), outBuf = Activator.CreateInstance(_bufType, true);
+                try
+                {
+                    bool ok = (bool)_conn.GetType().GetMethod("Call").Invoke(_conn,
+                        new object[] { "com.samsung.IServiceNavigation", (short)44, inBuf, outBuf });
+                    if (!ok) return "r=0";
+                    int size = (int)(uint)_bufType.GetMethod("GetFullBufferSize").Invoke(outBuf, null);
+                    if (size <= 0 || size > 4096) return "size=" + size;
+                    var reply = new byte[size];
+                    ReadConcatenated(outBuf, reply, size);
+                    return "n=" + size + " hex=" + BitConverter.ToString(reply).Replace("-", "");
+                }
+                finally { ((IDisposable)inBuf).Dispose(); ((IDisposable)outBuf).Dispose(); }
+            }
+            catch (Exception ex) { return "error: " + ex.Message; }
+        }
+
+        /// <summary>
+        /// Whether this firmware's client can change the broadcast mode. GetTvMode is old; SetTvMode is only in newer clients
+        /// (seen in 1.3.x, absent from 1.1.12). Checked once after the resolver is installed, so the UI can hide a button
+        /// that would only ever fail. Reflection here, like the other capability checks, stays inside this file.
+        /// </summary>
+        public static bool ModeSwitchAvailable()
+        {
+            try
+            {
+                // There are two SetTvMode overloads: GetMethod(name) would throw AmbiguousMatchException.
+                foreach (var m in typeof(IServiceNavigation).GetMethods()) if (m.Name == "SetTvMode") return true;
+                return false;
+            }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>Changes mode by the name shown in the UI. Keeps Samsung's enum types inside this file.</summary>
+        public static bool SetModeByName(string name, out string status)
+        {
+            AntennaMode mode;
+            switch (name)
+            {
+                case "Cable": mode = AntennaMode.Cable; break;
+                case "Satellite": mode = AntennaMode.Satellite; break;
+                default: mode = AntennaMode.Air; break;
+            }
+            return SetMode(mode, out status);
+        }
+
+        /// <summary>
+        /// Changes the broadcast mode (Air/Cable/Satellite) through Samsung's own SetTvMode call (function code 5 of
+        /// IServiceNavigation), keeping the service mode the TV is already using. Verified by reading the mode back:
+        /// a call that returned success but did not change the mode is a failure. Worker thread only.
+        /// </summary>
+        public static bool SetMode(AntennaMode want, out string status)
+        {
+            status = "";
+            try
+            {
+                using (IServiceNavigation nav = TVServiceAPI.Instance().CreateServiceNavigation(Profile.Main, 0))
+                {
+                    var cur = new TvMode();
+                    int r = nav.GetTvMode(cur);
+                    if (r != 1) { status = "getmode r=" + r; return false; }
+                    if (cur.antennaMode == want) { status = "already " + want; return true; }
+                    var mode = new TvMode(want, cur.serviceMode);
+                    r = nav.SetTvMode(mode, "NoAppId");
+                    status = "setmode " + want + " r=" + r;
+                    if (r != 1) return false;
+                    var got = new TvMode();
+                    nav.GetTvMode(got);
+                    status += " -> " + got.antennaMode + "/" + got.serviceMode;
+                    return got.antennaMode == want;
+                }
+            }
+            catch (Exception ex) { status = "setmode: " + ex.Message; return false; }
+        }
+
         /// <summary>The audio track now playing: its language as three letters and its index (-1, "" when it cannot be read).</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         public string ReadAudio(out int index)
@@ -468,6 +699,7 @@ namespace Tuner.Tvs
             c.Fetch((int)ServiceDataTag.TransportStreamID);
             c.Fetch((int)ServiceDataTag.ProgramNumber);
             c.Fetch((int)ServiceDataTag.ChannelType);            // Virtual = a Samsung TV Plus channel
+            c.Fetch((int)ServiceDataTag.SatelliteID);            // the satellite filter's identity
             return c;
         }
     }

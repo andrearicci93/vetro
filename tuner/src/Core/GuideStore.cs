@@ -61,6 +61,9 @@ namespace Tuner.Core
             }
         }
 
+        /// <summary>Drops everything: after a broadcast-mode change the same service id can mean a different channel.</summary>
+        public void Clear() { lock (_items) { _items.Clear(); } }
+
         public ChannelSchedule Get(ulong id) { lock (_items) { ChannelSchedule c; return _items.TryGetValue(id, out c) ? c : null; } }
 
         /// <summary>The programme on air at <paramref name="now"/>, or null (unknown channel, no data, or the list does not reach now).</summary>

@@ -83,17 +83,37 @@ function handle(event, opts) {
 // repeat: one step at once, then after DELAY_MS a step every INTERVAL_MS until the key is released (or MAX_MS passes,
 // in case a release is lost). Auto-repeat events from the device are ignored while that timer runs.
 var DELAY_MS = 380, INTERVAL_MS = 90, MAX_MS = 8000;
+// A held Guide opens Vetro's source panel. The tuner reads a pipe command as a single press with no release, so the hold
+// is measured here, where the bridge reports both down and up. The ordinary press still opens the guide as it always did.
+var GUIDE_HOLD_MS = 850;
 
 function repeater(opts) {
-    var timer = null, started = 0, pending = false;
+    var timer = null, started = 0, pending = false, guideTimer = null, guideHeld = false, holdMs = opts.guideHoldMs || GUIDE_HOLD_MS;
     if (!opts.state) opts.state = {refused: false};
     function stop() { if (timer) { clearTimeout(timer); clearInterval(timer); timer = null; } }
     function send(event) { return handle(event, opts).catch(function () {}); }
+    function stopGuide() { if (guideTimer) { clearTimeout(guideTimer); guideTimer = null; } }
+    function guideHold() {
+        if (!opts.tuner || guideHeld) return;
+        guideHeld = true;
+        Promise.resolve(opts.tuner('VetroGuideHold')).catch(function () {});
+    }
     return {
         event: function (event) {
-            if (event.action === 'up') { stop(); return Promise.resolve(); }
-            // Mute, the 123 key and Guide are toggles: one press, one change, never repeated.
-            if (String(event.code) === '66' || String(event.code) === '140' || String(event.code) === '130') return event.action === 'down' ? send(event) : Promise.resolve();
+            if (event.action === 'up') { stop(); stopGuide(); return Promise.resolve(); }
+            // The Guide key is a toggle: one press opens the guide; held past GUIDE_HOLD_MS it opens the source panel instead.
+            if (String(event.code) === '130') {
+                if (event.action !== 'down') return Promise.resolve();
+                guideHeld = false;
+                stopGuide();
+                if (opts.tuner) {
+                    guideTimer = setTimeout(guideHold, holdMs);
+                    if (guideTimer.unref) guideTimer.unref();
+                }
+                return send(event);
+            }
+            // Mute and the 123 key are toggles: one press, one change, never repeated.
+            if (String(event.code) === '66' || String(event.code) === '140') return event.action === 'down' ? send(event) : Promise.resolve();
             if (event.action === 'repeat' && timer) return Promise.resolve();
             if (event.action === 'down') {
                 stop(); started = Date.now();
@@ -117,4 +137,4 @@ function repeater(opts) {
     };
 }
 
-module.exports = {enabled: enabled, repeater: repeater, KEYS: KEYS, TOKENS: TOKENS, FIFO: FIFO, isVolumeCode: isVolumeCode, withTokens: withTokens, wants: wants, handle: handle, reinjectCommand: reinjectCommand};
+module.exports = {enabled: enabled, repeater: repeater, KEYS: KEYS, TOKENS: TOKENS, FIFO: FIFO, GUIDE_HOLD_MS: GUIDE_HOLD_MS, isVolumeCode: isVolumeCode, withTokens: withTokens, wants: wants, handle: handle, reinjectCommand: reinjectCommand};
