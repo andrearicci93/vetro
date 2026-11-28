@@ -141,6 +141,16 @@ namespace Tuner.Ui
 
         private IntPtr Clipped(IntPtr obj) { Efl.evas_object_clip_set(obj, _clip); Efl.evas_object_show(obj); return obj; }
 
+        /// <summary>A plain dividing line (the Control Center cards' header rule): white at the given alpha, no picture.</summary>
+        public IntPtr Line(int x, int y, int w, int h, int alpha)
+        {
+            IntPtr r = Efl.evas_object_rectangle_add(_evas);
+            Efl.evas_object_color_set(r, 255, 255, 255, alpha);
+            Efl.evas_object_move(r, x, y);
+            Efl.evas_object_resize(r, w, h);
+            return Clipped(r);
+        }
+
         public IntPtr Text(int size, int alpha) { return Text(size, alpha, Theme.Font); }
 
         public IntPtr Text(int size, int alpha, string font)

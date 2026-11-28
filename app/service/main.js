@@ -1204,7 +1204,9 @@ var volumeRoute=null;
 var volumeRepeat=volumeKeys.repeater({reinject:function(key){var c=volumeKeys.reinjectCommand(key);return c?agentExecute(c,5000):Promise.resolve();},
     relay:function(word){var c=keyRouting.dockWordCommand(word);return c?agentExecute(c,5000).then(function(r){if(!r||r.exit_code||r.timed_out)throw new Error('launcher not reading');}):Promise.reject(new Error('bad word'));},
     // The Guide key (#340): to the tuner while it is on screen, by name to Samsung otherwise (key-routing.js keyCommand).
-    tuner:function(native){var c=keyRouting.keyCommand(native,control.injectCommand(native));return c?agentExecute(c,5000).then(function(r){if(!r||r.exit_code||r.timed_out)throw new Error('guide key not sent');}):Promise.reject(new Error('bad key'));},
+    // A held Guide opens Vetro's source panel: the tuner pipe gets a single press word, so the service measures the hold
+    // (volume-keys.js) and sends `sources` here. The ordinary press keeps going by name/key code as before.
+    tuner:function(native){if(native==='VetroGuideHold')return tuner.command('sources');var c=keyRouting.keyCommand(native,control.injectCommand(native));return c?agentExecute(c,5000).then(function(r){if(!r||r.exit_code||r.timed_out)throw new Error('guide key not sent');}):Promise.reject(new Error('bad key'));},
     route:function(how,errno){volumeRoute={route:how,errno:errno,at:Date.now()};}});
 // Every stop of the bridge (asked for, or the helper went away on its own) ends a volume repeat: its release will never come.
 // Once a helper holds the remote, its forwarding node is new: the launcher and the tuner are told to watch it now, not at their next 3 s scan.

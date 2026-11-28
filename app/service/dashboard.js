@@ -1692,17 +1692,19 @@ function renderTuner(){
  var note=d.installed&&d.samsungTunerFound===false?'<p class="section-note">Samsung’s live TV app is missing. Show tuner now still works.</p>':'';
  var confirm=tunerConfirm?'<div class="inline-confirm" role="group" aria-label="Confirm Vetro TV Tuner"><p><strong>Turn on Vetro TV Tuner?</strong> Vetro’s tuner appears over live TV and starts again after a restart. It covers the TV input only. Teletext stays with Samsung’s live TV app.</p><div class="row"><button data-tuner-cancel>Cancel</button><button class="primary" data-tuner-confirm>Turn on Vetro TV Tuner</button></div></div>':'';
  var control=switchMarkup('data-tuner-switch',!!d.enabled,tunerBusy||!d.installed||(unsupported&&!d.enabled),'Vetro TV Tuner');
+ var sourceControl='<div class="quick-item" data-quick-item="tuner-sources"><div><h3>Source switch on the channel list</h3><p>Enable the new channel list menu. Needs Vetro TV Tuner on.</p><div class="quick-state">'+chip(d.sourceSwitch===false?'Off':'On',d.sourceSwitch===false?'':'on')+'</div></div>'+switchMarkup('data-tuner-sources',d.sourceSwitch!==false,tunerBusy||!d.installed||!d.enabled,'Source switch')+'</div>';
  var actions='<div class="quick-actions">'+(d.enabled?'<button data-tuner-show '+(tunerBusy||d.running!==true?'disabled':'')+'>Show tuner now</button>':'')+'<button data-tuner-reload>Refresh</button></div>';
  var log=d.log?'<details><summary>Tuner log</summary><pre class="small-mono">'+esc(d.log)+'</pre></details>':'';
  var tk=tunerKeyConflicts();if(tk.length)problem+='<p class="quick-callout">'+(tk.length===1?'A shortcut of yours uses':tk.length+' shortcuts of yours use')+' a key of the tuner: '+tk.map(function(x){return esc(x.key.label)+' ('+esc(x.key.code)+') opens '+esc(ruleName(x.rule))}).join('; ')+'. While the remote interception is on, '+(tk.length===1?'that key goes':'those keys go')+' to the shortcut, not the tuner. Delete the shortcut in the Remapper to free it.</p>';
- var main='<div class="quick-item" data-quick-item="tuner"><div><h3>Vetro TV Tuner</h3><p>Banner, Channel list, Channel pad and TV guide (EPG) over live TV.</p><div class="quick-state">'+state+'</div>'+problem+note+actions+log+'</div>'+control+confirm+'</div>';
+ var main='<div class="quick-item" data-quick-item="tuner"><div><h3>Vetro TV Tuner</h3><p>Banner, Channel list, Channel pad and TV guide (EPG) over live TV.</p><div class="quick-state">'+state+'</div>'+problem+note+actions+log+'</div>'+control+confirm+'</div>'+sourceControl;
  paint(box,main);
 }
 function setTuner(action,label,extra){
  if(tunerBusy)return;tunerBusy=true;tunerConfirm=false;renderTuner();renderUi();
  return runUiOperation('tuner',label,'Vetro TV Tuner',null,function(mark){return api('/tuner',Object.assign({action:action},extra||{})).then(function(d){
   if(d&&d.installed!==undefined){tunerSeq++;tunerData=d;tunerError=null}
-  var message=action==='enable'?'Vetro TV Tuner on'+(d.running?' and running':'')+'. Open live TV on the TV to see it.':action==='disable'?'Vetro TV Tuner off. Samsung’s tuner is back.':'Sent to the TV.';
+  if(action==='sourceSwitch'&&tunerData)tunerData=Object.assign({},tunerData,{sourceSwitch:!!extra.on});
+  var message=action==='sourceSwitch'?(extra.on?'New channel list menu on. Hold Guide to open it.':'New channel list menu off. Hold Guide opens Samsung’s channel list.'):action==='enable'?'Vetro TV Tuner on'+(d.running?' and running':'')+'. Open live TV on the TV to see it.':action==='disable'?'Vetro TV Tuner off. Samsung’s tuner is back.':'Sent to the TV.';
   mark(message,'Service confirmed');return {state:'success',resultLabel:'Service confirmed',message:message};
  })}).then(function(ok){if(!ok)return loadTuner()}).finally(function(){tunerBusy=false;renderTuner();renderUi()});
 }
@@ -2184,6 +2186,7 @@ $('dock').onclick=function(e){var b=e.target.closest?e.target.closest('button'):
  };
 })($('dock'));
 $('tuner').onchange=function(e){var x=e.target;if(!x.dataset)return;
+ if(x.dataset.tunerSources!=null)return setTuner('sourceSwitch',x.checked?'Turn on source switch':'Turn off source switch',{on:!!x.checked});
  if(x.dataset.tunerSwitch==null)return;
  if(x.checked){x.checked=false;tunerConfirm=true;renderTuner();var c=document.querySelector('[data-tuner-confirm]');if(c)c.focus();return}
  return setTuner('disable','Turn off Vetro TV Tuner');

@@ -51,6 +51,7 @@ function definition(tuner, options) {
             function action(p) {
                 if (p.action === 'enable') return tuner.enable();
                 if (p.action === 'disable') return tuner.disable();
+                if (p.action === 'sourceSwitch') return tuner.setSourceSwitch(p.on);
                 if (p.action === 'show' || p.action === 'hide' || p.action === 'toggle' || p.action === 'guide') return tuner.command(p.action);
                 return Promise.reject(new Error('Invalid tuner action'));
             }

@@ -54,7 +54,7 @@ var RETRY_MAX_MS = 300000;
 // so the back-off grows instead of a dotnet start every supervision round.
 var QUICK_DEATH_MS = 60000;
 // What a dashboard may ask a running tuner to do: each word is a command of its control pipe, nothing else gets through.
-var COMMANDS = {show: 'show', hide: 'hide', toggle: 'toggle', guide: 'guide'};
+var COMMANDS = {show: 'show', hide: 'hide', toggle: 'toggle', guide: 'guide', sources: 'sources'};
 
 function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base64 -d | sh'; }
 function q(s) { return "'" + String(s).replace(QUOTE_RE, "'\\''") + "'"; }
@@ -107,11 +107,12 @@ Tuner.prototype.readState = function () {
         var s = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
         // A state saved by a test build may still list parts switched off one by one ("off"): those switches are gone, and
         // the tuner is whole again (the list is not read, and the next save drops it).
-        var state = {enabled: !!s && s.enabled === true, since: s && typeof s.since === 'number' ? s.since : null};
+        var state = {enabled: !!s && s.enabled === true, since: s && typeof s.since === 'number' ? s.since : null,
+            sourceSwitch: !s || s.sourceSwitch !== false};
         if (s && typeof s.build === 'string') state.build = s.build;   // the Vetro build that last started the tuner
         if (s && typeof s.buildPid === 'number') state.buildPid = s.buildPid;   // and the process it started
         return state;
-    } catch (e) { return {enabled: false, since: null}; }
+    } catch (e) { return {enabled: false, since: null, sourceSwitch: true}; }
 };
 
 Tuner.prototype.writeState = function (state) {
@@ -125,15 +126,24 @@ Tuner.prototype.patchState = function (patch) {
 };
 
 // The file the tuner reads while it runs. The tuner is one thing: on, it has all its parts (the per-part test switches are
-// gone). What is left in the file is Reduce motion, one setting for every Vetro screen on the TV: it follows the launcher's.
-// Written when that setting changes and before every start.
+// gone). What is left is Reduce motion (it follows the launcher) and the source switcher on the channel list, both written when
+// the setting changes and before every start; the tuner re-reads the file while it runs.
 Tuner.prototype.writeFeatures = function () {
     var lines = [];
     var still = false;
     try { still = !!(this.noMotion && this.noMotion()); } catch (e) { /* unreadable launcher state: motion stays on */ }
     if (still) lines.push('motion=0');
+    if (this.readState().sourceSwitch === false) lines.push('sources=0');
     try { atomicFile.write(fs, this.featuresFile, lines.join('\n') + (lines.length ? '\n' : '')); }
     catch (e) { throw new Error('The tuner switches could not be saved: ' + e.message); }
+};
+
+// The source switcher on the channel list. Saved with the tuner's state and written to its features file at once:
+// the running tuner picks the change up within half a second, without a restart.
+Tuner.prototype.setSourceSwitch = function (on) {
+    this.patchState({sourceSwitch: !!on});
+    this.writeFeatures();     // throws if the file could not be saved (the state is already written)
+    return Promise.resolve({ok: true, sourceSwitch: !!on});
 };
 
 // What is running, and whether this TV can run the tuner at all, in one read. Only the tuner's own pid counts, and only if
@@ -216,7 +226,7 @@ function unsupportedReason(p) {
 
 Tuner.prototype.status = function () {
     var self = this, state = this.readState();
-    var base = {installed: this.installed(), enabled: state.enabled, since: state.since, busy: this.busy,
+    var base = {installed: this.installed(), enabled: state.enabled, since: state.since, sourceSwitch: state.sourceSwitch, busy: this.busy,
         error: this.lastError, failures: this.failures, target: TARGET_APP, bootTimeline: this.timeline,
         runningCheck: this.cheapBroken ? 'full' : 'cheap'};
     return this.probe().then(function (p) {

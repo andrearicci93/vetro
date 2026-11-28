@@ -117,7 +117,16 @@ const decode = cmd => Buffer.from(cmd.split(' ')[1], 'base64').toString();
     // Samsung's app is never closed: an old saved closeSamsung option is ignored and adds nothing to the launch line.
     f = fixture();
     fs.writeFileSync(path.join(f.tmp, 'state.json'), JSON.stringify({enabled: true, since: 1, closeSamsung: true}));
-    assert.deepEqual(f.tuner.readState(), {enabled: true, since: 1});
+    assert.deepEqual(f.tuner.readState(), {enabled: true, since: 1, sourceSwitch: true});
+
+    // The source switch is saved with the tuner and written to the features file the running tuner re-reads.
+    f = fixture();
+    await f.tuner.setSourceSwitch(false);
+    assert.equal(f.tuner.readState().sourceSwitch, false);
+    assert.match(fs.readFileSync(path.join(f.tmp, 'features'), 'utf8'), /^sources=0$/m);
+    await f.tuner.setSourceSwitch(true);
+    assert.equal(f.tuner.readState().sourceSwitch, true);
+    assert.ok(!/^sources=0$/m.test(fs.readFileSync(path.join(f.tmp, 'features'), 'utf8')));
     assert.ok(!f.tuner.startScript().includes('--close-target'));
     assert.equal(typeof f.tuner.setCloseSamsung, 'undefined');
 
@@ -188,12 +197,12 @@ const decode = cmd => Buffer.from(cmd.split(' ')[1], 'base64').toString();
     // A state file that is garbage reads as off.
     f = fixture();
     fs.writeFileSync(path.join(f.tmp, 'state.json'), '{nope');
-    assert.deepEqual(f.tuner.readState(), {enabled: false, since: null});
+    assert.deepEqual(f.tuner.readState(), {enabled: false, since: null, sourceSwitch: true});
     // The tuner has no per-part switches: on, it has all its parts. A list of parts left off by an older state is not read,
     // and the switches file it is started with holds nothing of the kind.
     f = fixture();
     fs.writeFileSync(path.join(f.tmp, 'state.json'), JSON.stringify({enabled: true, since: 1, off: ['banner', 'hold']}));
-    assert.deepEqual(f.tuner.readState(), {enabled: true, since: 1});
+    assert.deepEqual(f.tuner.readState(), {enabled: true, since: 1, sourceSwitch: true});
     f.tuner.writeFeatures();
     assert.equal(fs.readFileSync(path.join(f.tmp, 'features'), 'utf8'), '');
     assert.equal(typeof f.tuner.setFeature, 'undefined');

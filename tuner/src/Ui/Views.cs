@@ -172,6 +172,9 @@ namespace Tuner.Ui
         private readonly Chip _focus;
         private readonly IntPtr[] _num = new IntPtr[Rows], _name = new IntPtr[Rows];
         private readonly Logo[] _logo = new Logo[Rows];
+        private readonly IntPtr _title, _sub, _rule;  // the header: source, then its channel count, as on the Control Center cards
+        private readonly IntPtr _guideHint;           // the only footer item: hold Guide for sources
+        private const int HeaderH = 70, HeaderBase = 35;
 
         public ListView(Surface s)
         {
@@ -179,22 +182,46 @@ namespace Tuner.Ui
             s.Panel().SetRect(X, Y, W, H, 40);
             _focus = s.Cap();
             for (int i = 0; i < Rows; i++) { _logo[i] = s.Logo(); _num[i] = s.Text(32, Theme.TextMuted); _name[i] = s.Text(32, Theme.TextMain); }
+            _title = s.Text(30, Theme.TextMain);
+            _sub = s.Text(22, Theme.TextMuted);
+            _rule = s.Line(X + Pad, Y + Pad + HeaderH, W - 2 * Pad, 1, 40);
+            _guideHint = s.Text(22, Theme.TextMuted);
+            Texts.Set(_guideHint, "Hold Guide \u2014 sources");
+            Efl.evas_object_move(_guideHint, X + W - Pad - Texts.Advance(_guideHint), Theme.TopFor(Y + H - 38, 22));
+            Efl.evas_object_hide(_title); Efl.evas_object_hide(_sub); Efl.evas_object_hide(_rule); Efl.evas_object_hide(_guideHint);
         }
 
         public bool Visible { get { return _s.Visible; } }
         public void Hide() { _s.Hide(); }
 
         /// <param name="logo">The logo file of a channel (null for none); <paramref name="room"/> keeps a column for it in every row.</param>
-        public void Draw(ChannelList list, int selected, Func<Channel, string> logo = null, bool room = false)
+        public void Draw(ChannelList list, int selected, Func<Channel, string> logo = null, bool room = false, string source = null, bool holdHint = true)
         {
-            int top = Math.Max(0, Math.Min(selected - Rows / 2, list.Count - Rows));
+            bool header = !string.IsNullOrEmpty(source);
+            if (header)
+            {
+                Texts.Set(_title, source);
+                Texts.Set(_sub, list.Count + (list.Count == 1 ? " Channel" : " Channels"));
+                int baseline = Y + Pad + HeaderBase;
+                Efl.evas_object_move(_title, X + Pad, Theme.TopFor(baseline, 30));
+                Efl.evas_object_move(_sub, X + Pad + Texts.Advance(_title) + 18, Theme.TopFor(baseline, 22));
+                Efl.evas_object_show(_title); Efl.evas_object_show(_sub); Efl.evas_object_show(_rule);
+                if (holdHint) Efl.evas_object_show(_guideHint); else Efl.evas_object_hide(_guideHint);
+            }
+            else
+            {
+                Efl.evas_object_hide(_title); Efl.evas_object_hide(_sub); Efl.evas_object_hide(_rule); Efl.evas_object_hide(_guideHint);
+            }
+            int rows = header ? (holdHint ? Rows - 2 : Rows - 1) : Rows;   // no hold hint: use its row for a channel instead of leaving a gap
+            int firstY = Y + Pad + (header ? HeaderH + 8 : 0);
+            int top = Math.Max(0, Math.Min(selected - rows / 2, list.Count - rows));
             for (int r = 0; r < Rows; r++)
             {
                 int idx = top + r;
-                if (idx >= list.Count) { Efl.evas_object_hide(_num[r]); Efl.evas_object_hide(_name[r]); _logo[r].Hide(); continue; }
+                if (r >= rows || idx >= list.Count) { Efl.evas_object_hide(_num[r]); Efl.evas_object_hide(_name[r]); _logo[r].Hide(); continue; }
                 Efl.evas_object_show(_num[r]); Efl.evas_object_show(_name[r]);
                 Channel c = list[idx];
-                int y = Y + Pad + r * RowH;
+                int y = firstY + r * RowH;
                 bool sel = idx == selected;
                 if (sel) { _focus.SetRect(X + 16, y + 2, W - 32, RowH - 4); _focus.SetRadius((RowH - 4) / 2); _focus.SetTint(Theme.Ice, Theme.FocusAlpha); }
                 Texts.Set(_num[r], c.Major.ToString());
@@ -209,6 +236,133 @@ namespace Tuner.Ui
                 if (file != null) _logo[r].Show(file, X + 114, y + (RowH - LogoSize) / 2, LogoSize); else _logo[r].Hide();
             }
             _s.Show();
+        }
+    }
+
+    /// <summary>
+    /// The source / channel-filter panel opened by holding Guide: the TV's sources, then Samsung's channel-list filters three to a
+    /// line, then an Edit Channels button, on the same material as the channel list. The focused capsule is ice with slate text;
+    /// the whole focus is one index into the grid that SourcePicker navigates. The panel grows with the number of filter lines.
+    /// </summary>
+    internal sealed class SourcePanelView
+    {
+        private const int X = 1284, W = 540, Pad = 24, Gap = 10, ChipH = 52;
+        private const int TextPad = 16, ChipText = 20, Check = 24, SectionTitle = 24;   // pill text padding, tick, section headings
+        private const int SectionGap = 50, TitleStep = 30, ButtonGap = 34;   // space above each section title, and above the button
+        private const int HeaderH = 70, HeaderBase = 35, ScreenH = 1080;
+        private const int MaxSources = 6, MaxFilters = 12;                   // at most four lines of three filters
+        private readonly Surface _s;
+        private readonly Panel _panel;
+        private readonly Chip[] _sourceChip = new Chip[MaxSources], _filterChip = new Chip[MaxFilters];
+        private readonly IntPtr[] _sourceLabel = new IntPtr[MaxSources], _filterLabel = new IntPtr[MaxFilters];
+        private readonly IntPtr _title, _sub, _rule, _sourceTitle, _filterTitle;
+        private readonly Chip _edit;
+        private readonly IntPtr _editLabel, _checkSource, _checkFilter;
+        private int _y, _h;
+
+        public SourcePanelView(Surface s)
+        {
+            _s = s;
+            _panel = s.Panel();
+            _title = s.Text(30, Theme.TextMain);
+            _sub = s.Text(22, Theme.TextMuted);
+            _rule = s.Line(X + Pad, 0, W - 2 * Pad, 1, 40);
+            Texts.Set(_title, "Source & channels");
+            Texts.Set(_sub, "OK to apply");
+            _sourceTitle = s.Text(SectionTitle, Theme.TextMuted);
+            _filterTitle = s.Text(SectionTitle, Theme.TextMuted);
+            Texts.Set(_sourceTitle, "Tuner source");
+            Texts.Set(_filterTitle, "Channel filter");
+            for (int i = 0; i < MaxSources; i++)
+            {
+                _sourceChip[i] = s.Cap(); _sourceChip[i].SetRadius(ChipH / 2);
+                _sourceLabel[i] = s.Text(ChipText, Theme.TextMain);
+            }
+            for (int i = 0; i < MaxFilters; i++)
+            {
+                _filterChip[i] = s.Cap(); _filterChip[i].SetRadius(ChipH / 2);
+                _filterLabel[i] = s.Text(ChipText, Theme.TextMain);
+            }
+            _edit = s.Cap(); _edit.SetRadius(28);
+            _editLabel = s.Text(24, Theme.TextMain);
+            Texts.Set(_editLabel, "Edit Channels");
+            _checkSource = s.Picture("out_check");                    // the ticks of the Control Center's Picture-mode card
+            _checkFilter = s.Picture("out_check");
+            Efl.evas_object_hide(_checkSource); Efl.evas_object_hide(_checkFilter);
+            Efl.evas_object_show(_title); Efl.evas_object_show(_sub); Efl.evas_object_show(_rule);
+            Efl.evas_object_show(_sourceTitle); Efl.evas_object_show(_filterTitle);
+        }
+
+        public bool Visible { get { return _s.Visible; } }
+        public void Hide() { _s.Hide(); }
+
+        /// <summary>Draws what the TV reported, with each row fitted into lines of three; the tick marks the applied choice, the ice capsule the focus.</summary>
+        public void Draw(int selected, int activeSource, int activeFilter, string[] sourceNames, string[] typeNames)
+        {
+            int perLine = SourcePicker.PerLine;
+            int sourceLines = Math.Max(1, (sourceNames.Length + perLine - 1) / perLine);
+            int filterLines = Math.Max(1, (typeNames.Length + perLine - 1) / perLine);
+            int sourceTitleY = Pad + HeaderH + SectionGap, sourceChipY = sourceTitleY + TitleStep;
+            int filterTitleY = sourceChipY + sourceLines * ChipH + (sourceLines - 1) * Gap + SectionGap;
+            int filterChipY = filterTitleY + TitleStep;
+            int editY = filterChipY + filterLines * ChipH + (filterLines - 1) * Gap + ButtonGap;
+            _h = editY + 56 + Pad;
+            _y = (ScreenH - _h) / 2;
+            _panel.SetRect(X, _y, W, _h, 40);
+
+            int baseline = _y + Pad + HeaderBase;
+            Efl.evas_object_move(_title, X + Pad, Theme.TopFor(baseline, 30));
+            Efl.evas_object_move(_sub, X + Pad + Texts.Advance(_title) + 18, Theme.TopFor(baseline, 22));
+            Efl.evas_object_move(_rule, X + Pad, _y + Pad + HeaderH);
+            Efl.evas_object_move(_sourceTitle, X + Pad, Theme.TopFor(_y + sourceTitleY, SectionTitle));
+            Efl.evas_object_move(_filterTitle, X + Pad, Theme.TopFor(_y + filterTitleY, SectionTitle));
+
+            int cw = (W - 2 * Pad - (perLine - 1) * Gap) / perLine;
+            int wantSource = SourcePicker.WantSource(selected, sourceNames.Length);
+            int wantFilter = SourcePicker.TypeFilter(selected, sourceNames.Length, typeNames.Length);
+            Tick(_checkSource, activeSource >= 0 && activeSource < sourceNames.Length, activeSource == wantSource,
+                X + Pad + (activeSource % perLine) * (cw + Gap) + cw - Check - 10,
+                _y + sourceChipY + (activeSource / perLine) * (ChipH + Gap) + (ChipH - Check) / 2);
+            Tick(_checkFilter, activeFilter >= 0 && activeFilter < typeNames.Length, activeFilter == wantFilter,
+                X + Pad + (activeFilter % perLine) * (cw + Gap) + cw - Check - 10,
+                _y + filterChipY + (activeFilter / perLine) * (ChipH + Gap) + (ChipH - Check) / 2);
+            for (int i = 0; i < MaxSources; i++)
+                Place(_sourceChip[i], _sourceLabel[i], i < sourceNames.Length ? sourceNames[i] : null,
+                    i, cw, _y + sourceChipY, ChipText, wantSource == i);
+            for (int i = 0; i < MaxFilters; i++)
+                Place(_filterChip[i], _filterLabel[i], i < typeNames.Length ? typeNames[i] : null,
+                    i, cw, _y + filterChipY, ChipText, wantFilter == i);
+            bool onButton = SourcePicker.IsEdit(selected, sourceNames.Length, typeNames.Length);
+            if (onButton) { _edit.SetTint(Theme.Ice, Theme.FocusAlpha); Theme.TintText(_editLabel, Theme.Slate, 255); }
+            else { _edit.SetWhite(Theme.KeyAlpha); Theme.TintText(_editLabel, 0xFFFFFF, Theme.TextMain); }
+            _edit.SetRect(X + Pad + 4, _y + editY, W - 2 * Pad - 8, 56);
+            Efl.evas_object_move(_editLabel, X + Pad + 24, Theme.TopForCentre(_y + editY, 56, 24));
+            Efl.evas_object_show(_edit.Obj); Efl.evas_object_show(_editLabel);
+            _s.Show();
+        }
+
+        /// <summary>The tick of the active choice: it stays on that pill while the ice focus moves with the arrows.</summary>
+        private static void Tick(IntPtr image, bool show, bool onFocus, int x, int y)
+        {
+            if (!show) { Efl.evas_object_hide(image); return; }
+            Theme.TintText(image, onFocus ? Theme.Slate : 0xFFFFFF, 255);   // slate on the ice capsule, white on a plain one
+            Efl.evas_object_move(image, x, y);
+            Efl.evas_object_resize(image, Check, Check);
+            Efl.evas_object_show(image);
+        }
+
+        /// <summary>One capsule at its place in the three-wide grid, or hidden when the TV has no option for it.</summary>
+        private static void Place(Chip chip, IntPtr label, string name, int index, int cw, int top, int size, bool focused)
+        {
+            if (name == null) { Efl.evas_object_hide(chip.Obj); Efl.evas_object_hide(label); return; }
+            int x = X + Pad + (index % SourcePicker.PerLine) * (cw + Gap);
+            int y = top + (index / SourcePicker.PerLine) * (ChipH + Gap);
+            if (focused) { chip.SetTint(Theme.Ice, Theme.FocusAlpha); Theme.TintText(label, Theme.Slate, 255); }
+            else { chip.SetWhite(Theme.KeyAlpha); Theme.TintText(label, 0xFFFFFF, Theme.TextMain); }
+            chip.SetRect(x, y, cw, ChipH);
+            Surface.SetFitted(label, name, cw - 2 * TextPad - Check - 6);  // text padding on both sides, plus room for the tick
+            Efl.evas_object_move(label, x + TextPad, Theme.TopForCentre(y, ChipH, size));
+            Efl.evas_object_show(chip.Obj); Efl.evas_object_show(label);
         }
     }
 
