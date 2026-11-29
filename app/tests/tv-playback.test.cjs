@@ -43,6 +43,16 @@ assert.equal(decoderCount(raw(73681,291197)),73681+291197,'both decoder lines, n
  c=2000;assert.equal(s.sample(1112),false,'still decoding');c=3000;assert.equal(s.sample(1126),false,'14 in the second of the pause: still counts as decoding');
  c=4000;assert.equal(s.sample(1126),true,'stopped');assert.equal(s.rate.value,0);c=5000;assert.equal(s.sample(1126),false);
  c=6000;assert.equal(s.sample(1182),true,'started again');c=7000;assert.equal(s.sample(5),false,'a count that went down says nothing');assert.equal(s.rate,null);}
+// A Jellyfin transcode starting (2026-11-29): 1 s of decoding, then 4-5 s of nothing, repeated. In the first 30 s after the
+// video plane appeared that is not a pause; 6 s of quiet is; after 30 s, 1 s of quiet is.
+{let c=0,n=0;const s=new Store(async()=>({exit_code:0,stdout:''}),()=>c);s.planeSince=0;
+ const tick=d=>{c+=1000;n+=d;return s.sample(n);};
+ tick(0);assert.equal(tick(28),false,'first decoding second: the first state');
+ for(const gap of [4,5,4]){for(let i=0;i<gap;i++)assert.equal(tick(0),false,'a gap of '+gap+' s in the first 30 s');assert.equal(tick(28),false,'the next burst');}
+ assert.equal(s.decoding,true);
+ for(let i=0;i<5;i++)assert.equal(tick(0),false,'still within 6 s');assert.equal(tick(0),true,'6 s of quiet: stopped');
+ assert.equal(tick(28),true,'decoding again');c=40000;assert.equal(s.sample(n+=28*15),false,"still decoding at 40 s");
+ assert.equal(tick(0),true,'past the first 30 s: 1 s of quiet is a pause');}
 const vconf='[memory] memory/system/source_type = Int32: 13\n[memory] memory/pm/state = Int32: 1\n';
 let reads=[vconf+full,vconf+out(73681,291757,[ui,vd('1920x1080+0000+0000'),dv]),vconf+out(73681,291757,[ui,dv])],clock=0;
 const store=new Store(async()=>({exit_code:0,stdout:reads.shift()}),()=>clock);

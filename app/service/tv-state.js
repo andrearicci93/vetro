@@ -38,6 +38,10 @@ var IRQ_RE = /^IRQ\|\s*\d+:((?:\s+\d+)+)\s/, RAW_IRQ_RE = /^\s*\d+:((?:\s+\d+)+)
 // At least this many decoder interrupts a second count as decoding (0 when paused, 28 and more when playing); a plane at
 // least this share of the screen's width counts as full screen (a scope film letterboxed is 1920x872, Prime Video's banner 1344).
 var PLAYBACK_MIN_RATE = 2, FULL_WIDTH = 0.9;
+// How long the decoder must stay quiet before it counts as stopped (Paused). A stream that is starting (or a Jellyfin transcode
+// that is catching up) feeds it in bursts: about 1 s of decoding, then 4-5 s of nothing (Jellyfin, 2026-11-29). So for the
+// first 30 s after the video plane appears a pause needs 6 s of quiet; after that 1 s, so a real pause shows within 1-2 s.
+var PAUSE_AFTER_MS = 1000, PAUSE_AFTER_START_MS = 6000, START_MS = 30000;
 var READ = 'B=/usr/bin/buxton2ctl; if [ -x $B ]; then ' +
     '$B get memory ' + KEYS.source + ' 2>/dev/null; $B get memory ' + KEYS.mute + ' 2>/dev/null; ' +
     '$B get system ' + KEYS.volume + ' 2>/dev/null; $B get system ' + KEYS.apiMute + ' 2>/dev/null; ' +
@@ -142,15 +146,23 @@ function decodePlayback(video, previous, now, rate) {
 
 function Store(execute, now) {
     this.execute = execute; this.now = now || Date.now; this.pending = null; this.lastDecoder = null; this.rate = null; this.decoding = null;
+    this.quietSince = null; this.planeSince = null;
 }
 // One count read by the service (decoderCount). True when the decoder started or stopped since the last sample, so the caller
-// reads the full state at once. The rate is kept for 2.5 s for that read.
+// reads the full state at once. The rate is kept for 2.5 s for that read. Stopped means quiet for PAUSE_AFTER_MS (longer while
+// the stream is starting, see above); a burst in between keeps it decoding.
 Store.prototype.sample = function (count) {
     var at = this.now(), prev = this.lastDecoder;
     this.lastDecoder = {count: count, at: at};
     if (!prev || !(at > prev.at) || count < prev.count) { this.rate = null; return false; }
     var rate = (count - prev.count) * 1000 / (at - prev.at), decoding = rate >= PLAYBACK_MIN_RATE;
-    this.rate = {value: rate, at: at};
+    if (decoding) this.quietSince = null;
+    else {
+        if (this.quietSince === null) this.quietSince = prev.at;
+        var hold = this.planeSince !== null && at - this.planeSince < START_MS ? PAUSE_AFTER_START_MS : PAUSE_AFTER_MS;
+        if (this.decoding && at - this.quietSince < hold) decoding = true;
+    }
+    this.rate = {value: decoding ? Math.max(rate, PLAYBACK_MIN_RATE) : rate, at: at};
     var changed = this.decoding !== null && decoding !== this.decoding;
     this.decoding = decoding;
     return changed;
@@ -172,6 +184,7 @@ Store.prototype.read = function () {
         var channel = decodeChannel(r.stdout), d = decodeVconf(r.stdout), video = decodeVideo(r.stdout), at = self.now();
         var fresh = self.rate && at - self.rate.at <= 2500 ? self.rate.value : undefined;
         var playback = decodePlayback(video, self.lastDecoder, at, fresh);
+        if (!video || !video.plane) self.planeSince = null; else if (self.planeSince === null) self.planeSince = at;
         if (fresh === undefined) self.lastDecoder = video ? {count: video.count, at: at} : null;
         return (d ? Promise.resolve(d) : viaDll()).then(function (s) {
             s.channel = s.source === 'TV' ? channel : null;
