@@ -122,6 +122,10 @@ MqttBridge.prototype._discover = function () {
         };
         if (s[2]) conf.device_class = s[2];
         if (s[3]) conf.unit_of_measurement = s[3];
+        // Numbers, not events: graphed with statistics, kept out of the logbook (Home Assistant lists a sensor there when it has
+        // neither a unit nor a state class, so the load average appeared every 10 s), and filed under the device's diagnostics.
+        conf.state_class = 'measurement';
+        conf.entity_category = 'diagnostic';
         var topic='homeassistant/sensor/'+client.identity+'/'+entityId+'/config';client.publish(topic, JSON.stringify(conf),{retain:true});client.discoveryTopics.push(topic);
     });
 
