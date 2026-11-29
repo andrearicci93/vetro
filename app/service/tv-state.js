@@ -23,6 +23,8 @@
 // after a start says nothing. Measured on The Freestyle 2nd Gen (SP-LFF3CLAXXXU, Tizen 8.0, kant-su2e), 2026-11-29:
 // 28-90 interrupts/s while playing, 0 within a second of a pause; the two reads take about 7 and 48 ms. TVs without that
 // decoder name or that tool get no playback reading (the entity is unavailable), not a guess.
+// /proc/interrupts is world-readable, so the service also reads the count itself every second (sample(), main.js): a change
+// between decoding and not decoding asks for this read at once, and its rate is then the last second's, not the last 10 s.
 var path = require('path');
 // Regular expressions compiled once at module load, not on every call.
 var QUOTE_RE = /'/g;
@@ -32,7 +34,7 @@ var KEYS = {source: 'memory/system/source_type', mute: 'memory/org.tizen.tv-view
     volume: 'file/private/sound/volume/Master', apiMute: 'file/private/sound/volume/MasterMuteOn', power: 'memory/pm/state'};
 var TUNER_PID = '/home/owner/vetro-tuner.pid', TUNER_CHANNEL = '/home/owner/vetro-tuner-channel.json';
 var DECODER_IRQ = 'imvq-mfc-dec';
-var IRQ_RE = /^IRQ\|\s*\d+:((?:\s+\d+)+)\s/, RECT_RE = /^(\d+)x(\d+)\+(\d+)\+(\d+)$/;
+var IRQ_RE = /^IRQ\|\s*\d+:((?:\s+\d+)+)\s/, RAW_IRQ_RE = /^\s*\d+:((?:\s+\d+)+)\s/, RECT_RE = /^(\d+)x(\d+)\+(\d+)\+(\d+)$/;
 // At least this many decoder interrupts a second count as decoding (0 when paused, 28 and more when playing); a plane at
 // least this share of the screen's width counts as full screen (a scope film letterboxed is 1920x872, Prime Video's banner 1344).
 var PLAYBACK_MIN_RATE = 2, FULL_WIDTH = 0.9;
@@ -99,7 +101,7 @@ function decodeVideo(text) {
     var count = null, hwc = false, plane = null, screenWidth = 0;
     String(text || '').split('\n').forEach(function (l) {
         var m = IRQ_RE.exec(l);
-        if (m) { count = (count || 0) + m[1].trim().split(/\s+/).reduce(function (a, n) { return a + (+n); }, 0); return; }
+        if (m) { count = (count || 0) + sumCounts(m); return; }
         if (l.indexOf('HWC|') !== 0) return;
         if (l === 'HWC|ok') { hwc = true; return; }
         // " No Win_ID Hwc_win zpos ST AC_ST ACTI TRANSI tsurface src_size src_pos FMT dst_pos ...": ST VD is the video plane.
@@ -113,18 +115,46 @@ function decodeVideo(text) {
     return {count: count, plane: hwc ? plane : undefined, screenWidth: screenWidth};
 }
 
+function sumCounts(m) { return m[1].trim().split(/\s+/).reduce(function (a, n) { return a + (+n); }, 0); }
+// The decoder's count from /proc/interrupts as it is (no IRQ| prefix), read by the service itself. Null without that decoder.
+function decoderCount(text) {
+    var count = null;
+    String(text || '').split('\n').forEach(function (l) {
+        var m = l.indexOf(DECODER_IRQ) >= 0 ? RAW_IRQ_RE.exec(l) : null;
+        if (m) count = (count || 0) + sumCounts(m);
+    });
+    return count;
+}
+
 // playing, preview, paused or idle from this read and the one before ({count, at}). Null when it cannot be told: no decoder
-// line or no compositor tool, no earlier read, or a count that went down (a restart of the TV's drivers).
-function decodePlayback(video, previous, now) {
+// line or no compositor tool, no earlier read, or a count that went down (a restart of the TV's drivers). `rate`, when given,
+// is the last second's from sample() and is used instead of the difference with the previous read.
+function decodePlayback(video, previous, now, rate) {
     if (!video || video.plane === undefined) return null;
     if (!video.plane) return {state: 'idle', video: null, fullscreen: false};
-    if (!previous || !(now > previous.at) || video.count < previous.count) return null;
-    var rate = (video.count - previous.count) * 1000 / (now - previous.at);
+    if (typeof rate !== 'number') {
+        if (!previous || !(now > previous.at) || video.count < previous.count) return null;
+        rate = (video.count - previous.count) * 1000 / (now - previous.at);
+    }
     var full = video.screenWidth > 0 && video.plane.width >= video.screenWidth * FULL_WIDTH;
     return {state: rate < PLAYBACK_MIN_RATE ? 'paused' : full ? 'playing' : 'preview', video: video.plane, fullscreen: full, rate: Math.round(rate)};
 }
 
-function Store(execute, now) { this.execute = execute; this.now = now || Date.now; this.pending = null; this.lastDecoder = null; }
+function Store(execute, now) {
+    this.execute = execute; this.now = now || Date.now; this.pending = null; this.lastDecoder = null; this.rate = null; this.decoding = null;
+}
+// One count read by the service (decoderCount). True when the decoder started or stopped since the last sample, so the caller
+// reads the full state at once. The rate is kept for 2.5 s for that read.
+Store.prototype.sample = function (count) {
+    var at = this.now(), prev = this.lastDecoder;
+    this.lastDecoder = {count: count, at: at};
+    if (!prev || !(at > prev.at) || count < prev.count) { this.rate = null; return false; }
+    var rate = (count - prev.count) * 1000 / (at - prev.at), decoding = rate >= PLAYBACK_MIN_RATE;
+    this.rate = {value: rate, at: at};
+    var changed = this.decoding !== null && decoding !== this.decoding;
+    this.decoding = decoding;
+    return changed;
+};
 Store.prototype.read = function () {
     if (this.pending) return this.pending;
     var self = this;
@@ -140,8 +170,9 @@ Store.prototype.read = function () {
     this.pending = this.execute(READ, 8000).then(function (r) {
         if (r.timed_out || r.exit_code) throw Error('TV audio/source state unavailable');
         var channel = decodeChannel(r.stdout), d = decodeVconf(r.stdout), video = decodeVideo(r.stdout), at = self.now();
-        var playback = decodePlayback(video, self.lastDecoder, at);
-        self.lastDecoder = video ? {count: video.count, at: at} : null;
+        var fresh = self.rate && at - self.rate.at <= 2500 ? self.rate.value : undefined;
+        var playback = decodePlayback(video, self.lastDecoder, at, fresh);
+        if (fresh === undefined) self.lastDecoder = video ? {count: video.count, at: at} : null;
         return (d ? Promise.resolve(d) : viaDll()).then(function (s) {
             s.channel = s.source === 'TV' ? channel : null;
             s.power = decodePower(r.stdout);
@@ -152,4 +183,4 @@ Store.prototype.read = function () {
     return this.pending;
 };
 module.exports = {Store: Store, decode: decode, decodeVconf: decodeVconf, decodeChannel: decodeChannel, decodePower: decodePower,
-    decodeVideo: decodeVideo, decodePlayback: decodePlayback, POWER_READ: POWER_READ, sourceName: sourceName, KEYS: KEYS, READ: READ};
+    decodeVideo: decodeVideo, decodePlayback: decodePlayback, decoderCount: decoderCount, POWER_READ: POWER_READ, sourceName: sourceName, KEYS: KEYS, READ: READ};
