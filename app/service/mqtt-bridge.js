@@ -106,9 +106,9 @@ MqttBridge.prototype._discover = function () {
     var sensors = [
         ['soctemp', 'SoC temperature', 'temperature', '°C', 'soctemp-c'],
         ['cpu-load', 'Load average 1m', null, null, 'loadavg-1m'],
-        ['cpu-freq', 'CPU frequency', null, null, 'cpu-freq-khz'],
+        ['cpu-freq', 'CPU frequency', 'frequency', 'kHz', 'cpu-freq-khz'],
         ['ram-used', 'RAM used', 'data_size', 'kB', 'ram-used-kb'],
-        ['uptime', 'Uptime', null, 's', 'uptime-s']
+        ['uptime', 'Uptime', 'duration', 's', 'uptime-s']
     ];
 
     sensors.forEach(function (s) {
