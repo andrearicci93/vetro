@@ -98,14 +98,14 @@ namespace Launcher
         // 2025 (RSM/CoBA) firmware splits Home into csfs plus separate sidebar and media windows that stay on top of
         // the dock when only csfs is closed, so several ids may be given. Off by default; every id is checked as
         // plain id characters because it goes on a command line.
-        // One process: a single shell runs every sleep and every kill (at 0.15, 0.45, 0.9, 1.6 and 2.8 s after the
-        // press, as before), so the dock itself spawns once per Home press instead of five times from the loop.
+        // Track each close independently so explicit Home waits for its actual completion.
         private static string[] _guardApps;
-        // The kills are tied to a generation written to a file: each Home press arms a new one, and launching the guarded
-        // app on purpose (the Samsung Home pill) retires it. Without that, Samsung Home started 1-2 s after a Home press
-        // was closed again by the kills still pending, and the pill seemed to do nothing.
-        private static int _guardGen;
-        private static string _guardFile;
+        private static HomeCloseGuard CloseGuard;
+        private static readonly Efl.TaskCb GuardCb = OnGuard;
+        private static IntPtr _guardTimer;
+        private static readonly EcoreChildProcess GuardProcess = new EcoreChildProcess();
+        private static double _guardStarted;
+        private static bool _guardKillRequested;
         private static int _homeCode = -1;
         // --claim-home (#184; idea and first version by chemicalsno, tried on a QN90D): the window claims XF86Home at the compositor
         // (Tizen keyrouter, exclusive grab), so the key no longer reaches Samsung's Home (csfs registers it in its manifest), which came
@@ -1513,10 +1513,7 @@ namespace Launcher
 
         private static byte OnFrame(IntPtr data)
         {
-            byte again = Frame();
-            // The frame has been laid out (it is drawn when this callback returns): a Home guard that waited for it starts now.
-            if (GuardSpawn.Pending) ScheduleGuard();
-            return again;
+            return Frame();
         }
 
         // Samsung's Home picture mode handed back once the launcher has gone (Core/HomePicture.cs): offloaded from the main loop.
@@ -2258,14 +2255,6 @@ namespace Launcher
             return 1;
         }
 
-        // The kill chain is one shell that puts itself in the background, but starting it still waits for a shell to start (system()). That
-        // wait used to sit between the Home key and the dock's first frame; now the generation is written at once (so CancelGuard works as
-        // before) and the shell is started by a zero-delay timer added after the next frame has been laid out, or at once when nothing is
-        // being drawn. A second press before it ran replaces it: the older chain would have stopped at its first check anyway.
-        private static readonly PendingCommand GuardSpawn = new PendingCommand();
-        private static IntPtr _guardTimer;
-        private static readonly Efl.TaskCb GuardSpawnCb = OnGuardSpawn;
-
         /// <summary>The osd 123 fades out if it is open (Home and the fifo's show and toggle: the Dock must not open over it).</summary>
         private static void ClosePad() { if (_pad != null && _pad.IsShown) _pad.Close(); }
 
@@ -2408,56 +2397,79 @@ namespace Launcher
 
         private static void ArmGuard()
         {
-            if (_guardApps == null) return;
-            try
-            {
-                NewGuardGeneration();
-                GuardSpawn.Set(HomeGuard.Command(_guardApps, _guardFile, _guardGen));
-                if (_anim == IntPtr.Zero) ScheduleGuard();
-            }
-            catch (Exception ex) { Log("guard: " + ex.Message); }
+            if (CloseGuard == null) return;
+            CloseGuard.Arm(Efl.ecore_time_get());
+            ScheduleGuard();
+        }
+
+        private static void CancelGuard()
+        {
+            if (CloseGuard == null) return;
+            CloseGuard.Release(null);
+            ScheduleGuard();
         }
 
         private static void ScheduleGuard()
         {
-            if (GuardSpawn.Pending && _guardTimer == IntPtr.Zero) _guardTimer = Efl.ecore_timer_add(0.0, GuardSpawnCb, IntPtr.Zero);
+            if (_guardTimer != IntPtr.Zero) { Efl.ecore_timer_del(_guardTimer); _guardTimer = IntPtr.Zero; }
+            double? delay = CloseGuard.NextDelay(Efl.ecore_time_get());
+            if (delay.HasValue) _guardTimer = Efl.ecore_timer_add(delay.Value, GuardCb, IntPtr.Zero);
         }
 
-        private static byte OnGuardSpawn(IntPtr data)
+        private static byte OnGuard(IntPtr data)
         {
-            _guardTimer = IntPtr.Zero;   // returning 0 makes ecore free the timer
+            _guardTimer = IntPtr.Zero;
             try
             {
-                string cmd = GuardSpawn.Take();
-                if (cmd == null) return 0;
-                long t0 = _perf ? Stopwatch.GetTimestamp() : 0;
-                System.Threading.Tasks.Task.Run(() =>
+                if (GuardProcess.IsRunning)
+                {
+                    if (!_guardKillRequested && Efl.ecore_time_get() - _guardStarted >= 5)
+                    {
+                        Log("guard: close timed out; stopping pid=" + GuardProcess.Pid);
+                        _guardKillRequested = true;
+                        GuardProcess.Kill();
+                    }
+                    ScheduleGuard();
+                    return 0;
+                }
+                ChildExit result;
+                if (GuardProcess.TryTakeExit(out result))
+                {
+                    Log("guard: close finished pid=" + result.Pid + " rc=" + result.Code + " signal=" + result.Signal);
+                    CloseGuard.CloseFinished();
+                }
+                if (CloseGuard.TryBeginClose(Efl.ecore_time_get()))
                 {
                     try
                     {
-                        Libc.system(cmd);
-                        if (_perf) Log("perf guard: shell started in " + ((Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms");
+                        // Ecore already owns child-exit delivery. A managed Process
+                        // can miss that delivery and remain HasExited=false forever.
+                        // exec keeps the tracked child identical to the close command.
+                        GuardProcess.Start("exec /usr/bin/app_launcher -k " + _guardApps[CloseGuard.TargetIndex] + " >/dev/null 2>&1");
+                        _guardStarted = Efl.ecore_time_get();
+                        _guardKillRequested = false;
+                        Log("guard: close started pid=" + GuardProcess.Pid);
                     }
-                    catch (Exception ex) { Log("guard: " + ex.Message); }
-                });
+                    catch
+                    {
+                        if (!GuardProcess.IsRunning) CloseGuard.CloseFinished();
+                        throw;
+                    }
+                }
             }
-            catch (Exception ex) { Log("guard: " + ex.Message); }
+            catch (Exception ex)
+            {
+                // If command supervision fails, stop the burst and drop any queued launch.
+                // Never dispatch it while a close command's completion is unknown.
+                CloseGuard.Release(null);
+                if (!GuardProcess.IsRunning) CloseGuard.CloseFinished();
+                Log("guard: " + ex.Message);
+            }
+            ScheduleGuard();
             return 0;
         }
 
-        /// <summary>Retires every kill that is still waiting: the guarded app was asked for on purpose.</summary>
-        private static void CancelGuard()
-        {
-            if (_guardApps == null) return;
-            try { NewGuardGeneration(); Log("guard: cancelled, " + string.Join(",", _guardApps) + " was asked for"); }
-            catch (Exception ex) { Log("guard cancel: " + ex.Message); }
-        }
 
-        private static void NewGuardGeneration()
-        {
-            _guardGen++;
-            File.WriteAllText(_guardFile, _guardGen.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
 
         // ------------------------------------------------------------------ launching
 
@@ -2503,7 +2515,7 @@ namespace Launcher
                 if (e.Panel == "inputs") OpenInputs(); else if (e.Panel == "allapps") OpenAllApps(); else Log("unknown panel " + e.Panel);
                 return;
             }
-            if (HomeGuard.ShouldCancel(_guardApps, e.AppId)) CancelGuard();
+            CancelGuard();
             HideDock();
             _pendingLaunch = e;
         }
@@ -2585,6 +2597,17 @@ namespace Launcher
 
         private static void LaunchApp(AppEntry e)
         {
+            if (CloseGuard != null && HomeGuard.ShouldCancel(_guardApps, e.AppId))
+            {
+                CloseGuard.Release(() => LaunchAppNow(e));
+                ScheduleGuard();
+                return;
+            }
+            LaunchAppNow(e);
+        }
+
+        private static void LaunchAppNow(AppEntry e)
+        {
             try
             {
                 if (e.ViaShard)
@@ -2604,7 +2627,6 @@ namespace Launcher
                     Log("launch " + e.AppId + " after closing " + e.KillFirst + " rc=" + rc);
                     return;
                 }
-                if (HomeGuard.ShouldCancel(_guardApps, e.AppId)) CancelGuard();
                 if (e.SystemApp || e.AppId == "com.samsung.tv.csfs")
                 {
                     // Samsung's Home ignores a plain app-control request from here (logged as launched, never shown);
@@ -2792,7 +2814,7 @@ namespace Launcher
                 if (guard != null)
                 {
                     _guardApps = HomeGuard.Parse(guard);
-                    if (_guardApps != null) { _guardFile = Path.Combine(_dir, "tvlauncher.guard"); Log("guard: " + guard + " is closed after each Home press (until it is asked for): " + HomeGuard.Command(_guardApps, _guardFile, 0)); }
+                    if (_guardApps != null) { CloseGuard = new HomeCloseGuard(_guardApps.Length); Log("guard: tracking close completion for " + guard); }
                     else Log("guard: bad app id ignored");
                 }
                 string homeLaunch = Arg(args, "--home-launch");

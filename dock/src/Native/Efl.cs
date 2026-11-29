@@ -115,6 +115,27 @@ namespace Launcher.Native
         // A key as ecore_input hands it out (type ECORE_EVENT_KEY_DOWN, read from libecore_input), before evas: the claimed Home reaches
         // the process here even when the window is not shown, if the compositor sends it at all.
         [DllImport(Ecore)] public static extern IntPtr ecore_event_handler_add(int type, EventCb func, IntPtr data);
+        [DllImport(Ecore)] public static extern IntPtr ecore_event_handler_del(IntPtr handler);
+
+        // Ecore owns SIGCHLD and reaps child processes. Commands started from this
+        // main loop must use its process API rather than System.Diagnostics.Process.
+        [DllImport(Ecore)] public static extern IntPtr ecore_exe_run(string command, IntPtr data);
+        [DllImport(Ecore)] public static extern int ecore_exe_pid_get(IntPtr exe);
+        [DllImport(Ecore)] public static extern void ecore_exe_kill(IntPtr exe);
+
+        public static int ExeExitEventType()
+        {
+            // This is an exported variable initialized by ecore_init, not a
+            // fixed event number. Read it only after the main loop is initialized.
+            IntPtr library = NativeLibrary.Load(Ecore);
+            try
+            {
+                int type = Marshal.ReadInt32(NativeLibrary.GetExport(library, "ECORE_EXE_EVENT_DEL"));
+                if (type <= 0) throw new InvalidOperationException("Ecore process events are not initialized");
+                return type;
+            }
+            finally { NativeLibrary.Free(library); }
+        }
 
         // --- diagnostics ---
         [DllImport(EcoreEvas)] public static extern IntPtr ecore_evas_ecore_evas_get(IntPtr evas);
