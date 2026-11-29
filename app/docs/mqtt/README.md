@@ -115,7 +115,7 @@ Limitations:
 - **Cost.** The listen-only helper is a .NET process that runs while the setting is on (about the same memory as the interception helper). Turn the setting off when you do not use it.
 - **Not tried on a TV.** Unit and service fixture tests only. The listen-only mode is the one the Remapper's **Listen** already uses.
 
-**Privacy.** A key log reveals what is watched and when, which is what *Stop viewing-data collection* stops Samsung from collecting. Anyone who can subscribe to that topic on your broker sees every key sent. Choose **Only these keys** with the keys your automations need, and give the broker accounts their own passwords (see step 1).
+**Privacy.** A key log reveals what is watched and when, which is what *Stop viewing-data collection* stops Samsung from collecting. Anyone who can subscribe to that topic on your broker sees every key sent. Choose **Only these keys** with the keys your automations need, and give the broker accounts their own passwords (see step 1). If other people or devices use the same broker, limit who can read `<prefix>/+/key` with a Mosquitto ACL. With this template's plain TCP, anyone who can capture traffic on your LAN can read the messages too, so use TLS if that matters. Vetro sends the presses only to your broker, keeps no record of them (not in its MQTT log, the diagnostic report or a file), and stops within 5 seconds when you set the option to Off.
 
 ## 4. Try an automation
 
