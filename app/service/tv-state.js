@@ -15,6 +15,14 @@
 // The same command reads the channel on screen from Vetro's tuner, while it runs: the tuner rewrites a small JSON file next
 // to its pid file at every channel change (tuner/src/Core/ChannelFile.cs). It is read through the root agent like the rest,
 // because the service may not be allowed to open the tuner's files itself on every TV. Only kept while the input is TV.
+// Playback, for the apps' own players (Netflix, YouTube, Prime Video, Apple TV, Jellyfin), read the same way: the
+// interrupt count of the hardware video decoder (imvq-mfc-dec in /proc/interrupts) and the video plane of the compositor
+// (the VD row of `enlightenment_info -hwc_wins`, its destination rectangle on screen). Decoding with the plane across the
+// screen is Playing, decoding in a smaller rectangle is a Preview (YouTube's home tiles, Prime Video's banner), a plane
+// with no decoding is Paused, no plane is Idle. The rate is the count's difference between two reads, so the first read
+// after a start says nothing. Measured on The Freestyle 2nd Gen (SP-LFF3CLAXXXU, Tizen 8.0, kant-su2e), 2026-11-29:
+// 28-90 interrupts/s while playing, 0 within a second of a pause; the two reads take about 7 and 48 ms. TVs without that
+// decoder name or that tool get no playback reading (the entity is unavailable), not a guess.
 var path = require('path');
 // Regular expressions compiled once at module load, not on every call.
 var QUOTE_RE = /'/g;
@@ -23,12 +31,19 @@ var INT_RE = /^-?\d+$/;
 var KEYS = {source: 'memory/system/source_type', mute: 'memory/org.tizen.tv-viewer/mute_status',
     volume: 'file/private/sound/volume/Master', apiMute: 'file/private/sound/volume/MasterMuteOn', power: 'memory/pm/state'};
 var TUNER_PID = '/home/owner/vetro-tuner.pid', TUNER_CHANNEL = '/home/owner/vetro-tuner-channel.json';
+var DECODER_IRQ = 'imvq-mfc-dec';
+var IRQ_RE = /^IRQ\|\s*\d+:((?:\s+\d+)+)\s/, RECT_RE = /^(\d+)x(\d+)\+(\d+)\+(\d+)$/;
+// At least this many decoder interrupts a second count as decoding (0 when paused, 28 and more when playing); a plane at
+// least this share of the screen's width counts as full screen (a scope film letterboxed is 1920x872, Prime Video's banner 1344).
+var PLAYBACK_MIN_RATE = 2, FULL_WIDTH = 0.9;
 var READ = 'B=/usr/bin/buxton2ctl; if [ -x $B ]; then ' +
     '$B get memory ' + KEYS.source + ' 2>/dev/null; $B get memory ' + KEYS.mute + ' 2>/dev/null; ' +
     '$B get system ' + KEYS.volume + ' 2>/dev/null; $B get system ' + KEYS.apiMute + ' 2>/dev/null; ' +
     '$B get memory ' + KEYS.power + ' 2>/dev/null; fi; ' +
     'P=$(cat ' + TUNER_PID + ' 2>/dev/null); case "$P" in ""|*[!0-9]*) ;; *) if [ -d /proc/$P ]; then echo "TUNER|$P"; ' +
-    'echo "CHANNEL|$(head -c 1024 ' + TUNER_CHANNEL + ' 2>/dev/null | tr -d "\\n")"; fi ;; esac; true';
+    'echo "CHANNEL|$(head -c 1024 ' + TUNER_CHANNEL + ' 2>/dev/null | tr -d "\\n")"; fi ;; esac; ' +
+    'if grep -q ' + DECODER_IRQ + ' /proc/interrupts 2>/dev/null; then grep ' + DECODER_IRQ + ' /proc/interrupts | sed "s/^/IRQ|/"; ' +
+    'E=/usr/bin/enlightenment_info; if [ -x $E ]; then echo "HWC|ok"; $E -hwc_wins 2>/dev/null | sed "s/^/HWC|/"; fi; fi; true';
 // One read, for a rule's condition (the Remapper's "only when the screen is on / off"): asked when the rule fires, not polled.
 var POWER_READ = '[ -x /usr/bin/buxton2ctl ] && /usr/bin/buxton2ctl get memory ' + KEYS.power + ' 2>/dev/null; true';
 var TUNER_RE = /^TUNER\|(\d+)$/m, CHANNEL_RE = /^CHANNEL\|(\{.*\})$/m;
@@ -78,7 +93,38 @@ function decodeChannel(text) {
     return {number: d.number, name: d.name, tvPlus: d.tvPlus === true};
 }
 
-function Store(execute) { this.execute = execute; this.pending = null; }
+// The decoder's interrupt count (all CPUs, all its lines) and the video plane from the IRQ| and HWC| lines. Null when the TV
+// has no such decoder line; plane is null when the compositor shows no video, undefined when the tool could not be asked.
+function decodeVideo(text) {
+    var count = null, hwc = false, plane = null, screenWidth = 0;
+    String(text || '').split('\n').forEach(function (l) {
+        var m = IRQ_RE.exec(l);
+        if (m) { count = (count || 0) + m[1].trim().split(/\s+/).reduce(function (a, n) { return a + (+n); }, 0); return; }
+        if (l.indexOf('HWC|') !== 0) return;
+        if (l === 'HWC|ok') { hwc = true; return; }
+        // " No Win_ID Hwc_win zpos ST AC_ST ACTI TRANSI tsurface src_size src_pos FMT dst_pos ...": ST VD is the video plane.
+        var t = l.slice(4).trim().split(/\s+/), r = t.length > 12 && /^\d+$/.test(t[0]) && /^0x/.test(t[1]) ? RECT_RE.exec(t[12]) : null;
+        if (!r) return;
+        var rect = {width: +r[1], height: +r[2], x: +r[3], y: +r[4]};
+        if (rect.x + rect.width > screenWidth) screenWidth = rect.x + rect.width;
+        if (t[4] === 'VD' && !plane) plane = rect;
+    });
+    if (count === null) return null;
+    return {count: count, plane: hwc ? plane : undefined, screenWidth: screenWidth};
+}
+
+// playing, preview, paused or idle from this read and the one before ({count, at}). Null when it cannot be told: no decoder
+// line or no compositor tool, no earlier read, or a count that went down (a restart of the TV's drivers).
+function decodePlayback(video, previous, now) {
+    if (!video || video.plane === undefined) return null;
+    if (!video.plane) return {state: 'idle', video: null, fullscreen: false};
+    if (!previous || !(now > previous.at) || video.count < previous.count) return null;
+    var rate = (video.count - previous.count) * 1000 / (now - previous.at);
+    var full = video.screenWidth > 0 && video.plane.width >= video.screenWidth * FULL_WIDTH;
+    return {state: rate < PLAYBACK_MIN_RATE ? 'paused' : full ? 'playing' : 'preview', video: video.plane, fullscreen: full, rate: Math.round(rate)};
+}
+
+function Store(execute, now) { this.execute = execute; this.now = now || Date.now; this.pending = null; this.lastDecoder = null; }
 Store.prototype.read = function () {
     if (this.pending) return this.pending;
     var self = this;
@@ -93,13 +139,17 @@ Store.prototype.read = function () {
     // When the vconf part gives nothing (no buxton2ctl, or keys that do not exist there), the DLL reads the audio and the input.
     this.pending = this.execute(READ, 8000).then(function (r) {
         if (r.timed_out || r.exit_code) throw Error('TV audio/source state unavailable');
-        var channel = decodeChannel(r.stdout), d = decodeVconf(r.stdout);
+        var channel = decodeChannel(r.stdout), d = decodeVconf(r.stdout), video = decodeVideo(r.stdout), at = self.now();
+        var playback = decodePlayback(video, self.lastDecoder, at);
+        self.lastDecoder = video ? {count: video.count, at: at} : null;
         return (d ? Promise.resolve(d) : viaDll()).then(function (s) {
             s.channel = s.source === 'TV' ? channel : null;
             s.power = decodePower(r.stdout);
+            s.playback = playback;
             return s;
         });
     }).finally(function () { self.pending = null; });
     return this.pending;
 };
-module.exports = {Store: Store, decode: decode, decodeVconf: decodeVconf, decodeChannel: decodeChannel, decodePower: decodePower, POWER_READ: POWER_READ, sourceName: sourceName, KEYS: KEYS, READ: READ};
+module.exports = {Store: Store, decode: decode, decodeVconf: decodeVconf, decodeChannel: decodeChannel, decodePower: decodePower,
+    decodeVideo: decodeVideo, decodePlayback: decodePlayback, POWER_READ: POWER_READ, sourceName: sourceName, KEYS: KEYS, READ: READ};
