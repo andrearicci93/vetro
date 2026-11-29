@@ -41,13 +41,24 @@ function readConfig() {
 function newId(){return 'vetro-'+Math.random().toString(16).slice(2,10)+Math.random().toString(16).slice(2,10)+Math.random().toString(16).slice(2,10);}
 function legacyIdentity(){var file='/opt/usr/home/owner/share/vetro-device-id';try{var machine=fs.readFileSync('/etc/machine-id','utf8').trim();if(LEGACY_IDENTITY_RE.test(machine))return {id:'vetro-'+machine.toLowerCase(),persistent:true};}catch(e){}try{var old=fs.readFileSync(file,'utf8').trim();if(LEGACY_IDENTITY_RE_2.test(old))return {id:old,persistent:true};}catch(e){}var id=newId();try{fs.writeFileSync(file,id+'\n',{mode:0o600});return {id:id,persistent:true};}catch(e){return {id:id,persistent:false};}}
 function publicConfig(cfg){var out=Object.assign({},cfg||{});out.hasPassword=!!out.password;delete out.password;return out;}
+// Remote key presses sent to MQTT: off (default), every key, or only the evdev codes listed (the codes the Remapper's Listen shows).
+function validateKeyEvents(k){
+ if(k===null||typeof k!=='object'||['off','all','selected'].indexOf(k.mode)<0)throw Error('Invalid key events mode');
+ var keys=k.keys==null?[]:k.keys;
+ if(!Array.isArray(keys)||keys.length>64||keys.some(function(c){return !Number.isInteger(c)||c<0||c>767;}))throw Error('Invalid key events codes');
+ keys=keys.filter(function(c,i,a){return a.indexOf(c)===i;});
+ if(k.mode==='selected'&&!keys.length)throw Error('Choose at least one key code to send, or send all keys');
+ return {mode:k.mode,keys:keys};
+}
+function keyEventsOn(cfg){return !!cfg&&cfg.enabled!==false&&!!cfg.host&&!!cfg.keyEvents&&cfg.keyEvents.mode!=='off';}
 function validateConfig(p,previous){previous=previous||{};if(p.enabled!=null&&typeof p.enabled!=='boolean')throw Error('enabled must be a boolean');var enabled=p.enabled!==false;
  if(typeof p.host!=='string'||p.host.length>253||(!p.host&&enabled)||p.host&&!HOST_RE.test(p.host))throw Error('Invalid MQTT host');
  if(p.port!=null&&(!Number.isInteger(p.port)||p.port<1||p.port>65535))throw Error('Invalid MQTT port');
  if(p.tls!=null&&typeof p.tls!=='boolean')throw Error('Invalid TLS option');
  var prefix=p.topicPrefix||'vetro';if(typeof prefix!=='string'||!TOPIC_RE.test(prefix)||prefix.length>120)throw Error('Invalid topic prefix');
  ['username','password','deviceName','clientId','ca'].forEach(function(k){if(p[k]!=null&&(typeof p[k]!=='string'||p[k].length>(k==='ca'?32768:k==='password'?1024:120)))throw Error('Invalid field: '+k);});
- return {enabled:enabled,host:p.host,port:p.port||(p.tls?8883:1883),tls:p.tls===true,ca:p.ca||null,username:p.username||null,password:Object.prototype.hasOwnProperty.call(p,'password')?p.password:previous.password||null,topicPrefix:prefix,deviceName:p.deviceName||'Vetro',clientId:p.clientId||previous.clientId||newId()};
+ var keyEvents=p.keyEvents===undefined?previous.keyEvents||{mode:'off',keys:[]}:validateKeyEvents(p.keyEvents);
+ return {enabled:enabled,host:p.host,port:p.port||(p.tls?8883:1883),tls:p.tls===true,ca:p.ca||null,username:p.username||null,password:Object.prototype.hasOwnProperty.call(p,'password')?p.password:previous.password||null,topicPrefix:prefix,deviceName:p.deviceName||'Vetro',clientId:p.clientId||previous.clientId||newId(),keyEvents:keyEvents};
 }
 var saveSeq = 0;
 function saveConfig(cfg){var temp=CONFIG_PATH_PERSISTENT+'.'+(++saveSeq)+'.tmp';try{fs.writeFileSync(temp,JSON.stringify(cfg)+'\n',{mode:0o600});fs.chmodSync(temp,0o600);fs.renameSync(temp,CONFIG_PATH_PERSISTENT);}catch(e){try{if(fs.unlinkSync)fs.unlinkSync(temp);}catch(x){}throw e;}}
@@ -314,6 +325,15 @@ MqttBridge.prototype.event=function(type,message){this.events.push({ts:Date.now(
 MqttBridge.prototype.status=function(){return {identity:this.identity,identityPersistent:!!(this.config&&this.config.clientId)||this.legacyIdentity.persistent,availabilityTopic:this.availabilityTopic,state:this.state,connected:this.connected,lastError:this.lastError,connectedAt:this.connectedAt,retryAt:this.retryAt,lastMessageAt:this.lastMessageAt,lastPublishAt:this.lastPublishAt,sent:this.sent,received:this.received,subscriptions:this.subscriptions.slice(),events:this.events.slice()};};
 MqttBridge.prototype.configure=function(cfg){this.config=cfg;this._connect();};
 MqttBridge.prototype.setTopics=function(topics){var next=[],seen={};(topics||[]).forEach(function(t){if(t&&!seen[t]){seen[t]=true;next.push(t);}});next.sort();if(JSON.stringify(next)===JSON.stringify(this.topics))return;var prev=this.topics||[];this.topics=next;if(this.connected&&this.client){var client=this.client,self=this;prev.forEach(function(t){if(!seen[t]&&typeof client.unsubscribe==='function')client.unsubscribe(t);});var cmdTopic=this.channelCommandTopic();this.subscriptions=this.subscriptions.filter(function(s){return !!seen[s.topic]||s.topic===cmdTopic;});next.forEach(function(t){if(prev.indexOf(t)<0){self.subscriptions.push({topic:t,status:'pending'});client.subscribe(t);}});return;}if(this.running&&this.config)this._connect();};
+// One remote key press (physical-input.js event) to <prefix>/<identity>/key, when the settings allow that key. Down only: holding a
+// key sends one message, not its repeats. QoS 0, not retained: a press is an event, not a state. Silent while disconnected.
+MqttBridge.prototype.publishKey=function(event){
+ var k=this.config&&this.config.keyEvents;
+ if(!this.connected||!this.client||!this.identity||!keyEventsOn(this.config)||!event||event.action!=='down')return false;
+ if(k.mode==='selected'&&k.keys.indexOf(event.code)<0)return false;
+ this.publish((this.config.topicPrefix||'vetro')+'/'+this.identity+'/key',JSON.stringify({key:event.key||null,code:event.code,decision:event.decision||null,source:event.tv_source||null}));
+ return true;
+};
 MqttBridge.prototype.publish=function(topic,payload,opts){if(!this.connected||!this.client)throw Error('MQTT disconnected');this.client.publish(topic,payload,opts);this.sent++;this.lastPublishAt=Date.now();};
 
 function parseMeminfo(s) {
@@ -325,4 +345,4 @@ function parseMeminfo(s) {
     return out;
 }
 
-module.exports = { MqttBridge, readConfig, CONFIG_PATH, CONFIG_PATH_PERSISTENT, publicConfig:publicConfig,validateConfig:validateConfig,saveConfig:saveConfig };
+module.exports = { MqttBridge, readConfig, keyEventsOn:keyEventsOn, validateKeyEvents:validateKeyEvents, CONFIG_PATH, CONFIG_PATH_PERSISTENT, publicConfig:publicConfig,validateConfig:validateConfig,saveConfig:saveConfig };

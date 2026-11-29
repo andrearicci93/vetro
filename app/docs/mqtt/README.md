@@ -92,6 +92,31 @@ Alexa reaches Home Assistant through the Alexa smart-home link (Home Assistant C
 
 *"Metti canale 31"* exactly is not an Alexa phrase; the two above are the ones Alexa can parse with a number.
 
+### Remote key presses (event)
+
+**Send remote key presses** on the MQTT page publishes each press of the physical remote to `<prefix>/<identity>/key`. It is **Off** by default. **Only these keys** sends the evdev codes you list (the Remapper's **Listen** shows a key's code). **All keys** sends every key.
+
+```json
+{"key": "KEY_UP", "code": 103, "decision": "native", "source": "TV"}
+```
+
+`decision` is `native` (the key also worked on the TV as usual), `blocked` (a Remapper shortcut took it) or `wake` (it turned the screen back on in Picture Off). `source` is the TV input at that moment, or `null`. Messages are QoS 0 and not retained. In Home Assistant, use an MQTT trigger on that topic, for example with `value_json.key == 'KEY_RED'` in a condition.
+
+How it works: while the setting is on, Vetro runs a listen-only copy of its remote helper, which reads the remote without holding it, so keys behave exactly as before. When the Remapper's interception is on, it holds the remote and the listen-only copy reads nothing. The interception's own events are sent instead, so each press is sent once.
+
+Limitations:
+
+- **Root is required.** The remote helper reads `/dev/input` through the root agent. Without root, nothing is sent.
+- **The physical remote only.** Keys sent from the dashboard, the phone, Home Assistant (`/control`) or SmartThings do not go through the remote's input device and are not sent. Neither is a second remote or a Bluetooth keyboard.
+- **One remote.** Vetro uses the remote saved in the Remapper. If none is saved and the TV reports more than one remote, nothing is sent until you choose yours in the Remapper and turn the interception on. The MQTT log says why.
+- **Presses only.** Releases and auto-repeat while a key is held are not sent: holding a key sends one message. Long presses cannot be told from short ones.
+- **Not instant, not guaranteed.** QoS 0: a press made while the broker is unreachable is lost, not queued. The helper starts up to 5 seconds after the setting is saved, the agent connects or the remote comes back. After a failed start it waits 30 seconds before trying again.
+- **Picture Off.** With the interception on, the key that turns the screen back on is sent with `decision: "wake"`. With only the listen-only helper, it is sent as `native`.
+- **Cost.** The listen-only helper is a .NET process that runs while the setting is on (about the same memory as the interception helper). Turn the setting off when you do not use it.
+- **Not tried on a TV.** Unit and service fixture tests only. The listen-only mode is the one the Remapper's **Listen** already uses.
+
+**Privacy.** A key log reveals what is watched and when, which is what *Stop viewing-data collection* stops Samsung from collecting. Anyone who can subscribe to that topic on your broker sees every key sent. Choose **Only these keys** with the keys your automations need, and give the broker accounts their own passwords (see step 1).
+
 ## 4. Try an automation
 
 In Vetro, create a rule with an **MQTT** trigger, topic `vetro/command/open-app`, exact payload `open`, and an **Open app** action. Choose the application to launch. In Home Assistant's developer tools, run:

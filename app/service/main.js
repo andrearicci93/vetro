@@ -701,7 +701,7 @@ function handleMqttConfig(req,res){
  if(req.method==='GET')return serveJson(res,{config:mod.publicConfig(mod.readConfig()),status:bridge.status(),connected:bridge.connected});
  readJsonBody(req,res,function(p){var cfg;try{cfg=mod.validateConfig(p,mod.readConfig());}catch(e){return serveJson(res,{ok:false,error:e.message},400);}
   try{mod.saveConfig(cfg);}catch(e){return serveJson(res,{ok:false,error:'Configuration save failed'},500);}
-  bridge.configure(cfg);serveJson(res,{ok:true,config:mod.publicConfig(cfg),status:bridge.status()});
+  bridge.configure(cfg);keyObserverRetryAt=0;restoreKeyEvents();serveJson(res,{ok:true,config:mod.publicConfig(cfg),status:bridge.status()});
  });
 }
 
@@ -1222,6 +1222,8 @@ var physicalHooks={onStop:function(lost){volumeRepeat.stop();if(lost)inputNote(l
         if(bridgeWait&&status&&status.policy&&status.policy.mode==='filter'){bridgeWait.bridgeMs=Date.now()-bridgeWait.agentAt;bridgeTiming[bridgeTiming.first?'last':'first']=bridgeWait;bridgeWait=null;}
         if(status&&status.policy&&status.policy.mode==='filter')agentExecute(keyRouting.rescanCommand(),5000).catch(function(){});}};
 var physical=new PhysicalInput(agentExecute,function(event){
+    // MQTT key events: while the interception holds the remote, its own events (every key, blocked or not) are the ones sent.
+    if(inputLifecycleActive&&physical.status().policy.mode==='filter'){try{bridge.publishKey(event);}catch(e){}}
     if(inputLifecycleActive&&volumeKeys.wants(event,keyFlags())){
         volumeRepeat.event(event);
         return;
@@ -1252,7 +1254,7 @@ function inputRetryFailed(){if(++inputFailures>=INPUT_RETRY_FAST)inputRetryAt=Da
 function pauseInputFault(message){inputError=message;inputFaultUntil=Date.now()+INPUT_FAULT_PAUSE_MS;physical.stop();}
 var inputLifecycleActive=true, inputGeneration=0;
 function startInputLifecycle(){inputLifecycleActive=true;}
-function stopInputLifecycle(){inputLifecycleActive=false;stopInput('lifecycle');}
+function stopInputLifecycle(){inputLifecycleActive=false;stopInput('lifecycle');if(keyObserver)keyObserver.stop();}
 if(typeof module!=='undefined'){
     module.exports.onStart=startInputLifecycle;module.exports.onRequest=startInputLifecycle;
     module.exports.onStop=stopInputLifecycle;module.exports.onExit=stopInputLifecycle;
@@ -1310,6 +1312,26 @@ function restoreInput(){
     }).then(function(){if(generation===inputGeneration){inputError=null;inputRetryReset();}}).catch(function(e){inputNote('failed',e.message);if(generation===inputGeneration){inputError=e.message;inputRetryFailed();}}).finally(function(){if(generation===inputGeneration)inputRestoring=false;});
 }
 function stopInput(why){inputNote('stop',why||'other');volumeRepeat.stop();++inputGeneration;inputRestoring=false;inputObservers.forEach(function(b){b.stop();});inputObservers=[];physical.stop();}
+// MQTT key events (mqtt-bridge.js publishKey) without the interception: a listen-only helper that never grabs the remote, so keys keep
+// working as before. While the interception holds the remote (EVIOCGRAB) this reader gets nothing and the interception's events are
+// published instead (above), so a press is sent once. The remote: the Remapper's saved one, else the only remote found.
+var keyObserver=null,keyObserverBusy=false,keyObserverRetryAt=0;
+function restoreKeyEvents(){
+    if(!serviceOwner||keyObserverBusy)return;
+    var on=inputLifecycleActive&&require('./mqtt-bridge.js').keyEventsOn(bridge.config)&&platform.status().agent.connected;
+    var running=!!keyObserver&&keyObserver.status().policy.mode!=='off';
+    if(!on){if(running)keyObserver.stop();return;}
+    if(running||Date.now()<keyObserverRetryAt)return;
+    keyObserverBusy=true;
+    if(!keyObserver)keyObserver=new PhysicalInput(agentExecute,function(event){if(inputLifecycleActive){try{bridge.publishKey(event);}catch(e){}}});
+    keyObserver.inventory().then(function(list){
+        var pref=inputPreference(),candidates=list.filter(function(d){return d.selectable;});
+        var device=candidates.find(function(d){return pref.enabled&&d.node===pref.node;})||(candidates.length===1?candidates[0]:null);
+        if(!device)throw new Error(candidates.length?'more than one remote found: choose yours in the Remapper and turn the interception on':'no remote found');
+        return keyObserver.start(device.node,'observe',[],list);
+    // ponytail: fixed 30 s wait after a failed start; restoreInput's fast/slow backoff if helpers that never connect show up in reports.
+    }).then(function(){keyObserverRetryAt=0;},function(e){keyObserverRetryAt=Date.now()+30000;bridge.event('error','Key events: '+e.message);}).finally(function(){keyObserverBusy=false;});
+}
 function inputSnapshot(){
     if(!inputObservers.length)return Object.assign({},physical.status(),{preference:inputPreference()});
     var events=[],connected=false,errors=[];
@@ -1576,7 +1598,7 @@ if(typeof platform.onAgent==='function')platform.onAgent(function(up){
 // platform.start() and plugins.start() run in becomeOwner(), once this copy owns the port.
 // The launcher is started again after a boot or a crash while its switch is on: that supervision is the launcher plugin's (plugin-launcher.js).
 // Retry after boot and helper disconnects, including late adapter availability.
-var inputRestoreTimer=setInterval(restoreInput,5000);if(inputRestoreTimer.unref)inputRestoreTimer.unref();
+var inputRestoreTimer=setInterval(function(){restoreInput();restoreKeyEvents();},5000);if(inputRestoreTimer.unref)inputRestoreTimer.unref();
 
 // MQTT bridge: publishes telemetry + Home Assistant discovery when a broker
 // is configured (persistent owner config, /tmp fallback). No-op without config.
