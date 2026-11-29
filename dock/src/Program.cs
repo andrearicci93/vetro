@@ -86,12 +86,7 @@ namespace Launcher
         private static readonly byte[] ReadBuf = new byte[128];
 
         // Remote-control input (read-only evdev, never grabbed): the Home key toggles the dock.
-        private const double HomeDebounceSeconds = 0.35;
-        // The raw press (evdev) opens the dock at once. The system holds Home to tell a short press from a long one
-        // and only then delivers XF86Home to the focused window, which is now the dock: on 2025 firmware that echo
-        // comes about 0.6 s later, well past the debounce. An XF86Home this soon after the raw press is the same
-        // press, not a request to close.
-        private const double HomeEchoSeconds = 1.5;
+        private static readonly HomeKeyHandler HomeKeys = new HomeKeyHandler();
 
         // --kill-on-home APPID[,APPID...]: the system sends Home to Samsung's own home app as well (it is relaunched
         // by the key), so after each Home press the app is closed again, a few times because its start is slow.
@@ -127,10 +122,8 @@ namespace Launcher
         private static AppEntry _homeLaunch;
 
         private static readonly NavigationInput Navigation = new NavigationInput();
-        private static double _lastRawHome = -100;
         private static AppEntry _pendingLaunch;
         private static bool _learn;
-        private static double _lastHome = -100;
         // One entry per watched evdev node, in the order they were opened: ecore hands the index back to OnInput.
         private static readonly List<int> _inputFds = new List<int>();
         private static readonly List<EvdevReader> _inputReaders = new List<EvdevReader>();
@@ -983,8 +976,7 @@ namespace Launcher
                     if (key == "XF86Home")
                     {
                         double now = Efl.ecore_time_get();
-                        if (now - _lastRawHome < HomeEchoSeconds) break;   // the evas copy of a press the input reader already handled
-                        _lastHome = now;
+                        if (HomeKeys.FromWindow(now, true) == HomeKeyAction.None) break;
                         HideDock();
                         ArmGuard();
                         break;
@@ -1771,11 +1763,10 @@ namespace Launcher
                         if (key == "XF86Home")
                         {
                             double now = Efl.ecore_time_get();
-                            if (now - _lastRawHome < HomeEchoSeconds) { Log("home echo ignored " + ((now - _lastRawHome) * 1000).ToString("0") + " ms after the press"); break; }
-                            _lastHome = now;
+                            if (HomeKeys.FromWindow(now, true) == HomeKeyAction.None) break;
                             HideDock();
                             // Home reached the dock through evas and not through evdev: the evdev path, which arms the guard,
-                            // will count this press as already handled (_lastHome), so it is armed here.
+                            // will count this press as already handled, so it is armed here.
                             ArmGuard();
                             break;
                         }
@@ -2273,28 +2264,24 @@ namespace Launcher
         private static void RawHome() { HomePress(true); }
 
         /// <summary>
-        /// XF86Home on the window while the dock is hidden, which only the claim brings there. Within <see cref="HomeEchoSeconds"/> of a
+        /// XF86Home on the window while the dock is hidden, which only the claim brings there. Within 1.5 seconds of a
         /// press the input reader answered it is that press again; otherwise it is a press the reader did not see (a Home sent by name,
         /// input_keyevent, or a remote the reader does not hold) and the dock opens.
         /// </summary>
         private static void WindowHome()
         {
-            double now = Efl.ecore_time_get();
-            // The echo of a press the reader answered, or the same press the window's evas already answered.
-            if (now - _lastRawHome < HomeEchoSeconds || now - _lastHome < HomeDebounceSeconds) return;
-            Log("home: claimed press from the window");
             HomePress(false);
         }
 
         /// <summary>One Home press. raw: read from the input device, so the window's copy that follows is its echo.</summary>
         private static void HomePress(bool raw)
         {
-            ClosePad();
             double now = Efl.ecore_time_get();
-            // The focused dock also gets XF86Home through evas and hides itself: count it once.
-            if (now - _lastHome < HomeDebounceSeconds) return;
-            _lastHome = now;
-            if (raw) { _lastRawHome = now; _rawHomeSeen = true; }
+            if (raw) _rawHomeSeen = true;
+            HomeKeyAction action = raw ? HomeKeys.FromEvdev(now, DockActive) : HomeKeys.FromWindow(now, DockActive, _homeClaimed);
+            if (action == HomeKeyAction.None) return;
+            ClosePad();
+            if (!raw) Log("home: claimed press from the window");
             _perfWhy = "home";
             if (_homeLaunch != null)
             {
