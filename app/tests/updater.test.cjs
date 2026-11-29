@@ -25,8 +25,8 @@ function bundle(version, files, opts) {
 }
 
 // 1. paths and versions
-assert.ok(okPath('service/main.js') && okPath('native/dock/tvlauncher-dotnet.dll') && okPath('index.html') && okPath('payload/SamsungTvRootAgent.dll'));
-['config.xml', 'author-signature.xml', '../x', 'service/../x.js', 'service/sub/x.js', '/etc/passwd', 'native/../x', 'service/a b.js', 'native//x', 'native/x/'].forEach(n => assert.ok(!okPath(n), 'refused: ' + n));
+assert.ok(okPath('service/main.js') && okPath('native/dock/tvlauncher-dotnet.dll') && okPath('index.html') && okPath('payload/SamsungTvRootAgent.dll') && okPath('payload/net6/SamsungTvRootAgent.dll'));
+['config.xml', 'author-signature.xml', '../x', 'service/../x.js', 'service/sub/x.js', '/etc/passwd', 'native/../x', 'payload/../x', 'payload//x', 'payload/net6/', 'service/a b.js', 'native//x', 'native/x/'].forEach(n => assert.ok(!okPath(n), 'refused: ' + n));
 assert.equal(compare('0.4.1', '0.4.0'), 1); assert.equal(compare('0.4.0', '0.4.0'), 0); assert.equal(compare('0.10.0', '0.9.9'), 1); assert.equal(compare('x', '0.1.0'), null);
 
 // 2. verification
@@ -78,6 +78,14 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     assert.equal(f.ran.length, 0, 'nothing runs when a check fails');
     assert.equal(f.u.check(bundle('0.4.1', { 'service/a.js': 'new a' })).changed, 1);
 
+    // An apply whose script never runs (the TV busy, the agent gone) leaves no Go back list behind it
+    {
+        const g = fixture('0.4.0');
+        const busy = new Updater({ publicKey: publicPem, installDir: g.install, workDir: g.work, buildInfo: { version: '0.4.0', shell: 1 }, execute: () => Promise.reject(new Error('The TV is busy')) });
+        await assert.rejects(busy.apply(bundle('0.4.1', { 'service/a.js': 'new a' })), /busy/);
+        assert.ok(!fs.existsSync(path.join(g.work, 'backup.json')), 'no backup list without the backup');
+        assert.equal(busy.status().canRollBack, false);
+    }
     // success: files replaced, a new file added, the port kept, old files backed up, watchdog stays quiet after confirm
     const next = bundle('0.4.1', { 'service/a.js': 'new a', 'service/b.js': 'new b', 'index.html': "var BASE = 'http://127.0.0.1:8099';", 'service/build-info.js': info({ version: '0.4.1', shell: 1 }) });
     const res = await f.u.apply(next, sha(Buffer.from(next)));
@@ -100,8 +108,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     // already replaced): the replaced files are put back at once and the apply reports the failure instead of leaving a mix
     f = fixture('0.4.0');
     fs.writeFileSync(path.join(f.install, 'native'), 'not a folder');
-    await assert.rejects(f.u.apply(bundle('0.4.1', { 'index.html': 'new html', 'native/dock/x.dll': 'dll', 'service/a.js': 'new a' })), /could not be replaced/);
+    await assert.rejects(f.u.apply(bundle('0.4.1', { 'icon.png': 'png', 'index.html': 'new html', 'native/dock/x.dll': 'dll', 'service/a.js': 'new a' })), /could not be replaced/);
     assert.equal(f.read('index.html'), "var BASE = 'http://127.0.0.1:9123';", 'a half-done copy is undone');
+    assert.ok(!fs.existsSync(path.join(f.install, 'icon.png')), 'a file added before the failure is removed again');
     assert.equal(f.read('service/a.js'), 'old a');
     assert.ok(!fs.readdirSync(f.install).some(n => /\.vnew$/.test(n)), 'no temp copies left');
     assert.equal(f.u.status().pending, null, 'nothing waits for a confirmation that will never come');
@@ -156,6 +165,78 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await f.u.rollback();
     assert.equal(f.read('service/a.js'), 'old a'); assert.ok(!fs.existsSync(path.join(f.install, 'service', 'b.js')));
     await assert.rejects(fixture('0.4.0').u.rollback(), /no previous version/);
+    // Go back after an update of the launcher, with the real launcher and tuner stop lines on a TV where they fail: their units are
+    // transient, so `systemctl reset-failed` exits 1 once they are stopped, and a pid file can be missing. Go back must still write
+    // its result and restart (on a Q80A, 2026-11-22, it stopped there under set -e with the files already put back).
+    {
+        f = fixture('0.4.0');
+        const bin = path.join(f.root, 'bin');
+        fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\ncase "$1" in reset-failed) exit 1;; is-active) echo inactive; exit 3;; esac\nexit 0\n', { mode: 0o755 });
+        const stop = require('../service/dock.js').Dock.prototype.stopLines.call({}) + '\n' + require('../service/tuner.js').Tuner.prototype.stopLines.call({});
+        const r0 = cp.spawnSync('sh', ['-e', '-c', stop], { env: Object.assign({}, process.env, { PATH: bin + ':' + process.env.PATH }), encoding: 'utf8' });
+        assert.equal(r0.status, 0, 'the stop lines themselves survive set -e');
+        const run = script => new Promise(resolve => {
+            const r = cp.spawnSync('sh', ['-c', script], { env: Object.assign({}, process.env, { PATH: bin + ':' + process.env.PATH }), encoding: 'utf8' });
+            resolve({ exit_code: r.status, stdout: r.stdout, stderr: r.stderr, timed_out: false });
+        });
+        const u = new Updater({ publicKey: publicPem, installDir: f.install, workDir: f.work, buildInfo: { version: '0.4.0', shell: 1 }, waitSeconds: 2,
+            restartCommand: 'echo restarted >> ' + path.join(f.root, 'restarts'), dockStopCommand: stop + '\nfalse', execute: run });
+        await u.apply(bundle('0.4.1', { 'native/dock/x.dll': 'new dll', 'service/a.js': 'new a' }));
+        new Updater({ publicKey: publicPem, installDir: f.install, workDir: f.work, buildInfo: { version: '0.4.1', shell: 1 }, execute: run }).confirm();
+        const back = await new Updater({ publicKey: publicPem, installDir: f.install, workDir: f.work, buildInfo: { version: '0.4.1', shell: 1 },
+            restartCommand: 'echo restarted >> ' + path.join(f.root, 'restarts'), dockStopCommand: stop + '\nfalse', execute: run }).rollback();
+        assert.equal(back.ok, true, 'Go back is not stopped by a failed launcher stop');
+        assert.equal(f.read('service/a.js'), 'old a');
+        assert.equal(JSON.parse(fs.readFileSync(path.join(f.work, 'result.json'), 'utf8')).state, 'rolled-back', 'its result is written');
+        await wait(4500);
+        assert.ok(fs.existsSync(path.join(f.root, 'restarts')), 'and the service is restarted');
+    }
+    // Vetro installed again with another version in between (the update folder outlives an install): the saved files are
+    // not this version's, so they are neither offered nor put back.
+    f = fixture('0.4.0');
+    await f.u.apply(next);
+    const other = new Updater({ publicKey: publicPem, installDir: f.install, workDir: f.work, buildInfo: { version: '0.4.5', shell: 1 }, execute: () => Promise.reject(new Error('unused')) });
+    assert.equal(other.status().canRollBack, false, 'a backup of another version is not offered');
+    await assert.rejects(other.rollback(), err => err.code === 'other-backup');
+    assert.equal(f.read('service/a.js'), 'new a', 'and nothing was touched');
+    assert.equal(f.u.status().canRollBack, true, 'the version it was taken from still has it');
+    const target = new Updater({ publicKey: publicPem, installDir: f.install, workDir: f.work, buildInfo: { version: '0.4.1', shell: 1 }, execute: () => Promise.reject(new Error('unused')) });
+    assert.equal(target.status().canRollBack, true, 'and so has the version it made way for');
+    await f.u.rollback();
+
+    // PR #264 (reviewed on 0.7.1). A backup record whose version is not a plain x.y.z is refused: its `from` goes into a root shell line.
+    {
+        f = fixture('0.4.1');
+        fs.mkdirSync(path.join(f.work, 'backup', 'service'), { recursive: true });
+        fs.writeFileSync(path.join(f.work, 'backup', 'service', 'a.js'), 'old a');
+        const mark = path.join(f.root, 'PWNED');
+        fs.writeFileSync(path.join(f.work, 'backup.json'), JSON.stringify({ from: "0.4.0'; touch " + mark + "; echo '", to: '0.4.1', files: ['service/a.js'], added: [] }));
+        assert.equal(f.u.status().canRollBack, false, 'a backup with a quote in its version is not offered');
+        await assert.rejects(f.u.rollback());
+        assert.ok(!fs.existsSync(mark), 'and nothing of it ran');
+    }
+    // Go back while the update still waits for its confirmation: the watchdog of that update stays quiet (no second restore, no
+    // second restart), because Go back leaves ok-<version> behind.
+    {
+        f = fixture('0.4.0');
+        await f.u.apply(next);
+        await wait(300);
+        await f.u.rollback();
+        await wait(3200);
+        const total = fs.readFileSync(path.join(f.root, 'restarts'), 'utf8').split('\n').filter(Boolean).length;
+        assert.equal(total, 2, 'one restart for the update, one for Go back, none from the watchdog');
+        assert.ok(!fs.existsSync(path.join(f.work, 'rolled-back')), 'and did not write its own rolled-back marker');
+        assert.equal(f.read('service/a.js'), 'old a');
+    }
+    // The old code still runs after the restart (#296): its confirm() removes pending.json, and the watchdog must still put the files back.
+    {
+        f = fixture('0.4.0');
+        await f.u.apply(next);
+        const oldCode = new Updater({ publicKey: publicPem, installDir: f.install, workDir: f.work, buildInfo: { version: '0.4.0', shell: 1 }, execute: () => Promise.reject(new Error('unused')) });
+        oldCode.confirm();
+        await wait(3200);
+        assert.equal(f.read('service/a.js'), 'old a', 'the watchdog still puts the files back when the old code answers');
+    }
 
     // identical files: nothing to do, nothing run
     f = fixture('0.4.0');
@@ -189,6 +270,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const done = await upDock(() => Promise.resolve('restarted'));
     assert.equal(done.state, 'updated'); assert.equal(done.dock, 'restarted');
     assert.equal(f.u.status().last.dock, 'restarted');
+    // the tuner is a native part like the launcher: a change to its files is flagged the same way, so both are restarted afterwards
+    f = fixture('0.4.0');
+    fs.mkdirSync(path.join(f.install, 'native', 'tuner'), { recursive: true });
+    fs.writeFileSync(path.join(f.install, 'native', 'tuner', 'vetro-tuner.dll'), 'old tuner');
+    await f.u.apply(bundle('0.4.1', { 'service/a.js': 'new a', 'native/tuner/vetro-tuner.dll': 'new tuner' }));
+    assert.equal(f.u.status().pending.dock, true, 'a changed tuner file counts as a native change');
+    assert.equal(fs.readFileSync(path.join(f.install, 'native', 'tuner', 'vetro-tuner.dll'), 'utf8'), 'new tuner');
     // an update that leaves the launcher alone never restarts it or stops it
     f = fixture('0.4.0');
     await f.u.apply(bundle('0.4.1', { 'service/a.js': 'new a' }));
@@ -198,6 +286,48 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await wait(2500);
     assert.ok(!fs.existsSync(path.join(f.root, 'dockstops')), 'the launcher is not stopped when its files did not change');
 
-    console.log('PASS updater: signature, manifest paths, port kept, replace + confirm, watchdog rollback, manual rollback, tampered staging refused, launcher restarted and rolled back with the update');
+    // #296: the result of an earlier update that did not start is not shown while a new one waits for its confirmation
+    f = fixture('0.4.0');
+    fs.writeFileSync(path.join(f.work, 'result.json'), JSON.stringify({ state: 'rolled-back', from: '0.4.1', to: '0.4.0', at: 1 }));
+    await f.u.apply(bundle('0.4.1', { 'service/a.js': 'new a' }));
+    assert.equal(f.u.status().last, null, 'an apply clears the previous result');
+    assert.equal(f.u.status().pending.to, '0.4.1');
+
+    // #296: the restart. Where the service runs in Samsung's shared wrt-service process, that process is ended (app_launcher
+    // -k / -s alone keep the old code loaded), then the service is started; anywhere else, or without a valid pid, it is the
+    // app_launcher restart measured on the Q80A. Run for real with a fake app_launcher, sleep and /proc.
+    {
+        const { restartLines } = require('../service/updater.js');
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vetro-restart-'));
+        const bin = path.join(root, 'bin'), proc = path.join(root, 'proc'), work = path.join(root, 'work'), log = path.join(root, 'log');
+        fs.mkdirSync(bin); fs.mkdirSync(proc); fs.mkdirSync(work);
+        fs.writeFileSync(path.join(bin, 'app_launcher'), '#!/bin/sh\necho "$*" >> ' + log + '\n', { mode: 0o755 });
+        fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+        const host = cp.spawn('/bin/sh', ['-c', 'while :; do /bin/sleep 1; done'], { stdio: 'ignore' });
+        const restart = (comm, pidText) => {
+            fs.rmSync(log, { force: true });
+            fs.rmSync(path.join(proc, String(host.pid)), { recursive: true, force: true });
+            if (comm) { fs.mkdirSync(path.join(proc, String(host.pid))); fs.writeFileSync(path.join(proc, String(host.pid), 'comm'), comm + '\n'); }
+            if (pidText === null) fs.rmSync(path.join(work, 'service.pid'), { force: true }); else fs.writeFileSync(path.join(work, 'service.pid'), pidText);
+            cp.spawnSync('sh', ['-c', restartLines(work, proc)], { env: Object.assign({}, process.env, { PATH: bin + ':' + process.env.PATH }) });
+            return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+        };
+        const alive = () => { try { process.kill(host.pid, 0); return true; } catch (e) { return false; } };
+        assert.deepEqual(restart('vetrotvapp.svc', host.pid + '\n'), ['-k vetrotvapp.svc', '-S', '-s vetrotvapp.svc'], 'own process: the Q80A restart');
+        assert.ok(alive(), 'a process of its own is left to app_launcher');
+        assert.deepEqual(restart('wrt-service', null), ['-k vetrotvapp.svc', '-S', '-s vetrotvapp.svc'], 'no pid written: the Q80A restart');
+        assert.deepEqual(restart('wrt-service', host.pid + '; reboot'), ['-k vetrotvapp.svc', '-S', '-s vetrotvapp.svc'], 'a pid file that is not a number is ignored');
+        assert.ok(alive());
+        assert.deepEqual(restart('wrt-service', host.pid + '\n'), ['-k vetrotvapp.svc', '-s vetrotvapp.svc'], 'shared process: stopped, ended, started');
+        await wait(200);
+        assert.ok(!alive(), 'the wrt-service process that ran the service is ended');
+        // the pid is written where the restart reads it
+        const u = new Updater({ publicKey: publicPem, installDir: path.join(root, 'wgt'), workDir: path.join(root, 'work2'), buildInfo: { version: '0.4.0', shell: 1 }, execute: () => Promise.reject(new Error('unused')) });
+        u.notePid(4242); u.notePid(0);
+        assert.equal(fs.readFileSync(path.join(root, 'work2', 'service.pid'), 'utf8'), '4242\n');
+        assert.match(u.restartCommand, /work2\/service\.pid/);
+    }
+
+    console.log('PASS updater: signature, manifest paths, port kept, replace + confirm, watchdog rollback, manual rollback, tampered staging refused, launcher restarted and rolled back with the update, shared wrt-service restart');
     process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

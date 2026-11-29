@@ -34,13 +34,54 @@ namespace Launcher
         private static IntPtr _win, _anim, _idle, _fifoHandler;
         private static int _fifoFd = -1;
         private static double _lastFrame;
-        private static AppEntry[] _apps, _inputs;
-        // Two pages share one window: the apps row and the inputs panel. _ctl / _dock always
+        private static AppEntry[] _apps, _inputs, _allApps;
+        // Where the three lists were read from, to read them again when Vetro says "reload"; _allAppsWatch is the All apps list Vetro wrote
+        // (--all-apps), whose date says whether it is older than the package database (ListWatch). Null when Vetro passed none.
+        private static string _appsPath, _inputsPath, _allAppsPath, _allAppsWatch;
+        private static bool _reloadPending;
+        private static DateTime _listsAskedFor = DateTime.MinValue;
+        private static double _listsAskedAt;
+        // Three pages share one window: the apps row, the inputs panel (Up) and All apps (its pill). _ctl / _dock always
         // point at the page on screen, so everything below works on "the dock" as before.
-        private static Controller _ctl, _appsCtl, _inputsCtl;
-        private static Dock _dock, _appsDock, _inputsDock;
+        private static Controller _ctl, _appsCtl, _inputsCtl, _allCtl;
+        private static Dock _dock, _appsDock, _inputsDock, _allDock;
+        private static string _res;
+        private static int _screenW = DefaultScreenW, _screenH = DefaultScreenH;
         private static IntPtr _clockTimer;
         private static readonly Efl.TaskCb ClockCb = OnClock;
+
+        // The Control center (Down from the apps row): up to three cards side by side (the Task manager, the Audio output), its own page,
+        // drawn in a taller window while it is open. _tasksOn: the Control center is the page on screen. Every card has its own controller
+        // (selection, scroll); they open, fade and close together. _cardFocus is the card Left and Right have moved to.
+        private static DockLayout _appsLayout;
+        private static TaskLayout _taskLayout;
+        private static CardSpec[] _cards = new CardSpec[0];
+        private static int _cardFocus;
+        // The controller of the card at each position; the Task manager's and the Audio output's are also kept by name (their own code uses them).
+        private static TaskController[] _cardCtl = new TaskController[0];
+        private static TaskController _tasksCtl, _audioCtl;
+        private static TaskPanel _taskPanel;
+        private static AudioCard _audioCard;
+        // The choice cards (Picture mode, Sleep timer, a Shard's card: there may be several of those) and what reads them, by position;
+        // null at the positions of the other cards.
+        private static ChoiceCard[] _choiceCards = new ChoiceCard[0];
+        private static ChoiceSource[] _choiceSrcs = new ChoiceSource[0];
+        private static TaskSource _taskSource;
+        private static bool _tasksOn;
+        private static List<RunningApp> _taskApps = new List<RunningApp>();
+        private static IntPtr _taskPoll, _taskRefresh;
+        private static readonly Efl.TaskCb TaskPollCb = OnTaskPoll;
+        private static readonly Efl.TaskCb TaskRefreshCb = OnTaskRefresh;
+        private const double TaskRefreshSeconds = 1.5;
+        // OK on the task page: a tap opens the selected app, holding it closes the app.
+        private static readonly HoldKey TaskOk = new HoldKey();
+        private static RunningApp _taskOkApp;
+        private static IntPtr _taskOkTimer;
+        private static readonly Efl.TaskCb TaskOkHoldCb = OnTaskOkHold;
+        private static readonly Efl.EvasCb KeyUpCb = OnKeyUp;
+        private static readonly List<int> InputReleases = new List<int>();
+        private const int RawOkCode = 28;   // KEY_ENTER, the code NavigationInput maps to Return
+        private const int RawBackCode = 1;  // KEY_ESC, the code NavigationInput maps to XF86Back
         private static readonly CommandBuffer Commands = new CommandBuffer();
         private static readonly byte[] ReadBuf = new byte[128];
 
@@ -66,6 +107,20 @@ namespace Launcher
         private static int _guardGen;
         private static string _guardFile;
         private static int _homeCode = -1;
+        // --claim-home (#184; idea and first version by chemicalsno, tried on a QN90D): the window claims XF86Home at the compositor
+        // (Tizen keyrouter, exclusive grab), so the key no longer reaches Samsung's Home (csfs registers it in its manifest), which came
+        // up for a moment before the dock on every press until the guard closed it. On the Q80A the claimed key reaches this process while
+        // the window is hidden, but only as an ecore_input event (evas drops it), so ecore's key events are watched too (WatchEcoreKeys):
+        // a Home from another source (sent by name, the phone app, CEC) then opens the dock. The claim is made only after the input reader
+        // has answered a real press, at that press's ShowDock: a TV whose reader does not hear the remote keeps Samsung's Home on the key.
+        // The first press after each start still shows Samsung's Home for a moment (the guard closes it). The
+        // guard stays armed: on a firmware where Samsung's Home still starts, it is closed as before. The claim belongs to this process's
+        // Wayland connection, so when the launcher exits Samsung's Home gets the key again. While it is granted, tvlauncher.homeclaim
+        // holds this process's pid and the service sends its own Home down the FIFO (key-routing.js). A Home that reaches the hidden
+        // window (WindowHome) is the echo of the press the reader answered, or a press of its own.
+        private static bool _claimHome, _claimTried, _homeClaimed, _rawHomeSeen;
+        private static string _claimPath;
+        private const int KeygrabExclusive = 1 << 10;   // ELM_WIN_KEYGRAB_EXCLUSIVE
         // --home-launch APPID: the custom launcher mode. The Home key opens that app instead of the dock, and the dock
         // itself is never shown. Samsung's Home is NOT disabled in this mode (the TV's boot waits for it): the guard below is what keeps it away.
         // The id is checked as plain id characters (Catalog.ValidAppId) because it goes on a command line.
@@ -230,16 +285,25 @@ namespace Launcher
                 {
                     File.Delete(_pidPath);
                     Libc.unlink(_fifoPath);
+                    if (_claimPath != null) Libc.unlink(_claimPath);
                 }
+                if (_dockMapped) OverlayFlag.Mark(OverlayFlag.DockPath, false, null);
+                if (_pad != null && _pad.IsOnScreen) OverlayFlag.Mark(OverlayFlag.PadPath, false, null);
             }
             catch (Exception) { }
         }
+
+        private static readonly byte[] SmackStar = { (byte)'*' };
 
         private static void SetupFifo()
         {
             Libc.unlink(_fifoPath);
             if (Libc.mkfifo(_fifoPath, 438u) != 0) { Log("mkfifo failed: " + Marshal.GetLastWin32Error()); return; }
             Libc.chmod(_fifoPath, 438u);   // 0666: it only accepts show/hide/toggle
+            // On Tizen 9 SMACK enforcing, /home/owner transmutes new files to User::Home (rxl-only for User::Pkg::vetrotvapp),
+            // blocking wrt-service from writing volume/123 commands to the FIFO. Labeling the FIFO "*" (matching /tmp) lets
+            // the unprivileged service write directly; safely ignored on non-SMACK systems.
+            Libc.setxattr(_fifoPath, "security.SMACK64", SmackStar, (UIntPtr)SmackStar.Length, 0);
             // O_RDWR keeps a writer open ourselves, so the descriptor never reports EOF when a client disconnects.
             _fifoFd = Libc.open(_fifoPath, Libc.O_RDWR | Libc.O_NONBLOCK);
             if (_fifoFd < 0) { Log("open fifo failed: " + Marshal.GetLastWin32Error()); return; }
@@ -264,6 +328,59 @@ namespace Launcher
             // The remote's nodes come and go: it reconnects after standby, and Vetro creates its forwarding
             // node some time after this process started. A node that appears later is picked up here.
             _rescanTimer = Efl.ecore_timer_add(RescanSeconds, RescanCb, IntPtr.Zero);
+            WatchInputDir();
+        }
+
+        // inotify on /dev/input (idea and first version: BirikuSistema, vetro-bar, issue #219): a remote that comes back after standby
+        // is watched about 80 ms after its node appears, instead of at the next look of the timer above (up to RescanSeconds). The kernel
+        // wakes the main loop only when the directory changes; nothing runs meanwhile. Without inotify the timer alone does it, as before.
+        private static int _inotifyFd = -1;
+        private static IntPtr _inotifyHandler, _inotifyTimer;
+        private static readonly Efl.FdCb InotifyCb = OnInotify;
+        private static readonly Efl.TaskCb InotifyLookCb = OnInotifyLook;
+        private const double InotifyDelaySeconds = 0.08;   // udev gives the node its permissions just after creating it
+
+        private static void WatchInputDir()
+        {
+            try
+            {
+                int fd = Libc.inotify_init1(Libc.IN_NONBLOCK);
+                if (fd < 0) { Log("input: no inotify (errno " + Marshal.GetLastWin32Error() + "), the look every " + RescanSeconds + " s finds new nodes"); return; }
+                if (Libc.inotify_add_watch(fd, "/dev/input", Libc.IN_CREATE | Libc.IN_ATTRIB | Libc.IN_MOVED_TO) < 0)
+                {
+                    Log("input: cannot watch /dev/input (errno " + Marshal.GetLastWin32Error() + ")");
+                    Libc.close(fd);
+                    return;
+                }
+                _inotifyHandler = Efl.ecore_main_fd_handler_add(fd, Efl.EcoreFdRead, InotifyCb, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+                if (_inotifyHandler == IntPtr.Zero) { Libc.close(fd); return; }
+                _inotifyFd = fd;
+                Log("input: /dev/input watched with inotify");
+            }
+            catch (Exception ex) { Log("input: inotify: " + ex.Message); }
+        }
+
+        private static readonly byte[] InotifyBuf = new byte[1024];
+
+        private static byte OnInotify(IntPtr data, IntPtr handler)
+        {
+            try
+            {
+                // Only "something changed" matters: the events are drained, and one look follows shortly (a burst of events makes one look).
+                for (int round = 0; round < 8 && (long)Libc.read(_inotifyFd, InotifyBuf, (UIntPtr)InotifyBuf.Length) > 0; round++) { }
+                ScanGate.Force();
+                if (_inotifyTimer == IntPtr.Zero) _inotifyTimer = Efl.ecore_timer_add(InotifyDelaySeconds, InotifyLookCb, IntPtr.Zero);
+            }
+            catch (Exception ex) { Log("input: inotify: " + ex.Message); }
+            return 1;
+        }
+
+        private static byte OnInotifyLook(IntPtr data)
+        {
+            _inotifyTimer = IntPtr.Zero;   // returning 0 makes ecore free the timer
+            try { if (WatchNewNodes() > 0) Log("input: new node seen through inotify"); }
+            catch (Exception ex) { Log("input: inotify look: " + ex.Message); }
+            return 0;
         }
 
         /// <summary>Opens every remote node that is not being watched yet. Returns how many were added.</summary>
@@ -301,10 +418,29 @@ namespace Launcher
         private static bool _listFailed;
         private static readonly HashSet<string> _openFailed = new HashSet<string>();
 
+        // The look every RescanSeconds reads /proc/bus/input/devices only when /dev/input may have changed (InputScanGate): one stat of the
+        // directory instead of the whole device list, for as long as the process lives, hidden or not. The fifo's "rescan" (Vetro's bridge
+        // has just made a node) and the look at start always read the list.
+        private static readonly InputScanGate ScanGate = new InputScanGate();
+
+        private static long InputDirTicks()
+        {
+            try { var d = new DirectoryInfo("/dev/input"); return d.Exists ? d.LastWriteTimeUtc.Ticks : 0; }
+            catch (Exception) { return 0; }
+        }
+
         private static byte OnRescan(IntPtr data)
         {
-            try { WatchNewNodes(); }
-            catch (Exception ex) { Log("input: rescan: " + ex.Message); }
+            try
+            {
+                long dir = InputDirTicks();
+                if (ScanGate.ShouldRead(dir, DateTime.UtcNow.Ticks))
+                {
+                    WatchNewNodes();
+                    ScanGate.Read(dir, DateTime.UtcNow.Ticks, !_listFailed && _openFailed.Count == 0);
+                }
+            }
+            catch (Exception ex) { Log("input: rescan: " + ex.Message); ScanGate.Force(); }
             return 1;
         }
 
@@ -313,6 +449,7 @@ namespace Launcher
         {
             if (_inputFds[index] < 0) return;
             Log("input: lost " + _inputPaths[index]);
+            ScanGate.Force();   // the next look reads the list: the node may come back without the directory changing
             if (_inputHandlers[index] != IntPtr.Zero) Efl.ecore_main_fd_handler_del(_inputHandlers[index]);
             Libc.close(_inputFds[index]);
             _inputFds[index] = -1;
@@ -341,32 +478,611 @@ namespace Launcher
 
         // ------------------------------------------------------------------ show / hide
 
+        /// <summary>Whichever page is on screen is showing (or coming in).</summary>
+        private static bool DockActive { get { return _tasksOn ? CardsActive : _ctl.IsActive; } }
+
+        // ------------------------------------------------------------------ Control center cards
+
+        /// <summary>The position of the first card of kind <paramref name="k"/>, -1 without one.</summary>
+        private static int CardAt(CardKind k) { return Array.FindIndex(_cards, c => c.Kind == k); }
+        private static bool HasCard(CardKind k) { return CardAt(k) >= 0; }
+        private static CardKind FocusedCard { get { return _cards.Length == 0 ? CardKind.Tasks : _cards[_cardFocus].Kind; } }
+        private static TaskController FocusedCtl { get { return _cards.Length == 0 ? _tasksCtl : _cardCtl[_cardFocus]; } }
+        /// <summary>The cards open, fade and close together: the first one stands for all of them.</summary>
+        private static TaskController LeadCtl { get { return _cards.Length == 0 ? _tasksCtl : _cardCtl[0]; } }
+        private static bool CardsActive { get { return LeadCtl.IsActive; } }
+
+        private static void OpenCards(float pop) { foreach (TaskController c in _cardCtl) c.Open(pop); }
+        private static bool HideCards() { bool any = false; foreach (TaskController c in _cardCtl) any |= c.Hide(); return any; }
+        private static void DropCards() { foreach (TaskController c in _cardCtl) c.Drop(); }
+        private static bool TickCards(double dt) { bool more = false; foreach (TaskController c in _cardCtl) more |= c.Tick(dt); return more; }
+
+        private static void ShowCards(bool on)
+        {
+            if (HasCard(CardKind.Tasks)) _taskPanel.SetVisible(on);
+            if (HasCard(CardKind.Audio)) _audioCard.SetVisible(on);
+            foreach (ChoiceCard c in _choiceCards) if (c != null) c.SetVisible(on);
+        }
+
+        /// <summary>
+        /// Draws every card; only the focused one shows its capsule. Side by side they always stand <see cref="TaskLayout.MaxRows"/> rows tall,
+        /// whatever their lists hold: an app that starts or ends, a Bluetooth device that connects or a choice card's answer used to grow or
+        /// shrink every card while the Control center was open. A longer list scrolls. A single card is as tall as its own list.
+        /// </summary>
+        private static void ApplyCards()
+        {
+            if (_cards.Length > 1)
+            {
+                const int rows = TaskLayout.MaxRows;
+                if (HasCard(CardKind.Tasks)) _taskPanel.Layout.ShowRows = rows;
+                if (HasCard(CardKind.Audio)) _audioCard.Layout.ShowRows = rows;
+                foreach (ChoiceCard c in _choiceCards) if (c != null) c.Layout.ShowRows = rows;
+            }
+            if (HasCard(CardKind.Tasks)) _taskPanel.Apply(_tasksCtl, FocusedCard == CardKind.Tasks);
+            if (HasCard(CardKind.Audio)) _audioCard.Apply(_audioCtl, FocusedCard == CardKind.Audio);
+            for (int i = 0; i < _choiceCards.Length; i++) if (_choiceCards[i] != null) _choiceCards[i].Apply(_cardCtl[i], i == _cardFocus);
+        }
+
+        // The window is mapped for the Dock or the Task manager (not for the start-up pre-map): its flag (OverlayFlag) tells the tuner the keys
+        // are the launcher's. Set when the window is shown, cleared when the fade has ended and the window is hidden.
+        private static bool _dockMapped;
+        private static double _lastDockFlagMark = -100;
+
+        // The remote's 123 key as evdev reports it. Vetro's osd 123 holds it back in the remote bridge, so when it is read here Samsung's own
+        // 123 pad is opening (Vetro's is off, or the key came on a part of the remote the bridge does not hold).
+        private const int Raw123Code = 140;
+
+        private static void MarkDock(bool on)
+        {
+            _dockMapped = on;
+            _lastDockFlagMark = on ? Efl.ecore_time_get() : -100;
+            OverlayFlag.Mark(OverlayFlag.DockPath, on, Log);
+        }
+
+        // ------------------------------------------------------------------ Vetro TV Tuner
+
+        private const string TunerPipe = "/tmp/vetro-tuner.ctl";
+        private static bool _padFromDock;   // the osd 123 was opened over the Dock: its close counts as the Dock's
+        private static bool _hideFor123;    // the Dock is going away for Samsung's own 123 pad: the tuner must not come back over it
+
+        /// <summary>
+        /// The launcher went away without opening anything (Back, Home, its idle time), or switched to the TV input. The Home key that opened it
+        /// also sent Vetro TV Tuner away; the tuner comes back now if live TV is what is on screen (it checks that itself: Takeover.Resume).
+        /// Without this, Home then Back left Samsung's own live TV app answering the remote until a CH key. Never sent while a window of ours
+        /// is still on screen. A plain non-blocking write: nothing happens when the tuner is not running.
+        /// </summary>
+        /// <param name="live">The TV input was chosen (Live TV tile, Sources): "live", so that the tuner also leaves a Samsung TV Plus channel
+        /// that Samsung's app resumed (the TV input alone keeps it).</param>
+        private static void ResumeTuner(string why, bool live = false)
+        {
+            if (_dockMapped || (_pad != null && _pad.IsOnScreen)) return;
+            int fd = Libc.open(TunerPipe, Libc.O_WRONLY | Libc.O_NONBLOCK);
+            if (fd < 0) return;
+            try
+            {
+                byte[] b = System.Text.Encoding.ASCII.GetBytes(live ? "live\n" : "resume\n");
+                Libc.write(fd, b, (UIntPtr)b.Length);
+                Log("tuner: " + (live ? "live" : "resume") + " (" + why + ")");
+            }
+            finally { Libc.close(fd); }
+        }
+
+        /// <summary>A launch that leaves the viewer on live TV: the TV input, or Samsung's live TV app itself.</summary>
+        private static bool StaysOnLiveTv(AppEntry e) { return e == null || e.SourceType == 0 || e.AppId == "org.tizen.tv-viewer"; }
+
         private static void ShowDock()
         {
             if (_homeLaunch != null) return;   // custom launcher mode: nothing of ours is ever drawn
             _pendingLaunch = null;
             // A key chosen just before the dock closed must not be sent into the dock that opens again.
             CancelPendingKey();
+            if (_tasksOn)
+            {
+                if (CardsActive) { ResetIdle(); return; }
+                LeaveTasks(false);   // it was fading out: the dock comes back on the apps row
+            }
+            // Lists Vetro wrote while a tile was being moved or the Control center was open are read once the dock has gone
+            // (ReloadWhenHidden); a Home pressed before that reads them now, before the dock comes in.
+            if (_reloadPending && !_ctl.IsActive) ReloadLists();
             // A dock that was closed from the inputs panel opens on the apps again.
             if (_ctl != _appsCtl && !_ctl.IsActive) ActivatePage(_appsCtl, _appsDock);
             if (!_ctl.Show()) { ResetIdle(); return; }
             // The page may have been put away while its objects were still opaque (a swap to the inputs panel): draw its
             // state for presence 0 before the window is mapped, or one frame can show it whole before the entrance starts.
             _dock.Apply(_ctl);
+            _hideFor123 = false;
+            MarkDock(true);
             Efl.evas_object_show(_win);
+            Efl.elm_win_raise(_win);
             Efl.elm_win_activate(_win);
+            ClaimHome();   // once, on the window a real Home press brings up (the claim needs a mapped window)
             StartClock();
             StartAnimator();
             ResetIdle();
+            AskForLists();   // after the dock is on its way in: an app installed since the lists were written
+        }
+
+        // ------------------------------------------------------------------ lists written again by Vetro (an app installed or removed)
+
+        /// <summary>A file's date, or <see cref="DateTime.MinValue"/> when it is not there.</summary>
+        private static DateTime FileDate(string path)
+        {
+            try { return path != null && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue; }
+            catch (Exception) { return DateTime.MinValue; }
+        }
+
+        private static IntPtr _listsAskTimer;
+        private static readonly Efl.TaskCb ListsAskCb = OnListsAsk;
+
+        /// <summary>
+        /// Schedules a background check 0.8 s after the dock opens (never stalling the entrance animation):
+        /// if the package database is newer than the lists Vetro wrote, asks Vetro in a worker task to refresh them.
+        /// </summary>
+        private static void AskForLists()
+        {
+            if (_allAppsWatch == null || _homeLaunch != null || _listsAskTimer != IntPtr.Zero) return;
+            _listsAskTimer = Efl.ecore_timer_add(0.8, ListsAskCb, IntPtr.Zero);
+        }
+
+        private static byte OnListsAsk(IntPtr data)
+        {
+            _listsAskTimer = IntPtr.Zero;
+            try
+            {
+                if (_allAppsWatch == null || _homeLaunch != null) return 0;
+                double now = Efl.ecore_time_get();
+                string allAppsWatch = _allAppsWatch;
+                int port = ShardLaunch.ServicePort;
+                DateTime askedFor = _listsAskedFor;
+                double elapsed = now - _listsAskedAt;
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    try
+                    {
+                        DateTime db = FileDate(ListWatch.PackageDb);
+                        if (!ListWatch.ShouldAsk(db, FileDate(allAppsWatch), askedFor, elapsed)) return;
+                        string cmd = ListWatch.Command(port);
+                        if (cmd == null) return;
+                        _listsAskedFor = db;
+                        _listsAskedAt = now;
+                        Log("lists: the package database changed, asking Vetro rc=" + Libc.system(cmd));
+                    }
+                    catch (Exception ex) { Log("lists: " + ex.Message); }
+                });
+            }
+            catch (Exception ex) { Log("lists timer: " + ex.Message); }
+            return 0;
+        }
+
+        // A reload that waited for a moved tile, a held OK or the Control center runs a moment after the dock has gone, not in front of its
+        // next entrance: the frame that hides the window and the launch go first. If the dock comes back before, ShowDock reads the lists.
+        private const double ReloadAfterHideSeconds = 0.5;
+        private static IntPtr _reloadTimer;
+        private static readonly Efl.TaskCb ReloadAfterHideCb = OnReloadAfterHide;
+
+        private static void ReloadWhenHidden()
+        {
+            if (!_reloadPending || _reloadTimer != IntPtr.Zero) return;
+            _reloadTimer = Efl.ecore_timer_add(ReloadAfterHideSeconds, ReloadAfterHideCb, IntPtr.Zero);
+        }
+
+        private static byte OnReloadAfterHide(IntPtr data)
+        {
+            _reloadTimer = IntPtr.Zero;
+            try { if (_reloadPending && !_dockMapped && !DockActive) ReloadLists(); }
+            catch (Exception ex) { Log("lists after hide: " + ex); }
+            return 0;
+        }
+
+        /// <summary>What an entry of a page is known by across a reload: its row key, or its slug.</summary>
+        private static string EntryKey(AppEntry e) { return e.RowKey ?? "slug:" + e.Slug; }
+
+        /// <summary>
+        /// Vetro wrote the three lists again (see <see cref="ListWatch"/>): they are read again and the pages whose list differs from what
+        /// they show are made again (all three, the window resized for them, when the window's size changes). On screen the same page stays,
+        /// its focus on the same entry. While the user moves a tile, holds OK or has the Control center open it waits until the dock has gone.
+        /// </summary>
+        private static void ReloadLists()
+        {
+            if (_homeLaunch != null || _appsDock == null) return;
+            if (_moveIndex >= 0 || _rowOkTimer != IntPtr.Zero || _tasksOn) { _reloadPending = true; Log("lists: reload waits until the dock is free"); return; }
+            _reloadPending = false;
+            AppEntry[] apps = LoadApps(_appsPath), inputs = LoadList(_inputsPath, Catalog.BuiltInInputs), all = LoadList(_allAppsPath, Catalog.BuiltInAllApps);
+            bool sameApps = ListWatch.Same(apps, _apps), sameInputs = ListWatch.Same(inputs, _inputs), sameAll = ListWatch.Same(all, _allApps);
+            if (sameApps && sameInputs && sameAll) { Log("lists: read again, nothing changed"); return; }
+            ProbeBegin("lists reload");
+            long t0 = Stopwatch.GetTimestamp();
+            bool shown = _ctl.IsActive, onAll = _ctl == _allCtl, onInputs = _ctl == _inputsCtl;
+            AppEntry[] before = onAll ? _allApps : onInputs ? _inputs : _apps;
+            int at = _ctl.FocusTarget, inputsCurrent = _inputsDock.CurrentIndex;
+            string key = at >= 0 && at < before.Length ? EntryKey(before[at]) : null;
+            // The pages as they are: one whose list did not change is kept, with its controller and its place.
+            Dock appsDock = _appsDock, inputsDock = _inputsDock, allDock = _allDock, dockBefore = _dock;
+            Controller appsCtl = _appsCtl, inputsCtl = _inputsCtl, allCtl = _allCtl, ctlBefore = _ctl;
+            DockLayout appsLayout = _appsLayout, inputsLayout = _inputsLayout, allLayout = _allLayout;
+            bool editableBefore = _sourcesEditable;
+            _apps = apps; _inputs = inputs; _allApps = all;
+            PageLayouts();
+            // The window keeps its size: an unchanged list is laid out exactly as before (as in RebuildPages), so its page is kept. An
+            // installed app usually changes All apps alone, and making the apps row and Sources again prepared every icon of them for nothing.
+            bool sameWindow = _appsLayout.WinX == appsLayout.WinX && _appsLayout.WinY == appsLayout.WinY && _appsLayout.WinW == appsLayout.WinW && _appsLayout.WinH == appsLayout.WinH;
+            bool keepApps = sameWindow && sameApps, keepAll = sameWindow && sameAll;
+            // Sources' hint says whether its inputs can go in the row, which depends on the row too.
+            bool keepInputs = sameWindow && sameInputs && RowEdit.CanAddFrom(_inputs, _apps) == editableBefore;
+            if (keepApps || keepInputs || keepAll)
+            {
+                if (keepApps) { _appsLayout = appsLayout; _appsCtl = appsCtl; _appsDock = appsDock; }
+                else { appsDock.Destroy(); BuildAppsPage(); }
+                if (keepInputs) { _inputsLayout = inputsLayout; _inputsCtl = inputsCtl; _inputsDock = inputsDock; }
+                else { inputsDock.Destroy(); BuildInputsPage(); }
+                if (keepAll) { _allLayout = allLayout; _allCtl = allCtl; _allDock = allDock; }
+                else { allDock.Destroy(); BuildAllPage(); }
+            }
+            else
+            {
+                appsDock.Destroy(); inputsDock.Destroy(); allDock.Destroy();
+                BuildPages();
+                MoveWindow(_appsLayout.WinX, _appsLayout.WinY, _appsLayout.WinW, _appsLayout.WinH);
+            }
+            if (inputsCurrent < _inputs.Length) _inputsDock.CurrentIndex = inputsCurrent;   // the input in use still says so
+            MarkInRow();
+            MarkSources();
+            if (onAll ? keepAll : onInputs ? keepInputs : keepApps)
+            {
+                // The page in use was kept: it goes on untouched (an entrance under way included), and a new page beside it stays hidden.
+                _ctl = ctlBefore; _dock = dockBefore;
+                if (_appsDock != _dock) _appsDock.SetVisible(false);
+            }
+            else
+            {
+                // As after a start: the apps row is the page at rest (a kept row was hidden while another page was in use).
+                _ctl = _appsCtl; _dock = _appsDock;
+                _dock.SetVisible(true);
+                if (shown)
+                {
+                    Controller ctl = onAll ? _allCtl : onInputs ? _inputsCtl : _appsCtl;
+                    AppEntry[] page = onAll ? _allApps : onInputs ? _inputs : _apps;
+                    int focus = -1;
+                    for (int i = 0; key != null && i < page.Length; i++) if (EntryKey(page[i]) == key) { focus = i; break; }
+                    ActivatePage(ctl, onAll ? _allDock : onInputs ? _inputsDock : _appsDock);
+                    ctl.SetFocus(focus >= 0 ? focus : Math.Max(0, Math.Min(at, page.Length - 1)));
+                    _ctl.Rise(1f);
+                    StartClock();
+                    StartAnimator();
+                    ResetIdle();
+                }
+            }
+            KeepIconsInUse();
+            _dock.Apply(_ctl);
+            string made = keepApps || keepInputs || keepAll
+                ? (keepApps ? "" : " apps row") + (keepInputs ? "" : " Sources") + (keepAll ? "" : " All apps")
+                : " all three";
+            Log("lists: read again, made again:" + made + "; " + _apps.Length + " tiles, " + _allApps.Length + " on All apps, in "
+                + ((Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " ms");
+            ProbeHandlerDone();
         }
 
         private static void HideDock()
         {
+            if (_moveIndex >= 0) FinishMove(true);   // leaving while a tile is being moved keeps where it is now
+            StopBackWait();
+            CancelRowOk();
             _pendingLaunch = null;
             CancelIdle();
             StopClock();
+            if (_tasksOn)
+            {
+                StopTaskTimers();
+                CancelTaskOk();   // an OK let go after the panel went away opens nothing
+                if (HideCards()) StartAnimator();
+                return;
+            }
             if (_ctl.Hide()) StartAnimator();
         }
+
+        // ------------------------------------------------------------------ task manager page
+
+        private static void MoveWindow(int x, int y, int w, int h)
+        {
+            Efl.evas_object_move(_win, x, y);
+            Efl.evas_object_resize(_win, w, h);
+        }
+
+        /// <summary>Down on the apps row: the Control center's cards rise where the bar was, in a window grown upwards for them.</summary>
+        private static void OpenTasks()
+        {
+            ProbeBegin("control center");
+            float pop = Math.Min(_ctl.Presence, 0.55f);
+            _ctl.Vanish();
+            _dock.SetVisible(false);
+            MoveWindow(_taskLayout.WinX, _taskLayout.WinY, _taskLayout.WinW, _taskLayout.WinH);
+            _tasksOn = true;
+            _cardFocus = 0;
+            OpenCards(pop);
+            if (HasCard(CardKind.Tasks))
+            {
+                _taskUserMoved = false;
+                _tasksCtl.SetCount(_taskPanel.Count);
+                RefreshTasks(true);
+                if (_taskRefresh == IntPtr.Zero) _taskRefresh = Efl.ecore_timer_add(TaskRefreshSeconds, TaskRefreshCb, IntPtr.Zero);
+            }
+            if (HasCard(CardKind.Audio))
+            {
+                // The Bluetooth list is asked on the main loop (calls to another process, of unknown length on a TV): after the
+                // cards have come in, not in front of their first frame. Meanwhile the card shows what it showed last time
+                // ("Reading…" the first time).
+                _audioCtl.SetCount(_audioCard.Count);
+                if (_audioCard.Count > 0) _audioCtl.Select(_audioCard.ActiveRow);
+                CancelAudioReread();
+                _audioSelectActive = true;
+                _audioReread = Efl.ecore_timer_add(AudioOpenDelay, AudioRereadCb, IntPtr.Zero);
+            }
+            for (int i = 0; i < _cards.Length; i++)
+            {
+                ChoiceCard choice = _choiceCards[i];
+                if (choice == null) continue;
+                // A card that already has its rows keeps them while the TV is asked again (the answer replaces them in place);
+                // only the first time is there nothing to show but "Reading…".
+                if (choice.Count == 0) { choice.Clear(); _cardCtl[i].SetCount(0); }
+                else { choice.ClearBusy(); _cardCtl[i].SetCount(choice.Count); _cardCtl[i].Select(choice.ActiveRow); }
+                _choiceFresh[i] = true;
+                _choiceSrcs[i].Request();
+            }
+            StartChoicePoll();
+            ShowCards(true);
+            ApplyCards();
+            StartAnimator();
+            ResetIdle();
+            Log("control center: " + string.Join(",", Array.ConvertAll(_cards, k => k.ToString())));
+            ProbeHandlerDone();
+        }
+
+        /// <summary>Back to the apps row (<paramref name="rise"/>: it comes in at once), or put away while hidden.</summary>
+        private static void LeaveTasks(bool rise)
+        {
+            float pop = Math.Min(LeadCtl.Presence, 0.55f);
+            StopTaskTimers();
+            CancelTaskOk();
+            CancelAudioReread();
+            _tasksOn = false;
+            DropCards();
+            ShowCards(false);
+            MoveWindow(_appsLayout.WinX, _appsLayout.WinY, _appsLayout.WinW, _appsLayout.WinH);
+            _dock.SetVisible(true);
+            if (rise)
+            {
+                _ctl.Rise(pop);
+                _dock.Apply(_ctl);
+                StartAnimator();
+                ResetIdle();
+            }
+        }
+
+        private static void StopTaskTimers()
+        {
+            if (_taskRefresh != IntPtr.Zero) { Efl.ecore_timer_del(_taskRefresh); _taskRefresh = IntPtr.Zero; }
+            if (_taskPoll != IntPtr.Zero) { Efl.ecore_timer_del(_taskPoll); _taskPoll = IntPtr.Zero; }
+        }
+
+        private static bool _taskResort, _taskUserMoved;
+
+        /// <summary>Asks the worker for a new look; <paramref name="resort"/>: put the list in sort order when it arrives.</summary>
+        private static void RefreshTasks(bool resort)
+        {
+            _taskResort |= resort;
+            _taskSource.Request();
+            if (_taskPoll == IntPtr.Zero) _taskPoll = Efl.ecore_timer_add(0.05, TaskPollCb, IntPtr.Zero);
+        }
+
+        private static byte OnTaskPoll(IntPtr data)
+        {
+            try
+            {
+                // A look arrives in two halves (the apps, then their memory): keep polling until the worker is done.
+                bool busy = _taskSource.Busy;
+                TaskSnapshot s = _taskSource.TryTake();
+                if (s != null) ApplySnapshot(s);
+                if (busy) return 1;
+                s = _taskSource.TryTake();
+                if (s != null) ApplySnapshot(s);
+            }
+            catch (Exception ex) { Log("tasks poll: " + ex); }
+            _taskPoll = IntPtr.Zero;
+            return 0;
+        }
+
+        private static byte OnTaskRefresh(IntPtr data)
+        {
+            try { if (_tasksOn && _tasksCtl.IsActive) RefreshTasks(false); }
+            catch (Exception ex) { Log("tasks refresh: " + ex); }
+            return 1;
+        }
+
+        /// <summary>
+        /// A new look from the worker (every 1.5 s while the card is open). The order only changes when asked (opening, after a close):
+        /// rows that jump on their own every refresh would be hard to point at. New apps go to the end.
+        /// </summary>
+        private static void ApplySnapshot(TaskSnapshot s)
+        {
+            if (!_tasksOn || _taskPanel == null) return;
+            s.Apps = Tasks.UniqueById(s.Apps);   // one row per app id, or the panel counts a row it never draws
+            RunningApp selected = _taskPanel.AppAt(_tasksCtl.Selected);
+            if (s.Partial)
+            {
+                // Memory and CPU are still being read: show the last known figures for the same process meanwhile.
+                var known = new Dictionary<string, RunningApp>(StringComparer.Ordinal);
+                foreach (RunningApp old in _taskApps) known[old.AppId] = old;
+                foreach (RunningApp a in s.Apps)
+                {
+                    RunningApp old;
+                    if (known.TryGetValue(a.AppId, out old) && old.Pid == a.Pid) { a.MemoryKb = old.MemoryKb; a.CpuPercent = old.CpuPercent; }
+                }
+            }
+            List<RunningApp> list;
+            // The sort waits for real figures; a first look without any is shown by name meanwhile. Then the rows stay put until the
+            // next opening or close: sorting every look again swapped two apps of about the same size back and forth every 1.5 s,
+            // which read as the card flickering.
+            if (_taskResort && (!s.Partial || _taskApps.Count == 0))
+            {
+                list = s.Apps;
+                Tasks.Sort(list, s.Partial ? TaskSort.Name : _tasksCtl.Sort);
+                // CPU needs two looks: the first full one has no figures yet, so the sort waits for the next.
+                if (!s.Partial) _taskResort = !HasFigures(list, _tasksCtl.Sort);
+            }
+            else
+            {
+                var fresh = new Dictionary<string, RunningApp>(StringComparer.Ordinal);
+                foreach (RunningApp a in s.Apps) fresh[a.AppId] = a;
+                list = new List<RunningApp>();
+                foreach (RunningApp old in _taskApps) { RunningApp a; if (fresh.TryGetValue(old.AppId, out a)) { list.Add(a); fresh.Remove(old.AppId); } }
+                foreach (RunningApp a in s.Apps) if (fresh.ContainsKey(a.AppId)) list.Add(a);
+            }
+            _taskApps = list;
+            _taskPanel.SetApps(list, s.AvailableKb);
+            _tasksCtl.SetCount(list.Count);
+            // Until the user moves, the selection sits on the top row (the biggest app once the figures are in);
+            // after that it stays on the same app when it is still there, otherwise on the same row number.
+            if (!_taskUserMoved) _tasksCtl.SelectFirst();
+            else if (selected != null) for (int i = 0; i < list.Count; i++) if (list[i].AppId == selected.AppId) { _tasksCtl.Select(i); break; }
+            ApplyCards();
+        }
+
+        /// <summary>A key on the Control center: the focused card's own, except Left and Right, which move between the cards.</summary>
+        private static void OnTaskKey(string key)
+        {
+            CardKind card = FocusedCard;
+            TaskController ctl = FocusedCtl;
+            switch (ctl.Key(key))
+            {
+                case TaskAction.Moved:
+                    if (card == CardKind.Tasks) _taskUserMoved = true;
+                    StartAnimator();
+                    ResetIdle();
+                    break;
+                case TaskAction.Left:
+                case TaskAction.Right:
+                    int next = ControlCenter.Move(_cardFocus, _cards.Length, key == "Left" ? -1 : 1);
+                    if (next != _cardFocus)
+                    {
+                        if (card == CardKind.Tasks) CancelTaskOk();
+                        _cardFocus = next;
+                        ApplyCards();
+                        StartAnimator();
+                    }
+                    ResetIdle();
+                    break;
+                case TaskAction.Open:
+                    if (card == CardKind.Tasks) OpenTaskApp(_taskPanel.AppAt(_tasksCtl.Selected));
+                    else if (card == CardKind.Audio) ChooseOutput();
+                    else Choose(_cardFocus);
+                    break;
+                case TaskAction.Back:
+                    LeaveTasks(true);
+                    break;
+                case TaskAction.Hide:
+                    if (key == "XF86Home")
+                    {
+                        double now = Efl.ecore_time_get();
+                        if (now - _lastRawHome < HomeEchoSeconds) break;   // the evas copy of a press the input reader already handled
+                        _lastHome = now;
+                        HideDock();
+                        ArmGuard();
+                        break;
+                    }
+                    if (BackUp.Press(key, Efl.ecore_time_get())) { StartBackWait(); break; }   // Exit: on its release (#284)
+                    HideDock();
+                    break;
+            }
+        }
+
+        private static bool IsOkKey(string key) { return key == "Return" || key == "KP_Enter" || key == "Select"; }
+
+        /// <summary>OK went down on the task page: remember the row and wait to see whether it is a tap or a hold.</summary>
+        private static void TaskOkDown()
+        {
+            ResetIdle();
+            if (_taskPanel == null) return;
+            if (!TaskOk.Press()) return;   // auto-repeat, or the window's copy of a press already handled
+            _taskOkApp = _taskPanel.AppAt(_tasksCtl.Selected);
+            if (_taskOkApp == null) { TaskOk.Cancel(); return; }
+            if (_taskOkTimer != IntPtr.Zero) Efl.ecore_timer_del(_taskOkTimer);
+            _taskOkTimer = Efl.ecore_timer_add(HoldKey.HoldSeconds, TaskOkHoldCb, IntPtr.Zero);
+        }
+
+        /// <summary>OK came up: a tap opens the app it went down on.</summary>
+        private static void TaskOkUp()
+        {
+            if (TaskOk.Release() != HoldResult.Tap) return;
+            if (_taskOkTimer != IntPtr.Zero) { Efl.ecore_timer_del(_taskOkTimer); _taskOkTimer = IntPtr.Zero; }
+            RunningApp app = _taskOkApp;
+            _taskOkApp = null;
+            if (_tasksOn && _tasksCtl.IsActive) OpenTaskApp(app);
+        }
+
+        private static byte OnTaskOkHold(IntPtr data)
+        {
+            _taskOkTimer = IntPtr.Zero;   // returning 0 makes ecore free the timer
+            try
+            {
+                if (TaskOk.Fire() == HoldResult.Hold && _tasksOn && _tasksCtl.IsActive) CloseTaskApp(_taskOkApp);
+            }
+            catch (Exception ex) { Log("tasks hold: " + ex); }
+            return 0;
+        }
+
+        private static void CancelTaskOk()
+        {
+            TaskOk.Cancel();
+            _taskOkApp = null;
+            if (_taskOkTimer != IntPtr.Zero) { Efl.ecore_timer_del(_taskOkTimer); _taskOkTimer = IntPtr.Zero; }
+        }
+
+        /// <summary>Brings a running app to the front: the panel fades out first, then the app is launched (it resumes).</summary>
+        private static void OpenTaskApp(RunningApp app)
+        {
+            if (app == null || app.Closing) return;
+            AppEntry e = null;
+            foreach (AppEntry a in _apps) if (a.AppId == app.AppId) { e = a; break; }
+            // An app only in All apps opens the way All apps opens it (its launch mode or data), not as a bare id.
+            if (e == null && _allApps != null) foreach (AppEntry a in _allApps) if (a.AppId == app.AppId) { e = a; break; }
+            if (e == null) e = new AppEntry(app.AppId, app.Label ?? app.AppId, app.AppId, null);
+            if (HomeGuard.ShouldCancel(_guardApps, e.AppId)) CancelGuard();
+            Log("tasks: open " + app.AppId);
+            HideDock();
+            _pendingLaunch = e;
+        }
+
+        private static void CloseTaskApp(RunningApp app)
+        {
+            if (app != null && !app.Closing)
+            {
+                _taskPanel.MarkClosing(app);
+                _taskSource.Close(app.AppId);
+                ApplyCards();
+                // Look again soon: the list shrinks as soon as the app is gone, in sort order again.
+                Efl.ecore_timer_add(0.9, TaskAfterCloseCb, IntPtr.Zero);
+                Efl.ecore_timer_add(2.6, TaskAfterCloseCb, IntPtr.Zero);
+            }
+            ResetIdle();
+        }
+
+        /// <summary>True when the list holds the figures the sort needs (names always; memory and CPU once measured).</summary>
+        private static bool HasFigures(List<RunningApp> list, TaskSort by)
+        {
+            if (by == TaskSort.Name) return true;
+            foreach (RunningApp a in list) if (by == TaskSort.Cpu ? a.CpuPercent < 0 : a.MemoryKb < 0) return false;
+            return true;
+        }
+
+        private static readonly Efl.TaskCb TaskAfterCloseCb = OnTaskAfterClose;
+
+        private static byte OnTaskAfterClose(IntPtr data)
+        {
+            try { if (_tasksOn) RefreshTasks(true); }
+            catch (Exception ex) { Log("tasks after close: " + ex); }
+            return 0;
+        }
+
 
         // ------------------------------------------------------------------ pages
 
@@ -397,9 +1113,331 @@ namespace Launcher
             if (Efl.vconf_get_int("memory/system/source_type", out type) == 0)
                 for (int i = 0; i < _inputs.Length; i++) if (_inputs[i].SourceType == type) { current = i; break; }
             _inputsDock.CurrentIndex = current;
+            if (_sourcesEditable) MarkSources();
             _inputsCtl.SetFocus(current >= 0 ? current : 0);
             Log("inputs panel, source_type=" + type + " current=" + current);
             SelectPage(_inputsCtl, _inputsDock);
+        }
+
+        // ------------------------------------------------------------------ the three pages, and the user's own row
+
+        private static DockLayout _inputsLayout, _allLayout;
+        // The hint of All apps, and of Sources when its inputs can be put in the row (a Sources list of an older Vetro has no row keys: only
+        // the way back), drawn with the remote's keys like the Control center cards' footer (Dock.KeyHint).
+        private static bool _sourcesEditable;
+
+        /// <summary>The three pages' layouts for the current lists (one window, as wide as the widest page); the controllers start on them.</summary>
+        private static DockLayout PageLayouts()
+        {
+            bool band = _cards.Length > 0;
+            DockLayout apps;
+            DockLayout.Pages(_apps.Length, Catalog.GroupStart(_apps), _inputs.Length, _allApps.Length, Catalog.GroupStart(_allApps), _screenW, _screenH, band,
+                out apps, out _inputsLayout, out _allLayout);
+            _appsLayout = apps;
+            _appsCtl = new Controller(apps) { PanelEnabled = true, TasksEnabled = band };
+            _inputsCtl = new Controller(_inputsLayout, PageKind.Panel);
+            _allCtl = new Controller(_allLayout, PageKind.Panel);
+            _ctl = _appsCtl;
+            return apps;
+        }
+
+        /// <summary>The pages' objects (the apps row on screen, the other two hidden).</summary>
+        private static void BuildPages()
+        {
+            BuildAppsPage();
+            BuildInputsPage();
+            BuildAllPage();
+            _dock = _appsDock;
+        }
+
+        /// <summary>The apps row's objects, shown (a new Dock is visible until hidden).</summary>
+        private static void BuildAppsPage()
+        {
+            _appsDock = new Dock(_win, _appsLayout, _apps, _res, Log, Design.HintText, true, ControlCenter.HintText(_cards));
+            _appsDock.Build();
+        }
+
+        /// <summary>The Sources page's objects, hidden. Its hint depends on the row (<see cref="RowEdit.CanAddFrom"/>).</summary>
+        private static void BuildInputsPage()
+        {
+            _sourcesEditable = RowEdit.CanAddFrom(_inputs, _apps);
+            _inputsDock = new Dock(_win, _inputsLayout, _inputs, _res, Log, Dock.KeyHint(_sourcesEditable), false);
+            _inputsDock.Build();
+            _inputsDock.SetVisible(false);
+        }
+
+        /// <summary>All apps' objects, hidden.</summary>
+        private static void BuildAllPage()
+        {
+            _allDock = new Dock(_win, _allLayout, _allApps, _res, Log, Dock.KeyHint(true), false);
+            _allDock.Build();
+            _allDock.SetVisible(false);
+        }
+
+        /// <summary>
+        /// After a build of the pages: the icon cache keeps what the three pages and the Task manager's rows show now, and lets go of the
+        /// icons of apps no page shows any more.
+        /// </summary>
+        private static void KeepIconsInUse()
+        {
+            _appsDock.KeepIcons(); _inputsDock.KeepIcons(); _allDock.KeepIcons();
+            if (_taskPanel != null) _taskPanel.KeepIcons();
+            int gone = Dock.Icons.Sweep();
+            if (gone > 0) Log("icons: " + gone + " no longer shown let go, " + Dock.Icons.Count + " kept");
+        }
+
+        /// <summary>
+        /// A tile was taken out of the row or added to it: the three pages are made again for the new row (the window's width may change),
+        /// on screen at once, the focus on <paramref name="focus"/> of the apps row, or on the same entry of All apps or Sources when the change
+        /// came from there.
+        /// </summary>
+        private static void RebuildPages(AppEntry[] apps, int focus)
+        {
+            ProbeBegin("row rebuild");
+            long t0 = Stopwatch.GetTimestamp();   // how long a rebuild takes on a TV (its icons come from Dock.Icons now) is not known yet
+            bool onAll = _ctl == _allCtl, onInputs = _ctl == _inputsCtl;
+            int allFocus = _allCtl.FocusTarget, inputsFocus = _inputsCtl.FocusTarget, inputsCurrent = _inputsDock.CurrentIndex;
+            Dock inputsDock = _inputsDock, allDock = _allDock;
+            Controller inputsCtl = _inputsCtl, allCtl = _allCtl;
+            DockLayout inputsLayout = _inputsLayout, allLayout = _allLayout;
+            int wx = _appsLayout.WinX, wy = _appsLayout.WinY, ww = _appsLayout.WinW, wh = _appsLayout.WinH;
+            _appsDock.Destroy();
+            _apps = apps;
+            PageLayouts();
+            if (_appsLayout.WinX == wx && _appsLayout.WinY == wy && _appsLayout.WinW == ww && _appsLayout.WinH == wh)
+            {
+                // The window keeps its size (All apps is usually the widest page), so the Sources page and All apps are laid out
+                // exactly as before: they are kept, with their icons, and only the row is made again. Preparing every icon of the
+                // three pages at each change froze the launcher for a moment, and All apps lost its place.
+                _inputsLayout = inputsLayout; _allLayout = allLayout; _inputsCtl = inputsCtl; _allCtl = allCtl;
+                _inputsDock = inputsDock; _allDock = allDock;
+                BuildAppsPage();
+                if (onAll) { _appsDock.SetVisible(false); _ctl = _allCtl; _dock = _allDock; }
+                else if (onInputs) { _appsDock.SetVisible(false); _ctl = _inputsCtl; _dock = _inputsDock; }
+                else { _ctl = _appsCtl; _dock = _appsDock; _appsCtl.SetFocus(focus); }
+            }
+            else
+            {
+                inputsDock.Destroy(); allDock.Destroy();
+                BuildPages();
+                MoveWindow(_appsLayout.WinX, _appsLayout.WinY, _appsLayout.WinW, _appsLayout.WinH);
+                _inputsDock.CurrentIndex = inputsCurrent;   // the input in use still says so
+                if (onAll) { ActivatePage(_allCtl, _allDock); _allCtl.SetFocus(allFocus); }
+                else if (onInputs) { ActivatePage(_inputsCtl, _inputsDock); _inputsCtl.SetFocus(inputsFocus); }
+                else _appsCtl.SetFocus(focus);
+            }
+            MarkInRow();
+            MarkSources();
+            KeepIconsInUse();
+            _ctl.Rise(1f);
+            _dock.Apply(_ctl);
+            Log("row: pages rebuilt for " + _apps.Length + " tiles in " + ((Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " ms");
+            StartClock();
+            StartAnimator();
+            ResetIdle();
+            ProbeHandlerDone();
+        }
+
+        /// <summary>All apps puts a tick on the apps that are in the row.</summary>
+        private static void MarkInRow() { _allDock.Marked = RowEdit.Marks(_allApps, _apps); }
+
+        /// <summary>Sources puts the same tick on the inputs the user put in the row.</summary>
+        private static void MarkSources() { _inputsDock.Marked = RowEdit.Marks(_inputs, _apps); }
+
+        private static void OpenAllApps()
+        {
+            ProbeBegin("all apps");
+            MarkInRow();
+            _allCtl.SetFocus(0);
+            Log("all apps page, " + _allApps.Length + " entries");
+            SelectPage(_allCtl, _allDock);
+            ProbeHandlerDone();
+        }
+
+        // OK on the apps row, on All apps and on Sources: a tap opens the tile (switches to the input) when the key comes up; held (0.8 s) it
+        // moves the tile (apps row) or adds the entry to the row or takes it out (All apps, Sources). A Sources list without row keys (an older
+        // Vetro wrote it) keeps acting on the press, as before.
+        private static AppEntry[] PageEntries(Controller ctl) { return ctl == _allCtl ? _allApps : ctl == _inputsCtl ? _inputs : _apps; }
+        private static bool HoldsOk(Controller ctl) { return ctl == _appsCtl || ctl == _allCtl || (ctl == _inputsCtl && _sourcesEditable); }
+        private static readonly HoldKey RowOk = new HoldKey();
+        private static IntPtr _rowOkTimer;
+        private static readonly Efl.TaskCb RowOkHoldCb = OnRowOkHold;
+        private static Controller _rowOkPage;
+        private static int _rowOkIndex = -1;
+
+        private static void RowOkDown()
+        {
+            ResetIdle();
+            if (!RowOk.Press()) return;   // auto-repeat, or the window's copy of a press already handled
+            _rowOkPage = _ctl;
+            _rowOkIndex = _ctl.FocusTarget;
+            if (_rowOkTimer != IntPtr.Zero) Efl.ecore_timer_del(_rowOkTimer);
+            _rowOkTimer = Efl.ecore_timer_add(HoldKey.HoldSeconds, RowOkHoldCb, IntPtr.Zero);
+        }
+
+        private static void RowOkUp()
+        {
+            if (RowOk.Release() != HoldResult.Tap) return;
+            if (_rowOkTimer != IntPtr.Zero) { Efl.ecore_timer_del(_rowOkTimer); _rowOkTimer = IntPtr.Zero; }
+            // The focus moved while OK was down: the tile it was pressed on is not the one in front of the user any more.
+            if (_tasksOn || _ctl != _rowOkPage || !_ctl.IsActive || _moveIndex >= 0 || _ctl.FocusTarget != _rowOkIndex) return;
+            AppEntry[] list = PageEntries(_ctl);
+            if (_rowOkIndex >= 0 && _rowOkIndex < list.Length) Activate(list[_rowOkIndex]);
+        }
+
+        private static byte OnRowOkHold(IntPtr data)
+        {
+            _rowOkTimer = IntPtr.Zero;   // returning 0 makes ecore free the timer
+            try
+            {
+                if (RowOk.Fire() != HoldResult.Hold || _tasksOn || _ctl != _rowOkPage || !_ctl.IsActive || _ctl.FocusTarget != _rowOkIndex) return 0;
+                if (_ctl == _appsCtl) StartMove(_rowOkIndex); else ToggleInRow(_ctl == _inputsCtl, _rowOkIndex);
+            }
+            catch (Exception ex) { Log("row hold: " + ex); }
+            return 0;
+        }
+
+        private static void CancelRowOk()
+        {
+            RowOk.Cancel();
+            if (_rowOkTimer != IntPtr.Zero) { Efl.ecore_timer_del(_rowOkTimer); _rowOkTimer = IntPtr.Zero; }
+        }
+
+        // Moving a tile: Left / Right carry it, Down takes it out of the row, OK keeps it there, Back puts the row back as it was.
+        private const string MoveHint = "\u2039 \u203a move  \u00b7  Down take out  \u00b7  OK done";
+        private static int _moveIndex = -1;
+        private static AppEntry[] _moveBefore;
+
+        private static void StartMove(int index)
+        {
+            if (!RowEdit.IsApp(_apps, index)) return;   // the pills stay where they are
+            if (!RowEdit.CanEdit(_apps)) { Log("row: this list has no row keys (an older Vetro wrote it), so it cannot be edited"); return; }
+            _moveIndex = index;
+            _moveBefore = (AppEntry[])_apps.Clone();
+            _appsDock.MovingIndex = index;
+            _appsDock.SetHints(MoveHint, "Take out", false);   // Down takes the tile out now, not to the Control center
+            Log("row: moving " + _apps[index].RowKey);
+            StartAnimator();
+            ResetIdle();
+        }
+
+        private static void MoveKey(string key)
+        {
+            ResetIdle();
+            int idx;
+            switch (key)
+            {
+                case "Left":
+                case "Right":
+                    int to = RowEdit.Target(_apps, _moveIndex, key == "Left" ? -1 : 1);
+                    if (to == _moveIndex) return;
+                    _appsDock.Swap(_moveIndex, to);   // the dock's items are this same array
+                    _moveIndex = to;
+                    _appsDock.MovingIndex = to;
+                    _appsCtl.Key(key, out idx);       // the focus goes with it
+                    StartAnimator();
+                    return;
+                case "Down":
+                    AppEntry[] fewer = RowEdit.Remove(_apps, _moveIndex);
+                    if (fewer == _apps) return;       // the last app stays
+                    Log("row: took out " + _apps[_moveIndex].RowKey);
+                    int at = Math.Min(_moveIndex, RowEdit.AppsEnd(fewer) - 1);
+                    FinishMove(false);
+                    RebuildPages(fewer, at);
+                    SendRow();
+                    return;
+                case "Return":
+                case "KP_Enter":
+                case "Select":
+                    FinishMove(true);
+                    return;
+                case "Escape":
+                case "XF86Back":
+                    AppEntry[] before = _moveBefore;
+                    int back = Array.IndexOf(before, _apps[_moveIndex]);
+                    // The tile got where it is by swaps with its neighbours: the same swaps the other way put the row back
+                    // as it was, with nothing built again.
+                    while (back >= 0 && _moveIndex != back)
+                    {
+                        int step = _moveIndex + (back < _moveIndex ? -1 : 1);
+                        _appsDock.Swap(_moveIndex, step);
+                        _moveIndex = step;
+                    }
+                    bool restored = SameOrder(before, _apps);
+                    if (restored && back >= 0) _appsCtl.SetFocus(back);
+                    FinishMove(false);
+                    if (!restored) RebuildPages(before, back < 0 ? 0 : back);
+                    return;
+                case "XF86Home":
+                case "XF86Exit":
+                    HideDock();   // keeps the tile where it is now
+                    return;
+            }
+        }
+
+        /// <summary>Ends moving a tile; <paramref name="keep"/>: the row as it is now is sent to Vetro when it changed.</summary>
+        private static void FinishMove(bool keep)
+        {
+            bool changed = keep && _moveBefore != null && !SameOrder(_moveBefore, _apps);
+            _moveIndex = -1;
+            _moveBefore = null;
+            _appsDock.MovingIndex = -1;
+            _appsDock.SetHints(null, null, true);
+            StartAnimator();
+            if (changed) SendRow();
+        }
+
+        private static bool SameOrder(AppEntry[] a, AppEntry[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (!ReferenceEquals(a[i], b[i])) return false;
+            return true;
+        }
+
+        /// <summary>
+        /// Held OK on an app of All apps or an input of Sources (<paramref name="sources"/>): into the row (at its end) when it is not there,
+        /// out of it when it is. The page's dock is read from its field after the rebuild, which may have made it again.
+        /// </summary>
+        private static void ToggleInRow(bool sources, int index)
+        {
+            AppEntry[] page = sources ? _inputs : _allApps;
+            if (index < 0 || index >= page.Length) return;
+            AppEntry e = page[index];
+            bool added;
+            AppEntry[] next = RowEdit.Toggle(_apps, e, out added);
+            if (next == _apps) return;   // a pill, no row key, the last app, or the row is full
+            Log("row: " + (added ? "added " : "took out ") + e.RowKey + (sources ? " from Sources" : " from All apps"));
+            RebuildPages(next, 0);
+            // A hint left on the other page by a hold a moment ago goes back to its own words now.
+            if (_hintTimer != IntPtr.Zero) { Efl.ecore_timer_del(_hintTimer); _hintTimer = IntPtr.Zero; HintDock(_hintOnSources).SetHints(null, null, true); }
+            _hintOnSources = sources;
+            HintDock(sources).SetHints(added ? "Added to the row" : "Taken out of the row", null, false);
+            _hintTimer = Efl.ecore_timer_add(2.5, HintBackCb, IntPtr.Zero);
+            SendRow();
+        }
+
+        private static IntPtr _hintTimer;
+        private static bool _hintOnSources;   // which page shows "Added to the row" now: Sources, or All apps
+        private static readonly Efl.TaskCb HintBackCb = OnHintBack;
+        private static Dock HintDock(bool sources) { return sources ? _inputsDock : _allDock; }
+        private static byte OnHintBack(IntPtr data)
+        {
+            _hintTimer = IntPtr.Zero;
+            try
+            {
+                HintDock(_hintOnSources).SetHints(null, null, true);
+                if (_ctl == (_hintOnSources ? _inputsCtl : _allCtl)) StartAnimator();
+            }
+            catch (Exception ex) { Log("hint: " + ex.Message); }
+            return 0;
+        }
+
+        /// <summary>Tells Vetro the row as it is now (it saves it and writes the lists the next start reads). Returns at once.</summary>
+        private static void SendRow()
+        {
+            string cmd = RowEdit.Command(RowEdit.Keys(_apps), ShardLaunch.ServicePort);
+            if (cmd == null) { Log("row: not sent (a tile has no row key)"); return; }
+            Log("row: sent rc=" + Libc.system(cmd));
         }
 
         // ------------------------------------------------------------------ clock
@@ -412,9 +1450,11 @@ namespace Launcher
         /// </summary>
         private static void StartClock()
         {
+            if (!Design.ShowClock) return;   // no clock is drawn in this look: no timer for it either
             string t = ClockText();
             _appsDock.SetClock(t);
             _inputsDock.SetClock(t);
+            _allDock.SetClock(t);
             if (_clockTimer != IntPtr.Zero) Efl.ecore_timer_del(_clockTimer);
             DateTime now = DateTime.Now;
             double wait = 60.0 - now.Second - now.Millisecond / 1000.0 + 0.05;
@@ -434,6 +1474,7 @@ namespace Launcher
             try
             {
                 if (_ctl.IsActive) { StartClock(); _dock.Apply(_ctl); }
+                else if (_tasksOn && CardsActive) StartClock();
             }
             catch (Exception ex) { Log("clock: " + ex.Message); }
             return 0;
@@ -450,6 +1491,15 @@ namespace Launcher
         {
             if (_idle == IntPtr.Zero) _idle = Efl.ecore_timer_add(Controller.IdleHideSeconds, IdleCb, IntPtr.Zero);
             else Efl.ecore_timer_reset(_idle);
+            if (_dockMapped)
+            {
+                double now = Efl.ecore_time_get();
+                if (now - _lastDockFlagMark >= 5.0)
+                {
+                    _lastDockFlagMark = now;
+                    OverlayFlag.Mark(OverlayFlag.DockPath, true, Log);   // throttled touch so rapid nav avoids filesystem overhead
+                }
+            }
         }
 
         private static void CancelIdle()
@@ -463,23 +1513,79 @@ namespace Launcher
 
         private static byte OnFrame(IntPtr data)
         {
+            byte again = Frame();
+            // The frame has been laid out (it is drawn when this callback returns): a Home guard that waited for it starts now.
+            if (GuardSpawn.Pending) ScheduleGuard();
+            return again;
+        }
+
+        // Samsung's Home picture mode handed back once the launcher has gone (Core/HomePicture.cs): offloaded from the main loop.
+        private static void HomePictureOff()
+        {
+            string cmd = HomePicture.Command();
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    int rc = Libc.system(cmd);
+                    if (rc != 0) Log("home: picture check not started rc=" + rc);
+                }
+                catch (Exception ex) { Log("home: picture check: " + ex.Message); }
+            });
+        }
+
+        private static byte Frame()
+        {
+            if (_dock == null) { _anim = IntPtr.Zero; return 0; }   // custom launcher mode: no page to draw
             try
             {
                 long t0 = _perf ? Stopwatch.GetTimestamp() : 0;
                 double now = Efl.ecore_time_get();
                 double dt = now - _lastFrame;
-                bool more = _ctl.Tick(dt);
+                bool more;
                 _lastFrame = now;
+                if (_tasksOn)
+                {
+                    more = TickCards(dt);
+                    ApplyCards();
+                    if (LeadCtl.Phase == Phase.Hidden)
+                    {
+                        Efl.evas_object_hide(_win);
+                        MarkDock(false);
+                        LeaveTasks(false);   // the next Home opens on the apps row, in the dock's own window size
+                        more = false;
+                        AppEntry chosen = _pendingLaunch;
+                        _pendingLaunch = null;
+                        if (chosen != null) Launch(chosen);
+                        if (_hideFor123) _hideFor123 = false;
+                        else if (StaysOnLiveTv(chosen)) ResumeTuner(chosen == null ? "control center closed" : "opened " + chosen.AppId);
+                        ReloadWhenHidden();
+                        HomePictureOff();
+                    }
+                    if (_perf) PerfSample(dt, (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency, !more);
+                    ProbeTick(now, !more);
+                    if (more) return 1;
+                    _anim = IntPtr.Zero;
+                    return 0;
+                }
+                more = _ctl.Tick(dt);
                 _dock.Apply(_ctl);
-                if (_ctl.Phase == Phase.Hidden)
+                if (_ctl.Phase == Phase.Hidden && _dockMapped)
                 {
                     Efl.evas_object_hide(_win);
+                    MarkDock(false);
                     // The fade has already rendered on earlier frames; a slow platform launch cannot freeze it.
                     AppEntry pending = _pendingLaunch;
                     _pendingLaunch = null;
                     if (pending != null) { if (pending.SourceType >= 0) SwitchSource(pending); else Launch(pending); }
+                    if (_hideFor123) _hideFor123 = false;
+                    else if (StaysOnLiveTv(pending)) ResumeTuner(pending == null ? "dock closed" : pending.SourceType == 0 ? "TV input chosen" : "opened " + pending.AppId, pending != null && pending.SourceType == 0);
+                    ReloadWhenHidden();
+                    HomePictureOff();
                 }
+                else if (_ctl.Phase == Phase.Hidden) Efl.evas_object_hide(_win);
                 if (_perf) PerfSample(dt, (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency, !more);
+                ProbeTick(now, !more);
                 if (more) return 1;
             }
             catch (Exception ex) { Log("frame: " + ex); }
@@ -495,6 +1601,21 @@ namespace Launcher
         private static string _perfWhy = "?";
         private static int _perfN;
         private static readonly double[] PerfDt = new double[2048], PerfWork = new double[2048];
+
+        // The openings: the key to the first frame and to the end of the entrance, one line each (OpenProbe). Always on for the launcher's
+        // own openings (Home, the Control center, All apps...), so a tester's diagnostics say how slow "slow" is on that TV (a Q70C with 2 GB
+        // reported the launcher slower, 2026-11-19); it costs a few numbers per frame and one log line per opening. The Volume bar and the osd
+        // 123 have their own animators and keep their probe behind --perf.
+        private static OpenProbe _probe, _pillProbe, _padProbe;
+
+        private static void ProbeBegin(string what) { if (_probe != null) _probe.Begin(what, Efl.ecore_time_get()); }
+        private static void ProbeHandlerDone() { if (_probe != null) _probe.HandlerDone(Efl.ecore_time_get()); }
+        private static void ProbeTick(double now, bool last)
+        {
+            if (_probe == null || !_probe.Active) return;
+            string line = _probe.Tick(now, last);
+            if (line != null) Log(line);
+        }
 
         private static void PerfSample(double dt, double workMs, bool last)
         {
@@ -553,7 +1674,7 @@ namespace Launcher
             _premapTimer = IntPtr.Zero;
             try
             {
-                if (_ctl.Phase == Phase.Hidden)
+                if (_dock != null && _ctl.Phase == Phase.Hidden && !_tasksOn)
                 {
                     _ctl.Reset();
                     _dock.Apply(_ctl);
@@ -576,18 +1697,33 @@ namespace Launcher
         {
             try
             {
+                if (_pad != null && _pad.IsOnScreen) return;
                 // Evas_Event_Key_Down starts with `const char *keyname`.
                 string key = Marshal.PtrToStringAnsi(Marshal.ReadIntPtr(eventInfo));
+                if (key == "XF86Home" && _homeClaimed && !DockActive) { WindowHome(); return; }
                 if (Navigation.IsEcho(key, Efl.ecore_time_get())) return;
                 HandleKey(key);
             }
             catch (Exception ex) { Log("key: " + ex); }
         }
 
+        private static void OnKeyUp(IntPtr data, IntPtr evas, IntPtr obj, IntPtr eventInfo)
+        {
+            try
+            {
+                if (_pad != null && _pad.IsOnScreen) return;
+                // Evas_Event_Key_Up starts with `const char *keyname` too.
+                string key = Marshal.PtrToStringAnsi(Marshal.ReadIntPtr(eventInfo));
+                if (IsOkKey(key)) { TaskOkUp(); RowOkUp(); }
+                if (BackUp.WindowRelease(key)) { StopBackWait(); HideDock(); }
+            }
+            catch (Exception ex) { Log("key up: " + ex); }
+        }
+
         /// <summary>A navigation key read straight from the input device, acted on only while the dock is up.</summary>
         private static void NavFromInput(int code)
         {
-            string key = Navigation.Press(code, _ctl.IsActive, Efl.ecore_time_get());
+            string key = Navigation.Press(code, DockActive, Efl.ecore_time_get());
             if (key != null) HandleKey(key);
         }
 
@@ -595,6 +1731,22 @@ namespace Launcher
         {
             try
             {
+                if (_tasksOn)
+                {
+                    // OK on the Task manager is a tap (open) or a hold (close): HoldKey decides on the key's release.
+                    if (IsOkKey(key) && FocusedCard == CardKind.Tasks) TaskOkDown(); else OnTaskKey(key);
+                    return;
+                }
+                if (_moveIndex >= 0)
+                {
+                    // The OK that started the move is still held: its auto-repeat must not be read as the OK that ends it
+                    // (the move ended by itself a moment after it began, and the tile could not be carried).
+                    if (IsOkKey(key) && RowOk.IsDown) return;
+                    MoveKey(key);
+                    return;
+                }
+                // OK on the apps row, All apps and Sources acts when it comes up: holding it moves a tile or adds it to the row instead.
+                if (IsOkKey(key) && HoldsOk(_ctl) && _ctl.IsActive) { RowOkDown(); return; }
                 int index;
                 switch (_ctl.Key(key, out index))
                 {
@@ -604,10 +1756,13 @@ namespace Launcher
                         ResetIdle();
                         break;
                     case KeyAction.Launch:
-                        Activate((_ctl == _appsCtl ? _apps : _inputs)[index]);
+                        Activate(PageEntries(_ctl)[index]);
                         break;
                     case KeyAction.OpenPanel:
                         OpenInputs();
+                        break;
+                    case KeyAction.OpenTasks:
+                        OpenTasks();
                         break;
                     case KeyAction.Back:
                         SelectPage(_appsCtl, _appsDock);
@@ -624,11 +1779,401 @@ namespace Launcher
                             ArmGuard();
                             break;
                         }
+                        // Back and Exit close on their release (BackRelease, #284): the app under the launcher must not get them.
+                        if (BackUp.Press(key, Efl.ecore_time_get())) { StartBackWait(); break; }
                         HideDock();
                         break;
                 }
             }
             catch (Exception ex) { Log("key: " + ex); }
+        }
+
+        private static readonly BackRelease BackUp = new BackRelease();
+        private static IntPtr _backTimer;
+        private static readonly Efl.TaskCb BackTickCb = OnBackTick;
+
+        private static void StartBackWait()
+        {
+            ResetIdle();
+            if (_backTimer == IntPtr.Zero) _backTimer = Efl.ecore_timer_add(0.05, BackTickCb, IntPtr.Zero);
+        }
+
+        private static void StopBackWait()
+        {
+            BackUp.Cancel();
+            if (_backTimer != IntPtr.Zero) { Efl.ecore_timer_del(_backTimer); _backTimer = IntPtr.Zero; }
+        }
+
+        private static byte OnBackTick(IntPtr data)
+        {
+            try
+            {
+                if (!BackUp.Pending) { _backTimer = IntPtr.Zero; return 0; }
+                if (!BackUp.Due(Efl.ecore_time_get())) return 1;
+                _backTimer = IntPtr.Zero;   // returning 0 makes ecore free the timer
+                BackUp.Cancel();
+                Log("back: closed on the remote's release (no window key up)");
+                HideDock();
+            }
+            catch (Exception ex) { _backTimer = IntPtr.Zero; Log("back: " + ex); }
+            return 0;
+        }
+
+        private static VolumePill _pill;
+        private static VolumeEdge _volumeEdge = VolumeEdge.Left;
+        private static int _pillScreenW = DefaultScreenW, _pillScreenH = DefaultScreenH;
+
+        private const string MuteKey = "memory/org.tizen.tv-viewer/mute_status";
+
+        /// <summary>Samsung's own mute state (tv-viewer keeps it in a vconf bool; the sound manager does not know it).</summary>
+        private static bool SamsungMuted()
+        {
+            int m;
+            try { return Efl.vconf_get_bool(MuteKey, out m) == 0 && m != 0; } catch (Exception) { return false; }
+        }
+
+        // A volume key the Vetro service swallowed (the remote never reaches Samsung's own bar): change the level here and show the pill.
+        // Mute is soft: the level goes to 0 and comes back to what it was, so Samsung's own mute banner never draws.
+        // (Samsung's real mute is only used when the TV was already muted that way: a volume key first undoes it.)
+        private static NumberPad _pad;
+        private static void TogglePad()
+        {
+            double keyAt = _perf ? Efl.ecore_time_get() : 0;
+            bool first = _pad == null;
+            if (_pad == null)
+                _pad = new NumberPad(Path.Combine(AppContext.BaseDirectory, "res"), Log, _pillScreenW, _pillScreenH,
+                    delegate (PadResult kind, string what)
+                    {
+                        string cmd = kind == PadResult.Send ? NumberPadModel.SendCommand(what, KeyTool) : NumberPadModel.SendKeyCommand(what, KeyTool);
+                        Log("pad: sending " + what + " rc=" + Libc.system(cmd));
+                    },
+                    delegate (bool sent)
+                    {
+                        // Opened over the Dock, closed with nothing sent after the Dock had gone too: the launcher left without opening
+                        // anything, as when the Dock closes by itself. Opened over anything else (teletext, an app), the pad never brings the tuner.
+                        bool fromDock = _padFromDock;
+                        _padFromDock = false;
+                        if (fromDock && !sent) ResumeTuner("osd 123 closed after the dock");
+                    });
+            bool opening = !_pad.IsShown;
+            if (opening) _padFromDock = _dockMapped;
+            if (_perf && opening)
+            {
+                if (_padProbe == null) _padProbe = new OpenProbe();
+                _padProbe.Begin(first ? "osd 123 (first, window built)" : "osd 123", keyAt);
+                _pad.Probe = _padProbe;
+            }
+            _pad.Toggle();
+            if (_perf && opening) _padProbe.HandlerDone(Efl.ecore_time_get());
+        }
+
+        // The Audio output card: the TV speakers and the paired Bluetooth audio devices, read when the Control center opens and again after a choice.
+        private static void ReadOutputs(bool keepSelection)
+        {
+            // Read on the main loop when the Control center opens: how long these calls take on a TV is not known yet, so it is logged.
+            long t0 = Stopwatch.GetTimestamp();
+            List<BondedDevice> paired;
+            bool listed = AudioOutputs.TryList(out paired);
+            if (!listed) Log("outputs: no Bluetooth list (" + AudioOutputs.LastError + ")");
+            int selection;
+            if (!Sound.TryGetSpeakerSelection(out selection)) selection = -1;
+            bool optical = Sound.HasOpticalOutput();
+            List<OutputEntry> entries = OutputPickerModel.Build(paired, selection, true, LastExternal(selection), optical);
+            string note = !listed ? "Bluetooth is off" : !OutputPickerModel.HasDevices(entries) ? "No paired speakers" : "";
+            _audioCard.SetEntries(entries, note);
+            _audioCtl.SetCount(entries.Count);
+            if (!keepSelection) _audioCtl.Select(_audioCard.ActiveRow);
+            Log("outputs: speaker selection " + selection + (optical ? ", optical port" : "") + ", " + entries.Count + " rows, read in "
+                + ((Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " ms");
+        }
+
+        // The external output (optical, a receiver...) last seen playing, kept in a file beside the service's lists (vetro-dock-output, which
+        // Restore the TV erases with the other vetro-* files) so that after a choice of the TV speakers (or a restart of the launcher) the
+        // card still offers it. Written only when it changes.
+        private static int _lastExternal = -2;
+        private static int LastExternal(int selection)
+        {
+            string lists = string.IsNullOrEmpty(_appsPath) ? null : Path.GetDirectoryName(_appsPath);
+            string file = Path.Combine(string.IsNullOrEmpty(lists) ? (_dir ?? "/home/owner") : lists, "vetro-dock-output");
+            if (_lastExternal == -2)
+            {
+                _lastExternal = -1;
+                try { int saved; if (int.TryParse(File.ReadAllText(file).Trim(), out saved) && OutputPickerModel.CanChooseAgain(saved)) _lastExternal = saved; } catch (Exception) { }
+            }
+            if (OutputPickerModel.CanChooseAgain(selection) && selection != _lastExternal)
+            {
+                _lastExternal = selection;
+                try { File.WriteAllText(file, selection.ToString(System.Globalization.CultureInfo.InvariantCulture)); } catch (Exception) { }
+            }
+            return _lastExternal;
+        }
+
+        /// <summary>OK on the Audio output card: the sound goes to the selected row; the row says so until the list is read again.</summary>
+        private static void ChooseOutput()
+        {
+            ResetIdle();
+            if (_audioCard.Busy) return;
+            OutputEntry e = _audioCard.EntryAt(_audioCtl.Selected);
+            OutputAction what = OutputPickerModel.ActionFor(e);
+            if (what == OutputAction.None) return;
+            if (what == OutputAction.ScreenOff) { TurnScreenOff(); return; }
+            bool ok = false;
+            try { ok = OutputAction_(what, e); } catch (Exception ex) { Log("outputs: " + ex.Message); }
+            _audioCard.SetBusy(_audioCtl.Selected, ok ? (what == OutputAction.Connect ? "Connecting…" : "Switching…") : "Not available");
+            ApplyCards();
+            CancelAudioReread();
+            // A switch shows at once; a connection takes a few seconds more (the device is selected 2.5 s after it, see OnSelectBluetooth).
+            _audioReread = Efl.ecore_timer_add(what == OutputAction.Connect ? 4.5 : 1.2, AudioRereadCb, IntPtr.Zero);
+        }
+
+        // "Turn off screen" on the Audio output card: Samsung's Picture Off, a deviced display state (lcdoff), the same one its Settings item
+        // uses. The sound keeps playing; the first key that is not a volume or power key brings the picture back (Samsung's tvctx-manager does
+        // it, or Vetro's input helper when it holds the remote: a key it passes on through uinput would leave the panel dark). The Control center
+        // closes first, and the screen goes off once it has gone, off the main loop. Tried on a Q80A (fw 2310.0) on 2026-11-19.
+        private const string ScreenOffCommand = "busctl --timeout=3 call org.tizen.system.deviced /Org/Tizen/System/DeviceD/Display "
+            + "org.tizen.system.deviced.display ChangeState s lcdoff";
+        private static readonly Efl.TaskCb ScreenOffCb = OnScreenOff;
+        private static IntPtr _screenOffTimer;
+
+        private static void TurnScreenOff()
+        {
+            HideDock();
+            if (_screenOffTimer != IntPtr.Zero) Efl.ecore_timer_del(_screenOffTimer);
+            _screenOffTimer = Efl.ecore_timer_add(0.5, ScreenOffCb, IntPtr.Zero);
+        }
+
+        private static byte OnScreenOff(IntPtr data)
+        {
+            _screenOffTimer = IntPtr.Zero;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                string reply = Shell.Read(ScreenOffCommand).Trim();
+                Log("screen: off " + (reply == "i 0" ? "ok" : "refused (" + (reply.Length == 0 ? "no answer" : reply) + ")"));
+            });
+            return 0;
+        }
+
+        // The Picture mode, Sleep timer and Shard cards: read off the main loop when the Control center opens, set the same way. While a read
+        // or a choice is under way a timer looks for the answer.
+        private static readonly bool[] _choiceFresh = new bool[TaskLayout.MaxCards];   // by position: the next answer puts the selection on the ticked row
+        private static IntPtr _choicePoll;
+        private static readonly Efl.TaskCb ChoicePollCb = OnChoicePoll;
+
+        private static void StartChoicePoll()
+        {
+            if (_choicePoll == IntPtr.Zero && Array.Exists(_choiceSrcs, src => src != null)) _choicePoll = Efl.ecore_timer_add(0.1, ChoicePollCb, IntPtr.Zero);
+        }
+
+        private static byte OnChoicePoll(IntPtr data)
+        {
+            try
+            {
+                bool busy = false;
+                for (int i = 0; i < _cards.Length; i++)
+                {
+                    ChoiceSource src = _choiceSrcs[i];
+                    if (src == null) continue;
+                    bool was = src.Busy;               // read before the take: an answer that lands between the two is taken at the next tick, not lost
+                    ChoiceState st = src.TryTake();
+                    if (st != null && _tasksOn)
+                    {
+                        ChoiceCard card = _choiceCards[i];
+                        TaskController ctl = _cardCtl[i];
+                        card.SetState(st);
+                        ctl.SetCount(card.Count);
+                        if (_choiceFresh[i]) { ctl.Select(card.ActiveRow); _choiceFresh[i] = false; }
+                        ApplyCards();
+                        StartAnimator();
+                    }
+                    busy |= was;
+                }
+                if (busy) return 1;
+            }
+            catch (Exception ex) { Log("choice poll: " + ex); }
+            _choicePoll = IntPtr.Zero;
+            return 0;
+        }
+
+        /// <summary>
+        /// OK on a Picture mode, Sleep timer or Shard card row (the card at position <paramref name="i"/>): the TV, or the Shard through Vetro,
+        /// is asked to switch (off the main loop), and the card shows the state that comes back.
+        /// </summary>
+        private static void Choose(int i)
+        {
+            ResetIdle();
+            ChoiceCard card = _choiceCards[i];
+            TaskController ctl = _cardCtl[i];
+            if (card == null) return;
+            ChoiceRow row = card.RowAt(ctl.Selected);
+            if (row == null || !card.Choosable || row.Active) return;
+            if (!_choiceSrcs[i].Request(row)) return;
+            Log(_choiceSrcs[i].Name + ": " + row.Label + " (" + (row.Id ?? row.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)) + ")");
+            card.SetBusy(ctl.Selected, "Switching…");
+            ApplyCards();
+            StartChoicePoll();
+        }
+
+        /// <summary>
+        /// What reads (and sets) the choice card <paramref name="card"/>; null for the Task manager and the Audio output. A Shard's card asks
+        /// the Vetro service with curl (never the Shard itself): the read, and a choice that answers the card's new state, so one call each.
+        /// </summary>
+        private static ChoiceSource ChoiceSourceFor(CardSpec card)
+        {
+            switch (card.Kind)
+            {
+                case CardKind.Picture:
+                    return new ChoiceSource("picture mode", () =>
+                    {
+                        string raw = Shell.Read(PictureModes.GetAndCheckGroupCommand());
+                        int split = raw.IndexOf("__GROUP__", StringComparison.Ordinal);
+                        string get = split >= 0 ? raw.Substring(0, split) : raw;
+                        string groupRaw = split >= 0 ? raw.Substring(split + 9) : "";
+                        string checks = PictureModes.ParseGroupReply(groupRaw) ?? Shell.Read(PictureModes.CheckCommand());
+                        return PictureModes.Build(get, checks);
+                    }, PictureModes.SetCommand, Log);
+                case CardKind.Sleep:
+                    return new ChoiceSource("sleep timer", () => SleepTimer.Build(Shell.Read(SleepTimer.ReadCommand())), SleepTimer.SetCommand, Log);
+                case CardKind.Shard:
+                    string id = card.ShardId, name = "shard card " + id;
+                    // The port is read when the command is made: --service-port is taken after the cards.
+                    return new ChoiceSource(name,
+                        () => ShardCard.Parse(ShardAnswer(ShardCard.ReadCommand(id, ShardLaunch.ServicePort))),
+                        row =>
+                        {
+                            string result;
+                            ChoiceState st = ShardCard.Parse(ShardAnswer(ShardCard.SelectCommand(id, row.Id, ShardLaunch.ServicePort)), out result);
+                            Log(name + ": " + row.Id + " result " + (result ?? "none"));
+                            return st;
+                        }, Log);
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>The service's answer to a Shard card command; empty (the card is then not available) for a command that could not be made.</summary>
+        private static string ShardAnswer(string command) { return command == null ? "" : Shell.Read(command); }
+
+        private static readonly Efl.TaskCb AudioRereadCb = OnAudioReread;
+        private static IntPtr _audioReread;
+        private static bool _audioSelectActive;        // the next read puts the selection on the output in use (the Control center has just opened)
+        private const double AudioOpenDelay = 0.35;    // after the cards' entrance
+
+        private static byte OnAudioReread(IntPtr data)
+        {
+            _audioReread = IntPtr.Zero;
+            try { if (_tasksOn && HasCard(CardKind.Audio)) { bool select = _audioSelectActive; _audioSelectActive = false; ReadOutputs(!select); ApplyCards(); StartAnimator(); } }
+            catch (Exception ex) { Log("outputs: " + ex.Message); }
+            return 0;
+        }
+
+        private static void CancelAudioReread()
+        {
+            if (_audioReread != IntPtr.Zero) { Efl.ecore_timer_del(_audioReread); _audioReread = IntPtr.Zero; }
+        }
+
+        // A device that was just connected is selected as the sound output a moment later: the connection takes a second or two.
+        private static readonly Efl.TaskCb SelectBtCb = OnSelectBluetooth;
+        private static IntPtr _selectBtTimer;
+        private static int _selectBtTries;
+        private const double SelectBtDelay = 2.5;
+
+        private static byte OnSelectBluetooth(IntPtr data)
+        {
+            _selectBtTimer = IntPtr.Zero;
+            try
+            {
+                bool ok = Sound.TrySetSpeakerSelection(Sound.SpeakerBluetooth);
+                Log("outputs: select Bluetooth after the connection " + (ok ? "ok" : "refused"));
+                if (!ok && ++_selectBtTries < 2) _selectBtTimer = Efl.ecore_timer_add(SelectBtDelay, SelectBtCb, IntPtr.Zero);
+            }
+            catch (Exception ex) { Log("outputs: select Bluetooth: " + ex.Message); }
+            return 0;
+        }
+
+        /// <summary>
+        /// A choice in the Audio output. TV speakers and a device that is already connected: the sound output is switched with the call Samsung's own
+        /// list makes (sound_manager_set_speaker_selection, 0 TV speaker, 5 Bluetooth). A paired device that is not connected is connected first
+        /// (bt_audio_connect) and selected 2.5 s later.
+        /// </summary>
+        private static bool OutputAction_(OutputAction what, OutputEntry e)
+        {
+            bool ok;
+            // Another choice made while a device chosen before is still connecting: that one must not take the sound a moment later.
+            if (what != OutputAction.Connect && _selectBtTimer != IntPtr.Zero) { Efl.ecore_timer_del(_selectBtTimer); _selectBtTimer = IntPtr.Zero; }
+            if (what == OutputAction.UseTv) ok = Sound.TrySetSpeakerSelection(Sound.SpeakerTv);
+            else if (what == OutputAction.UseBluetooth) ok = Sound.TrySetSpeakerSelection(Sound.SpeakerBluetooth);
+            // Back to optical or a receiver: the value Samsung's own list selects for it (set_speaker_selection with that output's number; static
+            // reading of the 2021 list, the switch back to the TV speakers was seen working on a Tizen 9 S95C).
+            else if (what == OutputAction.UseExternal) ok = Sound.TrySetSpeakerSelection(e.Selection);
+            else
+            {
+                ok = AudioOutputs.TryConnect(e.Address);
+                if (ok)
+                {
+                    if (_selectBtTimer != IntPtr.Zero) Efl.ecore_timer_del(_selectBtTimer);
+                    _selectBtTries = 0;
+                    _selectBtTimer = Efl.ecore_timer_add(SelectBtDelay, SelectBtCb, IntPtr.Zero);
+                }
+            }
+            Log("outputs: " + what + " " + (e.Address ?? e.Label) + (ok ? " ok" : " refused (" + AudioOutputs.LastError + ")"));
+            return ok;
+        }
+
+        private static int _levelBeforeMute;
+        // Vol passed on to a receiver: waited for until input_keyevent has worked once, then started in the background (see KeyToolRun).
+        private static readonly KeyToolRun VolumePassOn = new KeyToolRun();
+        private static void VolumeKey(Command key)
+        {
+            double keyAt = _perf ? Efl.ecore_time_get() : 0;
+            // On a receiver on HDMI the level that counts is the receiver's: the key goes back to Samsung, which passes it on over HDMI-CEC
+            // (the TV's own level would change and nothing would be heard). The same for an optical soundbar, which follows Samsung's universal
+            // remote or Q-Symphony and not the TV's level (OutputPickerModel.VetroSetsLevel).
+            int output;
+            bool known = Sound.TryGetSpeakerSelection(out output);
+            // The Audio card offers the external output again only once it has been seen playing; the card read it only when it opened, so
+            // a TV switched to the TV speakers from Samsung's menu lost its Optical row (S95C, 2026-11-20). Vol reads it at every press.
+            if (known) LastExternal(output);
+            if (known && !OutputPickerModel.VetroSetsLevel(output))
+            {
+                string native = key == Command.VolUp ? "XF86AudioRaiseVolume" : key == Command.VolDown ? "XF86AudioLowerVolume" : "XF86AudioMute";
+                bool detached = VolumePassOn.Works;
+                int rc = Libc.system(VolumePassOn.Command(KeyTool + native));
+                Log("volume: sound on output " + output + ", key passed to Samsung" + (detached ? " in the background" : "") + " rc=" + rc);
+                // input_keyevent is only known on 2021 firmware: if it is missing or refuses, Vetro changes the TV's level itself, as before,
+                // rather than leaving Vol dead.
+                if (VolumePassOn.Passed(rc, detached)) return;
+            }
+            int volume;
+            if (!Sound.TryGetVolume(out volume)) { Log("volume: the level cannot be read"); return; }
+            bool muted = SamsungMuted();
+            // Waited for on purpose: it runs once per mute (the key ends Samsung's mute, so a held Vol does not repeat it), and it must reach
+            // Samsung before the level is set below.
+            if (muted) { Log("unmute key rc=" + Libc.system(KeyTool + "XF86AudioMute")); muted = false; }
+            int target = volume;
+            if (key == Command.VolMute)
+            {
+                if (volume > 0) { _levelBeforeMute = volume; target = 0; }
+                else target = _levelBeforeMute > 0 ? _levelBeforeMute : 10;
+            }
+            else
+            {
+                int from = volume == 0 && _levelBeforeMute > 0 ? _levelBeforeMute : volume;   // a step from silence continues from where mute began
+                target = VolumeModel.Next(from, key == Command.VolUp ? 1 : -1, 1);
+                _levelBeforeMute = 0;
+            }
+            if (target != volume) { if (Sound.TrySetVolume(target)) volume = target; else Log("volume: level change refused"); }
+            if (_volumeEdge == VolumeEdge.Hidden) return;      // the level changes, no bar is drawn
+            bool first = _pill == null;
+            if (_pill == null) _pill = new VolumePill(Path.Combine(AppContext.BaseDirectory, "res"), Log, _pillScreenW, _pillScreenH, _volumeEdge);
+            bool probe = _perf && !_pill.IsOnScreen;
+            if (probe)
+            {
+                if (_pillProbe == null) _pillProbe = new OpenProbe();
+                _pillProbe.Begin(first ? "volume bar (first, window built)" : "volume bar", keyAt);
+                _pill.Probe = _pillProbe;
+            }
+            _pill.Show(volume, volume == 0 && _levelBeforeMute > 0);
+            if (probe) _pillProbe.HandlerDone(Efl.ecore_time_get());
         }
 
         private static byte OnFifo(IntPtr data, IntPtr handler)
@@ -644,9 +2189,14 @@ namespace Launcher
                         Log("command " + c);
                         switch (c)
                         {
-                            case Command.Show: _perfWhy = "fifo-show"; ShowDock(); break;
+                            // As with the remote's Home (RawHome): an open osd 123 closes, or it stayed drawn under the Dock until its idle time.
+                            case Command.Show: ClosePad(); _perfWhy = "fifo-show"; if (!DockActive) ProbeBegin("fifo show"); ShowDock(); ProbeHandlerDone(); break;
                             case Command.Hide: _perfWhy = "fifo-hide"; HideDock(); break;
-                            case Command.Toggle: _perfWhy = "fifo-toggle"; if (_ctl.IsActive) HideDock(); else ShowDock(); break;
+                            case Command.Toggle: ClosePad(); _perfWhy = "fifo-toggle"; if (DockActive) HideDock(); else { ProbeBegin("fifo toggle"); ShowDock(); ProbeHandlerDone(); } break;
+                            case Command.VolUp: case Command.VolDown: case Command.VolMute: VolumeKey(c); break;
+                            case Command.Pad: TogglePad(); break;
+                            case Command.Rescan: if (_inputFds.Count > 0 || _homeCode > 0 || _learn) WatchNewNodes(); break;
+                            case Command.Reload: ReloadLists(); break;
                         }
                     }
                 }
@@ -667,26 +2217,193 @@ namespace Launcher
                     if (n < 0 && Marshal.GetLastWin32Error() != EAgain) { DropNode(index); break; }
                     if (n <= 0) break;
                     InputPresses.Clear();
-                    _inputReaders[index].Feed(InputBuf, (int)n, InputPresses);
+                    InputReleases.Clear();
+                    _inputReaders[index].Feed(InputBuf, (int)n, InputPresses, InputReleases);
                     for (int k = 0; k < InputPresses.Count; k++)
                     {
                         int code = InputPresses[k];
                         if (_learn) Log("key code " + code);
-                        if (code != _homeCode) { NavFromInput(code); continue; }
-                        double now = Efl.ecore_time_get();
-                        // The focused dock also gets XF86Home through evas and hides itself: count it once.
-                        if (now - _lastHome < HomeDebounceSeconds) continue;
-                        _lastHome = now;
-                        _lastRawHome = now;
-                        _perfWhy = "home";
-                        if (_homeLaunch != null) { LaunchApp(_homeLaunch); ArmGuard(); continue; }
-                        if (_ctl.IsActive) HideDock(); else ShowDock();
-                        ArmGuard();
+                        if (code != _homeCode)
+                        {
+                            // While osd 123 is on screen, route raw evdev navigation/Back/Exit to it (matching Dock's NavFromInput)
+                            // and skip Dock/Task manager navigation underneath.
+                            if (_pad != null && _pad.IsOnScreen) { _pad.HandleRawInput(code); continue; }
+                            if (code == Raw123Code && DockActive)
+                            {
+                                // Samsung's own 123 pad opens and takes the keys: two panels answering the arrows is worse than one.
+                                Log("123 reached the TV (Samsung's own pad opens): the dock steps aside");
+                                _hideFor123 = true;
+                                HideDock();
+                                continue;
+                            }
+                            NavFromInput(code);
+                            continue;
+                        }
+                        RawHome();
+                    }
+                    // The kernel always reports the release: it ends a held OK even when the window's key up is late.
+                    for (int k = 0; k < InputReleases.Count; k++)
+                    {
+                        if (_pad != null && _pad.IsOnScreen)
+                        {
+                            _pad.HandleRawRelease(InputReleases[k]);
+                            continue;
+                        }
+                        if (InputReleases[k] == RawOkCode) { TaskOkUp(); RowOkUp(); }
+                        else if (InputReleases[k] == RawBackCode) BackUp.KernelRelease(Efl.ecore_time_get());
                     }
                 }
             }
             catch (Exception ex) { Log("input: " + ex); }
             return 1;
+        }
+
+        // The kill chain is one shell that puts itself in the background, but starting it still waits for a shell to start (system()). That
+        // wait used to sit between the Home key and the dock's first frame; now the generation is written at once (so CancelGuard works as
+        // before) and the shell is started by a zero-delay timer added after the next frame has been laid out, or at once when nothing is
+        // being drawn. A second press before it ran replaces it: the older chain would have stopped at its first check anyway.
+        private static readonly PendingCommand GuardSpawn = new PendingCommand();
+        private static IntPtr _guardTimer;
+        private static readonly Efl.TaskCb GuardSpawnCb = OnGuardSpawn;
+
+        /// <summary>The osd 123 fades out if it is open (Home and the fifo's show and toggle: the Dock must not open over it).</summary>
+        private static void ClosePad() { if (_pad != null && _pad.IsShown) _pad.Close(); }
+
+        /// <summary>The Home key read from the input device: the dock opens or closes (or the custom launcher's app opens), and the guard is armed.</summary>
+        private static void RawHome() { HomePress(true); }
+
+        /// <summary>
+        /// XF86Home on the window while the dock is hidden, which only the claim brings there. Within <see cref="HomeEchoSeconds"/> of a
+        /// press the input reader answered it is that press again; otherwise it is a press the reader did not see (a Home sent by name,
+        /// input_keyevent, or a remote the reader does not hold) and the dock opens.
+        /// </summary>
+        private static void WindowHome()
+        {
+            double now = Efl.ecore_time_get();
+            // The echo of a press the reader answered, or the same press the window's evas already answered.
+            if (now - _lastRawHome < HomeEchoSeconds || now - _lastHome < HomeDebounceSeconds) return;
+            Log("home: claimed press from the window");
+            HomePress(false);
+        }
+
+        /// <summary>One Home press. raw: read from the input device, so the window's copy that follows is its echo.</summary>
+        private static void HomePress(bool raw)
+        {
+            ClosePad();
+            double now = Efl.ecore_time_get();
+            // The focused dock also gets XF86Home through evas and hides itself: count it once.
+            if (now - _lastHome < HomeDebounceSeconds) return;
+            _lastHome = now;
+            if (raw) { _lastRawHome = now; _rawHomeSeen = true; }
+            _perfWhy = "home";
+            if (_homeLaunch != null)
+            {
+                // The Home app is started without Samsung's loader (#334); the guard below still keeps Samsung's own Home away.
+                try { Log("home-launch " + _homeLaunch.AppId + " rc=" + Libc.system(HomeLaunch.Command(_homeLaunch.AppId))); }
+                catch (Exception ex) { Log("home-launch failed: " + ex.Message); LaunchApp(_homeLaunch); }
+                ClaimHome();
+                ArmGuard();
+                return;
+            }
+            if (DockActive) HideDock(); else { ProbeBegin("home"); ShowDock(); }
+            ArmGuard();
+            ProbeHandlerDone();
+        }
+
+        /// <summary>
+        /// The remote's nodes are opened before the pages are built, so what is pressed while the launcher starts waits in their buffers. Just
+        /// before the main loop starts they are read once: a Home press among them is answered now (until this change it was lost: nothing read
+        /// the remote yet), and every other key of that time is dropped, as it always was.
+        /// </summary>
+        private static void DrainStartupInput()
+        {
+            bool home = false;
+            for (int index = 0; index < _inputFds.Count; index++)
+            {
+                if (_inputFds[index] < 0) continue;
+                for (int round = 0; round < 64; round++)
+                {
+                    long n = (long)Libc.read(_inputFds[index], InputBuf, (UIntPtr)InputBuf.Length);
+                    if (n <= 0) break;
+                    InputPresses.Clear();
+                    InputReleases.Clear();
+                    _inputReaders[index].Feed(InputBuf, (int)n, InputPresses, InputReleases);
+                    if (InputPresses.Contains(_homeCode)) home = true;
+                }
+            }
+            if (!home) return;
+            Log("home pressed while the launcher was starting: answered now");
+            RawHome();
+        }
+
+        private static readonly Efl.TaskCb ClaimHideCb = OnClaimHide;
+        private static byte OnClaimHide(IntPtr data)
+        {
+            try { if (_homeLaunch != null && _win != IntPtr.Zero) Efl.evas_object_hide(_win); }
+            catch (Exception ex) { Log("home claim hide: " + ex.Message); }
+            return 0;
+        }
+
+        /// <summary>Claims XF86Home once (--claim-home), after the input reader has heard a real press, and says how it went in the log.
+        /// In custom launcher mode (_homeLaunch != null), the transparent focus-skipping window is briefly mapped for the grab and hidden again.</summary>
+        private static void ClaimHome()
+        {
+            if (!_claimHome || _claimTried || !_rawHomeSeen) return;
+            _claimTried = true;
+            bool transient = _homeLaunch != null;
+            if (transient) Efl.evas_object_show(_win);
+            try
+            {
+                _homeClaimed = Efl.elm_win_keygrab_set(_win, "XF86Home", 0, 0, 0, KeygrabExclusive);
+                Log("home: claim " + (_homeClaimed ? "granted" : "refused"));
+            }
+            catch (Exception ex) { Log("home: claim unavailable"); Log("home claim: " + ex.GetType().Name + " " + ex.Message); }
+            if (transient) Efl.ecore_timer_add(0.15, ClaimHideCb, IntPtr.Zero);
+            if (_homeClaimed) WatchEcoreKeys();
+            try
+            {
+                if (_homeClaimed) File.WriteAllText(_claimPath, Libc.getpid().ToString(System.Globalization.CultureInfo.InvariantCulture));
+                else Libc.unlink(_claimPath);
+            }
+            catch (Exception ex) { Log("home claim file: " + ex.Message); }
+        }
+
+        // The key events of ecore_input, for the claimed Home while the window is hidden (evas drops a key for a window that is not shown).
+        private static readonly Efl.EventCb EcoreKeyCb = OnEcoreKey;
+        private static int _ecoreKeyDown = -1;
+
+        private static void PreloadEcoreKeyEvent()
+        {
+            if (_ecoreKeyDown >= 0) return;
+            try
+            {
+                IntPtr lib = System.Runtime.InteropServices.NativeLibrary.Load("libecore_input.so.1");
+                _ecoreKeyDown = Marshal.ReadInt32(System.Runtime.InteropServices.NativeLibrary.GetExport(lib, "ECORE_EVENT_KEY_DOWN"));
+            }
+            catch (Exception ex) { Log("home: preload key event: " + ex.Message); }
+        }
+
+        private static void WatchEcoreKeys()
+        {
+            try
+            {
+                PreloadEcoreKeyEvent();
+                bool ok = _ecoreKeyDown >= 0 && Efl.ecore_event_handler_add(_ecoreKeyDown, EcoreKeyCb, IntPtr.Zero) != IntPtr.Zero;
+                Log("home: window keys " + (ok ? "on" : "refused"));
+            }
+            catch (Exception ex) { Log("home: window keys unavailable"); Log("home claim: " + ex.GetType().Name + " " + ex.Message); }
+        }
+
+        private static byte OnEcoreKey(IntPtr data, int type, IntPtr ev)
+        {
+            try
+            {
+                // Ecore_Event_Key starts with `const char *keyname`.
+                string key = ev == IntPtr.Zero ? null : Marshal.PtrToStringAnsi(Marshal.ReadIntPtr(ev));
+                if (key == "XF86Home" && !DockActive) WindowHome();
+            }
+            catch (Exception ex) { Log("ecore key: " + ex.Message); }
+            return 1;   // ECORE_CALLBACK_PASS_ON
         }
 
         private static void ArmGuard()
@@ -695,9 +2412,37 @@ namespace Launcher
             try
             {
                 NewGuardGeneration();
-                Libc.system(HomeGuard.Command(_guardApps, _guardFile, _guardGen));   // returns at once: the shell puts the whole chain in the background
+                GuardSpawn.Set(HomeGuard.Command(_guardApps, _guardFile, _guardGen));
+                if (_anim == IntPtr.Zero) ScheduleGuard();
             }
             catch (Exception ex) { Log("guard: " + ex.Message); }
+        }
+
+        private static void ScheduleGuard()
+        {
+            if (GuardSpawn.Pending && _guardTimer == IntPtr.Zero) _guardTimer = Efl.ecore_timer_add(0.0, GuardSpawnCb, IntPtr.Zero);
+        }
+
+        private static byte OnGuardSpawn(IntPtr data)
+        {
+            _guardTimer = IntPtr.Zero;   // returning 0 makes ecore free the timer
+            try
+            {
+                string cmd = GuardSpawn.Take();
+                if (cmd == null) return 0;
+                long t0 = _perf ? Stopwatch.GetTimestamp() : 0;
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    try
+                    {
+                        Libc.system(cmd);
+                        if (_perf) Log("perf guard: shell started in " + ((Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms");
+                    }
+                    catch (Exception ex) { Log("guard: " + ex.Message); }
+                });
+            }
+            catch (Exception ex) { Log("guard: " + ex.Message); }
+            return 0;
         }
 
         /// <summary>Retires every kill that is still waiting: the guarded app was asked for on purpose.</summary>
@@ -716,6 +2461,28 @@ namespace Launcher
 
         // ------------------------------------------------------------------ launching
 
+        // #200: an app that is only an HbbTV link (SVT Play) is opened through the HbbTV app: started by its id, the widget
+        // only shows its loading wheel. Samsung's Home sends the link with tizenid, deeplink and caller_process as well;
+        // tizenid starts a deep-link session, and when it ends the HbbTV library opens Samsung's Home (m_HandleDeeplinkExit),
+        // so the operation and the link go alone (app/service/hbbtv-link.js has the details and the TV checks). The link
+        // was checked by Catalog.ValidHbbtvLink and goes to app_control as data, never through a shell.
+        private const string HbbtvApp = "org.tizen.hbbtv";
+        private const string OperationDefault = "http://tizen.org/appcontrol/operation/default";
+
+        private static bool SendHbbtvLaunch(string link)
+        {
+            IntPtr ac;
+            if (Efl.app_control_create(out ac) != 0) return false;
+            try
+            {
+                if (Efl.app_control_set_operation(ac, OperationDefault) != 0) return false;
+                if (Efl.app_control_set_app_id(ac, HbbtvApp) != 0) return false;
+                if (Efl.app_control_add_extra_data(ac, "hbbtv", link) != 0) return false;
+                return Efl.app_control_send_launch_request(ac, IntPtr.Zero, IntPtr.Zero) == 0;
+            }
+            finally { Efl.app_control_destroy(ac); }
+        }
+
         private static bool SendLaunch(string appId)
         {
             IntPtr ac;
@@ -733,7 +2500,7 @@ namespace Launcher
         {
             if (e.Panel != null)
             {
-                if (e.Panel == "inputs") OpenInputs(); else Log("unknown panel " + e.Panel);
+                if (e.Panel == "inputs") OpenInputs(); else if (e.Panel == "allapps") OpenAllApps(); else Log("unknown panel " + e.Panel);
                 return;
             }
             if (HomeGuard.ShouldCancel(_guardApps, e.AppId)) CancelGuard();
@@ -741,33 +2508,38 @@ namespace Launcher
             _pendingLaunch = e;
         }
 
-        private const string SourceIconDir = "/usr/apps/com.samsung.tv.theme-resource/shared/res/org.tizen.menu/Settings_Popup/device_icon/";
-
         /// <summary>
         /// Switches input the way Samsung's own Source tile does (CompSource, SourceChangeViaTVViewer):
         /// a launch request to tv-viewer carrying the input number. tv-viewer refuses a missing icon,
         /// so the firmware's own device icon is passed along.
         /// </summary>
+        private sealed class SourceControl : ISourceControl
+        {
+            public int Create(out IntPtr handle) { return Efl.app_control_create(out handle); }
+            public int SetAppId(IntPtr handle, string appId) { return Efl.app_control_set_app_id(handle, appId); }
+            public int AddData(IntPtr handle, string key, string value) { return Efl.app_control_add_extra_data(handle, key, value); }
+            public int Send(IntPtr handle) { return Efl.app_control_send_launch_request(handle, IntPtr.Zero, IntPtr.Zero); }
+            public void Destroy(IntPtr handle) { Efl.app_control_destroy(handle); }
+        }
+
         private static void SwitchSource(AppEntry e)
         {
-            IntPtr ac = IntPtr.Zero;
             try
             {
-                if (Efl.app_control_create(out ac) != 0) { Log("source: app_control_create failed"); return; }
-                string n = e.SourceType.ToString();
-                string icon = SourceIconDir + (e.SourceType >= 13 && e.SourceType <= 16 ? "r_icon_device_s_hdmi" + (e.SourceType - 12) : "r_icon_device_s_tv") + ".png";
-                Efl.app_control_set_app_id(ac, "org.tizen.tv-viewer");
-                Efl.app_control_add_extra_data(ac, "change_source", n);
-                Efl.app_control_add_extra_data(ac, "sourceType", n);
-                Efl.app_control_add_extra_data(ac, "sourceName", e.Label);
-                Efl.app_control_add_extra_data(ac, "sourceIcon", icon);
-                Efl.app_control_add_extra_data(ac, "mbrIndex", "-2");   // SourceMbrActivityIndex.Invalid: no external-device profile
-                Efl.app_control_add_extra_data(ac, "__K_EX_LAUNCH_REQUESTOR", "user");
-                int rc = Efl.app_control_send_launch_request(ac, IntPtr.Zero, IntPtr.Zero);
-                Log("source " + e.Label + " (" + n + ") rc=" + rc);
+                string icon = Launcher.Core.SourceSwitch.ResolveIcon(e, File.Exists);
+                if (icon == null)
+                {
+                    // No icon file on this firmware: do what the dashboard's Inputs page does and press the input's key instead.
+                    string key = Launcher.Core.SourceSwitch.FallbackKey(e);
+                    if (key == null) { Log("source " + e.SourceType + ": no icon, request not sent"); return; }
+                    int krc = Libc.system(KeyTool + key);
+                    Log("source " + e.SourceType + ": no icon, key " + key + " rc=" + krc);
+                    return;
+                }
+                int rc = Launcher.Core.SourceSwitch.Send(e.SourceType, e.Label, icon, File.Exists, new SourceControl());
+                Log("source " + e.SourceType + ": request with icon rc=" + rc);
             }
             catch (Exception ex) { Log("source error: " + ex.Message); }
-            finally { if (ac != IntPtr.Zero) Efl.app_control_destroy(ac); }
         }
 
         private const string KeyTool = "/usr/bin/input_keyevent ";
@@ -815,6 +2587,15 @@ namespace Launcher
         {
             try
             {
+                if (e.ViaShard)
+                {
+                    string viaService = ShardLaunch.Command(e, ShardLaunch.ServicePort);
+                    if (viaService != null)
+                    {
+                        Log("launch " + e.AppId + " through its plugin rc=" + Libc.system(viaService));
+                        return;
+                    }
+                }
                 if (e.KillFirst != null && e.AppId != null)
                 {
                     // Close the other app first, then start this one: one detached shell, so the dock does not wait.
@@ -830,6 +2611,14 @@ namespace Launcher
                     // the platform's own launcher starts it. The same goes for the other system controls (sys: rows).
                     Log("launch " + e.AppId + " rc=" + Libc.system(SystemLaunch.Command(e.AppId, e.FallbackAppId)));
                     return;
+                }
+                if (e.HbbtvLink != null)
+                {
+                    long h0 = Stopwatch.GetTimestamp();
+                    bool opened = SendHbbtvLaunch(e.HbbtvLink);
+                    long hms = (Stopwatch.GetTimestamp() - h0) * 1000 / Stopwatch.Frequency;
+                    if (opened) { Log("launch " + e.AppId + " via HbbTV request " + hms + " ms"); return; }
+                    Log("launch via HbbTV failed: " + e.AppId);   // then by its id, as before
                 }
                 long t0 = Stopwatch.GetTimestamp();
                 bool sent = SendLaunch(e.AppId);
@@ -854,8 +2643,8 @@ namespace Launcher
         private static void WarmUp()
         {
             long t0 = Stopwatch.GetTimestamp();
-            Controller[] ctls = { _appsCtl, _inputsCtl };
-            Dock[] docks = { _appsDock, _inputsDock };
+            Controller[] ctls = { _appsCtl, _inputsCtl, _allCtl };
+            Dock[] docks = { _appsDock, _inputsDock, _allDock };
             for (int p = 0; p < ctls.Length; p++)
             {
                 Controller c = ctls[p]; Dock d = docks[p];
@@ -869,6 +2658,13 @@ namespace Launcher
                 c.Hide();
                 WarmFrames(c, d, 14);
                 c.Reset();
+            }
+            // The Control center's cards too, with empty lists (they are drawn hidden: the clippers are off).
+            if (_cards.Length > 0)
+            {
+                OpenCards(0f);
+                for (int i = 0; i < 20; i++) { TickCards(1.0 / 60.0); ApplyCards(); }
+                DropCards();
             }
             Log("warm-up " + ((Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency).ToString("0") + " ms");
         }
@@ -899,14 +2695,26 @@ namespace Launcher
 
         private static int Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "--switch-source")
+            {
+                try { return Launcher.Core.SourceSwitch.RunCommand(args, File.Exists, new SourceControl(), Console.Out); }
+                catch (Exception ex) { Console.Error.WriteLine("Source switch failed: " + ex.Message); return 1; }
+            }
             if (Flag(args, "--get-home")) return GetHome();
+            // Not dumpable (#335): on an unexpected signal Samsung's coredump handler froze every thread of this process for ~20 s while its
+            // Wayland windows and the Home key grab stayed held, locking the remote. Children started later are dumpable again (execve).
+            try { Libc.prctl(Libc.PR_SET_DUMPABLE, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); } catch (Exception) { }
             _perf = Flag(args, "--perf");
+            _probe = new OpenProbe();
+            _volumeEdge = VolumePlacement.ParseEdge(Arg(args, "--volume-edge"));
+            ShardLaunch.ServicePort = ShardLaunch.ParsePort(Arg(args, "--service-port"));
             // --no-motion (Reduce motion): show, hide, page changes and navigation are immediate; no icon zoom or lift.
-            if (Flag(args, "--no-motion")) { Controller.Instant = true; DockLayout.Grow = false; DockLayout.GlowFromIcon = false; }
+            if (Flag(args, "--no-motion")) { Controller.Instant = true; DockLayout.Grow = false; DockLayout.GlowFromIcon = false; PadMotion.Instant = true; VolumeFade.Instant = true; }
             _dir = ResolveDir(args);
             _logPath = Path.Combine(_dir, "tvlauncher.log");
             _pidPath = Path.Combine(_dir, "tvlauncher.pid");
             _fifoPath = Path.Combine(_dir, "tvlauncher.fifo");
+            _claimPath = Path.Combine(_dir, "tvlauncher.homeclaim");
             TrimLog();
 
             if (!AcquireInstance()) return 0;
@@ -934,16 +2742,38 @@ namespace Launcher
                 // The compositor works in 1920x1080 on the Q80A even though the panel is 4K; the
                 // size it reports is logged so a different model can be spotted and overridden.
                 Log("screen reported " + sw + "x" + sh + ", layout " + screenW + "x" + screenH);
+                _pillScreenW = screenW; _pillScreenH = screenH;
 
-                _apps = LoadApps(Arg(args, "--apps") ?? Path.Combine(AppContext.BaseDirectory, "res", "apps.tsv"));
-                _inputs = LoadList(Arg(args, "--inputs") ?? Path.Combine(AppContext.BaseDirectory, "res", "inputs.tsv"), Catalog.BuiltInInputs);
+                _appsPath = Arg(args, "--apps") ?? Path.Combine(AppContext.BaseDirectory, "res", "apps.tsv");
+                _inputsPath = Arg(args, "--inputs") ?? Path.Combine(AppContext.BaseDirectory, "res", "inputs.tsv");
+                _allAppsWatch = Arg(args, "--all-apps");
+                _allAppsPath = _allAppsWatch ?? Path.Combine(AppContext.BaseDirectory, "res", "allapps.tsv");
+                _apps = LoadApps(_appsPath);
+                _inputs = LoadList(_inputsPath, Catalog.BuiltInInputs);
                 // One window for both pages: as wide as the wider of the two, the other is centred in it.
-                int windowW = Math.Max(new DockLayout(_apps.Length, screenW, screenH).WinW, new DockLayout(_inputs.Length, screenW, screenH).WinW);
-                var layout = new DockLayout(_apps.Length, screenW, screenH, windowW, false, Catalog.GroupStart(_apps));
-                var inputsLayout = new DockLayout(_inputs.Length, screenW, screenH, windowW, true, -1);
-                _appsCtl = new Controller(layout) { PanelEnabled = true };
-                _inputsCtl = new Controller(inputsLayout, PageKind.Panel);
-                _ctl = _appsCtl;
+                // With the task manager on, the apps page also shows a "Task manager" hint under the bar: both pages
+                // get the extra band so the shared window keeps one height, and the task panel ends where the bar does.
+                // --cards tasks,audio: the Control center's cards, in that order (Vetro writes it from the dashboard); without it the older
+                // switch: the Task manager alone unless --no-tasks. No cards: Down does nothing and there is no hint under the bar.
+                _cards = ControlCenter.Parse(Arg(args, "--cards"), Flag(args, "--no-tasks"));
+                bool tasks = _cards.Length > 0;
+                _allApps = LoadList(_allAppsPath, Catalog.BuiltInAllApps);
+                _screenW = screenW; _screenH = screenH;
+                _res = Path.Combine(AppContext.BaseDirectory, "res");
+                DockLayout layout = PageLayouts();
+                int band = tasks ? DockLayout.HintH : 0;
+                _taskLayout = new TaskLayout(screenW, screenH, layout.WinW, band, Math.Max(1, _cards.Length), 0);
+                _tasksCtl = new TaskController();
+                _audioCtl = new TaskController();
+                _cardCtl = new TaskController[_cards.Length];
+                _choiceSrcs = new ChoiceSource[_cards.Length];
+                for (int i = 0; i < _cards.Length; i++)
+                {
+                    CardKind kind = _cards[i].Kind;
+                    _cardCtl[i] = kind == CardKind.Tasks ? _tasksCtl : kind == CardKind.Audio ? _audioCtl : new TaskController();
+                    _choiceSrcs[i] = ChoiceSourceFor(_cards[i]);
+                }
+                _taskSource = new TaskSource(_apps, Log);
 
                 Efl.elm_win_title_set(_win, "tvlauncher");
                 Efl.elm_win_alpha_set(_win, true);
@@ -958,23 +2788,6 @@ namespace Launcher
                 Efl.evas_object_resize(_win, layout.WinW, layout.WinH);
                 Log("window " + layout.WinW + "x" + layout.WinH + " at " + layout.WinX + "," + layout.WinY + " notification-level=" + level);
 
-                string res = Path.Combine(AppContext.BaseDirectory, "res");
-                string dumpIcons = Arg(args, "--dump-icons");
-                if (dumpIcons != null && Directory.Exists(dumpIcons)) Dock.DumpIconsTo = dumpIcons;
-                _appsDock = new Dock(_win, layout, _apps, res, Log, Design.HintText, true);
-                _appsDock.Build();
-                _inputsDock = new Dock(_win, inputsLayout, _inputs, res, Log, "Back", false);
-                _inputsDock.Build();
-                _inputsDock.SetVisible(false);
-                _dock = _appsDock;
-                if (!Flag(args, "--no-warmup")) WarmUp();
-                _appsDock.Apply(_appsCtl);
-                _inputsDock.Apply(_inputsCtl);
-                Log("engine in use: " + (Efl.EngineName(_dock.Evas) ?? "unknown") + ", " + _apps.Length + " apps, " + _inputs.Length + " inputs, "
-                    + (_appsDock.MissingIcons + _inputsDock.MissingIcons) + " icons missing");
-
-                Efl.evas_object_event_callback_add(_win, Efl.EvasCallbackKeyDown, KeyCb, IntPtr.Zero);
-                SetupFifo();
                 string guard = Arg(args, "--kill-on-home");
                 if (guard != null)
                 {
@@ -986,9 +2799,63 @@ namespace Launcher
                 if (homeLaunch != null)
                 {
                     _homeLaunch = HomeLaunch.Parse(homeLaunch);
+                    if (_homeLaunch != null) Efl.elm_win_prop_focus_skip_set(_win, true);
                     Log(_homeLaunch != null ? "home key launches " + homeLaunch + "; the dock is not shown" : "home-launch: bad app id ignored");
                 }
+                _claimHome = Flag(args, "--claim-home");
+                Libc.unlink(_claimPath);   // one left by a launcher that was killed
+                // The remote is opened now, before the pages and the warm-up: a Home pressed meanwhile waits in the node's buffer and is answered
+                // when the loop starts (DrainStartupInput). The fifo is still made after the warm-up: until it has a reader the service sends the
+                // volume and 123 keys to the TV itself, and they must not wait for the start-up instead.
                 SetupInput(args);
+
+                string res = Path.Combine(AppContext.BaseDirectory, "res");
+                string dumpIcons = Arg(args, "--dump-icons");
+                if (dumpIcons != null && Directory.Exists(dumpIcons)) Dock.DumpIconsTo = dumpIcons;
+                // Only what this run can show is built: in custom launcher mode the dock is never drawn (no pages, no cards), and of the
+                // Control center only the cards --cards names. Every use of a card is behind HasCard or the list of cards.
+                if (_homeLaunch == null) BuildPages();
+                int cardsN = Math.Max(1, _cards.Length);
+                if (HasCard(CardKind.Tasks))
+                {
+                    _taskPanel = new TaskPanel(_win, new TaskLayout(screenW, screenH, layout.WinW, band, cardsN, CardAt(CardKind.Tasks)), res, Log);
+                    _taskPanel.Build();
+                }
+                if (HasCard(CardKind.Audio))
+                {
+                    _audioCard = new AudioCard(_win, new TaskLayout(screenW, screenH, layout.WinW, band, cardsN, CardAt(CardKind.Audio)), res, Log);
+                    _audioCard.Build();
+                }
+                _choiceCards = new ChoiceCard[_cards.Length];
+                for (int i = 0; i < _cards.Length; i++)
+                {
+                    CardSpec spec = _cards[i];
+                    if (spec.Kind != CardKind.Picture && spec.Kind != CardKind.Sleep && spec.Kind != CardKind.Shard) continue;
+                    string tag = spec.Kind == CardKind.Picture ? "picture" : spec.Kind == CardKind.Sleep ? "sleep" : "shard " + spec.ShardId;
+                    string reading = spec.Kind == CardKind.Picture ? "Reading the picture modes…" : spec.Kind == CardKind.Sleep ? "Reading the sleep timer…" : "Reading…";
+                    _choiceCards[i] = new ChoiceCard(_win, new TaskLayout(screenW, screenH, layout.WinW, band, cardsN, i), res, Log, tag, ControlCenter.Title(spec), reading);
+                    _choiceCards[i].Build();
+                }
+                _dock = _appsDock;
+                // The flags the tuner reads are cleared now (one left by a launcher that was killed), which also runs their first
+                // use here and not inside the first show.
+                OverlayFlag.Pid = Libc.getpid().ToString(System.Globalization.CultureInfo.InvariantCulture);
+                OverlayFlag.Mark(OverlayFlag.DockPath, false, Log);
+                OverlayFlag.Mark(OverlayFlag.PadPath, false, Log);
+                if (_appsDock != null)
+                {
+                    if (!Flag(args, "--no-warmup")) WarmUp();
+                    _appsDock.Apply(_appsCtl);
+                    _inputsDock.Apply(_inputsCtl);
+                    _allDock.Apply(_allCtl);
+                    Log("engine in use: " + (Efl.EngineName(_dock.Evas) ?? "unknown") + ", " + _apps.Length + " apps, " + _inputs.Length + " inputs, " + _allApps.Length + " on All apps, "
+                        + (_appsDock.MissingIcons + _inputsDock.MissingIcons + _allDock.MissingIcons) + " icons missing" + (RowEdit.CanEdit(_apps) ? "" : "; the row cannot be edited (no row keys)"));
+                }
+                else Log("engine in use: " + (Efl.EngineName(Efl.evas_object_evas_get(_win)) ?? "unknown") + "; custom launcher mode: the dock's pages are not built");
+
+                Efl.evas_object_event_callback_add(_win, Efl.EvasCallbackKeyDown, KeyCb, IntPtr.Zero);
+                Efl.evas_object_event_callback_add(_win, Efl.EvasCallbackKeyUp, KeyUpCb, IntPtr.Zero);
+                SetupFifo();
 
                 string fpsArg = Arg(args, "--vblank-fps");
                 int fps;
@@ -996,7 +2863,7 @@ namespace Launcher
                 if (_vblankFps > 0 && File.Exists("/usr/bin/tdm-monitor")) Efl.ecore_animator_add(FpsCb, IntPtr.Zero);
                 Log("animator frame time " + (Efl.ecore_animator_frametime_get() * 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms");
                 if (!Flag(args, "--hidden")) ShowDock();
-                else if (!Flag(args, "--no-premap"))
+                else if (!Flag(args, "--no-premap") && _appsDock != null)
                 {
                     _appsCtl.HoldFaint(0.012f);   // about 1% opacity: invisible, but drawn, so the shaders get compiled now
                     _appsDock.Apply(_appsCtl);
@@ -1007,6 +2874,9 @@ namespace Launcher
 
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
+                System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
+                if (_claimHome) PreloadEcoreKeyEvent();
+                DrainStartupInput();   // after the collection: a Home answered here goes straight to its first frame
                 Log("elm_run");
                 Efl.elm_run();
                 Log("elm_run returned");

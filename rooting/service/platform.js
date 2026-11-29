@@ -10,6 +10,7 @@ var tarGz = require('./tar.js').tarGz;
 var RootAgentServer = require('./root-agent.js').RootAgentServer;
 var TunnelServer = require('./sdb-tunnel.js').TunnelServer;
 var retryPolicy = require('./retry-policy.js');
+var vddebugmenu = require('./vddebugmenu.js');
 var SDB_TUNNEL_PORT = 26201;
 var SDB_TUNNEL_PORT_ERROR = null;
 (function () {
@@ -28,18 +29,100 @@ var tunnelServer = null;
 var SDB_ACCESS_FILE = '/opt/usr/home/owner/share/vetro-sdb-access.json';
 var debloatCommands = require('./debloat-commands.js');
 var STAGE = '/home/owner/share/tmp/sdk_tools';
+var VDDEBUG_AGENT_PORT = 26202;
+var PROBE_FILE = '/opt/usr/home/owner/share/vetro-probe.json';
+
+function platformMajor(value) {
+    var match = String(value || '').match(/^(\d{1,2})(?:\.\d+){0,2}$/);
+    return match ? Number(match[1]) : null;
+}
+
+function backendForPlatformVersion(value) {
+    var major = platformMajor(value);
+    if (major === 10) return 'vddebugmenu';
+    if (major !== null) return 'sdb-archive';
+    return null;
+}
+
+// The runtime bundle the agent is built for, chosen by the OS generation and
+// never by model/year: Tizen 9 and 10 ship a .NET 6+ runtime (Tizen 10 only
+// 8.0.11), so the net6 payload with rollForward=Major covers both; Tizen 6-8
+// keep the netcoreapp3.1 payload. null means "unknown": the archive backend
+// asks the preflight instead, the vddebugmenu backend falls back to net6.
+function payloadRuntimeForPlatform(value) {
+    var major = platformMajor(value);
+    if (major === null) return null;
+    return major >= 9 ? '6.0' : '3.1';
+}
+
+function storedPlatformVersion() {
+    try {
+        var report = JSON.parse(fs.readFileSync(PROBE_FILE, 'utf8'));
+        return report && report.settings && report.settings.platformVersion || null;
+    } catch (e) { return null; }
+}
+
+function parseReleasePlatformVersion(release) {
+    // Tizen TV 10 writes `Tizen10/TV ...` and `VERSION = 10.0.0`.
+    var version = String(release || '').match(/(?:^|\n)VERSION\s*=\s*([0-9]+(?:\.[0-9]+){0,2})/m);
+    if (version) return version[1];
+    var name = String(release || '').match(/(?:^|\n)Tizen\s*([0-9]+(?:\.[0-9]+){0,2})/m);
+    return name ? name[1] : null;
+}
+
+function releasePlatformVersion() {
+    try { return parseReleasePlatformVersion(fs.readFileSync('/etc/tizen-release', 'utf8')); }
+    catch (e) { return null; }
+}
+
+function detectRootBackend() {
+    if (process.env.VETRO_ROOT_BACKEND === 'vddebugmenu') {
+        return {backend: 'vddebugmenu', source: 'environment', platformVersion: null};
+    }
+    if (process.env.VETRO_ROOT_BACKEND === 'sdb-archive') {
+        return {backend: 'sdb-archive', source: 'environment', platformVersion: null};
+    }
+    var version = storedPlatformVersion();
+    var backend = backendForPlatformVersion(version);
+    if (backend) return {backend: backend, source: 'stored-probe', platformVersion: version};
+    version = releasePlatformVersion();
+    backend = backendForPlatformVersion(version);
+    if (backend) return {backend: backend, source: 'tizen-release', platformVersion: version};
+    return {backend: 'sdb-archive', source: 'legacy-default', platformVersion: null};
+}
+
+var BACKEND_DETECTION = detectRootBackend();
+var ROOT_BACKEND = BACKEND_DETECTION.backend;
 
 var state = {
     when: new Date().toISOString(),
     self: selfIdentity(),
     attempts: [],
+    bootstrapLog: [],
+    bootstrap: { step: 'stopped', status: 'idle', detail: null },
+    rootBackendDetection: BACKEND_DETECTION,
     prepared: false,
     running: false,
     unsupported: false,
-    rooting: { backend: 'sdb-archive', phase: 'stopped', failure: null },
+    rooting: { backend: ROOT_BACKEND, phase: 'stopped', failure: null },
     sdbTunnel: { listening: false },
     agent: { connected: false }
 };
+
+function bootstrapLog(event, detail) {
+    var item = { t: Date.now(), event: event };
+    if (detail !== undefined) item.detail = String(detail).slice(0, 1200);
+    state.bootstrapLog.push(item);
+    if (state.bootstrapLog.length > 80) state.bootstrapLog.shift();
+    // No persist() here: the fast wake-retry window logs every attempt in
+    // memory, but only the first failure of a kind may reach the flash log.
+}
+
+function bootstrapStep(step, status, detail) {
+    state.bootstrap = { step: step, status: status, detail: detail === undefined ? null : String(detail).slice(0, 1600), at: Date.now() };
+    bootstrapLog('step-' + step, status + (detail === undefined ? '' : ': ' + detail));
+    persist();
+}
 
 function selfIdentity() {
     var status = '';
@@ -75,6 +158,26 @@ function ensureDir(p) {
         }
     });
     return p;
+}
+
+// The host bootstrap sends only a short command:
+//   cat /tmp/vetro/l.sh|sh
+// l.sh lives in the staging directory behind the short /tmp/vetro symlink and
+// carries the full dotnet line. Feeding sh through stdin avoids the UEP
+// file-open check that refuses unsigned script files.
+var VDDEBUG_SHORT_LINK = '/tmp/vetro';
+function prepareHostBootstrap(agentPort) {
+    var agentDir = STAGE + '/' + pkg;
+    fs.writeFileSync(agentDir + '/root-agent.token', secretB64 + '\n', { mode: 384 /* 0o600 */ });
+    var agentLaunch = '#!/bin/sh\n' +
+        '/usr/bin/dotnet ' + agentDir + '/SamsungTvRootAgent.dll ' +
+        '127.0.0.1 ' + agentPort + ' ' +
+        agentDir + '/root-agent.token ' + agentDir +
+        ' </dev/null >/dev/null 2>&1 &\n' +
+        'sleep 3\n';
+    fs.writeFileSync(agentDir + '/l.sh', agentLaunch, { mode: 493 /* 0o755 */ });
+    try { fs.unlinkSync(VDDEBUG_SHORT_LINK); } catch (e) { /* absent is fine */ }
+    fs.symlinkSync(agentDir, VDDEBUG_SHORT_LINK);
 }
 
 // Start the agent with detached standard streams so the archive launcher
@@ -196,9 +299,31 @@ var agentServer = null;
 var agentConnected = false;
 var launchClient = null;   // temporary SDB connection during launch
 var launching = false;
+var backendFallback = false;   // the archive preflight failed once: the vddebugmenu fallback has been tried
 var relaunchTimer = null;
 var launchGen = 0;        // invalidates stale retry timers
 var launchFailures = 0;   // consecutive failed launches since the agent last connected: drives the retry delay
+
+// Wake. The TV stops sdbd at standby, which ends the agent; it starts sdbd again at wake. After the loss of an agent that had
+// been connected for a while, a refused SDB handshake is tried again every FAST_RETRY_MS (instead of the backoff below) for
+// FAST_WINDOW_MS of time the TV is awake, so at wake the agent is launched as soon as sdbd answers, not when a backoff timer
+// armed before the TV suspended happens to fire. Awake time is the monotonic clock (process.hrtime): like libuv's timers it
+// stops while the TV is suspended. Only refused handshakes are retried this fast: they are local socket calls and start no
+// process on the TV. These retries do not grow launchFailures, and a repeat of the same failure is not written to the log.
+var FAST_RETRY_MS = 2000, FAST_WINDOW_MS = 120000, STABLE_MS = 30000;
+var lossHr = null;          // process.hrtime() when a stable agent was lost; null when there is nothing to recover fast
+var lastFailure = null;     // 'stage:code' of the last failed attempt, for the log de-duplication in the fast window
+var agentListeners = [];    // onAgent(fn): fn(true) once the agent is connected, fn(false) when it is lost
+// In memory only (never in `state`, which is written to flash at every connect and loss), merged in status():
+// firstConnect: the first connect of this run; reconnect: the last recovery after a loss. Times in ms. awakeMs is on the
+// monotonic clock (without the time the TV was suspended), wallMs on the wall clock (with it); stages is the attempt that
+// connected: handshakeMs (SDB connect), preflightMs, prepareMs, dispatchMs (the launch command), callbackMs (launch command
+// sent to agent connected).
+var timing = {firstConnect: null, reconnect: null, losses: 0};
+var startHr = null, loss = null, attemptTimes = null;
+function hrMs(since) { var d = process.hrtime(since); return Math.round(d[0] * 1000 + d[1] / 1e6); }
+function notifyAgent(up) { agentListeners.slice().forEach(function (fn) { try { fn(up); } catch (e) { /* a listener never breaks the adapter */ } }); }
+function fastRetry() { return lossHr !== null && hrMs(lossHr) < FAST_WINDOW_MS && /^sdb-handshake:/.test(lastFailure || ''); }
 
 function pushAttempt(entry) {
     state.attempts.push(entry);
@@ -227,7 +352,22 @@ function prepareForRuntime(port) {
 
 // Report only phases we can observe. An SDB stream finishing does not prove
 // injection or archive execution succeeded; only authenticated AUTH proves root.
-function rootPhase(phase) { state.rooting.phase = phase; }
+function rootPhase(phase) { if (state.rooting.phase !== phase) phaseAt = Date.now(); state.rooting.phase = phase; }
+
+// The TV screen asks for an attempt now (opening Vetro, OK on Check again). A few failures right after an install leave the
+// backoff waiting minutes, and root then connected "suddenly" when the timer fired. Only a relaunch that waits (for its backoff
+// timer, or for an agent that has not called back for a minute) starts at once, at most every 20 s: a launch in progress is
+// never cut, and the failure count is kept, so a TV that can never get root still backs off.
+var RETRY_NOW_MS = 20000, STALE_CALLBACK_MS = 60000, retryNowAt = 0, phaseAt = 0;
+function retryNow() {
+    if (!state.running || state.unsupported || agentConnected || launching || !agentServer) return false;
+    var waiting = !!relaunchTimer || (state.rooting.phase === 'agent-callback' && Date.now() - phaseAt > STALE_CALLBACK_MS);
+    if (!waiting || Date.now() - retryNowAt < RETRY_NOW_MS) return false;
+    retryNowAt = Date.now();
+    if (relaunchTimer) { clearTimeout(relaunchTimer); relaunchTimer = null; }
+    relaunch();
+    return true;
+}
 function rootFailure(stage, code) {
     state.rooting.failure = { stage: stage, code: code };
 }
@@ -241,12 +381,20 @@ function transportCode(error) {
 // that connection and multiplexes every client, so Vetro must go through it too
 // instead of opening a competing direct connection to 26101.
 function sdbTarget() {
+    // In vddebugmenu autonomous mode the service must dial the TV's own SDB
+    // daemon directly. The Vetro LAN tunnel is for external clients and
+    // points at 26201; using it here causes a local sdbClosed before the
+    // handshake. Legacy archive mode keeps the shared tunnel behaviour.
+    if (ROOT_BACKEND === 'vddebugmenu') {
+        return { host: '127.0.0.1', port: 26101, timeout: 8000 };
+    }
     var tunnel = state.sdbTunnel;
     if (tunnel && tunnel.listening && tunnel.port) {
         return { host: '127.0.0.1', port: tunnel.port, timeout: 8000 };
     }
     return { host: '127.0.0.1', port: 26101, timeout: 8000 };
 }
+
 
 function readSdbPreference() {
     try {
@@ -274,12 +422,12 @@ function setSdbAccess(enabled) {
     });
 }
 
-function startTunnel(cb) {
-    if (SDB_TUNNEL_PORT_ERROR) {
-        state.sdbTunnel = { listening: false, error: SDB_TUNNEL_PORT_ERROR };
-        cb();
-        return;
-    }
+// The tunnel's port can still be held by an older Vetro on its way out (the package installed over a running one: the old
+// service is ended a few seconds after this one starts). With a single try the tunnel stayed down until the next restart
+// of the service. Only "address in use" is tried again, every TUNNEL_RETRY_MS, at most TUNNEL_RETRIES times.
+var TUNNEL_RETRY_MS = 5000, TUNNEL_RETRIES = 24;
+var tunnelRetryTimer = null;
+function openTunnel(done) {
     var enabled = false;
     try { enabled = readSdbPreference(); } catch (e) { /* unreadable settings never grant LAN access */ }
     // One shared listener/pool: the admission gate changes without interrupting Vetro's local SDB streams.
@@ -291,18 +439,43 @@ function startTunnel(cb) {
         state.sdbTunnel = err
             ? { listening: false, error: String(err.message || err) }
             : { listening: true, port: port };
+        done(err);
+    });
+}
+function retryTunnel(left) {
+    if (tunnelRetryTimer) clearTimeout(tunnelRetryTimer);
+    tunnelRetryTimer = setTimeout(function () {
+        tunnelRetryTimer = null;
+        if (!state.running || !tunnelServer || state.sdbTunnel.listening) return;
+        tunnelServer.close();
+        openTunnel(function (err) { if (err && err.code === 'EADDRINUSE' && left > 1) retryTunnel(left - 1); });
+    }, TUNNEL_RETRY_MS);
+}
+
+function startTunnel(cb) {
+    if (SDB_TUNNEL_PORT_ERROR) {
+        state.sdbTunnel = { listening: false, error: SDB_TUNNEL_PORT_ERROR };
+        cb();
+        return;
+    }
+    openTunnel(function (err) {
+        if (err && err.code === 'EADDRINUSE') retryTunnel(TUNNEL_RETRIES);
         cb();
     });
 }
 
-function startAgent() {
+function startAgent(resetFallback) {
     if (state.running) return;
     state.running = true;
+    if (resetFallback !== false) backendFallback = false;
     // Regenerate launch.sh for the current listener port on each lifecycle.
     state.prepared = false;
     state.unsupported = false;
-    state.rooting = { backend: 'sdb-archive', phase: 'preparing', failure: null };
+    state.rooting = { backend: ROOT_BACKEND, phase: 'preparing', failure: null };
+    bootstrapLog('service-start', 'backend=' + ROOT_BACKEND + ' agentPort=' + VDDEBUG_AGENT_PORT);
+    bootstrapStep('service', 'started', 'pid=' + process.pid + ' node=' + process.version);
     agentServer = new RootAgentServer({
+        port: ROOT_BACKEND === 'vddebugmenu' ? VDDEBUG_AGENT_PORT : 0,
         secret: secret,
         onConnect: function (conn) {
             if (!state.running) { conn._socket.destroy(); return; }
@@ -312,7 +485,13 @@ function startAgent() {
             // block every later relaunch), and the next outage starts again from the short retry delay.
             launching = false;
             launchFailures = 0;
+            var stages = attemptTimes ? Object.assign({}, attemptTimes.ms, attemptTimes.dispatchHr ? {callbackMs: hrMs(attemptTimes.dispatchHr)} : {}) : null;
+            if (loss) timing.reconnect = {lostAt: loss.at, connectedFor: loss.connectedFor, awakeMs: hrMs(loss.hr), wallMs: Date.now() - loss.at, attempts: loss.attempts, stages: stages};
+            else if (!timing.firstConnect && startHr) timing.firstConnect = {ms: hrMs(startHr), stages: stages};
+            loss = null; lossHr = null; lastFailure = null; attemptTimes = null;
             rootPhase('connected');
+            bootstrapLog('agent-connected', 'uid=' + conn.identity.uid + ' gid=' + conn.identity.gid + ' smack=' + conn.identity.smack);
+            bootstrapStep('agent-authentication', 'ok', 'pid=' + conn.identity.pid + ' uid=' + conn.identity.uid + ' gid=' + conn.identity.gid + ' cap_eff=' + conn.identity.cap_eff + ' smack=' + conn.identity.smack);
             state.rooting.failure = null;
             state.agent = {
                 connected: true,
@@ -327,14 +506,22 @@ function startAgent() {
             persist();
             // The agent has detached; release any remaining launch connection.
             if (launchClient) { try { sdb.close(launchClient); } catch (e) {} launchClient = null; }
+            notifyAgent(true);
         },
         onClose: function () {
             if (!state.running) return;
+            var connectedFor = state.agent && state.agent.at ? Date.now() - state.agent.at : 0;
             agentConnected = false;
             state.agent = { connected: false };
+            timing.losses++;
+            loss = {at: Date.now(), hr: process.hrtime(), connectedFor: connectedFor, attempts: 0};
+            // Only an agent that had been up for a while is recovered fast: one that dies right after connecting keeps the backoff.
+            lossHr = connectedFor >= STABLE_MS ? loss.hr : null;
+            lastFailure = lossHr ? 'sdb-handshake:loss' : null;
             rootFailure('agent-connection', 'agent-disconnected');
             if (launchClient) { try { sdb.close(launchClient); } catch (e) {} launchClient = null; }
             persist();
+            notifyAgent(false);
             scheduleRelaunch();
         }
     });
@@ -343,11 +530,61 @@ function startAgent() {
         if (!state.running || !agentServer) return;
         agentServer.start(function (port) {
             if (!state.running) return;
+            if (!startHr) startHr = process.hrtime();
             state.agentPort = port;
+            bootstrapStep('agent-listener', 'listening', '127.0.0.1:' + port);
+            if (ROOT_BACKEND === 'vddebugmenu') {
+                // The TV cannot reach its own network SDB endpoint on this
+                // firmware. Prepare the agent locally and let the trusted
+                // host bridge submit the vddebugmenu bootstrap.
+                try {
+                    // Payload by OS generation: net6 for the 9/10 families (the only
+                    // runtime on Tizen 10 is 8.0.11, reached with rollForward=Major).
+                    // Unknown platform keeps net6 here because this backend only
+                    // runs on Tizen 10.
+                    var vdRuntime = payloadRuntimeForPlatform(state.rootBackendDetection.platformVersion) || '6.0';
+                    bootstrapStep('preparation', 'started', 'runtime=' + vdRuntime + ' backend=vddebugmenu stage=' + STAGE + '/' + pkg);
+                    prepare(port, vdRuntime);
+                    bootstrapStep('preparation', 'ok', JSON.stringify({runtime: state.preparedRuntime, staging: state.staging, files: ['SamsungTvRootAgent.dll', 'SamsungTvRootAgent.runtimeconfig.json', 'public.pem', 'passwd']}));
+                    prepareHostBootstrap(port);
+                    bootstrapStep('host-bootstrap', 'ready', 'launcher=/tmp/vetro/l.sh token=staging/root-agent.token symlink=' + VDDEBUG_SHORT_LINK);
+                    bootstrapStep('local-sdb', 'starting', 'attempting TV-local SDB at 127.0.0.1:26101');
+                    rootPhase('sdb-handshake');
+                    relaunch();
+                } catch (e) {
+                    state.prepareError = String(e.message || e);
+                    bootstrapStep('preparation', 'failed', state.prepareError);
+                    rootFailure('preparation', e.code || 'prepare-failed');
+                    rootPhase('unsupported');
+                }
+                return;
+            }
             if (typeof crypto.generateKeyPairSync !== 'function') prepareForRuntime(port);
             relaunch();
         });
     });
+}
+
+function setRootBackend(backend, platformVersion, source) {
+    if (backend !== 'vddebugmenu' && backend !== 'sdb-archive') return false;
+    if (ROOT_BACKEND === backend) return false;
+    ROOT_BACKEND = backend;
+    state.rootBackendDetection = {backend: backend, source: source || 'widget-platform-capability', platformVersion: platformVersion || null};
+    if (state.running) {
+        stop();
+        startAgent(false);
+    } else {
+        state.rooting.backend = backend;
+    }
+    return true;
+}
+
+function setRootBackendFromPlatformVersion(value) {
+    var backend = backendForPlatformVersion(value);
+    // A fallback to vddebugmenu already happened on this TV; a late probe must
+    // not move it back to the archive path that just failed.
+    if (backend && backendFallback && backend === 'sdb-archive') return false;
+    return backend ? setRootBackend(backend, value) : false;
 }
 
 function scheduleRelaunch() {
@@ -356,7 +593,7 @@ function scheduleRelaunch() {
     relaunchTimer = setTimeout(function () {
         relaunchTimer = null;
         relaunch();
-    }, retryPolicy.relaunchDelay(launchFailures));
+    }, fastRetry() ? FAST_RETRY_MS : retryPolicy.relaunchDelay(launchFailures));
 }
 
 function relaunch() {
@@ -372,22 +609,41 @@ function relaunch() {
 
     var stage = 'sdb-handshake';
     rootPhase('sdb-handshake');
+    bootstrapLog('sdb-handshake-start', JSON.stringify(sdbTarget()));
     state.preflight = null;
     var entry = { t: Date.now(), phase: 'launch' };
     pushAttempt(entry);
+    if (loss) loss.attempts++;
+    // How long each stage of this attempt took (shown in status().timing once it connects).
+    var times = attemptTimes = {ms: {}, hr: process.hrtime()};
+    function lap(name) { times.ms[name] = hrMs(times.hr); times.hr = process.hrtime(); }
     Promise.resolve().then(function () {
         if (!state.running || gen !== launchGen || agentConnected) return;
-        return sdb.connect(sdbTarget());
+        var target = sdbTarget();
+        return sdb.connect(Object.assign({}, target, {log: function (event, detail) {
+            bootstrapLog('sdb-' + event, detail);
+        }}));
     }).then(function (client) {
         if (!state.running || gen !== launchGen || agentConnected) { if (client) sdb.close(client); return; }
         launchClient = client;
         entry.connect = 'ok';
+        bootstrapLog('sdb-handshake-ok');
+        lap('handshakeMs');
         stage = 'preflight';
         rootPhase('preflight');
+        if (ROOT_BACKEND === 'vddebugmenu') {
+            // The TV-local SDB handshake already succeeded. The historical
+            // appinstall preflight is itself rejected on this Tizen 10 path,
+            // so do not gate vddebugmenu on an archive injection probe.
+            bootstrapStep('preflight', 'bypassed', 'local SDB handshake ok; using the vddebugmenu backend');
+            return { runtime: state.preparedRuntime || '6.0', source: 'verified-vddebugmenu-local-sdb', skipped: true };
+        }
         return checkTarget({run: createPreflightRunner(client, buildInjection)});
     }).then(function (assessment) {
         if (!state.running || gen !== launchGen || agentConnected) return;
+        lap('preflightMs');
         state.preflight = assessment;
+        bootstrapLog('preflight', JSON.stringify(assessment));
         stage = 'preparation';
         rootPhase('preparing');
         if (!state.prepared || state.preparedRuntime !== assessment.runtime) {
@@ -399,6 +655,8 @@ function relaunch() {
             }
         }
         delete state.prepareError;
+        lap('prepareMs');
+        bootstrapLog('agent-prepared', state.staging && state.staging.dir);
         try {
             fs.writeFileSync(STAGE + '/' + pkg + '/root-agent.token', secretB64 + '\n', { mode: 384 /* 0o600 */ });
         } catch (e) {
@@ -414,20 +672,39 @@ function relaunch() {
                 return;
             }
             launchClient = client;
-            var launchCmd = '/usr/bin/dotnet ' + STAGE + '/' + pkg + '/SamsungTvArchiveRoot.dll ' + pkg;
+            // Archive backend only: the vddebugmenu backend never dials SDB
+            // (relaunch returns early); its bootstrap is submitted by the host.
+            var launchCmd = ROOT_BACKEND === 'vddebugmenu'
+                // Keep the menu command short and detach the pipe. Without
+                // this, the shell running l.sh can keep the vddebugmenu
+                // transaction open and the TV never emits END/DONE.
+                ? 'cat /tmp/vetro/l.sh|/bin/sh'
+                : '/usr/bin/dotnet ' + STAGE + '/' + pkg + '/SamsungTvArchiveRoot.dll ' + pkg;
             var injection = buildInjection(launchCmd);
             entry.connect = 'ok';
             rootPhase('launch-command');
+            bootstrapLog('launch-dispatch', launchCmd);
             // The launch script returns independently of the agent lifetime.
             // Release this connection on agent connect as an additional safeguard.
             Promise.resolve().then(function () {
                 if (!state.running || gen !== launchGen || agentConnected) return;
+                if (ROOT_BACKEND === 'vddebugmenu') {
+                    // The one-shot sequence matches the published reproducer.
+                    var vdProfile = 'generic';
+                    bootstrapStep('vddebugmenu', 'dispatching', 'profile=' + vdProfile + ' submitted over local SDB');
+                    return vddebugmenu.run(client, launchCmd, { timeout: 60000, profile: vdProfile, log: function (event, detail) {
+                        bootstrapLog('vddebug-' + event, detail);
+                    }});
+                }
                 return sdb.exec(client, 'shell:0 appinstall tpk ' + injection, { timeout: 60000 });
             }).then(function (out) {
                 entry.output = out;
+                bootstrapLog(ROOT_BACKEND === 'vddebugmenu' ? 'vddebugmenu-return' : 'archive-return', out);
+                if (gen === launchGen) { lap('dispatchMs'); times.dispatchHr = times.hr; }
                 if (state.running && gen === launchGen && !agentConnected) rootPhase('agent-callback');
             }).catch(function (e) {
                 entry.err = String(e.message || e);
+                bootstrapLog('launch-error', entry.err);
                 if (state.running && gen === launchGen && !agentConnected) {
                     rootFailure('launch-command', transportCode(e));
                     rootPhase('agent-callback');
@@ -451,13 +728,29 @@ function relaunch() {
             // meanwhile would make every relaunch after a later disconnect return at once.
             if (gen === launchGen) launching = false;
             if (!state.running || gen !== launchGen || agentConnected) return;
-            launchFailures++;
             if (launchClient) sdb.close(launchClient);
             launchClient = null;
             entry.connect = 'fail:' + (e.code || 'error');
             entry.err = String(e.message || e);
-            rootFailure(stage, stage === 'sdb-handshake' ? transportCode(e) : e.code || 'preflight-failed');
-            persist();
+            var code = stage === 'sdb-handshake' ? transportCode(e) : e.code || 'preflight-failed';
+            rootFailure(stage, code);
+            // The 1722 backport closes the package-name injection the archive preflight needs.
+            // The vddebugmenu route uses a different SDB path; try it once on Tizen 6-9.
+            if (stage === 'preflight' && code === 'preflight-failed' && !backendFallback && ROOT_BACKEND === 'sdb-archive') {
+                var platform = state.rootBackendDetection.platformVersion || storedPlatformVersion() || releasePlatformVersion();
+                var major = platformMajor(platform);
+                if (major !== null && major >= 6 && major <= 9) {
+                    backendFallback = true;
+                    bootstrapStep('preflight', 'fallback', 'archive preflight failed; trying vddebugmenu on Tizen ' + platform);
+                    setRootBackend('vddebugmenu', platform, 'archive-fallback');
+                    return;
+                }
+            }
+            // Inside the fast window (see FAST_RETRY_MS) a refused handshake is not counted, and the same failure again is not logged again.
+            var failure = stage + ':' + code, repeat = fastRetry() && failure === lastFailure;
+            lastFailure = failure;
+            if (!fastRetry()) launchFailures++;
+            if (!repeat) persist();
             scheduleRelaunch();
         });
 }
@@ -479,8 +772,12 @@ function agentExecute(cmd, timeoutMs) {
 }
 
 function status() {
-    return Object.assign({}, state, { mode: 'tv-integration', agentLog: agentServer ? agentServer.log : [] });
+    return Object.assign({}, state, { mode: 'tv-integration', agentLog: agentServer ? agentServer.log : [],
+        timing: {firstConnect: timing.firstConnect, reconnect: timing.reconnect, losses: timing.losses},
+        channel: agentServer ? agentServer.channel : null });
 }
+// fn(true) when the agent connects, fn(false) when it is lost. The service uses it to restore the remote bridge at once.
+function onAgent(fn) { if (typeof fn === 'function') agentListeners.push(fn); }
 function stop() {
     state.running = false;
     rootPhase('stopped');
@@ -492,22 +789,31 @@ function stop() {
     if (agentServer) agentServer.close();
     agentServer = null;
     agentConnected = false;
+    if (tunnelRetryTimer) clearTimeout(tunnelRetryTimer);
+    tunnelRetryTimer = null;
     if (tunnelServer) tunnelServer.close();
     tunnelServer = null;
     state.sdbTunnel = { listening: false };
     launching = false;
     launchFailures = 0;
+    lossHr = null; lastFailure = null; loss = null; attemptTimes = null;
     state.agent = {connected: false};
 }
 function install(packageId, wgtPath) {
-    if (!/^[A-Za-z0-9_.-]{1,128}$/.test(packageId) || !/^\/[A-Za-z0-9_./-]+\.wgt$/.test(wgtPath)) {
+    if (!/^[A-Za-z0-9_.-]{1,128}$/.test(packageId) || !/^\/[A-Za-z0-9_./-]+\.wgt$/.test(wgtPath) || /\/\.\.\//.test(wgtPath)) {
         return Promise.reject(new Error('invalid package ID or WGT path'));
     }
     var dispatched = false;
     return sdb.connect(sdbTarget()).then(function (client) {
         dispatched = true;
         return sdb.exec(client, 'shell:0 vd_appinstall ' + packageId + ' ' + wgtPath, {timeout: 120000})
-            .finally(function () {sdb.close(client);});
+            .then(function (result) {
+                sdb.close(client);
+                return result;
+            }, function (error) {
+                sdb.close(client);
+                throw error;
+            });
     }).catch(function (error) {
         error.submitted = dispatched ? null : false;
         throw error;
@@ -519,5 +825,8 @@ function setApplicationsEnabled(appIds, enabled) {
         return agentExecute(command, 60000);
     } catch (error) { return Promise.reject(error); }
 }
-module.exports = {start: startAgent, stop: stop, status: status, execute: agentExecute,
-    sdbAccess: sdbAccess, setSdbAccess: setSdbAccess, install: install, setApplicationsEnabled: setApplicationsEnabled};
+module.exports = {start: startAgent, stop: stop, status: status, execute: agentExecute, onAgent: onAgent, retryNow: retryNow,
+    sdbAccess: sdbAccess, setSdbAccess: setSdbAccess, install: install, setApplicationsEnabled: setApplicationsEnabled,
+    setRootBackend: setRootBackend, setRootBackendFromPlatformVersion: setRootBackendFromPlatformVersion,
+    backendForPlatformVersion: backendForPlatformVersion, payloadRuntimeForPlatform: payloadRuntimeForPlatform,
+    parseReleasePlatformVersion: parseReleasePlatformVersion, releasePlatformVersion: releasePlatformVersion};

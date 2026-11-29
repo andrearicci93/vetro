@@ -34,7 +34,7 @@ var ID = /^[A-Za-z0-9_.-]{1,180}$/;
 var BOOL = /^(true|false)$/;
 
 var NOTES = [
-    'Packages removed from the Task manager cannot be brought back from here. Install them again from the Samsung app store or from their original package.',
+    'Packages removed in Apps and processes cannot be brought back from here. Install them again from the Samsung app store or from their original package.',
     'Values written in the TV settings pages (network and TV menu) keep no record of what they were. Check them in the TV’s own menu.',
     'Changes that a third-party plugin made itself are not known to Vetro and are not undone.'
 ];
@@ -95,7 +95,8 @@ function groupMembers(apps) {
         var s = quickSettings.state(g, apps);
         if (s.status === 'off' || s.status === 'partial') ids = ids.concat(s.disabled);
     });
-    return unique(ids);
+    // Former members an earlier Vetro left off (content-grab-service in the tracking switch until 0.7.1).
+    return unique(ids.concat(quickSettings.allFormersOff(apps)));
 }
 
 // The plan. Read-only. Each item: {id, label, detail, state: changed|clean|unknown|manual, count?}.
@@ -116,7 +117,9 @@ Restore.prototype.plan = function () {
         attempt(function () { return d.sdb ? d.sdb.status() : null; }),
         attempt(function () { return d.pairing ? d.pairing.status() : null; }),
         attempt(function () { return d.factoryTest ? d.factoryTest.read() : {present: false, active: false}; }),
-        attempt(function () { return d.keepRemoved ? d.keepRemoved.state() : null; })
+        attempt(function () { return d.keepRemoved ? d.keepRemoved.state() : null; }),
+        attempt(function () { return d.tuner ? d.tuner.readState() : null; }),
+        attempt(function () { return d.execute(wrap(quickSettings.LEFTOVERS_READ), 8000).then(function (r) { return quickSettings.parseLeftovers(out(r, 'Startup blocks check')) || {markers: 0, settings: 0}; }); })
     ]).then(function (x) {
         var apps = x[0], wins = x[1], hb = x[2], dns = x[3], home = x[4], flags = x[5], led = x[6], plug = x[7], dock = x[8], input = x[9], mqtt = x[10], factory = x[13], keep = x[14];
         var items = [];
@@ -131,6 +134,11 @@ Restore.prototype.plan = function () {
 
         var it = add('launcher', 'Launcher', 'Switches the Vetro launcher or the custom launcher off, so Samsung’s Home is back, and puts Autorun Smart Hub back as it was.', dock);
         if (!dock.error) flag(it, dock.value.enabled === true || dock.value.autorunWas != null || !!dock.value.customApp);
+
+        if (d.tuner) {
+            it = add('tuner', 'Vetro TV Tuner', 'Switches Vetro TV Tuner off, so Samsung\u2019s own tuner is on screen again. Samsung\u2019s tuner app was never changed.', x[15]);
+            if (!x[15].error) flag(it, x[15].value.enabled === true);
+        }
 
         var third = plug.error ? [] : plug.value.filter(function (p) { return !p.bundled && p.enabled; });
         it = add('plugins', 'Third-party plugins', 'Switches every plugin that is on off. The plugin files stay until you remove Vetro’s data. What a plugin changed on its own is not undone.', plug);
@@ -152,23 +160,32 @@ Restore.prototype.plan = function () {
             if (!x[12].error) flag(it, x[12].value.disabled);
         }
 
-        var groupIds = apps.error ? [] : groupMembers(apps.value);
-        it = add('groups', 'Quick settings groups', 'Switches on the components of the advertising, tracking and voice groups, with their start at boot and restart as they were. A group is Vetro’s own, so its components are switched on even if the firmware had them off.', apps);
-        if (!apps.error) flag(it, groupIds.length > 0, groupIds.length);
+        var groupIds = apps.error ? [] : groupMembers(apps.value), left = x[16].error ? null : x[16].value;
+        it = add('groups', 'Quick settings groups', 'Switches on the components of the advertising, tracking and voice groups, with their start at boot and restart as they were, removes the “do not start” files Vetro put down for their background services and puts back the TV Plus power-on setting. A group is Vetro’s own, so its components are switched on even if the firmware had them off.', apps);
+        if (!apps.error) flag(it, groupIds.length > 0 || !!(left && (left.markers || left.settings)), groupIds.length);
 
         var compIds = apps.error ? [] : provenComponents(apps.value, led.error ? [] : led.value).filter(function (id) { return groupIds.indexOf(id) < 0; });
-        it = add('components', 'Components disabled in the Task manager', 'Switches on again the components Vetro disabled one by one (its own list), the verified viewing-data set and apps you installed. Components the firmware ships disabled are left alone.', apps.error ? apps : led);
+        it = add('components', 'Components disabled in Apps and processes', 'Switches on again the components Vetro disabled one by one (its own list), the verified viewing-data set and apps you installed. Components the firmware ships disabled are left alone.', apps.error ? apps : led);
         if (!apps.error) flag(it, compIds.length > 0, compIds.length);
 
         var w = wins.error ? null : wins.value.wins;
+        // Auto update off with a value saved by Vetro (0.5.0 saved it without masking anything): Restore puts that value back too.
+        var autoSaved = false;
+        try { autoSaved = !!d.wins.load().autoupdatePrevious; } catch (e) { /* unreadable: only the switch state counts */ }
         [['telemetry', 'Viewing-data and usage-log services', w && w.telemetry && w.telemetry.status !== 'off', 'Starts them again and lifts the DNS block Vetro added for the usage-log host.'],
             ['ambient', 'Ambient autostart', w && w.ambient && w.ambient.status !== 'off', 'Lets Samsung’s own start of the screen saver run again.'],
             ['multiscreen', 'Multi View autostart', w && w.multiscreen && w.multiscreen.status === 'on', 'Removes the preload file, so Multi View loads at boot again.'],
-            ['firmware', 'Automatic firmware updates', w && w.firmware && w.firmware.status === 'on', 'Puts the automatic update value back to what it was.'],
-            ['airplay', 'AirPlay receiver', w && w.airplay && w.airplay.status !== 'off', 'Removes the do-not-start files, so the AirPlay receiver can start again.']
+            ['firmware', 'Firmware and software updates', w && w.firmware && (w.firmware.status !== 'off' || (autoSaved && w.firmware.value === 0)), 'Unmasks the update services and puts the automatic update value back to what it was.'],
+            ['quickboot', 'Quick boot (experimental)', w && w.quickboot && w.quickboot.status !== 'off', 'Removes the four early boot markers, so the TV starts with its normal boot step again.'],
+            ['airplay', 'AirPlay receiver', w && w.airplay && w.airplay.status !== 'off', 'Removes the do-not-start files, so the AirPlay receiver can start again.'],
+            ['remotesupport', 'Samsung remote support', w && w.remotesupport && w.remotesupport.status !== 'off', 'Unmasks the remote management, Easy Support and remote shop care services.'],
+            ['delivery', 'Background app delivery', w && w.delivery && w.delivery.status !== 'off', 'Unmasks the background app update service and enables the delivery apps Vetro switched off.'],
+            ['wifipresence', 'Wi-Fi presence', w && w.wifipresence && w.wifipresence.status !== 'off', 'Unmasks and starts Samsung’s Wi-Fi presence service again.']
         ].filter(function (c) {
-            // A TV without the AirPlay receiver has nothing to put back, so it gets no row.
-            return c[0] !== 'airplay' || wins.error || (w && w.airplay && w.airplay.status !== 'unknown');
+            // A TV without the AirPlay receiver, or without a mask switch's services, has nothing to put back, so it gets no row.
+            if (c[0] === 'airplay') return wins.error || (w && w.airplay && w.airplay.status !== 'unknown');
+            if (['remotesupport', 'delivery', 'wifipresence'].indexOf(c[0]) >= 0) return wins.error || (w && w[c[0]] && w[c[0]].status !== 'unavailable');
+            return true;
         }).forEach(function (c) {
             var item = add('win-' + c[0], c[1], c[3], wins);
             var win = w && w[c[0]];
@@ -205,7 +222,7 @@ Restore.prototype.plan = function () {
         if (!factory.error) flag(it, factory.value.active === true);
 
         var changedFlags = flags.error ? [] : flags.value.filter(function (r) { return r.current !== r.backup; });
-        it = add('startup-flags', 'Start at boot and restart', 'Puts back the start-at-boot and restart values you changed in the Task manager.', flags);
+        it = add('startup-flags', 'Start at boot and restart', 'Puts back the start-at-boot and restart values you changed in Apps and processes.', flags);
         if (!flags.error) flag(it, changedFlags.length > 0, changedFlags.length);
 
         return {ok: true, ts: Date.now(), items: items, notes: NOTES.slice(),
@@ -224,6 +241,9 @@ Restore.prototype.publicPlan = function () {
 // One restore, steps in a fixed order. A step that fails does not stop the next one.
 Restore.prototype.run = function () {
     var self = this, d = this.d, steps = [];
+    // Extra performance mode: its cleanup stops, and the ledger a 0.7.1 test build left goes (what that build turned on is turned
+    // back below with everything else).
+    if (d.performance) { try { d.performance.forget(); } catch (e) { /* the ledger file is only a record */ } }
     function record(item, status, message) { steps.push({id: item.id, label: item.label, status: status, message: message || ''}); }
     return this.plan().then(function (plan) {
         var byId = {};
@@ -234,9 +254,19 @@ Restore.prototype.run = function () {
                 if (d.dock.readState().customApp) return d.dock.disableCustom({keepHome: true}).then(function () { return 'Custom launcher off; Samsung’s Home comes back with the groups below.'; });
                 return d.dock.disable().then(function () { return 'Launcher off; Samsung’s Home is back.'; });
             }],
+            ['tuner', function () { return d.tuner.disable().then(function () { return 'Tuner off; Samsung\u2019s tuner is on screen again.'; }); }],
             ['plugins', function () {
-                plan._data.third.forEach(function (p) { d.plugins.setEnabled(p.id, false); });
-                return 'Switched off: ' + plan._data.third.map(function (p) { return p.name || p.id; }).join(', ') + '.';
+                var errs = [], off = [];
+                plan._data.third.forEach(function (p) {
+                    try {
+                        d.plugins.setEnabled(p.id, false);
+                        off.push(p.name || p.id);
+                    } catch (e) {
+                        errs.push((p.name || p.id) + ': ' + ((e && e.message) || String(e)));
+                    }
+                });
+                if (errs.length) throw new Error(errs.join(' · ') + (off.length ? ' · Switched off: ' + off.join(', ') : ''));
+                return 'Switched off: ' + off.join(', ') + '.';
             }],
             ['remote', function () { return Promise.resolve(d.input.off()).then(function () { return 'The remapper no longer listens to the remote.'; }); }],
             ['mqtt', function () { return Promise.resolve(d.mqtt.off()).then(function () { return 'The bridge is off.'; }); }],
@@ -247,8 +277,12 @@ Restore.prototype.run = function () {
             ['win-telemetry', function () { return self.runWin('telemetry', 'Services started again; the DNS block Vetro added is lifted.'); }],
             ['win-ambient', function () { return self.runWin('ambient', 'Samsung’s own Ambient start runs again.'); }],
             ['win-multiscreen', function () { return self.runWin('multiscreen', 'The preload file is removed.'); }],
-            ['win-firmware', function () { return self.runWin('firmware', 'Automatic update value put back.'); }],
+            ['win-firmware', function () { return self.runWin('firmware', 'Update lock removed and the automatic update value put back.'); }],
+            ['win-quickboot', function () { return self.runWin('quickboot', 'Quick boot off; the normal boot step is back.'); }],
             ['win-airplay', function () { return self.runWin('airplay', 'The AirPlay receiver can start again.'); }],
+            ['win-remotesupport', function () { return self.runWin('remotesupport', 'Samsung’s remote support services can start again.'); }],
+            ['win-delivery', function () { return self.runWin('delivery', 'Background app delivery can run again.'); }],
+            ['win-wifipresence', function () { return self.runWin('wifipresence', 'Wi-Fi presence is back.'); }],
             ['keep-removed', function () { return self.runKeepRemoved(); }],
             ['hbbtv', function () { return self.runHbbtv(); }],
             ['dns', function () {
@@ -295,7 +329,27 @@ Restore.prototype.runGroups = function () {
                     if (res.flagsNotRestored && res.flagsNotRestored.length) errors.push(g.label + ': startup flags not put back for ' + res.flagsNotRestored.join(', '));
                 }, function (e) { errors.push(g.label + ': ' + e.message); });
             });
-        }, Promise.resolve());
+        }, Promise.resolve()).then(function () {
+            // Former members still off (their group was on, so apply did not run for it).
+            var formers = quickSettings.allFormersOff(apps);
+            if (!formers.length) return;
+            return d.execute(quickSettings.command(formers, false), 30000).then(function (r) {
+                var codes = quickSettings.exitCodes(r && r.stdout);
+                var failed = formers.filter(function (id) { return codes[id] !== 0; });
+                total += formers.length - failed.length;
+                if (failed.length) errors.push('Not switched on: ' + failed.join(', '));
+                d.invalidate();
+            }, function (e) { errors.push('Former group members: ' + e.message); });
+        });
+    }).then(function () {
+        // Whatever the switches say now: every "do not start" file Vetro noted, and every saved vconf value (the TV Plus power-on setting).
+        var vconf = quickSettings.vconfRestoreAll();
+        return d.execute(wrap(quickSettings.MARKERS_CLEAR), 20000).then(function (r) {
+            if (r.exit_code || r.timed_out) errors.push('Startup blocks: not removed');
+            return vconf ? d.execute(vconf, 20000) : null;
+        }).then(function (r) {
+            if (r && (r.exit_code || r.timed_out || /\|[1-9]\d*$/m.test(r.stdout || ''))) errors.push('TV Plus power-on setting: not put back');
+        }, function (e) { errors.push('Startup blocks: ' + e.message); });
     }).then(function () {
         if (errors.length) throw new Error(errors.join(' · ') + (total ? ' · ' + total + ' component' + (total === 1 ? '' : 's') + ' switched on' : ''));
         return total + ' component' + (total === 1 ? '' : 's') + ' switched on.';
@@ -311,7 +365,7 @@ Restore.prototype.runComponents = function () {
         var ids = provenComponents(x[0].apps, led).filter(function (id) { return groupIds.indexOf(id) < 0; });
         if (!ids.length) return 'Nothing to switch on.';
         return d.execute(quickSettings.command(ids, false), 90000).then(function (r) {
-            if (r.timed_out) throw new Error('The TV did not finish in time');
+            if (!r || r.timed_out) throw new Error('The TV did not finish in time');
             d.invalidate();
             return d.inventory(true);
         }).then(function (after) {
@@ -345,7 +399,7 @@ Restore.prototype.runHbbtv = function () {
     var d = this.d;
     return d.hbbtv.read().then(function (s) { return d.hbbtv.change(false, s.value); }).then(function () {
         try { d.wins.remember('hbbtv', false); } catch (e) { /* the choice is only used at the next boot */ }
-        if (d.afterHbbtv) d.afterHbbtv();
+        if (d.afterHbbtv) { try { d.afterHbbtv(); } catch (e) {} }
         return 'HbbTV is back on.';
     });
 };
@@ -362,7 +416,7 @@ Restore.prototype.runFlags = function (rows) {
     });
     if (!lines.length) return Promise.resolve('Nothing to put back.');
     return d.execute(wrap(lines.join('\n')), 60000).then(function (r) {
-        if (r.timed_out) throw new Error('The TV did not finish in time');
+        if (!r || r.timed_out) throw new Error('The TV did not finish in time');
         var codes = quickSettings.exitCodes(r.stdout);
         var bad = rows.filter(function (x) { return codes[x.appId] !== 0; }).map(function (x) { return x.appId; });
         d.invalidate();
@@ -379,7 +433,7 @@ Restore.prototype.runFlags = function (rows) {
 var ERASE_SCRIPT = [
     'find ' + SHARE + ' -maxdepth 1 -name \'vetro-*\' ! -name \'vetro-auth.json\' -exec rm -rf {} + 2>/dev/null',
     'rm -rf /home/owner/share/vetro',
-    'rm -f /home/owner/tvlauncher.pid /home/owner/tvlauncher.fifo /home/owner/tvlauncher.log',
+    'rm -f /home/owner/tvlauncher.pid /home/owner/tvlauncher.fifo /home/owner/tvlauncher.log /home/owner/tvlauncher.homeclaim /home/owner/tvlauncher.guard /home/owner/vetro-tuner.pid /home/owner/vetro-tuner.log /home/owner/vetro-tuner.log.prev',
     'for c in ' + homeOrder.BASE + ' ' + homeOrder.BASE_NEW_HOME + '; do rm -f "$c"/.appLayerCache.[12].vetro-bak "$c"/.appLayerCache.[12].vetro-txn "$c"/.appLayerCache.[12].vetro-missing "$c"/.appLayerCache.[12].vetro-tmp; done',
     'echo left=$(find ' + SHARE + ' -maxdepth 1 -name \'vetro-*\' ! -name \'vetro-auth.json\' | wc -l)',
     'true'

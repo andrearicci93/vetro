@@ -3,7 +3,8 @@ const assert = require('assert').strict;
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const {Dock} = require('../service/dock.js');
+const dockModule = require('../service/dock.js');
+const {Dock} = dockModule;
 
 const hex = s => Buffer.from(s).toString('hex');
 const HOME_DATA = [
@@ -26,13 +27,19 @@ function fixture(options) {
     const execute = async function (cmd) {
         tv.scripts.push(cmd);
         if (/^app_launcher -k /.test(cmd)) { tv.csfs = false; return {exit_code: 0, stdout: ''}; }
-        const script = Buffer.from(cmd.split(' ')[1], 'base64').toString();
+        const script = /^echo \S+ \| base64 -d \| sh$/.test(cmd) ? Buffer.from(cmd.split(' ')[1], 'base64').toString() : cmd;   // the running check goes unwrapped
+        // Samsung's Home closed by the launcher's script (closeHomeOnce, Close idle Samsung Home): not while it is on screen
+        if (script.includes('current_fullscreen_appid') && script.includes('app_launcher -k')) {
+            if (tv.fullscreenHome) return {exit_code: 0, stdout: 'fg\n'};
+            const was = tv.csfs; tv.csfs = false; return {exit_code: 0, stdout: was ? 'closed:csfs\n' : 'off\n'};
+        }
         if (script.includes('vconftool set') && script.includes('auto_start')) { tv.autorun = +/auto_start (\d)/.exec(script)[1]; return {exit_code: 0, stdout: ''}; }
         if (script.includes('vconftool get') && script.includes('auto_start')) return {exit_code: 0, stdout: 'db/menu/smart_hub/ontvsetting/auto_start, value = ' + tv.autorun + ' (Int32)\n'};
         if (script.includes('.appLayerCache')) return {exit_code: 0, stdout: tv.homeData};
         if (script.includes('setsid nohup')) { tv.started = script; tv.running = !tv.neverStarts; return {exit_code: 0, stdout: 'started\n'}; }
         if (script.includes('kill -9') && !script.includes('echo "dock=')) { tv.running = false; tv.stopped = (tv.stopped || 0) + 1; return {exit_code: 0, stdout: ''}; }
-        if (script.includes('echo "dock=')) return {exit_code: 0, stdout: (tv.running ? 'dock=4242' : 'dock=') + '\nhome=' + (tv.csfs ? 1 : 0) + '\nlog:\n' + tv.log + '\n'};
+        if (script.includes('get_root_app')) { tv.powerOnShows = (tv.powerOnShows || 0) + 1; return {exit_code: 0, stdout: tv.rootApp ? 'shown\n' : ''}; }
+        if (script.includes('echo "dock=')) return {exit_code: 0, stdout: (tv.running ? 'dock=' + (tv.pid || 4242) : 'dock=') + '\nhome=' + (tv.csfs ? 1 : 0) + '\nlog:\n' + tv.log + '\n'};
         throw new Error('unexpected command: ' + script);
     };
     const dock = new Dock({execute: execute, dir: dir, stateFile: path.join(tmp, 'state.json'), appsFile: path.join(tmp, 'apps.tsv'),
@@ -60,16 +67,20 @@ function fixture(options) {
     assert.ok(f.tv.started.includes("--inputs '" + f.dock.inputsFile + "'"), 'native dock uses the generated Sources list');
     assert.deepEqual(f.dock.inputEntries().map(e => e.source), [0, 13, 14, 15, 16], 'Sources preview uses the same ordered list');
     assert.equal(fs.readFileSync(path.join(f.tmp, 'apps.tsv'), 'utf8').split('\n')[1],
-        'netflix\tNetflix\torg.tizen.netflix-app\t\t/opt/share/webappservice/apps_icon/all/aaa/224x224.png', 'the list the dock reads');
-    assert.ok(/tvlauncher-dotnet\.dll --apps '[^']+apps\.tsv' --inputs '[^']+inputs\.tsv' --hidden --home-code 63 --kill-on-home com\.samsung\.tv\.csfs,com\.samsung\.tv\.home\.sidebar,com\.samsung\.tv\.home\.media/.test(f.tv.started),
+        'netflix\tNetflix\torg.tizen.netflix-app\t\t/opt/share/webappservice/apps_icon/all/aaa/224x224.png\t\t\tapp:org.tizen.netflix-app', 'the list the dock reads');
+    assert.ok(fs.existsSync(f.dock.allAppsFile), 'the All apps list is saved next to it');
+    assert.ok(/tvlauncher-dotnet\.dll --apps '[^']+apps\.tsv' --inputs '[^']+inputs\.tsv'( --all-apps '[^']+allapps\.tsv')? --hidden --claim-home( --service-port \d+)? --home-code 63 --kill-on-home com\.samsung\.tv\.csfs,com\.samsung\.tv\.home\.sidebar,com\.samsung\.tv\.home\.media/.test(f.tv.started),
         'the verified dock command line: ' + f.tv.started);
     assert.ok(f.tv.started.includes('TVLAUNCHER_DIR=/home/owner') && f.tv.started.includes('WAYLAND_DISPLAY=wayland-0') && f.tv.started.includes('setsid nohup /usr/bin/dotnet'));
     assert.ok(f.tv.started.indexOf('kill -9') < f.tv.started.indexOf('setsid'), 'a previous dock is stopped before the new one starts');
     assert.ok(/tr "\\0" " " < \/proc\/\$p\/cmdline/.test(f.tv.started) && f.tv.started.includes('grep -q tvlauncher-dotnet.dll'), 'only a pid that is our dll is killed');
-    assert.ok(/systemd-run --unit=vetro-dock --collect .*-p KillSignal=SIGKILL .*\/usr\/bin\/env HOME=\/home\/owner .*\/usr\/bin\/dotnet tvlauncher-dotnet\.dll/.test(f.tv.started),
-        'the dock runs as its own systemd unit, outside the root agent\'s cgroup (sdbd stops at standby and kills it): ' + f.tv.started);
-    assert.ok(f.tv.started.indexOf('systemctl stop vetro-dock.service') < f.tv.started.indexOf('systemd-run'), 'a previous unit is stopped first');
-    assert.ok(/systemd-run [^\n]*\|\| [^\n]*setsid nohup \/usr\/bin\/dotnet/.test(f.tv.started), 'the detached start remains as the fallback');
+    assert.ok(/systemd-run --unit=vetro-dock --collect -p WorkingDirectory=.*-p KillSignal=SIGKILL -p Nice=-10 .* -p Restart=on-failure -p RestartSec=200ms .*\/usr\/bin\/env HOME=\/home\/owner .*\/usr\/bin\/dotnet tvlauncher-dotnet\.dll/.test(f.tv.started),
+        'the dock runs as its own systemd unit with elevated scheduler priority, Restart=on-failure, and outside the root agent\'s cgroup (sdbd stops at standby and kills it): ' + f.tv.started);
+    assert.ok(f.tv.started.indexOf('systemctl stop --no-block vetro-dock.service') >= 0 &&
+        f.tv.started.indexOf('systemctl stop --no-block vetro-dock.service') < f.tv.started.indexOf('systemd-run'), 'a previous unit is stopped non-blockingly first');
+    assert.ok(f.tv.started.includes('systemctl is-active vetro-dock.service 2>/dev/null') && f.tv.started.includes('active|activating|deactivating|reloading') && f.tv.started.includes('systemctl reset-failed vetro-dock.service'),
+        'unit stop polls is-active states including deactivating and resets failed unit state');
+    assert.ok(/systemd-run [^\n]*\|\| \{ [^\n]*setsid nohup \/usr\/bin\/dotnet [^\n]*<\/dev\/null >\/dev\/null 2>&1 & \}/.test(f.tv.started), 'the detached start remains as a braced fallback');
     assert.equal(f.tv.csfs, false, 'Samsung Home closed once the dock is up');
     assert.equal(JSON.parse(fs.readFileSync(path.join(f.tmp, 'state.json'), 'utf8')).enabled, true);
     assert.equal(f.tv.scripts[f.tv.scripts.length - 1].startsWith('echo '), true);
@@ -108,6 +119,18 @@ function fixture(options) {
     await f.dock.disable();
     assert.ok(!f.tv.scripts.some(c => c.startsWith('echo') && Buffer.from(c.split(' ')[1], 'base64').toString().includes('vconftool set')), 'nothing to put back');
     assert.equal(f.dock.readState().autorunWas, null);
+
+    // Samsung's preview updater only feeds Home's tiles: stopped with the launcher, started again when it goes off.
+    {
+        const dec = c => c.startsWith('echo ') ? Buffer.from(c.split(' ')[1], 'base64').toString() : c;
+        f = fixture();
+        f.tv.scripts.length = 0;
+        await f.dock.enable();
+        assert.ok(f.tv.scripts.map(dec).some(c => c.includes('systemctl stop --no-block com.samsung.tv.preview-updater.service') && c.includes('app_launcher -k com.samsung.tv.preview-updater')), 'stopped at start');
+        f.tv.scripts.length = 0;
+        await f.dock.disable();
+        assert.ok(f.tv.scripts.map(dec).some(c => c.includes('systemctl start --no-block com.samsung.tv.preview-updater.service')), 'started again when off');
+    }
 
     // Switching on fails when the dock never appears: back to how it was, with the reason.
     f = fixture({neverStarts: true, log: 'fatal: no display'});
@@ -231,12 +254,13 @@ function fixture(options) {
     fs.unlinkSync(path.join(f.tmp, 'apps.tsv'));
     s = await f.dock.status(); assert.deepEqual(s.entries, [], 'plain status: no TV read');
     s = await f.dock.status({preview: true}); assert.ok(s.entries.length > 0, 'preview status reads the list before the launcher was ever on');
+    assert.ok('audioOutput' in s, 'the dashboard read says where the sound goes (null when the TV cannot say)');
     assert.equal(s.enabled, false); assert.ok(!f.tv.started, 'and starts nothing');
     s = await f.dock.enable();
     assert.equal(s.fixTizenTube, true, 'turning the launcher on keeps the choice');
     let tsv = fs.readFileSync(path.join(f.tmp, 'apps.tsv'), 'utf8');
     assert.ok(tsv.includes('tizentube\tTizenTube\txvvl3S1TT1.TizenTubeStandalone\t\t/opt/share/webappservice/apps_icon/all/yt/224x224.png\tcom.samsung.tv.cobalt-yt'), 'YouTube icon and kill-first in the list');
-    assert.deepEqual(s.entries.map(e => e.slug), ['tizentube', 'netflix', 'settings', 'samsunghome']);
+    assert.deepEqual(s.entries.map(e => e.slug), ['tizentube', 'netflix', 'allapps', 'samsunghome']);
     assert.equal(s.entries[0].killFirst, 'com.samsung.tv.cobalt-yt');
     assert.equal(s.entries[2].system, true); assert.equal(s.entries[3].system, true); assert.equal(s.entries[1].system, false);
     s = await f.dock.setFixTizenTube(false);
@@ -261,6 +285,14 @@ function fixture(options) {
     fs.writeFileSync(f.dock.appsFile, '# x\nevil\tEvil\tx.evil\t\t/etc/passwd\nnet\tNet\tx.net\t\t/opt/usr/apps/a/../../b.png\n');
     assert.equal(f.dock.iconFile('evil'), null, 'a path outside the icon places is never read');
     assert.equal(f.dock.iconFile('net'), null, 'nor one with parent directories');
+
+    // A WebP (Samsung's HDMI pictures on 2025 TVs) is served too, and named as such; anything else is not.
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.from([4, 0, 0, 0]), Buffer.from('WEBPVP8 ')]);
+    assert.equal(require('../service/dock.js').Dock.imageType(webp), 'image/webp');
+    assert.equal(require('../service/dock.js').Dock.imageType(png), 'image/png');
+    assert.equal(require('../service/dock.js').Dock.imageType(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')), null, 'an SVG is never served as a picture');
+    fs.writeFileSync(path.join(f.tmp, 'dock', 'res', 'icons', 'settings.png'), webp);
+    assert.ok(f.dock.iconFile('settings').equals(webp), 'a WebP icon is served');
 
     // Source switches persist like other launcher options and revert failed changes.
     f = fixture();
@@ -322,7 +354,364 @@ function fixture(options) {
     await assert.rejects(f.dock.writeCatalog(),/Cannot read launcher preferences/);
     assert.equal(fs.readFileSync(f.dock.stateFile,'utf8'),'broken existing state','migration never overwrites malformed state');
 
+    // Samsung's Home started by the TV at boot: closed once when the dock is up, never in the boot window, never twice.
+    f = fixture({running: true});
+    f.dock.patchState({enabled: true});
+    f.dock.serviceStart = 95;                           // this run of the service came up with the TV
+    f.dock.uptime = () => 100;
+    assert.equal(await f.dock.supervise(true), 'running');
+    assert.equal(f.tv.csfs, true, 'boot window: Samsung Home left alone');
+    f.dock.uptime = () => 1000;
+    assert.equal(await f.dock.supervise(true), 'running');
+    assert.equal(f.tv.csfs, false, 'settled: Samsung Home closed');
+    // Samsung's Home on screen by its window (Q80A 2026-11-22, enlightenment_info -topvwins rows as printed there): on 2021 firmware the
+    // fullscreen app key kept naming YouTube with Home open over it
+    {
+        const awk = dockModule.HOME_ON_SCREEN_AWK;
+        const shown = '  3 0x008feb30    158  30887   1920  1080      0      0   O         32  -1    0    0   1   V     1      DV     0          /usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        const afterBack = ' 13 0x008feb30    158  30887   1920  1080      0      0             32  -1    2    1   1   V     0      NO     0          /usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        const youtube = '  3 0x00a57fc8    110  16032   1920  1080      0      0   O         24  -1    0    0   1   V     1      DV     0          cobalt-app';
+        const media = '  4 0x00a57fc9    111  16040   1920  1080      0      0             24  -1    0    0   1   V     1      DV     0          com.samsung.tv.home.media';
+        const onScreen = rows => require('child_process').spawnSync('awk', [awk], {input: rows.join('\n') + '\n'}).status === 0;
+        assert.equal(onScreen([youtube, shown]), true, 'Home open over YouTube');
+        assert.equal(onScreen([youtube, afterBack, afterBack]), false, 'after Back: iconified and covered');
+        assert.equal(onScreen([youtube, media]), false, 'only csfs\'s window counts');
+        assert.equal(onScreen([]), false, 'no enlightenment_info: nothing on screen');
+        const probe = dockModule.idleHomeScript(true);
+        assert.ok(probe.indexOf('topvwins') > probe.indexOf('current_fullscreen_appid') && probe.indexOf('topvwins') < probe.indexOf('app_launcher -k'), 'asked before anything is closed');
+    }
+    // #278: not while Samsung's Home is the app on screen, and asked again at the next round
+    {
+        const g = fixture({running: true});
+        g.dock.patchState({enabled: true});
+        g.dock.serviceStart = 95; g.dock.uptime = () => 1000; g.tv.fullscreenHome = true;
+        await g.dock.supervise(true);
+        assert.equal(g.tv.csfs, true, 'Samsung Home on screen: left alone');
+        assert.ok(!g.dock.homeClosed, 'and not marked done');
+        g.tv.fullscreenHome = false;
+        await g.dock.supervise(true);
+        assert.equal(g.tv.csfs, false, 'closed at the next round once it is in the background');
+        assert.equal(g.dock.homeClosed, true);
+        assert.match(g.dock.startScript(), /DOTNET_EnableDiagnostics=0/);
+        const all = g.tv.scripts.map(c => /^echo \S+ \| base64 -d \| sh$/.test(c) ? Buffer.from(c.split(' ')[1], 'base64').toString() : c).join('\n');
+        assert.ok(all.includes('app_launcher -k com.samsung.tv.home.media') && all.includes('app_launcher -k com.samsung.tv.home.sidebar'), 'Home\'s media hub and sidebar too (the Home of 2022 and later TVs)');
+        assert.match(all, /grep -qE "\(\^\|\[\._\]\)\(csfs\|home\\\.media\|home\\\.sidebar\)\$"/, 'the probe counts the media hub and the sidebar as Samsung Home');
+    }
+    f.tv.csfs = true;                                   // opened again on purpose from the dock
+    assert.equal(await f.dock.supervise(true), 'running');
+    assert.equal(f.tv.csfs, true, 'closed only once per service run');
+
+
+    // #206: the launcher is opened once at power-on (the TV-side script checks the firmware and the app in front), never later, never twice.
+    f = fixture({running: true});
+    f.dock.patchState({enabled: true});
+    f.dock.serviceStart = 95; f.dock.uptime = () => 140; f.tv.rootApp = true;
+    assert.equal(await f.dock.supervise(true), 'running');
+    assert.equal(f.tv.powerOnShows, 1, 'shown once right after the boot');
+    assert.ok(f.tv.scripts.some(c => /^echo \S+ \| base64 -d \| sh$/.test(c) && /current_fullscreen_appid[\s\S]*org\.tizen\.tv-viewer[\s\S]*echo show/.test(Buffer.from(c.split(' ')[1], 'base64').toString())),
+        'only while tv-viewer is in front, through the launcher pipe');
+    assert.equal(await f.dock.supervise(true), 'running');
+    assert.equal(f.tv.powerOnShows, 1, 'not twice');
+    f = fixture({running: true});
+    f.dock.patchState({enabled: true});
+    f.dock.serviceStart = 95; f.dock.uptime = () => 900;
+    await f.dock.supervise(true);
+    assert.equal(f.tv.powerOnShows || 0, 0, 'too long after the boot: nothing');
+    f = fixture({running: true});
+    f.dock.patchState({enabled: true, customApp: 'org.example.app'});
+    f.dock.serviceStart = 95; f.dock.uptime = () => 140;
+    await f.dock.supervise(true);
+    assert.equal(f.tv.powerOnShows || 0, 0, 'custom launcher: nothing');
+
+    // A service that restarts long after the boot (an update, a crash) leaves a Samsung Home on screen alone: the user opened it.
+    f = fixture({running: true});
+    f.dock.patchState({enabled: true});
+    f.dock.serviceStart = 5000;
+    f.dock.uptime = () => 5010;
+    assert.equal(await f.dock.supervise(true), 'running');
+    assert.equal(f.tv.csfs, true, 'service restarted after the boot: Samsung Home is not closed');
+
+    // One probe that fails while the dock is starting is "not seen yet", not a failed start.
+    {
+        const t = fixture();
+        fs.writeFileSync(t.dock.stateFile, JSON.stringify({enabled: true, since: 5}));
+        const probe = t.dock.probe.bind(t.dock); let failed = 0;
+        t.dock.probe = function () { if (failed++ === 1) return Promise.reject(new Error('root agent reconnecting')); return probe(); };
+        assert.equal(await t.dock.supervise(true), 'started', 'a rejected probe during the wait does not fail the start');
+        assert.equal(t.dock.lastError, null);
+    }
+
+    // Boot start (#179): a start script that outlives its wait is not a failure when the dock comes up from it, the retry inside the
+    // boot window is short, a stale warning clears once the dock is seen running, and the status records where the time went.
+    {
+        const t = fixture();
+        t.dock.uptime = () => 40;
+        fs.writeFileSync(t.dock.stateFile, JSON.stringify({enabled: true, since: 5}));
+        const exec = t.dock.execute, waits = [];
+        t.dock.execute = async (cmd, ms) => {
+            const r = await exec(cmd, ms);
+            if (cmd.startsWith('echo ') && Buffer.from(cmd.split(' ')[1], 'base64').toString().includes('setsid nohup')) { waits.push(ms); return {exit_code: null, timed_out: true, stdout: ''}; }
+            return r;
+        };
+        assert.equal(t.dock.bootSettled(), false, 'launcher on and not up yet: other boot tasks wait');
+        assert.equal(await t.dock.supervise(true), 'started', 'a timed-out start script is not a failure when the dock is up');
+        assert.equal(waits[0], 75000, 'inside the boot window the start script gets the long wait');
+        assert.equal(t.dock.failures, 0);
+        assert.equal(t.dock.lastError, null);
+        const tl = (await t.dock.status()).bootTimeline;
+        assert.equal(tl.agentSeen, 40); assert.equal(tl.startIssued, 40); assert.equal(tl.running, 40); assert.equal(tl.startTimedOut, true);
+        assert.equal(typeof tl.startCallMs, 'number');
+        assert.equal(t.dock.bootSettled(), true, 'dock is up: other boot tasks may run');
+
+        const late = fixture();
+        late.dock.uptime = () => 4000;
+        fs.writeFileSync(late.dock.stateFile, JSON.stringify({enabled: true, since: 5}));
+        const lateExec = late.dock.execute, lateWaits = [];
+        late.dock.execute = async (cmd, ms) => { if (cmd.startsWith('echo ') && Buffer.from(cmd.split(' ')[1], 'base64').toString().includes('setsid nohup')) lateWaits.push(ms); return lateExec(cmd, ms); };
+        assert.equal(await late.dock.supervise(true), 'started');
+        assert.equal(lateWaits[0], 10000, 'outside the boot window the wait stays short');
+
+        const stuck = fixture({neverStarts: true});
+        stuck.dock.uptime = () => 40;
+        fs.writeFileSync(stuck.dock.stateFile, JSON.stringify({enabled: true, since: 5}));
+        assert.equal(await stuck.dock.supervise(true), 'failed');
+        assert.equal(stuck.dock.nextTry - stuck.tv.clock, 10000, 'first retry inside the boot window is 10 s');
+        assert.equal(stuck.dock.bootSettled(), true, 'a launcher that does not come up (75 s wait spent) cannot hold the other boot tasks for ever');
+        const gated = fixture();
+        fs.writeFileSync(gated.dock.stateFile, JSON.stringify({enabled: true, since: 5}));
+        gated.dock.agentSeenAt = gated.tv.clock - 30000;
+        assert.equal(gated.dock.bootSettled(), false, '30 s after the agent connected the gate is still closed');
+        gated.tv.clock += 31000;
+        assert.equal(gated.dock.bootSettled(), true, 'and it opens after 60 s');
+        stuck.tv.running = true; stuck.dock.nextTry = 0;
+        assert.equal(await stuck.dock.supervise(true), 'running');
+        assert.equal(stuck.dock.lastError, null, 'the earlier "failed" warning clears once the dock is seen running');
+
+        const off = fixture();
+        assert.equal(off.dock.bootSettled(), true, 'launcher off: nothing to wait for');
+    }
+
+    // A launcher started by another build of Vetro (the package installed again over a running one) is restarted once.
+    {
+        const t = fixture({running: true});
+        fs.writeFileSync(t.dock.stateFile, JSON.stringify({enabled: true, since: 5}));
+        t.dock.build = '0.5.1+abc';
+        const starts = () => t.tv.scripts.filter(c => /^echo /.test(c) && Buffer.from(c.split(' ')[1], 'base64').toString().includes('setsid nohup')).length;
+        assert.equal(await t.dock.supervise(true), 'started', 'running, but started by an unknown build: started again');
+        assert.equal(starts(), 1);
+        assert.equal(t.dock.readState().build, '0.5.1+abc', 'the build that started it is remembered');
+        assert.equal(await t.dock.supervise(true), 'running');
+        assert.equal(starts(), 1, 'and only once');
+        const again = new Dock({execute: t.dock.execute, dir: t.dock.dir, stateFile: t.dock.stateFile, appsFile: t.dock.appsFile, build: '0.5.1+abc', sleep: t.dock.sleep, now: t.dock.now});
+        assert.equal(await again.supervise(true), 'running', 'a restart of the same build leaves the launcher alone');
+        assert.equal(starts(), 1);
+        await again.restartAfterUpdate();
+        assert.equal(starts(), 1, 'after an update the launcher this build already started is not started twice');
+        const next = new Dock({execute: t.dock.execute, dir: t.dock.dir, stateFile: t.dock.stateFile, appsFile: t.dock.appsFile, build: '0.5.2+def', sleep: t.dock.sleep, now: t.dock.now});
+        await next.restartAfterUpdate();
+        assert.equal(starts(), 2, 'a new build restarts it after its update');
+        // Go back, then the same update again: the state still names this build, but the launcher that runs is the one the
+        // older Vetro started in between (another process). It is started again, once; the supervision sees it as well.
+        assert.equal(next.readState().buildPid, 4242, 'the process a build started is remembered with it');
+        const mk = () => new Dock({execute: t.dock.execute, dir: t.dock.dir, stateFile: t.dock.stateFile, appsFile: t.dock.appsFile, build: '0.5.2+def', sleep: t.dock.sleep, now: t.dock.now});
+        t.tv.pid = 5151;
+        const redo = mk();
+        await redo.restartAfterUpdate();
+        assert.equal(starts(), 3, 'same build in the state, another process running: started again after the update');
+        assert.equal(redo.readState().buildPid, 5151);
+        const same = mk();
+        await same.restartAfterUpdate();
+        assert.equal(await same.supervise(true), 'running');
+        assert.equal(starts(), 3, 'and left alone when it is the process this build started');
+        t.tv.pid = 6262;
+        assert.equal(await mk().supervise(true), 'started', 'the supervision restarts a process of another Vetro too');
+        assert.equal(starts(), 4);
+        t.tv.pid = undefined;
+        // A state that cannot be saved must not turn into a restart at every round.
+        const ro = fixture({running: true});
+        fs.writeFileSync(ro.dock.stateFile, JSON.stringify({enabled: true, since: 5}));
+        ro.dock.build = 'x';
+        const patch = ro.dock.patchState.bind(ro.dock);
+        ro.dock.patchState = function (p) { if (p && p.build) throw new Error('read-only'); return patch(p); };
+        assert.equal(await ro.dock.supervise(true), 'started');
+        assert.equal(await ro.dock.supervise(true), 'running', 'restarted once per run even when the build cannot be saved');
+        // Without a build id (tests, older callers) nothing changes.
+        const plain = fixture({running: true});
+        fs.writeFileSync(plain.dock.stateFile, JSON.stringify({enabled: true, since: 5}));
+        assert.equal(await plain.dock.supervise(true), 'running');
+    }
+
+    // The TV restarted after Vetro was installed again over 0.5.0: nothing runs, and the lists on disk are the ones 0.5.0 wrote (an
+    // apps list without row keys, no All apps list). The quick start after the boot uses them; once the boot has settled the
+    // launcher is started again, once, from lists this build writes.
+    {
+        const t = fixture();
+        fs.writeFileSync(t.dock.stateFile, JSON.stringify({enabled: true, since: 5, fixTizenTube: false, noMotion: false, autorunWas: 1,
+            customApp: null, customSince: null, customHomeDisabled: false, showHomeSources: false, useSourceImages: false}));
+        fs.writeFileSync(t.dock.appsFile, '# written by Vetro\nnetflix\tNetflix\torg.tizen.netflix-app\nsettings\tSettings\tkey:XF86SysMenu\torg.tizen.menu\n');
+        t.dock.build = '0.5.1+abc';
+        let up = 120;
+        t.dock.uptime = () => up;
+        const starts = () => t.tv.scripts.map(c => /^echo /.test(c) ? Buffer.from(c.split(' ')[1], 'base64').toString() : '').filter(s => s.includes('setsid nohup'));
+        assert.equal(await t.dock.supervise(true), 'started', 'boot: started at once');
+        assert.equal(starts().length, 1);
+        assert.ok(!starts()[0].includes('--all-apps'), 'the quick start had only the old lists');
+        assert.equal(await t.dock.supervise(true), 'running', 'inside the boot window it is left alone');
+        up = 400;
+        assert.equal(await t.dock.supervise(true), 'started', 'after the boot window: started again from new lists');
+        assert.equal(starts().length, 2);
+        assert.ok(starts()[1].includes('--all-apps'), 'with the All apps list: ' + starts()[1]);
+        assert.ok(t.dock.entries().every(e => e.key || e.system), 'the apps list now has row keys');
+        assert.equal(await t.dock.supervise(true), 'running');
+        assert.equal(starts().length, 2, 'once');
+        const again = new Dock({execute: t.dock.execute, dir: t.dock.dir, stateFile: t.dock.stateFile, appsFile: t.dock.appsFile, build: '0.5.1+abc',
+            sleep: t.dock.sleep, now: t.dock.now, uptime: () => 9999});
+        assert.equal(await again.supervise(true), 'running', 'a later run of the service finds the new lists and leaves it alone');
+        assert.equal(starts().length, 2);
+        // the custom launcher has no All apps list: never restarted for it
+        const c = fixture({running: true});
+        fs.writeFileSync(c.dock.stateFile, JSON.stringify({customApp: 'org.example.kodi', customSince: 1}));
+        fs.writeFileSync(c.dock.appsFile, 'netflix\tNetflix\torg.tizen.netflix-app\n');
+        c.dock.uptime = () => 9999; c.dock.appCheck = async () => ({ok: true});
+        assert.equal(await c.dock.supervise(true), 'running');
+    }
+
+    // The launcher's own calls to Vetro go to the port this build answers on.
+    {
+        const t = fixture();
+        assert.ok(!/--service-port/.test(t.dock.startScript()), 'no port given: the launcher keeps its default');
+        t.dock.port = () => 9000;
+        assert.ok(/ --service-port 9000 /.test(t.dock.startScript()));
+        t.dock.port = '9000; reboot';
+        assert.ok(!/--service-port/.test(t.dock.startScript()), 'only a number in range reaches the command line');
+    }
+
+    // The custom launcher given up by the supervision: the remote bridge is told, as when the mode is switched off by hand.
+    {
+        const t = fixture();
+        let told = 0;
+        t.dock.onVolumeChange = () => { told++; };
+        t.dock.leaveCustom = async () => {};
+        assert.equal(await t.dock.giveUpCustom('the app is gone.'), 'reverted');
+        assert.equal(told, 1, 'giveUpCustom tells the bridge that the keys changed');
+        t.dock.leaveCustom = async () => { throw new Error('no agent'); };
+        assert.equal(await t.dock.giveUpCustom('the app is gone.'), 'failed');
+        assert.equal(told, 2);
+    }
+
+    // maintainIdleHome: 10 min idle countdown, no helper respawn loop, foreground reset, post-wake sweep, and setCloseIdleHome toggle.
+    {
+        const ih = fixture({running: true});
+        ih.dock.patchState({enabled: true});
+        ih.dock.serviceStart = 50; ih.dock.uptime = () => 1000;
+        let idleMode = 'bg:csfs', idleChecks = 0, idleKills = 0;
+        const origIhExec = ih.dock.execute;
+        ih.dock.execute = async cmd => {
+            if (/^echo (\S+) \| base64 -d \| sh$/.test(cmd)) {
+                const sh = Buffer.from(cmd.split(' ')[1], 'base64').toString();
+                if (sh.includes('current_fullscreen_appid') && sh.includes('preview-updater')) {
+                    idleChecks++;
+                    if (sh.includes('app_launcher -k')) {
+                        if (idleMode === 'fg' || idleMode === 'off') return {exit_code: 0, stdout: idleMode + '\n'};
+                        idleKills++;
+                        return {exit_code: 0, stdout: idleMode === 'bg:csfs' ? 'closed:csfs\n' : 'closed:helpers\n'};
+                    }
+                    return {exit_code: 0, stdout: idleMode + '\n'};
+                }
+            }
+            return origIhExec(cmd);
+        };
+        await ih.dock.supervise(true); // sets homeClosed = true & homeCheckedAt = now
+        ih.tv.clock += 120000;        // +2 min -> poll sees bg:csfs, starts 10 min countdown
+        idleChecks = 0; idleKills = 0; ih.dock.idleHomeClosed = false;
+        await ih.dock.supervise(true);
+        assert.equal(idleChecks, 1); assert.equal(idleKills, 0, 'does not kill immediately on first bg observation');
+        ih.tv.clock += 540000;        // +9 min total (< 10 min)
+        await ih.dock.supervise(true);
+        assert.equal(idleKills, 0, 'keeps Samsung Home warm before 10 min idle');
+        ih.tv.clock += 120000;        // +11 min total (>= 10 min)
+        await ih.dock.supervise(true);
+        assert.equal(idleKills, 1, 'closes idle Samsung Home after 10 min in background');
+        assert.equal(ih.dock.idleHomeClears, 1);
+        // Helper respawn alone (bg:helpers while idleHomeClosed=true) must not cause a kill loop:
+        idleMode = 'bg:helpers';
+        ih.tv.clock += 700000;
+        await ih.dock.supervise(true);
+        assert.equal(idleKills, 1, 'ignores stubborn helper respawn without restarting countdown');
+        // Opening Samsung Home again (fg) resets cleanly:
+        idleMode = 'fg';
+        ih.tv.clock += 120000;
+        await ih.dock.supervise(true);
+        assert.equal(ih.dock.idleHomeClosed, false);
+        assert.equal(ih.dock.homeIdleSince, null);
+        // Standby wake trigger waits 25 s then sweeps once:
+        idleMode = 'bg:csfs';
+        ih.dock.noteWake();
+        ih.tv.clock += 10000;
+        await ih.dock.supervise(true);
+        assert.equal(idleKills, 1, 'waits 25 s after wake for preload to settle');
+        ih.tv.clock += 20000;
+        await ih.dock.supervise(true);
+        assert.equal(idleKills, 2, 'sweeps once after wake settle delay');
+        // Toggle off prevents checks without restarting dock:
+        await ih.dock.setCloseIdleHome(false);
+        assert.equal(ih.dock.readState().closeIdleHome, false);
+        ih.tv.clock += 700000;
+        await ih.dock.supervise(true);
+        assert.equal(idleKills, 2, 'disabled closeIdleHome skips sweeps');
+        await ih.dock.setCloseIdleHome(true);
+        assert.equal((await ih.dock.status()).closeIdleHome, true);
+
+        // plugin-launcher forwards standby wake edges to noteWake() only after initial connect, and accepts closeIdleHome actions.
+        const plMod = require('../service/plugin-launcher.js');
+        let agentUp = true, tickFn = null, notes = 0;
+        const stubDock = {
+            changes: 0, installed: () => true, readState: () => ({enabled: true}),
+            noteWake() { notes++; },
+            supervise: async () => 'running',
+            setCloseIdleHome: async on => ({closeIdleHome: on})
+        };
+        const pl = plMod.definition(stubDock, {timers: {setInterval: fn => { tickFn = fn; return {}; }, clearInterval() {}}}).create({
+            vetro: {
+                agentConnected: () => agentUp,
+                json: (r, b, c) => { r.code = c || 200; r.body = b; },
+                readJson: (req, r, cb) => cb(req.body)
+            }
+        });
+        pl.start();
+        tickFn();
+        assert.equal(notes, 0, 'cold connect does not fire noteWake');
+        agentUp = false; tickFn();
+        agentUp = true; tickFn();
+        assert.equal(notes, 1, 'reconnect after disconnect fires noteWake');
+        const plRes = {code: 0, body: null};
+        pl.route({method: 'POST', url: '/plugins/launcher/api/action', body: {action: 'closeIdleHome', on: false}}, plRes, 'action');
+        await new Promise(r => setImmediate(r));
+        assert.deepEqual(plRes, {code: 200, body: {closeIdleHome: false}});
+
+        // dashboard exposes Close idle Samsung Home toggle in Launcher Customization
+        const dashHtml = require('../service/dashboard.js')();
+        assert.ok(dashHtml.includes('data-dock-idle-home') && dashHtml.includes('Close idle Samsung Home'), 'dashboard includes Close idle Samsung Home switch');
+    }
+
     console.log('PASS dock service: on, off, boot start, crash restart, back-off that never switches it off');
 })().catch(e => { console.error(e); process.exitCode = 1; });
 
 { const local=new (require('../service/dock.js').Dock)({execute:()=>Promise.reject(Error('no TV'))}); for(const slug of ['settings','samsunghome']) { const icon=local.iconFile(slug); assert.ok(icon && icon.slice(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])), 'local preview system icon: '+slug); } }
+
+// The dashboard's read of where the sound goes: one root read, kept 30 s, null when the TV cannot answer, never failing the status.
+(async () => {
+    const {Dock, parseAudio} = require('../service/dock.js');
+    assert.deepEqual(parseAudio('S|1\nE|1\nM|1\n'), {selection: 1, extVolume: 1, mbr: true});
+    assert.deepEqual(parseAudio('S|0\nE|False\nM|0\n'), {selection: 0, extVolume: false, mbr: false});
+    assert.equal(parseAudio('S|\nE|\nM|0\n'), null, 'no speaker selection: nothing to say');
+    assert.equal(parseAudio('S|1; rm\n'), null);
+    let reads = 0, clock = 1000;
+    const d = new Dock({execute: cmd => { if (/^echo "S\|/.test(cmd)) { reads++; return Promise.resolve({exit_code: 0, stdout: 'S|1\nE|1\nM|1\n'}); } return Promise.reject(Error('not here')); }, now: () => clock});
+    assert.deepEqual(await d.audioOutput(), {selection: 1, extVolume: 1, mbr: true});
+    clock += 10000; await d.audioOutput(); assert.equal(reads, 1, 'kept 30 s');
+    clock += 30000; await d.audioOutput(); assert.equal(reads, 2, 'read again after 30 s');
+    const down = new Dock({execute: () => Promise.reject(Error('no root agent connected'))});
+    assert.equal(await down.audioOutput(), null);
+    console.log('PASS dock audio output: parsed, cached, null when unreadable');
+})().catch(e => { console.error(e); process.exitCode = 1; });

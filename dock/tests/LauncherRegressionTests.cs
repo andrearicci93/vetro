@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using Launcher.Core;
@@ -100,6 +101,24 @@ namespace Launcher.Tests
                 finally { Directory.Delete(dir, true); }
             });
 
+            T.Run("shard card: the shell gives curl the whole URL, '&' and all, as one argument", () =>
+            {
+                string dir = Path.Combine(Path.GetTempPath(), "vetro-shard-'" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                try
+                {
+                    string log = Path.Combine(dir, "args"), tool = Path.Combine(dir, "curl");
+                    File.WriteAllText(tool, "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\" >> " + Q(log) + "; done\n");
+                    Shell("chmod +x " + Q(tool));
+                    Shell(ShardCard.SelectCommand("demo-lights", "living_room.1", 8099).Replace("/usr/bin/curl", Q(tool)));
+                    T.Eq(string.Join(" | ", File.ReadAllLines(log)), "-sf | -m | 12 | -X | POST | http://127.0.0.1:8099/plugins/launcher/api/card-select?plugin=demo-lights&row=living_room.1", "the choice: one URL, nothing run in the background");
+                    File.Delete(log);
+                    Shell(ShardCard.ReadCommand("demo-lights", 8099).Replace("/usr/bin/curl", Q(tool)));
+                    T.Eq(string.Join(" | ", File.ReadAllLines(log)), "-sf | -m | 5 | http://127.0.0.1:8099/plugins/launcher/api/card?plugin=demo-lights", "the read");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+
             T.Run("custom launcher mode: only a plain app id becomes the Home target", () =>
             {
                 AppEntry e = HomeLaunch.Parse("org.example.projectivy");
@@ -109,23 +128,217 @@ namespace Launcher.Tests
                 T.Eq(HomeLaunch.Parse("app;reboot"), null, "shell metacharacters refused");
                 T.Eq(HomeLaunch.Parse(""), null, "empty id refused");
                 T.Eq(HomeLaunch.Parse(null), null, "missing id refused");
+                T.Eq(HomeLaunch.Command("org.example.projectivy"), "( /usr/bin/app_launcher -e org.example.projectivy || /usr/bin/app_launcher -s org.example.projectivy ) >/dev/null 2>&1 &", "the Home app starts without the loader, with the plain launch as the fallback");
+                bool refused = false; try { HomeLaunch.Command("app;reboot"); } catch (ArgumentException) { refused = true; }
+                T.True(refused, "an id with shell characters never reaches the command line");
             });
 
-            T.Run("CoBA system launch: fallback follows failed launcher, never a successful one", () =>
+            T.Run("Samsung Home: csfs, with Samsung's Home-key bundle on root-app firmware; the component package is never launched", () =>
             {
                 string dir = Path.Combine(Path.GetTempPath(), "vetro-launch-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(dir);
                 try
                 {
                     string tool = Path.Combine(dir, "launcher"), log = Path.Combine(dir, "calls");
-                    string command = SystemLaunch.Command("com.samsung.tv.coba.newhome", "com.samsung.tv.csfs").Replace("/usr/bin/app_launcher", Q(tool));
-                    File.WriteAllText(tool, "#!/bin/sh\necho \"$2\" >> " + Q(log) + "\n[ \"$2\" != com.samsung.tv.coba.newhome ]\n");
-                    Shell("chmod +x " + Q(tool)); Shell(command + " wait");
-                    T.Eq(string.Join(",", File.ReadAllLines(log)), "com.samsung.tv.coba.newhome,com.samsung.tv.csfs", "failed newhome tries csfs");
-                    File.Delete(log); File.WriteAllText(tool, "#!/bin/sh\necho \"$2\" >> " + Q(log) + "\nexit 0\n");
-                    Shell(command + " wait"); T.Eq(File.ReadAllLines(log).Length, 1, "success does not start two Homes");
+                    string root = Path.Combine(dir, "get_root_app"), done = Path.Combine(dir, "firstscreen_done"), none = Path.Combine(dir, "absent");
+                    File.WriteAllText(tool, "#!/bin/sh\necho \"$*\" >> " + Q(log) + "\nexit 0\n");
+                    Shell("chmod +x " + Q(tool));
+                    Shell(SystemLaunch.Command("com.samsung.tv.coba.newhome", "com.samsung.tv.csfs", none, done).Replace("/usr/bin/app_launcher", Q(tool)) + " wait");
+                    T.Eq(string.Join(",", File.ReadAllLines(log)), "-s com.samsung.tv.csfs", "an old list naming the component package opens csfs only, plainly on 2021 firmware");
+                    File.Delete(log);
+                    File.WriteAllText(root, ""); File.WriteAllText(done, "");
+                    Shell(SystemLaunch.Command("com.samsung.tv.csfs", null, root, done).Replace("/usr/bin/app_launcher", Q(tool)) + " wait");
+                    T.Eq(string.Join(",", File.ReadAllLines(log)), "-s com.samsung.tv.csfs entry_point smarthub_key __NO_RAISE_WINDOW enable __K_EX_FORCE_BOOST enable", "root-app firmware: Samsung's Home-key bundle");
+                    File.Delete(log); File.Delete(done);
+                    Shell(SystemLaunch.Command("com.samsung.tv.csfs", null, root, done).Replace("/usr/bin/app_launcher", Q(tool)) + " wait");
+                    T.True(File.ReadAllText(log).Contains("__K_SPLASH_SCREEN LA_UI_DEFAULT __K_EX_SPLASH_SCREEN_FORCE_SHOW enable"), "first screen not done yet: the splash keys too");
+                    File.Delete(log);
+                    File.WriteAllText(tool, "#!/bin/sh\necho \"$*\" >> " + Q(log) + "\n[ $# -le 2 ]\n");
+                    Shell(SystemLaunch.Command("com.samsung.tv.csfs", null, root, done).Replace("/usr/bin/app_launcher", Q(tool)) + " wait");
+                    T.Eq(File.ReadAllLines(log).Length, 2, "a refused bundle falls back to the plain launch");
+                    T.Eq(File.ReadAllLines(log)[1], "-s com.samsung.tv.csfs", "the fallback is the plain launch");
                 }
                 finally { Directory.Delete(dir, true); }
+            });
+
+            T.Run("ordinary system apps retain error-only fallback and single-target launches", () =>
+            {
+                string dir = Path.Combine(Path.GetTempPath(), "vetro-launch-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                try
+                {
+                    string tool = Path.Combine(dir, "launcher"), log = Path.Combine(dir, "calls");
+                    string command = SystemLaunch.Command("org.example.primary", "org.example.fallback").Replace("/usr/bin/app_launcher", Q(tool));
+                    File.WriteAllText(tool, "#!/bin/sh\necho \"$2\" >> " + Q(log) + "\nexit 0\n");
+                    Shell("chmod +x " + Q(tool)); Shell(command + " wait");
+                    T.Eq(string.Join(",", File.ReadAllLines(log)), "org.example.primary", "successful ordinary app does not launch its fallback");
+                    File.Delete(log);
+                    File.WriteAllText(tool, "#!/bin/sh\necho \"$2\" >> " + Q(log) + "\n[ \"$2\" != org.example.primary ]\n");
+                    Shell(command + " wait");
+                    T.Eq(string.Join(",", File.ReadAllLines(log)), "org.example.primary,org.example.fallback", "failed ordinary app still tries its fallback");
+                    File.Delete(log);
+                    Shell(SystemLaunch.Command("com.samsung.tv.csfs", null, "/nonexistent/get_root_app").Replace("/usr/bin/app_launcher", Q(tool)) + " wait");
+                    T.Eq(string.Join(",", File.ReadAllLines(log)), "com.samsung.tv.csfs", "Home launches First Screen once on 2021 firmware");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
+
+            T.Run("volume screen: G9 compositor centring and safe fallbacks", () =>
+            {
+                string info = "Transform : transform count: 2\n" +
+                    "[ 0] [base_output_resolution ] [ 0, 0] [2.000, 1.000] [ 0]\n" +
+                    "[ 1] [alignment_for_base_outp] [ 960, 0] [0.500, 1.000] [ 0]";
+                foreach (var edge in new[] { VolumeEdge.Left, VolumeEdge.Right, VolumeEdge.Top, VolumeEdge.Bottom, VolumeEdge.Hidden })
+                {
+                    int shift = VolumeScreen.HorizontalOffset(edge, 1920, info);
+                    T.Eq(shift, edge == VolumeEdge.Left ? -960 : edge == VolumeEdge.Right ? 960 : 0, "edge correction");
+                    T.Eq(VolumeScreen.HorizontalOffset(edge, 1920, null), 0, "missing probe");
+                }
+                var left = VolumePlacement.For(VolumeEdge.Left, 1920, 1080);
+                var right = VolumePlacement.For(VolumeEdge.Right, 1920, 1080);
+                T.Eq(left.BodyX - 960 + 960, 96, "left final compositor margin");
+                T.Eq(3840 - (right.BodyX + 960 + 960 + right.BodyW), 96, "right final compositor margin");
+                foreach (string invalid in new[] { "", info.Replace("count: 2", "count: 3"),
+                    info.Replace("2.000", "2..0"), info.Replace("0.500", "0..5"),
+                    info.Replace("2.000", "1.000"), info.Replace("0.500", "1.000"),
+                    info.Replace("960, 0", "960, 20"), info.Replace("960, 0", "480, 0"),
+                    info.Replace("[ 0]\n", "[ 90]\n") })
+                    T.Eq(VolumeScreen.HorizontalOffset(VolumeEdge.Left, 1920, invalid), 0, "unknown transform unchanged");
+                T.Eq(VolumeScreen.HorizontalOffset(VolumeEdge.Left, 3840, info), 0, "explicit screen override unchanged");
+            });
+
+            T.Run("volume pill: four edges, 96 px safe margin, parts inside the body, unknown edge falls back to left", () =>
+            {
+                T.True(VolumePlacement.ParseEdge("right") == VolumeEdge.Right && VolumePlacement.ParseEdge(" TOP ") == VolumeEdge.Top, "edge names");
+                T.True(VolumePlacement.ParseEdge("bottom") == VolumeEdge.Bottom && VolumePlacement.ParseEdge("nonsense") == VolumeEdge.Left && VolumePlacement.ParseEdge(null) == VolumeEdge.Left, "default is left");
+                T.True(VolumePlacement.ParseEdge("hidden") == VolumeEdge.Hidden, "hidden: the level changes, no bar");
+                var left = VolumePlacement.For(VolumeEdge.Left, 1920, 1080); var right = VolumePlacement.For(VolumeEdge.Right, 1920, 1080);
+                var top = VolumePlacement.For(VolumeEdge.Top, 1920, 1080); var bottom = VolumePlacement.For(VolumeEdge.Bottom, 1920, 1080);
+                T.Eq(left.BodyX, 96, "left margin"); T.Eq(1920 - (right.BodyX + right.BodyW), 96, "right margin");
+                T.Eq(top.BodyY, 96, "top margin"); T.Eq(1080 - (bottom.BodyY + bottom.BodyH), 96, "bottom margin");
+                T.True(left.Vertical && right.Vertical && !top.Vertical && !bottom.Vertical, "side edges are vertical");
+                T.Eq(left.BodyY * 2 + left.BodyH, 1080, "vertical pill centred"); T.Eq(bottom.BodyX * 2 + bottom.BodyW, 1920, "horizontal pill centred");
+                foreach (var p in new[] { left, right, top, bottom })
+                {
+                    T.True(p.TrackX >= p.BodyX && p.TrackX + p.TrackW <= p.BodyX + p.BodyW && p.TrackY >= p.BodyY && p.TrackY + p.TrackH <= p.BodyY + p.BodyH, "track inside the body");
+                    T.True(p.IconX >= p.BodyX && p.IconX + VolumePlacement.IconSize <= p.BodyX + p.BodyW && p.IconY >= p.BodyY && p.IconY + VolumePlacement.IconSize <= p.BodyY + p.BodyH, "icon inside the body");
+                    T.True(p.WinX <= p.BodyX - 2 && p.WinY <= p.BodyY - 2 && p.WinX + p.WinW >= p.BodyX + p.BodyW + 2 && p.WinY + p.WinH >= p.BodyY + p.BodyH + 2, "window holds the 2 px light edge");
+                    T.True(p.TrackW >= 64 || p.TrackH >= 64, "track keeps its capsule");
+                }
+                T.True(left.TrackY + left.TrackH <= left.IconY, "icon sits below the vertical track"); T.True(left.NumberCenterY < left.TrackY, "number sits above the vertical track");
+                T.True(bottom.NumberRight > bottom.TrackX + bottom.TrackW, "number sits right of the horizontal track");
+            });
+
+            T.Run("audio output: TV speakers first, audio devices only, the connected one on top", () =>
+            {
+                var paired = new List<BondedDevice>
+                {
+                    new BondedDevice { Address = "A", Name = "zeta", Connected = false, MajorClass = 4 },
+                    new BondedDevice { Address = "B", Name = "Remote", Connected = true, MajorClass = 5 },      // a remote: not a sound device
+                    new BondedDevice { Address = "C", Name = "Beam", Connected = false, MajorClass = 4 },
+                    new BondedDevice { Address = "D", Name = "Unclassed", Connected = false, MajorClass = 0 },  // class not reported: kept
+                    new BondedDevice { Address = null, Name = "No address", MajorClass = 4 }
+                };
+                var none = OutputPickerModel.Build(paired);
+                T.Eq(string.Join(",", none.ConvertAll(r => r.Label).ToArray()), "TV speakers,Beam,Unclassed,zeta", "rows with nothing connected");
+                T.True(none[0].Active && !none[1].Active, "TV speakers play when no device is connected");
+                paired[0].Connected = true;
+                var one = OutputPickerModel.Build(paired, 5);
+                T.Eq(string.Join(",", one.ConvertAll(r => r.Label).ToArray()), "TV speakers,zeta,Beam,Unclassed", "the connected device comes first");
+                T.True(!one[0].Active && one[1].Active && one[1].Connected, "sound output on Bluetooth: the device plays, the TV speakers do not");
+                var onTv = OutputPickerModel.Build(paired, 0);
+                T.True(onTv[0].Active && !onTv[1].Active && onTv[1].Connected, "connected but the sound output is the TV speaker: the TV plays, the device is only connected");
+                T.True(OutputPickerModel.Build(paired, 6)[1].Active && OutputPickerModel.Build(paired, -1)[1].Active, "6 reads as Bluetooth; unknown with a connected device assumes it plays");
+                T.True(OutputPickerModel.Build(null, 5)[0].Active, "Bluetooth selected but nothing connected: the TV plays");
+                T.Eq(OutputPickerModel.Build(null).Count, 1, "no list: only the TV speakers");
+                var withPort = OutputPickerModel.Build(paired, 5, true, -1, true);
+                var portRow = withPort.Find(r => r.Kind == OutputKind.External);
+                T.True(portRow != null && portRow.Label == "Optical" && portRow.Selection == 1 && !portRow.Active, "a TV with an optical port offers Optical before the sound has been there (Q70BA)");
+                T.Eq(OutputPickerModel.ActionFor(portRow), OutputAction.UseExternal, "choosing it sets output 1");
+                T.True(OutputPickerModel.Build(paired, 5, true, -1, false).Find(r => r.Kind == OutputKind.External) == null, "no optical port: no Optical row");
+                T.Eq(OutputPickerModel.Build(paired, 1, true, -1, true).FindAll(r => r.Kind == OutputKind.External).Count, 1, "on optical: one Optical row, not two");
+                T.Eq(OutputPickerModel.Build(paired, 9, true, -1, true).FindAll(r => r.Kind == OutputKind.External).Count, 1, "on TV + optical: no second optical row");
+                var receiverAndPort = OutputPickerModel.Build(paired, 0, true, 2, true).FindAll(r => r.Kind == OutputKind.External);
+                T.True(receiverAndPort.Count == 2 && receiverAndPort[0].Selection == 2 && receiverAndPort[1].Selection == 1, "a receiver seen before and the optical port: both offered");
+                T.True(OutputPickerModel.Build(paired, -1, true, -1, true).Find(r => r.Kind == OutputKind.External) == null, "output unknown: nothing extra");
+                var optical = OutputPickerModel.Build(paired, 1);
+                T.True(!optical[0].Active && optical[1].Kind == OutputKind.External && optical[1].Label == "Optical" && optical[1].Active, "optical (1): its own ticked row, the TV speakers unticked");
+                T.Eq(OutputPickerModel.ActionFor(optical[1]), OutputAction.None, "the external output that plays cannot be chosen again");
+                T.True(OutputPickerModel.Build(null, 2)[1].Label == "Receiver (HDMI)" && OutputPickerModel.ExternalName(0) == null && OutputPickerModel.ExternalName(5) == null, "route names");
+                T.True(OutputPickerModel.VetroSetsLevel(0) && OutputPickerModel.VetroSetsLevel(-1) && OutputPickerModel.VetroSetsLevel(4), "Vol stays with Vetro on TV speakers, unknown, Wi-Fi");
+                T.True(!OutputPickerModel.VetroSetsLevel(5) && !OutputPickerModel.VetroSetsLevel(6), "Bluetooth headphones get Vol from Samsung (LS03B 2026-11-20)");
+                T.True(!OutputPickerModel.VetroSetsLevel(2) && !OutputPickerModel.VetroSetsLevel(8) && !OutputPickerModel.VetroSetsLevel(12) && !OutputPickerModel.VetroSetsLevel(17), "a receiver on HDMI gets Vol from Samsung");
+                T.True(!OutputPickerModel.VetroSetsLevel(1) && !OutputPickerModel.VetroSetsLevel(9) && !OutputPickerModel.VetroSetsLevel(11) && !OutputPickerModel.VetroSetsLevel(18), "an optical soundbar gets Vol from Samsung (S95C, S90D, S90F 2026-11-20)");
+                // The S95C on optical chose TV speakers and lost its Optical row: the output last seen playing stays, not ticked, and can be chosen again.
+                var back = OutputPickerModel.Build(paired, 0, true, 1);
+                T.Eq(string.Join(",", back.ConvertAll(r => r.Label).ToArray()), "TV speakers,Optical,zeta,Beam,Unclassed,Turn off screen", "optical keeps its row after TV speakers");
+                T.True(back[0].Active && !back[1].Active && back[1].Selection == 1, "TV speakers ticked, Optical offered with its number");
+                T.Eq(OutputPickerModel.ActionFor(back[1]), OutputAction.UseExternal, "choosing Optical again selects it");
+                T.Eq(OutputPickerModel.Build(paired, 5, false, 1)[1].Label, "Optical", "also while a Bluetooth device plays");
+                T.Eq(OutputPickerModel.Build(paired, -1, false, 1).Exists(r => r.Kind == OutputKind.External), false, "an unread output offers nothing");
+                T.Eq(OutputPickerModel.Build(null, 0, false, 4).Count, 1, "a Wi-Fi speaker is not offered again (Samsung's list never selects 4 this way)");
+                T.Eq(OutputPickerModel.Build(null, 2, false, 1)[1].Label, "Receiver (HDMI)", "the one playing wins over the remembered one");
+                T.Eq(OutputPickerModel.ActionFor(new OutputEntry { Kind = OutputKind.External, Label = "x", Selection = 4 }), OutputAction.None, "no switch to an output that cannot be chosen");
+                var withOff = OutputPickerModel.Build(paired, 5, true);
+                T.Eq(withOff[withOff.Count - 1].Kind, OutputKind.ScreenOff, "Turn off screen is the last row");
+                T.True(!withOff[withOff.Count - 1].Active && withOff[1].Active, "the screen row is never ticked and does not move the tick");
+                T.True(!OutputPickerModel.HasDevices(OutputPickerModel.Build(null, -1, true)) && OutputPickerModel.HasDevices(withOff), "the screen row is not a paired speaker");
+            });
+
+            T.Run("audio output: what a choice does", () =>
+            {
+                var rows = new List<OutputEntry> { new OutputEntry { Kind = OutputKind.TvSpeaker, Label = "TV", Active = true } };
+                for (int i = 0; i < 3; i++) rows.Add(new OutputEntry { Kind = OutputKind.Bluetooth, Label = "d" + i, Address = "a" + i });
+                T.Eq(OutputPickerModel.ActionFor(rows[0]), OutputAction.None, "the one that plays: nothing to do");
+                T.Eq(OutputPickerModel.ActionFor(rows[3]), OutputAction.Connect, "a device that is not connected is connected first");
+                rows[3].Connected = true;
+                T.Eq(OutputPickerModel.ActionFor(rows[3]), OutputAction.UseBluetooth, "a connected device that is not playing: select it");
+                rows[0].Active = false;
+                T.Eq(OutputPickerModel.ActionFor(rows[0]), OutputAction.UseTv, "the TV speakers: select them");
+                T.Eq(OutputPickerModel.ActionFor(null), OutputAction.None, "no row, no action");
+                T.Eq(OutputPickerModel.ActionFor(new OutputEntry { Kind = OutputKind.ScreenOff, Label = "x" }), OutputAction.ScreenOff, "the last row turns the screen off");
+            });
+
+            T.Run("Tizen 9 Task Manager protection for volume-app and quicklaunch", () =>
+            {
+                var ui = new AppInfo { Component = "uiapp", NoDisplay = false };
+                T.True(!Tasks.IsUserApp("org.tizen.volume-app", ui), "volume-app protected");
+                T.True(!Tasks.IsUserApp("com.samsung.tv.quicklaunch", ui), "quicklaunch protected");
+                T.True(Tasks.IsUserApp("com.samsung.tv.store", ui), "normal uiapp remains visible");
+            });
+
+            T.Run("picture modes: CheckPictureModeByGroup dbus-send format and truncation fallback", () =>
+            {
+                string groupCmd = PictureModes.CheckGroupCommand();
+                T.True(groupCmd.Contains("dbus-send --system") && groupCmd.Contains("CheckPictureModeByGroup") && groupCmd.Contains("array:int32:65536,") && groupCmd.Contains(" int32:22"), "builds dbus-send CheckPictureModeByGroup command");
+                string combined = PictureModes.GetAndCheckGroupCommand();
+                T.True(combined.Contains("GetPictureMode i 1") && combined.Contains("__GROUP__") && combined.Contains("CheckPictureModeByGroup"), "combines mode read and group check");
+
+                var sb = new System.Text.StringBuilder("   array [\n");
+                for (int i = 0; i < PictureModes.Candidates.Length; i++) sb.Append("      int32 ").Append(PictureModes.Candidates[i] == 65536 || PictureModes.Candidates[i] == 65538 ? 1 : 0).Append('\n');
+                sb.Append("   ]\n   int32 0\n");
+                string parsed = PictureModes.ParseGroupReply(sb.ToString());
+                T.True(parsed != null, "accepts 22-element reply ending in int32 0");
+                ChoiceState st = PictureModes.Build("ii 65538 0", parsed);
+                T.Eq(st.Rows.Count, 2, "builds offered rows from group reply");
+                T.True(st.Rows[1].Value == 65538 && st.Rows[1].Active, "marks active mode");
+
+                T.Eq(PictureModes.ParseGroupReply("   array [\n      int32 1\n   ]\n   int32 -1\n"), null, "rejects truncated -1 reply for busctl fallback");
+                T.Eq(PictureModes.ParseGroupReply("   array [\n      int32 1\n   ]\n   int32 0\n"), null, "rejects partial array count");
+                T.Eq(PictureModes.ParseGroupReply("\nx\n"), null, "a TV without the method (the 2021 Q80A answers UnknownMethod, so the command prints x) falls back to the per-mode checks");
+            });
+
+            T.Run("NumberPadModel grab key tables", () =>
+            {
+                var seen = new HashSet<string>();
+                foreach (string k in NumberPadModel.GrabKeys) T.True(seen.Add(k), "unique grab key: " + k);
+                foreach (string k in new[] { "Left", "Right", "Up", "Down", "Return", "XF86Back" })
+                {
+                    T.True(Array.IndexOf(NumberPadModel.CoreGrabKeys, k) >= 0, "CoreGrabKeys includes " + k);
+                    T.True(seen.Contains(k), "GrabKeys includes core key " + k);
+                }
+                foreach (string k in new[] { "KP_Enter", "Select", "BackSpace", "Escape", "XF86Exit", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" })
+                    T.True(seen.Contains(k), "GrabKeys includes " + k);
             });
         }
     }

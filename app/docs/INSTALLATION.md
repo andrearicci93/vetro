@@ -101,7 +101,7 @@ cd ..
 OUT=/tmp/vetro.wgt node build.cjs
 ```
 
-**Port clash (for example with tizen-youtube):** Vetro listens on port 8099. If another app on the TV uses the same port, build with another one, for example `VETRO_PORT=9000 OUT=/tmp/vetro.wgt node build.cjs` (a whole number from 1024 to 65535, not 8001 or 8002). The port is written into the package, so the dashboard is then at `http://TV_IP:9000/`, and the scripts need `--base http://TV_IP:9000`. Changing it later means building and installing again.
+**Port clash (for example with tizen-youtube):** Vetro listens on port 8099. Many apps use it, tizen-youtube and TizenTube above all. If one of them holds the port, Vetro keeps trying every 15 seconds and the log says `VETRO cannot listen on port ...`; it does not stop. If another app on the TV uses the same port, build with another one, for example `VETRO_PORT=9000 OUT=/tmp/vetro.wgt node build.cjs` (a whole number from 1024 to 65535, not 8001 or 8002). The port is written into the package, so the dashboard is then at `http://TV_IP:9000/`, and the scripts need `--base http://TV_IP:9000`. Changing it later means building and installing again.
 
 The resulting integration WGT contains privileged components. There is no universal certificate or guaranteed root compatibility. The bundled integration derives from [Samsung TV root research](https://github.com/chris-ritsen/samsung-tv-root); consult its compatibility information and [integration notes](../../rooting/README.md). Do not treat successful signing as successful privilege acquisition.
 
@@ -147,7 +147,7 @@ Good to know:
 
 Vetro changes the TV in several places (it can replace Home, stop services, disable components, block domains), and a plain uninstall leaves some of that behind: the domain filter keeps hiding names from `/etc/hosts` and the saved settings stay in the share folder. So restore first, then remove the app.
 
-1. **Restore the TV.** Open the dashboard, *Quick settings*, *Maintenance*, **Restore the TV**. Press *Review what will change* to see the list, then *Restore everything*. Nothing changes before you confirm. The report says what it could not put back (packages removed from the Task manager, values written in the TV settings pages).
+1. **Restore the TV.** Open the dashboard, *Quick settings*, *General*, **Restore the TV**. Press *Review what will change* to see the list, then *Restore everything*. Nothing changes before you confirm. The report says what it could not put back (packages removed from Apps and processes, values written in the TV settings pages).
 2. **Optional: remove Vetro's saved data.** In **Remove Vetro**, *Remove Vetro's saved data*. It is offered only when nothing is left to put back, because those files hold the values used to restore. A package uninstall does not remove them.
 3. **Restart the TV.** This clears temporary changes and reloads Home.
 4. **Remove the app on the TV.** Open *Apps*, go to the settings icon of the Apps screen, select Vetro and choose *Delete*. Menu names vary by model and year.
@@ -155,7 +155,7 @@ Vetro changes the TV in several places (it can replace Home, stop services, disa
 6. **Developer Mode.** If you turned it on only for Vetro, switch it off, or set *Host PC IP* back, in the same Apps screen.
 7. **Home Assistant.** If you used the bridge, delete the TV device there; its entities stay until you do.
 
-Vetro cannot remove itself: its own package is protected from the Task manager on purpose.
+Vetro cannot remove itself: its own package is protected in Apps and processes on purpose.
 
 ## If the dashboard says the root agent is not connected
 
