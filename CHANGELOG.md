@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Updates
+
+- **After an update from inside Vetro, the TV and TV-Store show the new version.** A self-update replaces Vetro's files with the root agent and never installs a package, so the TV kept the version it recorded at install time (read from `config.xml`): Apps2Samsung's TV-Store, Samsung's own Apps menu and `pkgcmd -l` kept saying the old number and TV-Store offered an update that was already installed (reported by Topher, who had to reinstall from Apps2Samsung to clear it). Once the root agent is connected, Vetro now writes the running version into the two places the TV reads it from, the package manager (`package_info.package_version`) and the web app registry (`widgetinfo.version`). It does this at every start, so Go back and the watchdog's rollback put the older number back too, and a TV that was already out of step is repaired by the first start of this version. It skips a row that does not exist, changes nothing when the numbers already match, and waits while an update is still unconfirmed. The result shows in `GET /update` as `registry`. `config.xml` itself stays as installed. Not tried on a TV yet.
+
 ## 0.7.3 — 2026-11-28
 
 ### Launcher

@@ -1635,7 +1635,14 @@ var updateConfirmTimer = setInterval(function () {
     if (++updateConfirmAttempts > 60) { clearInterval(updateConfirmTimer); return; }
     if (!platform.status().agent.connected) return;
     clearInterval(updateConfirmTimer);
-    updater.finish(restartNativeAfterUpdate).catch(function () { /* the watchdog decides */ });
+    // The TV's own record of Vetro's version (package manager and web app registry) is written once the update has confirmed
+    // itself, or at any start: a self-update never installs a package, so those rows would keep the version of the install
+    // (TV-Store and Samsung's Apps menu then offered an update that was already there). Skipped while an update is still waiting
+    // for its confirmation: the watchdog may put the old files back, and the rows must follow what actually runs.
+    updater.finish(restartNativeAfterUpdate).catch(function () { /* the watchdog decides */ }).then(function () {
+        if (updater._pendingUpdate()) return null;
+        return updater.syncRegistry(require('./registry-version.js'));
+    }).catch(function () { /* the rows are tried again at the next start */ });
 }, 5000);
 if (updateConfirmTimer.unref) updateConfirmTimer.unref();
 // Third-party plugins (see docs/plugins.md): loaded from the plugin folder, off until switched on, guarded, safe mode after a failed boot.

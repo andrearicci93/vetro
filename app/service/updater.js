@@ -165,8 +165,19 @@ Updater.prototype.status = function () {
         busy: this.busy,
         pending: readJson(this._file('pending.json')),
         last: readJson(this._file('result.json')),
-        canRollBack: this._backupFits(readJson(this._file('backup.json')))
+        canRollBack: this._backupFits(readJson(this._file('backup.json'))),
+        registry: this.registrySync || null
     };
+};
+
+// Writes the running version into the TV's own records (see registry-version.js). `registry` is that module, passed in so the
+// updater stays free of TV paths. The result is kept for status() and never rejects.
+Updater.prototype.syncRegistry = function (registry) {
+    var self = this;
+    return registry.sync(this.execute, this.buildInfo.version).then(function (r) {
+        self.registrySync = {ok: r.ok, changed: !!r.changed, version: r.version, at: Date.now(), error: r.error || null};
+        return r;
+    });
 };
 // The saved files belong to one update: from one version to another. After Vetro is installed again with another version
 // (the update folder outlives an install), putting them back would lay an older version's files over the new package and

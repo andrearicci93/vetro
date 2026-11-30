@@ -20,6 +20,8 @@ The TV runs the updater of the version it is on. That updater writes the whole s
 
 Everything Vetro ships except `config.xml`: the service and dashboard (`service/`), the **launcher** (`native/dock/`: the program and its pictures), `native/TvState.dll`, the root helpers (`payload/`, picked up when the service starts again), `index.html` and the icon. Plugins and settings live outside the package and stay.
 
+The version the TV has on record for Vetro (the package manager's `package_version` and the web app registry's `version`, which TV-Store, Apps2Samsung and Samsung's Apps menu read) would stay at the installed one, because `config.xml` is not replaced. `registry-version.js` writes the running version into both rows each time the service starts with the root agent connected, so the number is right after an update, after Go back and after a watchdog rollback. It is skipped while an update waits for its confirmation, never creates a row, and its last result is `registry` in `GET /update`.
+
 The launcher is a separate program that keeps running the old version when the service restarts, so an update that changed its files restarts it: if the launcher is on, the new version starts it again and only then confirms itself. If the launcher will not start, the update is not confirmed and the watchdog puts back all the files, the launcher's included, and stops the new launcher so the old one starts again. A launcher that is off is simply updated for the next time you turn it on.
 
 ## How it stays safe
