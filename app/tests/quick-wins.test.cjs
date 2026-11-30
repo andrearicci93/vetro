@@ -133,6 +133,11 @@ const noWait=()=>Promise.resolve();
  t=tv();io=store();w=new qw.Wins(t.execute,{fs:io,sleep:noWait});await w.apply('firmware',true);await w.apply('quickboot',true);
  r=await w.apply('quickboot',false);assert.equal(r.status,'off');assert.equal(t.s.hookInstalled,true,'the update lock still needs the hook');
  r=await w.apply('firmware',false);assert.equal(t.s.hookInstalled,false,'both off: the vendor script is back');
+ // The boot facts the diagnostic reads: only reads (no write, remove, move or service command), one name|value line each
+ {const sh=qw.bootFactsScript();for(const word of ['qbHookKind','qbHookSize','qbHookSha','qbBackup','qbBackupSha','qbMarkers','qbTargets'])assert.ok(sh.includes(word),word);
+  assert.ok(!/(^|[\s;&|])(rm|mv|cp|chmod|touch|mkdir|tee|systemctl (start|stop|restart|mask|enable|disable))\b/.test(sh),'only reads');
+  assert.equal(sh.replace(/2>\/dev\/null/g,'').replace(/\$2\+0>0/,'').indexOf('>'),-1,'no redirect into a file');
+  for(const m of qw.BOOT_MARKERS||['/run/systemd/system/graphical.target.done','/run/user/5001/systemd/default.target.done'])assert.ok(sh.includes(m),m);}
  // A TV without the AT-HUB script cannot use quick boot; the failed choice is not kept
  t=tv({parseinfo:null});io=store();w=new qw.Wins(t.execute,{fs:io,sleep:noWait});
  await assert.rejects(w.apply('quickboot',true),/not available/);assert.equal(JSON.parse(io.data).quickboot,false);

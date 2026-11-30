@@ -473,9 +473,12 @@ function downloadDiagnostics(res, withComponents) {
                 'quicklaunch|$([ -d /usr/apps/com.samsung.tv.quicklaunch ] || [ -d /opt/usr/apps/com.samsung.tv.quicklaunch ] && echo 1 || echo 0)',
                 'hbbtvApp|$([ -d /usr/apps/org.tizen.hbbtv ] || [ -d /opt/usr/apps/org.tizen.hbbtv ] && echo 1 || echo 0)',
                 'inputHelpers|$(ps -eo args 2>/dev/null | grep -c "[S]amsungTvRemoteInputAgent.dll")',
-                'uptime|$(cut -d. -f1 /proc/uptime 2>/dev/null)'
+                'uptime|$(cut -d. -f1 /proc/uptime 2>/dev/null)',
+                // Samsung's boot gate (1 = the delayed target was reported done, 3 = its 30 s wait ran out); Quick boot's own facts follow below.
+                'bootingStatus|' + v('memory/sysman/booting_status')
             ];
-            var script = lines.map(function (l) { var i = l.indexOf('|'); return 'echo "' + l.slice(0, i) + '|' + l.slice(i + 1) + '"'; }).join('\n');
+            var script = lines.map(function (l) { var i = l.indexOf('|'); return 'echo "' + l.slice(0, i) + '|' + l.slice(i + 1) + '"'; }).join('\n') +
+                '\n' + require('./quick-wins.js').bootFactsScript();
             return agentExecute('echo ' + Buffer.from(script).toString('base64') + ' | base64 -d | sh', 15000).then(function (r) {
                 var out = {};
                 String(r && r.stdout || '').split('\n').forEach(function (l) { var i = l.indexOf('|'); if (i > 0) out[l.slice(0, i)] = l.slice(i + 1).trim(); });

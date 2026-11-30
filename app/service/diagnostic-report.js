@@ -150,6 +150,17 @@ function mbrSection(d){
         activities:raw?{bytes:Math.min(raw.length,99999),count:(raw.match(/"ActivityName"/g)||[]).length,sendIrTypes:mbrNumbers(raw,'SendIRType'),
             audioSources:mbrNumbers(raw,'AudioSource'),deviceTypes:mbrNumbers(raw,'DeviceType'),activityModes:mbrNumbers(raw,'ActivityMode')}:null};
 }
+// Quick boot's read-only facts (quick-wins.js bootFactsScript): what kind of script the early hook point is on this TV, its size and sha256
+// (a vendor file's, not the user's), the four boot markers, Samsung's boot gate and when the three targets became active (ms since boot).
+function sha(v){return /^[0-9a-f]{64}$/.test(String(v||''))?String(v):null;}
+function bootFacts(d){
+    var t={},m=/^(?:(?:basic|graphical|delayed)=\d{1,9})(?:,(?:basic|graphical|delayed)=\d{1,9}){0,2}$/.test(String(d.qbTargets||''))?String(d.qbTargets).split(','):[];
+    m.forEach(function(x){var p=x.split('=');t[p[0]]=+p[1];});
+    return {bootingStatus:intIn(d.bootingStatus,-9,99),hookKind:choice(d.qbHookKind,['missing','ours','known','small','other']),hookBytes:intIn(d.qbHookSize,0,999999),
+        hookSha:sha(d.qbHookSha),vendorBackup:bit(d.qbBackup),vendorSha:sha(d.qbBackupSha),
+        markers:/^[01]{4}$/.test(String(d.qbMarkers||''))?String(d.qbMarkers).split('').map(function(c){return c==='1';}):null,
+        targetsMs:Object.keys(t).length?t:null};
+}
 function firmwareSection(d){
     var pm=/^ii (\d{1,7}) (-?\d{1,4})$/.exec(String(d.pictureMode||'')),nc=/(\d{1,2}\.\d{1,2}\.\d{1,3})\/?$/.exec(String(d.netcoreapp||''));
     return {rootApp:bit(d.rootApp),rootColdBoot:intIn(d.rootColdBoot,0,9),homeApp:d.homeApp?(['com.samsung.tv.csfs','org.tizen.tv-viewer'].indexOf(d.homeApp)>=0?d.homeApp:'other'):null,
@@ -160,7 +171,8 @@ function firmwareSection(d){
         keyGuides:{volume:bit(d.guideVolume),viewer:bit(d.guideViewer),viewerDb:intIn(d.guideViewerDb,0,9)!==null?intIn(d.guideViewerDb,0,9)>0:bit(d.guideViewerDb),
             settingsMenuGuide:bit(d.settingsMenuGuide),oobStatus:intIn(d.oobStatus,-9,99)},
         dotnetRuntime:nc?nc[1]:null,inputKeyevent:bit(d.inputKeyevent),volumeApp:bit(d.volumeApp),functionOsd:bit(d.functionOsd),quicklaunch:bit(d.quicklaunch),
-        hbbtvApp:bit(d.hbbtvApp),inputHelpers:intIn(d.inputHelpers,0,99),uptimeMinutes:intIn(d.uptime,0,99999999)!==null?Math.round(+d.uptime/60):null};
+        hbbtvApp:bit(d.hbbtvApp),inputHelpers:intIn(d.inputHelpers,0,99),uptimeMinutes:intIn(d.uptime,0,99999999)!==null?Math.round(+d.uptime/60):null,
+        boot:bootFacts(d)};
 }
 var KEY_NAME_RE=/^[A-Z][A-Z0-9_]{1,31}$/, SCAN_RE=/^0x[0-9A-F]{8}$/;
 // Linux key codes that type something: the digits (KEY_1..KEY_0, the keypad's, KEY_NUMERIC_0..9) and the letters.
@@ -241,7 +253,7 @@ var projectors = {
     performance:function(d){function count(v,max){return Number.isInteger(v)&&v>=0?Math.min(v,max):null;}
         return {on:boolean(d.on),keepOpen:Array.isArray(d.keepOpen)?Math.min(d.keepOpen.length,999):null,closed:count(d.closed,99999),
             legacyParts:Array.isArray(d.legacy)?Math.min(d.legacy.length,9):null,idleMinutes:count(d.idleMinutes,999)};},
-    quickWins:function(d){var w=d.wins||{},out={};['firmware','multiscreen','ambient','telemetry','airplay','keyguides','tvstoreboot'].forEach(function(k){out[k]=Object.assign({status:['on','off','partial','unknown'].indexOf((w[k]||{}).status)>=0?w[k].status:null},flags(w[k],['running','chosen']));});
+    quickWins:function(d){var w=d.wins||{},out={};['firmware','quickboot','multiscreen','ambient','telemetry','airplay','keyguides','tvstoreboot'].forEach(function(k){out[k]=Object.assign({status:['on','off','partial','unknown'].indexOf((w[k]||{}).status)>=0?w[k].status:null},flags(w[k],['running','chosen']));});
         var f=w.firmware||{};function count(v){return Number.isInteger(v)&&v>=0&&v<=99?v:null;}
         Object.assign(out.firmware,{units:count(f.units),masked:count(f.masked),searchDays:searchDays(f.lastSearch)},flags(f,['guard','standalone','standaloneOtn','dnsBlocked']));return out;},
     probe:function(d){var out={source:'widget-probe',probeAgeMinutes:ageMinutes(d.receivedAt)};['tizenObject','webapisObject','supportedKeys','apps','packages','productinfo','systeminfoBattery','remoteApi8001','serviceReach'].forEach(function(k){var p=(d.probe||{})[k];out[k]={available:p?boolean(p.ok):null};if(p&&k==='supportedKeys')out[k].keys=list(p.value,256).map(token).filter(Boolean);if(p&&(k==='tizenObject'||k==='webapisObject'))out[k].present=boolean(p.value);});out.screen=screenProgress(d);return out;},
