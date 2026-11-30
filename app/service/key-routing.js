@@ -29,7 +29,10 @@ var TUNER_KEYS = {
     '1': 'key 2', '2': 'key 3', '3': 'key 4', '4': 'key 5', '5': 'key 6', '6': 'key 7', '7': 'key 8', '8': 'key 9', '9': 'key 10', '0': 'key 11'
 };
 // Keys that send the tuner away on the real remote (its SystemKeys): it steps aside first, then the key goes to the system as before.
-var TUNER_STEPS_ASIDE = {XF86Home: true, XF86Menu: true};
+// The colour keys join them for a key sent by name and for the bridge's copy of a real press (#369): Red opens the broadcaster's HbbTV
+// page and Blue restarts the programme, both answered by Samsung's live TV app, which cannot see them while the tuner's window holds
+// the focus. Same order as the osd pad's colour keys (TUNER.md): away with the tuner, then the key.
+var TUNER_STEPS_ASIDE = {XF86Home: true, XF86Menu: true, XF86Red: true, XF86Green: true, XF86Yellow: true, XF86Blue: true};
 
 function alive(pidFile, pipe) {
     return 'p=$(cat ' + pidFile + ' 2>/dev/null); [ -n "$p" ] && [ -d /proc/$p ] && [ -p ' + pipe + ' ]';

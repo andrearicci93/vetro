@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Live TV
+
+- **The colour keys of a real remote work while Vetro TV Tuner is on** ([#369](https://github.com/andrearicci93/vetro/issues/369), reported and tried on a GQ75LS03BAUXZG, Tizen 6.5, firmware T-PTMDEUC-1720.7). The tuner's window holds the keyboard focus, so Red (the broadcaster's HbbTV page) and Blue (start the programme from the beginning) never reached Samsung's live TV app and did nothing: the tuner's step-aside list knows only Home, Menu, Home page and Power. The osd 123 pad already sent the tuner away for its colour keys (TUNER.md); the real ones now take the same route where the remote interception is on, which is the switch the Guide key needs too (#340). Codes 59-62 — `XF86Red`, `XF86Green`, `XF86Yellow`, `XF86Blue` in `tizen_key_layout`, the same codes the root input agent names in its own fallback table — are held back only while the tuner is switched on and no Remapper rule of the user's own answers that key, and then go to Samsung by name after the tuner was asked to hide; a colour key that cannot be routed goes to Samsung directly, so it never goes dead. Nothing changes with the tuner off or the interception off; a setup without interception still needs the tuner's own step-aside list, which is the other half of this.
+
 ## 0.7.3 — 2026-11-28
 
 ### Launcher

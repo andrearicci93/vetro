@@ -18,6 +18,12 @@ var KEYS = [
     'XF86Back', 'XF86Home', 'XF86Menu', 'XF86Info', 'XF86Exit',
     // channels / guide
     'XF86ChannelList', 'XF86ChannelGuide', 'XF86DiscretSourceTV',
+    // the remote's colour keys. Red and Blue open the broadcaster's HbbTV page and start a programme from the
+    // beginning, so they belong to Samsung's live TV app like the teletext keys do; the tuner has to step aside
+    // for them (#369). Codes 59-62 in tizen_key_layout on every firmware we have seen (the root input agent's own
+    // fallback table SamsungTvRemoteInputAgent.cs names the same codes); the standard evdev 172-175 are not used
+    // here, and on the 2022+ layouts 172 is XF86HomePage and 174 the tuner's own Exit.
+    'XF86Red', 'XF86Green', 'XF86Yellow', 'XF86Blue',
     // direct input selection (XF86DiscretHDMI3 verified on the Q80A)
     'XF86DiscretHDMI1', 'XF86DiscretHDMI2', 'XF86DiscretHDMI3', 'XF86DiscretHDMI4',
     // digits (standard X keysyms)
