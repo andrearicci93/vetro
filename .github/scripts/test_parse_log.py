@@ -19,6 +19,17 @@ class ParserTests(unittest.TestCase):
         self.assertIn('Unknown; requires a new cold boot',s)
         self.assertIn('single tested TV',s)
 
+    def test_boot_start_key_and_registry_version_rows(self):
+        s = p.markdown(p.analyze(self.report(platform={'running':True,'serviceMetadata':'added','rootAgent':{'connected':True,'uid':0}},
+            selfUpdate={'registry':{'ok':True,'changed':True,'version':'0.7.4'}})))
+        self.assertIn('Boot-start key in the TV registry | Added by Vetro',s)
+        self.assertIn('Version in the TV registry | Written (0.7.4), changed',s)
+        old = p.markdown(p.analyze(self.report(platform={'running':True,'rootAgent':{'connected':True,'uid':0}})))
+        self.assertNotIn('Boot-start key',old,'reports from before 0.7.4 have no such row')
+        self.assertNotIn('selfUpdate',old,'and a missing selfUpdate section is not a problem')
+        bad = p.markdown(p.analyze(self.report(platform={'serviceMetadata':'<script>'},selfUpdate={'registry':{'ok':False,'version':'<b>'}})))
+        self.assertNotIn('<script>',bad);self.assertNotIn('<b>',bad)
+
     def test_service_read_firmware_and_component_details(self):
         s = p.markdown(p.analyze(self.report(
             device={'realModel':'GU75CU7179','firmware':'T-KSU2EBDEUC-1720.7','firmwareSource':'service-read','tizenVersion':'6.5.0'},

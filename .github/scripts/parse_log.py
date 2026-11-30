@@ -24,7 +24,8 @@ SIGNATURES = {
 }
 
 
-SECTIONS = ('platform', 'device', 'inventory', 'settings', 'catalog', 'monitor', 'startup', 'network', 'dns', 'mqtt', 'privacy', 'hbbtv', 'launcher', 'tuner', 'input', 'quickWins', 'firmware', 'factoryTest', 'components', 'probe', 'serviceApis')
+SERVICE_METADATA = {'unsupported': 'Not needed: this firmware does not know the key', 'unregistered': 'Vetro\'s service is not in the TV registry', 'present': 'Already there', 'added': 'Added by Vetro', 'failed': 'The write did not stick'}
+SECTIONS = ('platform', 'device', 'inventory', 'settings', 'catalog', 'monitor', 'startup', 'network', 'dns', 'mqtt', 'privacy', 'hbbtv', 'launcher', 'tuner', 'input', 'selfUpdate', 'quickWins', 'firmware', 'factoryTest', 'components', 'probe', 'serviceApis')
 STATUSES = ('unavailable', 'timeout')
 REASONS = {
     'no-root-agent': 'no root agent connected',
@@ -126,6 +127,14 @@ def analyze(text):
         running = p.get('running')
         findings.append(('Vetro service', 'Reported running at capture time' if running is True else 'Reported stopped' if running is False else 'Unknown'))
         findings.append(('Persistence / background execution', 'Unknown; requires a new cold boot without manually opening Vetro'))
+        meta = p.get('serviceMetadata')
+        if meta in SERVICE_METADATA:
+            findings.append(('Boot-start key in the TV registry', SERVICE_METADATA[meta]))
+        upd = data('selfUpdate')
+        reg = upd.get('registry') if isinstance(upd.get('registry'), dict) else None
+        if reg is not None:
+            version = safe_token(reg.get('version')) if reg.get('version') else 'unknown version'
+            findings.append(('Version in the TV registry', ('Written (' + version + ')' if reg.get('ok') is True else 'Write failed') + (', changed' if reg.get('changed') is True else '')))
         net = data('network')
         services = net.get('services', [])
         active = any(isinstance(x, dict) and x.get('state') in ('ready', 'online') for x in services) if isinstance(services, list) else False

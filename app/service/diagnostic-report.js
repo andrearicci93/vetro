@@ -123,7 +123,9 @@ var TUNER_EVENT_RES=[/^start pid=\d{1,7}(?: [a-z]{1,12})?$/,/^elm_init (?:start|
     /^window up engine=[a-z_]{1,24}$/,/^(?:elm_win_add failed|pipe failed|shown|hidden)$/,/^not shown: no channel list yet, Samsung's live TV keeps the screen$/,
     /^(?:takeover|resume|live): [A-Za-z0-9 .,()>_=-]{1,160}$/,
     // The TV's input as the tuner reads it (Samsung's source type: 0 the tuner, -1 an app or Samsung TV Plus, 13-16 HDMI).
-    /^input: source type (?:first|-?\d{1,3}) -> -?\d{1,3} \((?:TV|not the TV tuner)\)$/];
+    /^input: source type (?:first|-?\d{1,3}) -> -?\d{1,3} \((?:TV|not the TV tuner)\)$/,
+    // The programme lookup found nothing on that try (a line with a title is never kept: the title is what the user watches).
+    /^programme try \d: none$/];
 function tunerEvents(text){return String(text||'').split('\n').map(function(l){
         var m=/^\+(\d{1,7})ms (.*)$/.exec(l.trim());if(!m)return null;
         var body=m[2].replace(/^(tvs: .*?) -> .*$/,'$1').replace(/^(tvs worker: [A-Za-z][A-Za-z0-9_.]{0,80}Exception)[:\s].*$/,'$1').trim();
@@ -197,7 +199,16 @@ var projectors = {
     startup:function(d){return {services:list(d).map(function(x){return {name:token(x.name),load:token(x.load),active:token(x.active),sub:token(x.sub),bootState:token(x.bootState)};})};},
     network:function(d){return {available:!d.configurationError,services:list(d.services,64).filter(function(s){return s.state!=='idle';}).map(function(s){return {type:token(s.type),state:token(s.state),autoConnect:boolean(s.autoConnect),ipv4Method:token((s.ipv4||{}).Method),ipv6Method:token((s.ipv6||{}).Method),customDnsConfigured:Array.isArray(s.nameserversConfigured)?s.nameserversConfigured.some(function(v){return ADDRESS_START_RE.test(v);}):null};})};},
     dns:function(d){return {enabled:boolean(d.enabled),applied:boolean(d.applied),domainCount:Array.isArray(d.domains)?d.domains.length:null};},
-    mqtt:function(d){return Object.assign({state:['connected','connecting','disconnected','disabled','error'].indexOf(d.state)>=0?d.state:'unknown',hasError:!!d.lastError},flags(d,['connected']),numbers(d,['sent','received']));},
+    // Which optional MQTT features are on and whether their sensors have data: the key events mode and how many codes it lists (never the codes),
+    // the Programme (tuner) and Playback (video decoder) sensors.
+    mqtt:function(d){var k=d.keyEvents||{};return Object.assign({state:['connected','connecting','disconnected','disabled','error'].indexOf(d.state)>=0?d.state:'unknown',hasError:!!d.lastError},flags(d,['connected','programme','playback']),numbers(d,['sent','received']),
+        {keyEvents:{mode:choice(k.mode,['off','selected','all']),keys:Number.isInteger(k.keys)&&k.keys>=0?Math.min(k.keys,64):null}});},
+    // Vetro's own updates: whether one is waiting for its confirmation or can be rolled back, and whether the running version was written into the
+    // TV's package and web app records (registry-version.js): that it did, whether it changed anything, the version and how long ago. No paths, no error text.
+    selfUpdate:function(d){var r=d.registry,l=d.last||{};return {shell:numeric(d.shell),version:typeof d.version==='string'&&/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(d.version)?d.version:null,
+        busy:boolean(d.busy),pending:!!d.pending,canRollBack:boolean(d.canRollBack),lastState:choice(l.state,['updated','rolled-back']),
+        registry:r&&typeof r==='object'?{ok:boolean(r.ok),changed:boolean(r.changed),version:typeof r.version==='string'&&/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(r.version)?r.version:null,
+            ageMinutes:numeric(r.at)===null?null:Math.max(0,Math.round((Date.now()-r.at)/60000)),hasError:!!r.error}:null};},
     privacy:function(d){return {doNotTrack:numeric(d.doNotTrack),acr:numbers(d.acr,['recognitionStatus','reset']),hbbtv:Object.assign(numbers(d.hbbtv,['dataService']),flags(d.hbbtv,['off','appRunning'])),tvPlusConsent:boolean(d.tvPlusConsent),agreementsAvailable:boolean(d.agreementsAvailable)};},
     hbbtv:function(d){return Object.assign({value:numeric(d.value)},flags(d,['off','canRestore']));},
     // Launcher: states and counts only. The error text, the log tail and the app list (names of installed apps) stay out; `events` is the

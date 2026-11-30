@@ -381,6 +381,7 @@ function downloadDiagnostics(res, withComponents) {
         network: later(function () { return tvSettings.readNetwork(); }),
         dns: later(function () { return dnsFilter.status(); }),
         mqtt: function () { return bridge.status(); },
+        selfUpdate: function () { return updater.status(); },
         privacy: later(function () { return privacy.read(); }),
         hbbtv: later(function () { return hbbtv.read(); }),
         // The collector treats a truthy "error" as an unreadable section; the launcher keeps its last error there.
@@ -402,7 +403,7 @@ function downloadDiagnostics(res, withComponents) {
         tuner: later(function () { return tuner.status().then(function (d) {
             var log = tunerModule.LOG_FILE, pid = tunerModule.PID_FILE;
             return agentExecute('echo ' + Buffer.from("grep -E '^\\+[0-9]+ms (elm_init |tvs: |tvs worker: |start |window up |elm_win_add |pipe failed)' " + log + " | head -n 30; " +
-                "grep -E '^\\+[0-9]+ms (shown$|hidden$|not shown|takeover: |resume: |live: |input: source type )' " + log + " | tail -n 12; echo ---; " +
+                "grep -E '^\\+[0-9]+ms (shown$|hidden$|not shown|takeover: |resume: |live: |input: source type |programme try [0-9]: none$)' " + log + " | tail -n 12; echo ---; " +
                 "p=$(cat " + pid + " 2>/dev/null); [ -n \"$p\" ] && for t in /proc/$p/task/*; do s=$(sed 's/.*) //' $t/stat | cut -d' ' -f1); k=''; " +
                 "[ \"$s\" = D ] && k=$(sed 's/.*] //' $t/stack 2>/dev/null | cut -d+ -f1 | head -n 8 | tr '\\n' ' '); echo \"$(cat $t/comm)|$s|$(cat $t/wchan 2>/dev/null)|$k\"; done; true").toString('base64') + ' | base64 -d | sh', 5000)
                 .then(function (r) { return r && r.stdout || ''; }, function () { return ''; })

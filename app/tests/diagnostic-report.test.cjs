@@ -29,7 +29,8 @@ const probeStore=require('../service/probe');
   settings:()=>({items:[{id:'pictureMode',value:65538,writable:false,error:secret},{id:'backlight',value:secret},{id:'password',value:secret}]}),
   monitor:()=>({...poison,cpu:{percent:4},memory:{totalBytes:1024},telemetry:{hostname:secret,soctemp_c:42},processes:[{...poison,pid:123,ppid:456,name:'acr-service',appId:'com.samsung.tv.acr',cmdline:secret,cpuPercent:2,rssBytes:42}]}),
   network:()=>({services:[{name:secret,mac:secret,ipv4:{Address:secret,Method:'dhcp'},nameserversConfigured:['192.0.2.53']}]}),
-  mqtt:()=>({...poison,state:'connected',connected:true,identity:secret,events:[secret],subscriptions:[secret],sent:5}),
+  mqtt:()=>({...poison,state:'connected',connected:true,identity:secret,events:[secret],subscriptions:[secret],sent:5,keyEvents:{mode:'selected',keys:3,list:[secret]},playback:true,programme:false}),
+  selfUpdate:()=>({...poison,shell:1,version:'0.7.4',busy:false,pending:{from:secret},canRollBack:true,last:{state:'updated',from:secret,to:secret,at:1},registry:{ok:true,changed:true,version:'0.7.4',at:Date.now()-120000,error:null,path:secret}}),
   dns:()=>({domains:[secret],enabled:true,applied:false}),
   probe:()=>({probe:{supportedKeys:{ok:true,value:['VolumeUp',secret]},systeminfoBattery:{ok:true,value:poison}},settings:poison}),
   catalog:()=>({items:[{id:'picture-mode',vconfKey:'db/menu/picture/mode',provider:'vconf-dataprovider',value:secret,options:[secret]}]}),
@@ -54,6 +55,8 @@ const probeStore=require('../service/probe');
  const text=JSON.stringify(d);
  assert(!text.includes(secret));assert(!text.includes('192.168.'));assert(!text.includes('"pid"'));assert(!text.includes('"bootId"'));assert(!text.includes('"cmdline"'));
  assert.equal(d.sections.platform.data.rootAgent.uid,0);
+ assert.deepEqual(d.sections.mqtt.data.keyEvents,{mode:'selected',keys:3},'the key events mode and how many codes, never the codes');assert.equal(d.sections.mqtt.data.playback,true);assert.equal(d.sections.mqtt.data.programme,false);
+ const su=d.sections.selfUpdate.data;assert.equal(su.version,'0.7.4');assert.equal(su.pending,true);assert.equal(su.lastState,'updated');assert.deepEqual([su.registry.ok,su.registry.changed,su.registry.version,su.registry.hasError],[true,true,'0.7.4',false]);assert(su.registry.ageMinutes>=1&&su.registry.ageMinutes<=3);
  assert.equal(d.sections.platform.data.persistence,'unknown');
  assert.equal(d.sections.platform.data.serviceMetadata,'added','whether the boot-start key reached the registry is in the report');
  assert.equal(d.sections.inventory.data.apps[0].disabled,true);

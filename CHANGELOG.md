@@ -9,6 +9,10 @@
 - **The foreground app sensor ignores Samsung's volume bar** ([#360](https://github.com/andrearicci93/vetro/pull/360) by alexw23). The full-screen app the window manager reports wins over the app that has the focus for a moment at each volume change, so automations keyed on the foreground app no longer fire twice.
 - **Optional: remote key presses as MQTT events** ([#357](https://github.com/andrearicci93/vetro/pull/357) by [luismalves](https://github.com/luismalves)). Off by default. When on (all keys, or only the codes you list), each press of the physical remote goes to `<prefix>/<identity>/key`. It needs root, covers only the physical remote, and adds one listen-only helper process while on. A stream of key presses shows when the TV is used: leave it off unless you need it. See `app/docs/mqtt/README.md`.
 
+### Diagnostic report
+
+- **The report says more about what 0.7.4 changed.** The platform section tells whether the boot-start key reached the TV's registry (`serviceMetadata`); a new `selfUpdate` section tells whether the running version was written into the TV's package and web app records, and whether an update is pending or can be rolled back; the MQTT section tells the key events mode (and how many codes, never the codes) and whether the Programme and Playback sensors have data; the tuner events note when the programme lookup found nothing (never a title). The GitHub review comment shows the first two as rows. Counts and yes/no only.
+
 ### Remapper
 
 - **Hidden apps can be chosen for a shortcut** (asked on Discord for Samsung's screensaver launcher, `com.samsung.tv.glscreensaver-launcher`). Some Samsung apps have no icon, so the app list left them out. A new **Show hidden apps (advanced)** tick under the list adds them in their own group (also in the Home Assistant rule list). Factory, hotel and shop apps and disabled apps are still never offered. Whether a given hidden app does something useful when opened is up to the app; not tried on a TV by us.

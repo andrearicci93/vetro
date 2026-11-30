@@ -226,6 +226,7 @@ MqttBridge.prototype.publishTvState = function(d) {
     var c=d.channel,ch=values.source==='TV'&&c&&Number.isInteger(c.number)&&c.number>=0&&typeof c.name==='string'?c:null;
     // The programme counts only until it ends (the tuner rewrites the file then, but a late write must not leave an old one on the topic).
     var pr=ch&&ch.programme&&ch.programme.end*1000>Date.now()?ch.programme:null;
+    this.playbackSeen=!!pb;this.programmeSeen=!!pr;
     var key=ch?ch.number+'|'+ch.name+'|'+(ch.tvPlus===true)+'|'+(pr?pr.title+'|'+pr.start+'|'+pr.end+'|'+(pr.nextTitle||'')+'|'+(pr.nextStart||0):''):'none';
     if(key===this.lastChannel)return;
     function iso(sec){return new Date(sec*1000).toISOString().replace('.000Z','Z');}
@@ -364,7 +365,8 @@ MqttBridge.prototype.stop = function () {
 };
 
 MqttBridge.prototype.event=function(type,message){this.events.push({ts:Date.now(),type:type,message:message});if(this.events.length>50)this.events.shift();};
-MqttBridge.prototype.status=function(){return {identity:this.identity,identityPersistent:!!(this.config&&this.config.clientId)||this.legacyIdentity.persistent,availabilityTopic:this.availabilityTopic,state:this.state,connected:this.connected,lastError:this.lastError,connectedAt:this.connectedAt,retryAt:this.retryAt,lastMessageAt:this.lastMessageAt,lastPublishAt:this.lastPublishAt,sent:this.sent,received:this.received,subscriptions:this.subscriptions.slice(),events:this.events.slice()};};
+MqttBridge.prototype.status=function(){return {identity:this.identity,identityPersistent:!!(this.config&&this.config.clientId)||this.legacyIdentity.persistent,availabilityTopic:this.availabilityTopic,state:this.state,connected:this.connected,lastError:this.lastError,connectedAt:this.connectedAt,retryAt:this.retryAt,lastMessageAt:this.lastMessageAt,lastPublishAt:this.lastPublishAt,sent:this.sent,received:this.received,subscriptions:this.subscriptions.slice(),events:this.events.slice(),
+  keyEvents:{mode:this.config&&this.config.keyEvents?this.config.keyEvents.mode:'off',keys:this.config&&this.config.keyEvents&&Array.isArray(this.config.keyEvents.keys)?this.config.keyEvents.keys.length:0},playback:!!this.playbackSeen,programme:!!this.programmeSeen};};
 MqttBridge.prototype.configure=function(cfg){this.config=cfg;this._connect();};
 MqttBridge.prototype.setTopics=function(topics){var next=[],seen={};(topics||[]).forEach(function(t){if(t&&!seen[t]){seen[t]=true;next.push(t);}});next.sort();if(JSON.stringify(next)===JSON.stringify(this.topics))return;var prev=this.topics||[];this.topics=next;if(this.connected&&this.client){var client=this.client,self=this;prev.forEach(function(t){if(!seen[t]&&typeof client.unsubscribe==='function')client.unsubscribe(t);});var cmdTopic=this.channelCommandTopic();this.subscriptions=this.subscriptions.filter(function(s){return !!seen[s.topic]||s.topic===cmdTopic;});next.forEach(function(t){if(prev.indexOf(t)<0){self.subscriptions.push({topic:t,status:'pending'});client.subscribe(t);}});return;}if(this.running&&this.config)this._connect();};
 // One remote key press (physical-input.js event) to <prefix>/<identity>/key, when the settings allow that key. Down only: holding a
