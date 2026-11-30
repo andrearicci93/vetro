@@ -22,7 +22,7 @@ const probeStore=require('../service/probe');
  const secret='PERSONAL_SENTINEL@example.com';
  const poison={username:secret,password:secret,serial:secret,hostname:secret,bootId:secret,token:secret,error:null,unknown:secret};
  const readers={
-  platform:()=>({...poison,mode:'tv-integration',running:true,agent:{connected:true,uid:0,pid:123,identity:secret},self:{node:'v12.4.0',pid:123},timing:{firstConnect:{ms:65400}},
+  platform:()=>({...poison,serviceMetadata:'added',mode:'tv-integration',running:true,agent:{connected:true,uid:0,pid:123,identity:secret},self:{node:'v12.4.0',pid:123},timing:{firstConnect:{ms:65400}},
    attempts:[{phase:'launch',t:Date.now()-120000,connect:'fail:sdbClosed',err:secret},{phase:'agent-connected',output:secret},{phase:'launch',t:Date.now()-60000,connect:'fail:'+secret},{phase:'launch',t:Date.now()-30000,connect:'fail:preflight-failed'},{phase:'launch',t:Date.now(),connect:'ok'},{phase:'launch',t:Date.now()}]}),
   device:()=>({...poison,model:'QE50Q80A',firmware:'T-NKM2DEUC-2301.1',realModel:'192.0.2.10'}),
   inventory:()=>({...poison,apps:[{...poison,name:secret,author:secret,appId:'com.samsung.tv.acr',packageId:'com.samsung.tv.acr-service',version:'1.0',disabled:true,onboot:false,dependencies:[{packageId:'org.tizen.test',version:'1.0',token:secret}]}]}),
@@ -55,6 +55,7 @@ const probeStore=require('../service/probe');
  assert(!text.includes(secret));assert(!text.includes('192.168.'));assert(!text.includes('"pid"'));assert(!text.includes('"bootId"'));assert(!text.includes('"cmdline"'));
  assert.equal(d.sections.platform.data.rootAgent.uid,0);
  assert.equal(d.sections.platform.data.persistence,'unknown');
+ assert.equal(d.sections.platform.data.serviceMetadata,'added','whether the boot-start key reached the registry is in the report');
  assert.equal(d.sections.inventory.data.apps[0].disabled,true);
  assert.equal(d.sections.settings.data.items[0].value,65538);
  assert.equal(d.sections.settings.data.items.length,2);

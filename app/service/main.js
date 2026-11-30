@@ -366,7 +366,7 @@ function downloadDiagnostics(res, withComponents) {
     if (diagnosticPending && diagnosticComponents !== withComponents) return diagnosticPending.then(function () { return downloadDiagnostics(res, withComponents); }, function () { return downloadDiagnostics(res, withComponents); });
     diagnosticComponents = withComponents;
     if (!diagnosticPending) diagnosticPending = require('./diagnostic-report.js').collect({
-        platform: function () { return platform.status(); },
+        platform: function () { return Object.assign({}, platform.status(), {serviceMetadata: serviceMetadataState}); },
         // The widget's probe wins. The service adds the firmware and Tizen version it reads itself; that read starts at once
         // (a few milliseconds, ahead of the slow ones) and gives up after 8 s, so it can only add to the probe.
         device: function () {
