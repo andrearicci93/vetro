@@ -59,8 +59,13 @@ assert.deepEqual(decoderCount(raw(73681,291197)),{count:73681+291197,ref:0,minRa
 const sdp=(dv,si)=>[' 69:      '+dv+'          0          0          0     GIC-0  65 Level      800000.sdp_dv  (   7us/  27us) [   876.4360s| +    5478ns]',
  ' 77:      '+si+'          0          0          0     GIC-0  63 Level      sdp_dp_sysi  (   5us/  52us) [   876.4360s| +    5787ns]',
  ' 78:      51042          0          0          0     GIC-0  64 Level      sdp_dp_syso  (  16us/ 104us) [   876.4360s| +   23997ns]'];
-const sout=(dv,si,rows)=>sdp(dv,si).map(l=>'IRQ|'+l).concat(rows?['HWC|ok'].concat(head,rows).map(l=>l==='HWC|ok'?l:'HWC|'+l):[]).join('\n');
-{const base=decodeVideo(sout(19169,10223,[ui,vd('1920x1080+0000+0000'),dv]));assert.deepEqual([base.count,base.ref,base.minRate],[19169,10223,10]);
+// its compositor table has no TRANSI column (enlightenment_info -hwc_wins on the S95F, 2026-11-30, YouTube playing)
+const shead=['HWC:0x2204248 mode:1 wait_commit:1 deactive:0 norender:0 mirror_source:0','='.repeat(40),
+ ' No   Win_ID    Hwc_win    zpos  ST   AC_ST  ACTI tsurface  src_size        src_pos       FMT       dst_pos        TRANSF DP_tsurface   Queue    wl_tbm_queue visible','='.repeat(40)];
+const sui='  1 0x03426f38 0x0323d0b0    3   DV    DV     A   0x0336fc48 1920x1080 1920x1080+0000+0000 AR24 1920x1080+0000+0000     0  0x034a0bf0  0x0308b908 0x0314b988';
+const svd=dst=>'  2 0x02fdc888 0x0344afd8    0   VD    VD     A   0x0338ac08 4096x121297 3840x2160+0000+0000 XR24 '+dst+'     0  0x0338ac08  0x00000000 0x00000000';
+const sout=(dv,si,rows)=>sdp(dv,si).map(l=>'IRQ|'+l).concat(rows?['HWC|ok'].concat(shead,rows).map(l=>l==='HWC|ok'?l:'HWC|'+l):[]).join('\n');
+{const ui=sui,vd=svd;const base=decodeVideo(sout(19169,10223,[ui,vd('1920x1080+0000+0000'),dv]));assert.deepEqual([base.count,base.ref,base.minRate],[19169,10223,10]);
  const p=(d1,d2,rows)=>decodePlayback(decodeVideo(sout(19169+d1*10,10223+d2*10,rows)),{count:19169,ref:10223,at:0},t);
  const fs=[ui,vd('1920x1080+0000+0000'),dv];
  assert.equal(p(83,52,fs).state,'playing','YouTube playing');assert.equal(p(26,52,fs).state,'paused','YouTube paused: sdp_dv still 26/s');
