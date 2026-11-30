@@ -26,8 +26,13 @@ namespace Launcher.Core
         public const int LabelGap = 10;
         public const int LabelH = 34;
         public const int PadBottom = 16;
-        /// <summary>Height of the name/clock row under the icons; none when the design shows neither.</summary>
-        public static readonly int LabelRow = Design.ShowLabels || Design.ShowClock ? LabelGap + LabelH : 0;
+        /// <summary>
+        /// True: the focused tile's name is written under it (the launcher's "Names under icons" option, <c>--name-labels</c>).
+        /// Set once at start, before any layout is built; the design's own default is <see cref="Design.ShowLabels"/>.
+        /// </summary>
+        public static bool NameLabels = Design.ShowLabels;
+        /// <summary>Height of the name/clock row under the icons; none when the look shows neither.</summary>
+        public static int LabelRow { get { return NameLabels || Design.ShowClock ? LabelGap + LabelH : 0; } }
         public const int Margin = 40;          // room for the focus glow and the rim on every side (also: pill bottom to screen bottom)
         public const int BottomGap = 0;        // window bottom to screen bottom
         public const int ScreenSideGap = 12;   // pill never closer than this to the screen edge
@@ -300,6 +305,9 @@ namespace Launcher.Core
         }
 
         public int LabelTop(int slide) { return Top + PadTop + FocusIcon + LabelGap + slide; }
+
+        /// <summary>The widest a name may be: the icon area of the pill. A longer one ends in an ellipsis instead of leaving the bar.</summary>
+        public int LabelMaxW { get { return Math.Max(1, PillW - 2 * PadX); } }
 
         /// <summary>
         /// Window-relative y of the hint capsule: above the pill on the apps page (which points up to the

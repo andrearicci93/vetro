@@ -19,6 +19,7 @@
 
 ### Launcher
 
+- **Optional: names under the icons.** A new switch in Launcher → Customization, **Names under icons** (off by default), writes the name of the selected app or source under its icon, on the Dock, All apps and Sources: useful where the picture alone does not say which app it is (a TV with many apps, All apps, an HDMI port). The bar gets one row, 44 px taller, and grows upward, so its bottom edge, the Control center and the hints keep their place; a long name ends in “…”. The names that were already there stay (“in the row”, “current”, the move arrows). Reduce motion applies as usual. Off, nothing changes. It is the first of the launcher's look options; the switch is also in the Settings file, the dashboard's launcher preview shows it, and the diagnostic report says whether it is on. Tried in the desktop preview only, not yet on a TV.
 - **The app list survives a busy database** ([#363](https://github.com/andrearicci93/vetro/pull/363) by [swiezaczek](https://github.com/swiezaczek)). The TV's app registry is read with a 5 second busy timeout, and an empty registry no longer replaces the dock with a one-app list (YouTube) while the package list is full.
 
 ### Updates

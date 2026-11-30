@@ -98,6 +98,19 @@ function fixture(options) {
     await assert.rejects(f.dock.setNoMotion(true), /did not start/);
     assert.equal(f.dock.readState().noMotion, false, 'failed restart restores the selection preference');
 
+    // Names under icons: persisted, a start argument of the running dock, rolled back when the restart fails.
+    f.tv.neverStarts = false;
+    assert.equal(f.dock.readState().nameLabels, false, 'off by default');
+    assert.equal((await f.dock.setNameLabels(true)).nameLabels, true);
+    assert.ok(f.tv.started.includes(' --name-labels'), 'the dock is started with the option');
+    assert.equal((await f.dock.setNameLabels(false)).nameLabels, false);
+    assert.ok(!f.tv.started.includes(' --name-labels'), 'and without it once it is off');
+    await assert.rejects(f.dock.setNameLabels('true'), /Invalid value/);
+    f.tv.neverStarts = true;
+    await assert.rejects(f.dock.setNameLabels(true), /did not start/);
+    assert.equal(f.dock.readState().nameLabels, false, 'failed restart restores the choice');
+    f.tv.neverStarts = false;
+
     // Autorun Smart Hub: switched off with the launcher, put back with it, only if the launcher changed it.
     f = fixture({autorun: 1});
     s = await f.dock.enable();

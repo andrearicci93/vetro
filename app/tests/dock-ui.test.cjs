@@ -154,6 +154,17 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.match(sandbox.previewMarkup({entries:[source],useSourceImages:false}),/slug=in-hdmi1&images=0/);
     assert.match(sandbox.previewMarkup({entries:[source],useSourceImages:true}),/slug=in-hdmi1&images=1/,'source artwork choice invalidates the preview image cache');
 
+    // Names under icons: its own switch, the request, and the preview writes the first tile's name under it.
+    assert.match(el('dockBody').innerHTML,/Names under icons/);
+    assert.match(el('dockBody').innerHTML,/data-dock-names/);
+    await el('dock').onchange({target:{dataset:{dockNames:''},checked:true}}); await tick();
+    assert.deepEqual(calls.filter(c=>c.body).pop().body,{action:'nameLabels',on:true});
+    const row=[{slug:'netflix',label:'Netflix',appId:'org.example.netflix'},{slug:'plex',label:'Plex',appId:'org.example.plex'}];
+    assert.doesNotMatch(sandbox.previewMarkup({entries:row}),/lp-name/,'off: the preview is as before');
+    assert.match(sandbox.previewMarkup({entries:row,nameLabels:true}),/lp-names/);
+    assert.match(sandbox.previewMarkup({entries:row,nameLabels:true}),/<div class="lp-name" style="width:112px"><span>Netflix<\/span>/,'the selected (first) tile is named');
+    assert.match(sandbox.previewMarkup({entries:row,nameLabels:true,noMotion:true}),/class="lp-name" style="width:92px"/,'Reduce motion: the icon keeps its size');
+
     // The Custom launcher tab: the user's own app on the Home key.
     const reload = async () => { await el('dock').onclick({target: {closest: () => ({dataset: {dockReload: ''}})}}); await tick(); await tick(); };
     dock = Object.assign({}, dock, {installed: true, enabled: false, error: null, mode: 'off', customApp: null, running: false});

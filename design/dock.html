@@ -25,6 +25,8 @@
   .hint img { width: 24px; height: 24px; }
   /* A key hint (All apps, Sources): the remote's keys as pictures, like the cards' footer: 34 px, 2 px between two keys, 8 to their word, 40 between groups; keys at .85 (the words' .9 x .944) */
   .hint.keys { gap: 0; }
+  /* Names under icons (?names=1, the launcher's option): the selected tile's name, SamsungOneUI 26 / 600, white with the soft halo, centred under its icon and kept inside the bar's icon area (Dock.ApplyLabels) */
+  .name { position: absolute; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 26px; font-weight: 600; line-height: 34px; height: 34px; text-shadow: 0 1px 6px rgba(0, 0, 0, .55); pointer-events: none; }
   .hint img.hkey { width: 34px; height: 34px; opacity: .944; }
 </style>
 </head>
@@ -38,12 +40,14 @@
   var C = layer(), TL = layer(), VL = layer(), NL = layer();   // the dock window; the Task manager; the Volume bar; the osd 123 (their own windows on the TV)
   var bar = Tv.toolbar('Left / Right move · Up: Sources · Down: Control center · Esc: back · Enter: launch · + / - / M: volume · N: osd 123 · R: replay · H: this bar', [['EPG', 'epg.html'], ['Tuner', 'tuner.html'], ['Design system', 'index.html']]);
   var STILL = /[?&]still/.test(location.search);
+  var NAMES = /[?&]names/.test(location.search);   // Names under icons: the bar is one row (LabelGap 10 + LabelH 34) taller, and grows upward: its bottom edge stays at y 994
 
   /* ---- geometry: dock/src/Core/Layout.cs and Design.cs ---- */
   var ICON = 92, FOCUS = 112, GAP = 18, PADX = 26, PADTOP = 16, PADBOTTOM = 16, MARGIN = 40, HINTH = 46, CAPH = 36, GROUPGAP = 56,
       PILLW = 232, PILLH = 48, PILLGAP = 8, DIVW = 2, DIVH = 72, HLPAD = 32, PILLGLOWPAD = 32, LIFT = 4, RINGW = 2, SLIDE = 48,
       FOCUS_S = 0.30, ENTER_S = 0.30, STAGGER_S = 0.024, ICON_DIM = 0.94, PILL_DIM = 0.88, MAXPILL = 1808, RADIUS = 40;
-  var BAR_TOP = 850, BAR_TOP_RAISED = 804;   // the apps bar ends at y 994 (the Task manager's bottom line); Sources is raised 46
+  var LABELGAP = 10, LABELH = 34, LABELROW = NAMES ? LABELGAP + LABELH : 0;
+  var BAR_TOP = 850 - LABELROW, BAR_TOP_RAISED = 804 - LABELROW;   // the apps bar ends at y 994 (the Task manager's bottom line); Sources is raised 46
   var SW = 1920, SH = 1080;
 
   /* ---- the entries. The TV reads the real Home row; these are stand-ins with the same look (rounded 16%, rim, dim) ---- */
@@ -87,7 +91,7 @@
     L.contentW = L.appsW + fixedW;
     L.pillW = Math.min(L.contentW + 2 * PADX, Math.min(MAXPILL, SW - 2 * MARGIN - 24));
     L.viewportW = L.pillW - 2 * PADX - fixedW;
-    L.pillH = PADTOP + FOCUS + PADBOTTOM;
+    L.pillH = PADTOP + FOCUS + LABELROW + PADBOTTOM;
     L.scrolls = L.appsW > L.viewportW;
     L.raised = p.raised;
     return L;
@@ -138,6 +142,8 @@
     });
     els.hint = Tv.mk(C, P.keys ? 'hint keys' : 'hint');
     els.hint.innerHTML = P.keys ? keyHint(P.keys) : '<span>' + P.hint + '</span><img src="assets/dock/' + (P.up ? 'chev_up' : 'chev_down') + '.png" alt="">';
+    // the two name labels (LabelFader): the name under the icon being left and the one being reached
+    els.names = NAMES ? [0, 1].map(function () { var e = document.createElement('div'); e.className = 'name'; e.style.opacity = 0; C.appendChild(e); return e; }) : null;
     els.below = P.below ? Tv.mk(C, 'hint') : null; if (els.below) els.below.innerHTML = '<span>' + P.below + '</span><img src="assets/dock/chev_down.png" alt="">';
   }
   function place(e, x, y, w, h) { e.style.left = x + 'px'; e.style.top = y + 'px'; e.style.width = w + 'px'; e.style.height = h + 'px'; }
@@ -189,8 +195,26 @@
     h.style.top = (Y0 + (L.raised ? top() + L.pillH + 14 - (P.keys ? 6 : 0) : top() - 42) + slide) + 'px';   // "Source ˄" 42 above the bar, the key hint 14 below (its 34 px keys centred on the words)
     h.style.opacity = presence * 0.9;
     if (els.below) { var bw = els.below.offsetWidth || 160; els.below.style.left = Math.round(960 - bw / 2) + 'px'; els.below.style.top = (top() + L.pillH + 14 + slide) + 'px'; els.below.style.opacity = presence * 0.9; }
+    if (els.names) names(X0, Y0, slide, presence, f, s, w2);
     bar.say(P.items[Math.round(pos)].n);
     requestAnimationFrame(frame);
+  }
+  // LabelFader: the old name is gone after the focus has covered the first 30% of the way to the next icon; the new one only starts
+  // to appear after 50% of it, so the two never overlap. A pill carries its own name: nothing is written under it.
+  function smooth(t) { return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t); }
+  function names(X0, Y0, slide, presence, f, s, w2) {
+    var y = Y0 + top() + PADTOP + FOCUS + LABELGAP + slide, tgt = Math.max(0, Math.min(L.count - 1, Math.round(target)));
+    [f, s].forEach(function (i, k) {
+      var e = els.names[k], a = amount(pos, i), it = P.items[i];
+      if (k === 1 && s === f) { e.style.opacity = 0; return; }
+      var text = isPinned(i) ? '' : it.n + (P.marked && P.marked[i] ? '  ·  in the row' : '');
+      if (e.textContent !== text) e.textContent = text;
+      e.style.maxWidth = (L.pillW - 2 * PADX) + 'px';
+      var w = e.offsetWidth, cx = Math.round(X0 + PADX + itemCenter(i, scroll)), min = X0 + PADX, max = X0 + L.pillW - PADX - w;
+      var x = max < min ? X0 + (L.pillW - w) / 2 : Math.max(min, Math.min(max, cx - w / 2));
+      e.style.left = Math.round(x) + 'px'; e.style.top = y + 'px';
+      e.style.opacity = presence * (i === tgt ? smooth((a - 0.5) / 0.5) : smooth((a - 0.7) / 0.3));
+    });
   }
   function glow(e, i, weight, X0, Y0, slide, presence) {
     var it = P.items[i], pill = isPinned(i), padg = pill ? PILLGLOWPAD : HLPAD, w = (pill ? PILLW : FOCUS) + 2 * padg, h = (pill ? PILLH : FOCUS) + 2 * padg;

@@ -396,6 +396,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 .lp-oval{background:none;box-shadow:none}
 .lp-oval img{object-fit:fill}
 .lp-oval.lp-missing{font-size:24px;white-space:nowrap;color:#fff;background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+.lp-names .lp-pill{height:188px;padding-bottom:44px}.lp-name{position:absolute;left:26px;bottom:14px;height:34px;line-height:34px;font-size:26px;font-weight:600;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.55);pointer-events:none}.lp-name span{display:table;margin:0 auto;white-space:nowrap}
 .lp-stack{display:flex;flex-direction:column;gap:8px}
 .lp-divider{width:2px;height:72px;background:rgba(255,255,255,.3);margin:0 9px}
 .lp-reduced .lp-sel{transform:none}.lp-rise .lp-pill,.lp-rise .lp-hint{animation:lpRise 1.1s cubic-bezier(.2,0,0,1) .3s both}@keyframes lpRise{from{transform:translate(-50%,320px);opacity:0}to{transform:translate(-50%,0);opacity:1}}@media (prefers-reduced-motion:reduce){.lp-rise .lp-pill,.lp-rise .lp-hint{animation:none}}.tshow-slide .lp{max-width:none}.lp-tasks .lp-pill{bottom:86px}.lp-tasks .lp-hint{bottom:240px}.lp-tasks .lp-hint.lp-hint-below{bottom:40px}.dock-left .tuner-shots{margin-top:var(--s4)}.lp-sel{transform:translateY(-4px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.2),0 0 0 2px #e4f2ff,0 0 26px 6px var(--glow,rgba(226,237,255,.44))}
@@ -1561,7 +1562,8 @@ function lpMarkup(d,extra,id){
  var real=(d.entries||[]).length>0,all=real?d.entries:sampleRow,apps=all.filter(function(e){return !e.system}),sys=all.filter(function(e){return e.system});
  var row=apps.map(function(e,i){return previewTile(e,i===0&&!d.noMotion?112:92,false,i===0,d.useSourceImages)}).join('')+(sys.length?'<i class="lp-divider"></i>'+'<div class="lp-stack">'+sys.map(function(e){return previewTile(e,92,true,false,d.useSourceImages)}).join('')+'</div>':'');
  var cards=dockCards(d),tasks=cards.length>0,hint=cards.length===1?cardInfo(cards[0],d).name:'Control center';
- return '<div class="lp'+(d.noMotion?' lp-reduced':'')+(tasks?' lp-tasks':'')+(extra?' '+extra:'')+'"'+(id?' id="lp"':'')+' role="img" aria-label="Preview of the launcher over a TV picture"><div class="lp-stage"><div class="lp-scene"></div><div class="lp-bug"><i></i><b>12</b><span>Evening Light HD</span></div><div class="lp-hint">Source ˄</div><div class="lp-pill"><div class="lp-row">'+row+'</div></div>'+(tasks?'<div class="lp-hint lp-hint-below">'+esc(hint)+' ˅</div>':'')+'</div></div>';
+ var first=d.nameLabels&&apps[0]?apps[0]:null,firstW=d.noMotion?92:112;
+ return '<div class="lp'+(d.noMotion?' lp-reduced':'')+(first?' lp-names':'')+(tasks?' lp-tasks':'')+(extra?' '+extra:'')+'"'+(id?' id="lp"':'')+' role="img" aria-label="Preview of the launcher over a TV picture"><div class="lp-stage"><div class="lp-scene"></div><div class="lp-bug"><i></i><b>12</b><span>Evening Light HD</span></div><div class="lp-hint">Source ˄</div><div class="lp-pill"><div class="lp-row">'+row+'</div>'+(first?'<div class="lp-name" style="width:'+firstW+'px"><span>'+esc(first.label)+'</span></div>':'')+'</div>'+(tasks?'<div class="lp-hint lp-hint-below">'+esc(hint)+' ˅</div>':'')+'</div></div>';
 }
 function previewMarkup(d){
  var real=(d.entries||[]).length>0;
@@ -1624,9 +1626,10 @@ function renderDock(){
  sourceOptions+=sourceOption('useSourceImages','HDMI source images','Uses Samsung’s images for HDMI tiles on the Dock and Sources.');
  sourceOptions+=sourceOption('connectedSourcesOnly','Connected sources only','Sources lists TV and only the HDMI ports Samsung reports with a device plugged in. A port whose device is switched off, or one Samsung does not report at all, is left out until it shows as connected.');
  sourceOptions+=sourceOption('hideTvSource','Hide TV on Sources','Leaves TV out of Sources, for a TV without an antenna. The tuner and remapped keys still use it; with no other source, TV stays.');
+ var names='<div class="quick-item" data-quick-item="name-labels"><div><h3>Names under icons</h3><p>Writes the name of the selected app or source under it. The bar is one row taller, and a long name ends in “…”. Off, the bar stays as it is.</p><div class="quick-state">'+(d.nameLabels?chip('On','on'):chip('Off'))+(d.enabled?'':chip('Applies when the launcher is on'))+'</div></div>'+switchMarkup('data-dock-names',!!d.nameLabels,dockBusy||!d.installed,'Names under icons')+'</div>';
  var idleHomeOn=d.closeIdleHome!==false;
  var idleHome='<div class="quick-item" data-quick-item="close-idle-home"><div><h3>Close idle Samsung Home</h3><p>While Vetro’s launcher is on, Samsung Home and its background parts are closed 25 s after the TV wakes from standby, or after 10 minutes unused. Samsung Home opens again when you choose it, a little slower the first time.</p><div class="quick-state">'+(idleHomeOn?chip('On','on'):chip('Off'))+(d.enabled?'':chip('Applies when the launcher is on'))+(d.idleHomeClears?chip('Closed '+d.idleHomeClears+(d.idleHomeClears===1?' time':' times')+' since Vetro started'):'')+'</div></div>'+switchMarkup('data-dock-idle-home',idleHomeOn,dockBusy||!d.installed,'Close idle Samsung Home')+'</div>';
- var look='<h2 class="section-title" id="dockLookTitle">${sectionIcon('home')}Customization</h2>'+row+store+sourceOptions+still+idleHome+fix;
+ var look='<h2 class="section-title" id="dockLookTitle">${sectionIcon('home')}Customization</h2>'+row+store+sourceOptions+names+still+idleHome+fix;
  // The preview (a TV picture and the app icons) is drawn again only when it changes; a busy or changed switch redraws the
  // switches beside it, not the pictures.
  var preview=previewMarkup(d),lay=box.firstChild,group=lay&&lay.lastChild,sec=box.lastChild;
@@ -1839,7 +1842,7 @@ function renderOverview(){
   '<li><strong>Their keys come through the Remapper’s interception</strong>, which Vetro UI turns on for you.</li>'+
   '<li><strong>Vetro UI comes first:</strong> shortcuts on the same key pause after you confirm.</li>'+
   '<li><strong>Live TV runs on its own.</strong></li></ul></section>';
- var key=d?[d.volumeEdge||'left',(d.entries||[]).length,dockCards(d).join('+'),!!d.noMotion,!!d.useSourceImages].join(','):'none';   // what the pictures show
+ var key=d?[d.volumeEdge||'left',(d.entries||[]).length,dockCards(d).join('+'),!!d.noMotion,!!d.nameLabels,!!d.useSourceImages].join(','):'none';   // what the pictures show
  // Two boxes: what the Home key opens (the launcher and its Control center), then live TV and the on-screen displays.
  var parts='<section class="quick-group" aria-label="Launcher and Control center">'+home.join('')+'</section><section class="quick-group" aria-label="Live TV, Volume bar and Number pad">'+rows.join('')+'</section>';
  if(uiShowKey===key&&box.firstChild&&$('uiParts')){paint($('uiParts'),parts);paint($('uiRel'),rel);return}
@@ -2047,6 +2050,7 @@ $('dock').onchange=function(e){var x=e.target;if(!x.dataset)return;
  if(x.dataset.dockFix!=null)return setDock('fixTizenTube',x.checked?'Turn on Fix TizenTube':'Turn off Fix TizenTube',{on:!!x.checked});
  if(x.dataset.dockCard!=null){var card=x.dataset.dockCard,name=cardInfo(card).name;return setDock('cards',(x.checked?'Turn on the ':'Turn off the ')+name+' card',{cards:cardsWith(dockData||{},card,!!x.checked)})}
  if(x.dataset.dockStore!=null)return setDock('appStore',x.checked?'Use TV-Store in All apps':'Use Samsung’s store in All apps',{store:x.checked?'tvstore':'samsung'});
+ if(x.dataset.dockNames!=null)return setDock('nameLabels',x.checked?'Turn on Names under icons':'Turn off Names under icons',{on:!!x.checked});
  if(x.dataset.dockStill!=null)return setDock('noMotion',x.checked?'Turn on Reduce motion':'Turn off Reduce motion',{on:!!x.checked});
  if(x.dataset.dockIdleHome!=null)return setDock('closeIdleHome',x.checked?'Turn on Close idle Samsung Home':'Turn off Close idle Samsung Home',{on:!!x.checked});
  if(x.dataset.dockSourceOption!=null)return setDock(x.dataset.dockSourceOption,(x.checked?'Turn on ':'Turn off ')+({showHomeSources:'HDMI sources on Home',useSourceImages:'HDMI source images',connectedSourcesOnly:'Connected sources only',hideTvSource:'Hide TV on Sources'}[x.dataset.dockSourceOption]),{on:!!x.checked});

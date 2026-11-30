@@ -18,6 +18,7 @@ namespace Launcher.Ui
         // One family per font, no ",Sans" fallback list: Evas 1.25 gives the whole string to fontconfig as one family name, so with the
         // list every weight fell back to SamsungOneUI 400 on the TV (Q80A, 2026-11-11). fontconfig falls back by itself.
         private const string Font = "SamsungOneUI 500";
+        private const string FontBold = "SamsungOneUI 600";   // a tile's name under it (Names under icons): names are 600
 
         private readonly IntPtr _win, _evas;
         private readonly DockLayout _layout;
@@ -136,11 +137,13 @@ namespace Launcher.Ui
                 _dividerBox.W = -1;
             }
 
-            if (Design.ShowLabels)
+            if (DockLayout.NameLabels)
                 for (int k = 0; k < 2; k++)
                 {
                     _label[k] = Efl.evas_object_text_add(_evas);
-                    Efl.evas_object_text_font_set(_label[k], Font, 26);
+                    Efl.evas_object_text_font_set(_label[k], FontBold, 26);
+                    Efl.evas_object_text_ellipsis_set(_label[k], 1.0);   // a name wider than the bar ends in "…": the box stays as wide as the bar allows (see ApplyLabels)
+                    Efl.evas_object_resize(_label[k], _layout.LabelMaxW, DockLayout.LabelH);
                     SoftShadow(_label[k]);
                     TintText(_label[k], 0);
                     Efl.evas_object_show(_label[k]);
@@ -729,7 +732,7 @@ namespace Launcher.Ui
                 if (da != _dividerAlpha) { _dividerAlpha = da; Tint(_divider, da); }
             }
 
-            if (Design.ShowLabels) ApplyLabels(c, slide, presence, scroll);
+            if (DockLayout.NameLabels) ApplyLabels(c, slide, presence, scroll);
             if (Design.ShowClock) ApplyClock(slide, presence);
             if (_hint != null && _hint.Parts.Count > 0) ApplyHint(_hint, _layout.HintTop(slide), presence);
             if (_hintBelow != null && _hintBelow.Parts.Count > 0) ApplyHint(_hintBelow, _layout.HintBelowTop(slide), presence);
@@ -793,7 +796,9 @@ namespace Launcher.Ui
                     // A pill carries its own name; nothing is written under it.
                     string text = _layout.IsPinned(idx) ? "" : idx == _moving ? "\u2039  " + _items[idx].Label + "  \u203a" : idx == _current ? _items[idx].Label + "  \u00b7  current" : _marked != null && _marked.Contains(idx) ? _items[idx].Label + "  \u00b7  in the row" : _items[idx].Label;
                     Efl.evas_object_text_text_set(_label[k], text);
-                    _labelW[k] = Efl.evas_object_text_horiz_advance_get(_label[k]);
+                    // The box keeps the bar's inner width (set when the label was made, like the cards' rows: an ellipsised text is cut at its box,
+                    // so a box as wide as the last name would cut the next, longer one). _labelW is where the letters end, for centring.
+                    _labelW[k] = Math.Min(Efl.evas_object_text_horiz_advance_get(_label[k]), _layout.LabelMaxW);
                     _labelX[k] = int.MinValue;   // placed again below
                 }
                 int a = idx < 0 ? 0 : (int)Math.Round(presence * _fader.Weight[k]);

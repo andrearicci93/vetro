@@ -1204,12 +1204,39 @@ namespace Launcher.Tests
                 var pill = l.IconBox(9, 9f, 0f, 0);
                 T.Eq(pill.Y, l.PillTop(9), "a selected pill does not rise");
                 T.Eq(l.PillH, DockLayout.PadTop + DockLayout.FocusIcon + DockLayout.LabelRow + DockLayout.PadBottom, "bar height");
-                if (!Design.ShowLabels && !Design.ShowClock) T.Eq(DockLayout.LabelRow, 0, "no names, no clock: no row for them");
+                if (!DockLayout.NameLabels && !Design.ShowClock) T.Eq(DockLayout.LabelRow, 0, "no names, no clock: no row for them");
                 T.Eq(l.PillW <= DockLayout.MaxPillW ? 1 : 0, 1, "the bar never exceeds the maximum width");
                 T.Eq(new DockLayout(40, 1920, 1080, 0, false, 38).PillW, DockLayout.MaxPillW, "a long row fills the maximum width");
                 T.Eq(l.WinY + l.WinH, 1080 - DockLayout.BottomGap, "the window ends at the bottom");
                 T.Eq(1080 - (l.WinY + l.Top + l.PillH), DockLayout.Margin + DockLayout.BottomGap, "the bar's bottom edge is Margin + BottomGap above the screen bottom");
                 T.Eq(DockLayout.Margin + DockLayout.BottomGap, 40, "the designer's distance from the edge");
+            });
+
+            T.Run("layout: Names under icons adds one row to the bar and keeps its bottom edge", () =>
+            {
+                bool was = DockLayout.NameLabels;
+                try
+                {
+                    DockLayout.NameLabels = false;
+                    var off = new DockLayout(11, 1920, 1080, 0, false, 9);
+                    int offBottom = 1080 - (off.WinY + off.Top + off.PillH);
+                    DockLayout.NameLabels = true;
+                    var on = new DockLayout(11, 1920, 1080, 0, false, 9);
+                    T.Eq(DockLayout.LabelRow, DockLayout.LabelGap + DockLayout.LabelH, "the row under the icons");
+                    T.Eq(on.PillH - off.PillH, DockLayout.LabelGap + DockLayout.LabelH, "the bar is one name row taller");
+                    T.Eq(1080 - (on.WinY + on.Top + on.PillH), offBottom, "the bar's bottom edge stays where it was: it grows upward");
+                    T.Eq(on.PillW, off.PillW, "the width does not change");
+                    T.Eq(on.RowCenterY - on.Top, off.RowCenterY - off.Top, "the icons keep their place in the bar");
+                    T.Eq(on.LabelTop(0) - on.Top, DockLayout.PadTop + DockLayout.FocusIcon + DockLayout.LabelGap, "the name starts under the focused icon");
+                    T.Eq(on.LabelTop(0) + DockLayout.LabelH + DockLayout.PadBottom, on.Top + on.PillH, "the name row ends PadBottom above the bar's edge");
+                    // A name never leaves the bar: kept inside the icon area, centred when it is as wide as that area.
+                    int w = on.LabelMaxW;
+                    T.Eq(on.LabelLeft(0, 0f, 200) >= on.Left + DockLayout.PadX ? 1 : 0, 1, "the first tile's name starts inside the bar");
+                    T.Eq(on.LabelLeft(10, 0f, 200) + 200 <= on.Left + on.PillW - DockLayout.PadX ? 1 : 0, 1, "the last tile's name ends inside the bar");
+                    T.Eq(on.LabelLeft(5, 0f, w), on.Left + DockLayout.PadX, "a name as wide as the icon area fills it");
+                    T.Eq(w, on.PillW - 2 * DockLayout.PadX, "the widest name is the icon area");
+                }
+                finally { DockLayout.NameLabels = was; }
             });
 
             T.Run("controller: the cascade brings the items in one after the other", () =>
