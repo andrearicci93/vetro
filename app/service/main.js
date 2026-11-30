@@ -1692,13 +1692,13 @@ var tvStateTimer=setInterval(function(){
  tvState.read().then(function(d){bridge.publishTvState(d);}).catch(function(){bridge.publishTvState(null);});
 },10000);if(tvStateTimer.unref)tvStateTimer.unref();
 // Playback: the video decoder's interrupt count, read here every second (/proc/interrupts is world-readable: no root command).
-// When the decoder starts or stops, the full read runs at once instead of up to 10 s later. Stops on a TV without that decoder.
+// When the decoder starts or stops, the full read runs at once instead of up to 10 s later. Stops on a TV without a known decoder.
 var decoderTimer=setInterval(function(){
  if(!bridge.connected)return;
  var text='';try{text=fs.readFileSync('/proc/interrupts','utf8');}catch(e){}
- var count=tvStateModule.decoderCount(text);
- if(count===null){clearInterval(decoderTimer);return;}
- if(tvState.sample(count))tvState.read().then(function(d){bridge.publishTvState(d);}).catch(function(){});
+ var d=tvStateModule.decoderCount(text);
+ if(d===null){clearInterval(decoderTimer);console.log('VETRO playback: no known video decoder in /proc/interrupts, so no playback state');return;}
+ if(tvState.sample(d))tvState.read().then(function(d){bridge.publishTvState(d);}).catch(function(){});
 },1000);if(decoderTimer.unref)decoderTimer.unref();
 var perfTimer=setInterval(function(){perfMode.tick();},perfModule.TICK_MS);if(perfTimer.unref)perfTimer.unref();
 
