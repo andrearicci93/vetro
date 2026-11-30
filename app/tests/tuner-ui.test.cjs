@@ -9,7 +9,7 @@ assert.match(html, /<button type="button" role="tab" id="utab-tuner" data-ui-tab
 assert.match(html, /<section id="vetroui" hidden>[\s\S]*<div id="uiPanel-tuner"[^>]*hidden><div id="tuner" class="stack">/);
 assert.equal(page.KEYS.length, 5, 'the five main keys: CH, OK, Up, Left, Right');
 page.KEYS.forEach(function (k) { assert.ok(html.indexOf(k[1]) >= 0, 'key help on the page: ' + k[1].slice(0, 30)); });
-assert.match(page.KEYS[3][1], /^Audio track; then Down for subtitles/, 'Left switches the audio and opens the toast where Down switches subtitles');
+assert.match(page.KEYS[3][1], /^Opens Audio\. Use Up or Down to select a row, then OK to change it/, 'the key table separates navigation from track changes');
 assert.match(page.KEYS[4][1], /^Channel pad/, 'Right opens the Channel pad');
 const slides = page.slides(), previews = slides.map(s => s.svg).join('');
 assert.equal((previews.match(/<svg class="tuner-screen"/g) || []).length, 6, 'six screens: banner, guide, channel list, number pad, info panel, audio');

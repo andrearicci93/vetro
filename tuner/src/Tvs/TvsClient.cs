@@ -420,13 +420,27 @@ namespace Tuner.Tvs
             }
         }
 
+        /// <summary>Ask the TV service to switch an enabled subtitle track and report what it selected.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public string SelectSubtitleTrack(int index)
+        {
+            using (IDataControl data = TVServiceAPI.Instance().CreateDataControl(Profile.Main, 0))
+            {
+                int result = data.SetCurrentHybridSBT((uint)index);
+                if (result != 1) return "select index=" + index + " r=" + result;
+                LanguageCode language = LanguageCode.Unknown;
+                uint current = 0;
+                int read = data.GetCurrentHybridSBT(ref language, ref current);
+                return "select index=" + index + " r=" + result + " read r=" + read + (read == 1 ? " index=" + current : "");
+            }
+        }
+
         /// <summary>
         /// The subtitle tracks of a service (DVB and teletext alike), in the TV service's own order: the index of a track here is the index the
         /// TV's subtitle setting holds (<see cref="SubtitleSettings"/>). <c>IServiceDataAux.SizeOfHybridSBT</c>, then <c>GetHybridSBT</c> for each
         /// index, 1 = success. The language is the scalar the call fills (three letters packed in an int), or the track object's when that is
         /// unknown; "hard of hearing" only when the object says so. A track that cannot be read keeps its place, with no language. False when the
-        /// number of tracks cannot be read. <paramref name="detail"/> is for the log: each track's raw fields, to check on the TV what the client
-        /// really fills. Not tried on a TV yet.
+        /// number of tracks cannot be read. <paramref name="detail"/> records the fields returned by the firmware for each track.
         /// </summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         public bool ReadSubtitles(ulong serviceId, out List<SubtitleTrack> tracks, out string detail)
@@ -446,7 +460,7 @@ namespace Tuner.Tvs
                     int ri = -1;
                     try { ri = aux.GetHybridSBT(serviceId, (uint)i, ref lc, sbt); }
                     catch (Exception ex) { log.Append(" [" + i + " " + ex.GetType().Name + "]"); tracks.Add(new SubtitleTrack("", false)); continue; }
-                    string lang = ri == 1 ? Subtitles.Unpack((int)lc) : "";
+                    string lang = ri == 1 && lc != LanguageCode.Unknown ? Subtitles.Unpack((int)lc) : "";
                     if (ri == 1 && lang.Length == 0) lang = Subtitles.Unpack((int)sbt.language);
                     bool hoh = ri == 1 && sbt.sbtMode == SBTType.HardOfHearing;
                     tracks.Add(new SubtitleTrack(lang, hoh));

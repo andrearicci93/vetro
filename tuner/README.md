@@ -84,21 +84,17 @@ would vanish on it.
 * **TV guide** (Up, or the Guide/EPG key): see "TV guide" below.
 * **Number pad** (Right): 4x3 grid 1-9, Delete, 0, Go; arrows move, OK presses; shows the typed number and the channel it would go to
   ("No such channel" otherwise). Once a number is typed, 2 s without a key take it and tune (any key starts the 2 s again; Go still works at once). A real digit key opens it too. Closes after 20 s.
-* **Audio toast** (Left; Down while it is up): Left cycles the audio track and opens the toast, a two-line panel at the top right (x 1176..1824,
-  y 96..248, radius 40, 2.2 s, `Ui/Views.cs` `AudioToastView`): one row for Audio and one for Subtitles, each with the picture of the key that
-  changes it (`res/key_left.png`, `res/key_down.png`), the label at .76 and the value in white (600). The row just changed is at full strength, the
-  other quieter. Size and columns are fixed (the value column fits "Italian (hard of hearing)", longer is cut), so nothing moves when a value changes.
-  **Down, only while the toast is up**, steps the subtitles Off -> track 1 -> track 2 -> ... -> Off and keeps the toast up for its full time again;
-  with no toast Down does nothing, as before. The tracks are listed with Samsung's client (`TvsClient.ReadSubtitles`: `IServiceDataAux.SizeOfHybridSBT`
-  and `GetHybridSBT` for the channel on screen, on the worker, when the toast opens and after every tune, the result dropped if the channel changed
-  meanwhile); on/off and the track are the TV's own two settings, the vconf keys `db/menu/subtitle/subtitle` (0 = off) and
-  `db/menu/subtitle/subtitlelanguage` (the index into that list), read with the list and written on Down, the index first, then on/off
-  (`Tvs/SubtitleSettings.cs`). Samsung's live TV app draws the subtitles and follows those keys; the tuner never asks the daemon to change the track.
-  The line says the language ("Italian", "English", "Italian (hard of hearing)" only when the client reports that mode; `qaa` is "Original",
-  an unknown code is shown in capitals), "Off", "None on this channel" (nothing is written) or "Not available" when the list or the settings cannot be
-  read (nothing is written). The names, the cycle and what is written are `Core/Subtitles.cs`, with tests. The switch `audio` turns the whole toast off.
-  Other messages ("No channel 12", "Channels not loaded yet") keep the one-line capsule in the same corner. **Subtitles are written from an analysis
-  of the firmware and have not been tried on a TV yet.**
+* **Audio toast** (Left): opens a two-row panel at the top right with the current tracks. Up selects Audio, Down selects Subtitles, and OK cycles the focused row.
+  The focused row shows OK at full strength and the other shows its arrow. Back closes it. The panel closes after 8 s without navigation or confirmation.
+  While it is open, the guide, channel list, channel pad and Info stay closed, including when a remote shortcut asks for one. Vetro's osd 123 waits until Audio closes.
+  The value column fits "Italian (hard of hearing)" and cuts longer values. The `audio` switch turns the panel off.
+  On Subtitles, OK steps Off → track 1 → track 2 → … → Off. The worker lists tracks with `IServiceDataAux.SizeOfHybridSBT` and `GetHybridSBT` for the
+  current channel. It reads the list on opening and after tuning, and drops a result if the channel has changed. On confirmation, it writes the track
+  to `db/menu/subtitle/subtitlelanguage` and the on/off value to `db/menu/subtitle/subtitle` (`Tvs/SubtitleSettings.cs`). When a track is enabled,
+  it also asks `IDataControl.SetCurrentHybridSBT` to select it. Samsung's live TV app draws the subtitles and controls their visibility.
+  On the Q80A, the TV service accepted all four DVB-T tracks on Italia1 HD. With the same track enabled, subtitles were visible when the Samsung
+  live TV window had focus and disappeared when Vetro retook focus. Display on the QN74F still needs a TV test.
+  The row reports the track's language, "Off", "None on this channel" or "Not available". The one-line messages still use their own capsule and timeout.
 * **Info panel** (Info key 358, or `info` on the control pipe): the Banner's corner grown up and to the right (block x 96..1296). Channel number and name, logo, the programme on air in large, its progress row, up to two lines of its description, and on the right the clock, the date, the tuner (`GetTvMode`: Antenna/Cable/Satellite) and the audio track. Built from the store (programme) at once (a programme not read yet leaves the title row empty: "No programme information" only appears once the worker has asked and there is none, on the title's baseline), then the worker reads the description (`ReadPresentTexts`), the audio and the tuner (`Core/InfoPanel.cs` has the date, the audio text and the word wrapping, with tests; `Ui/InfoView.cs` draws it with pooled objects). Under the description, on the baseline a third line would have, the Next line shows "Next", the start and the title of the programme after the one on air (`GuideStore.Next`: the first that starts when it ends), from the schedule already in the store or the one the worker reads for the panel, never an extra call; it is empty while that schedule is not known and when there is no next programme. Any key closes it, then does its usual job (Back and Info only close it); 10 s timeout. Not shown, because nothing reads it yet: resolution, audio format, subtitle and teletext badges, genre.
   The launcher's 123 pad sends its Info key as `input_keyevent XF86Info`, which the tuner never sees (it goes to `tv-viewer`). While the tuner is on screen the file `/tmp/vetro-tuner.ctl.shown` exists (the pipe alone only says a tuner is resident, and `info` would bring it up over any app). To open this panel from the pad, the pad does `sh -c '[ -e /tmp/vetro-tuner.ctl.shown ] && { exec 3<>/tmp/vetro-tuner.ctl; echo info >&3; }'` and sends `XF86Info` as before when that returns non-zero. The read-write `exec 3<>` never blocks, even if the tuner died and left the pipe behind (the TV has no `timeout`). Tried on the Q80A: hidden = no flag, shown = flag, the command opened the panel.
 
@@ -107,8 +103,8 @@ would vanish on it.
 | Key | Code | Tuner |
 | --- | --- | --- |
 | CH+ / CH- | 88 / 87 | next / previous channel |
-| OK | 28 | opens the channel list; in the list tunes the selection; on the pad presses the key |
-| Up / Down / Left / Right | 103 / 108 / 105 / 106 | list, pad and guide movement; with nothing open: Up opens the guide, Right our pad, Left switches audio (Audio toast); Down switches subtitles only while the Audio toast is up |
+| OK | 28 | opens the channel list. In the list it tunes, on the pad it presses the key, and in the Audio toast it changes the focused row |
+| Up / Down / Left / Right | 103 / 108 / 105 / 106 | list, pad and guide movement. In the Audio toast, Up and Down select a row. With nothing open, Up opens the guide, Right opens the pad, and Left opens the Audio toast |
 | Guide / EPG | 130 / 362 / 365 | opens (and closes) the guide on remotes that have the key (130 is Samsung's own Channel Guide key, read on a QN74F's Smart Control 2016); the Q80A's Smart Control has none |
 | Back | 1 (ESC) | closes the list/pad/guide/info panel, then clears the banner, then goes to the channel watched before (and back again on the next Back), as Samsung's tuner does; the tuner stays up and keeps the focus, so Samsung's app never sees the key (a hidden tuner hands the focus over and Samsung answers Back with its own "previous channel" and banner) |
 | Home | 63 | the tuner steps aside (hides/exits) and the system's Home handles the key; also 172 (HOMEPAGE), 139 (MENU), 116 (POWER) |

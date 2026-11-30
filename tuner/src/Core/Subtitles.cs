@@ -12,7 +12,7 @@ namespace Tuner.Core
 
     /// <summary>
     /// The subtitles of the Audio toast, as pure logic. The TV keeps two settings: whether subtitles are on, and which track (an index into the
-    /// service's list of tracks). The tuner lists the tracks, shows the state as one "selection" (-1 = off, else the index), and on Down steps
+    /// service's list of tracks). The tuner lists the tracks, shows the state as one "selection" (-1 = off, else the index), and on OK steps
     /// Off -> track 1 -> track 2 -> ... -> Off. Tested in tuner/tests.
     /// </summary>
     internal static class Subtitles
@@ -49,7 +49,7 @@ namespace Tuner.Core
             return index >= 0 && index < count ? index : 0;
         }
 
-        /// <summary>The selection after one Down: Off -> 0 -> 1 -> ... -> the last -> Off. With no track it stays off.</summary>
+        /// <summary>The selection after one OK: Off -> 0 -> 1 -> ... -> the last -> Off. With no track it stays off.</summary>
         public static int Next(int count, int selected)
         {
             if (count <= 0) return Off;

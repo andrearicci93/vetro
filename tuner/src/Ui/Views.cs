@@ -299,23 +299,28 @@ namespace Tuner.Ui
         public const int KeySize = 40, KeyGap = 16, LabelCol = 160, ValueW = 352, Size = 32;
         public const int W = PadX + KeySize + KeyGap + LabelCol + ValueW + PadX, X = Right - W;
         public const int KeyX = X + PadX, LabelX = KeyX + KeySize + KeyGap, ValueX = LabelX + LabelCol;
-        /// <summary>Alphas of the line just changed and of the other one: key, label, value.</summary>
+        /// <summary>Alphas of the focused row and the other one: key, label, value.</summary>
         public const int KeyOn = 217, LabelOn = 194, ValueOn = 255, KeyOff = 102, LabelOff = 140, ValueOff = 178;
         private readonly Surface _s;
-        private readonly IntPtr[] _key = new IntPtr[2], _label = new IntPtr[2], _value = new IntPtr[2];
+        private readonly IntPtr _ok;
+        private readonly IntPtr[] _arrow = new IntPtr[2], _label = new IntPtr[2], _value = new IntPtr[2];
 
         public AudioToastView(Surface s)
         {
             _s = s;
             s.Panel().SetRect(X, Y, W, H, Radius);
-            string[] keys = { "key_left", "key_down" }, labels = { "Audio", "Subtitles" };
+            _ok = s.Picture("key_ok");
+            Efl.evas_object_resize(_ok, KeySize, KeySize);
+            Efl.evas_object_color_set(_ok, KeyOn, KeyOn, KeyOn, KeyOn);
+            Efl.evas_object_show(_ok);
+            string[] keys = { "key_up", "key_down" }, labels = { "Audio", "Subtitles" };
             for (int i = 0; i < 2; i++)
             {
                 int top = Y + PadY + i * RowH;
-                _key[i] = s.Picture(keys[i]);
-                Efl.evas_object_move(_key[i], KeyX, top + (RowH - KeySize) / 2);
-                Efl.evas_object_resize(_key[i], KeySize, KeySize);
-                Efl.evas_object_show(_key[i]);
+                _arrow[i] = s.Picture(keys[i]);
+                Efl.evas_object_move(_arrow[i], KeyX, top + (RowH - KeySize) / 2);
+                Efl.evas_object_resize(_arrow[i], KeySize, KeySize);
+                Efl.evas_object_color_set(_arrow[i], KeyOff, KeyOff, KeyOff, KeyOff);
                 _label[i] = s.Text(Size, LabelOn, Theme.Font500);
                 Texts.Set(_label[i], labels[i]);
                 Efl.evas_object_move(_label[i], LabelX, Theme.TopForCentre(top, RowH, Size));   // capitals centred in the row; the value shares the baseline
@@ -329,19 +334,19 @@ namespace Tuner.Ui
 
         /// <param name="audio">The Audio line's value ("Italian", "English (2)", "Not available").</param>
         /// <param name="subtitles">The Subtitles line's value ("Off", "English", "None on this channel"...; "" while it is being read).</param>
-        /// <param name="subtitlesChanged">Down changed the subtitles: their line is the full-strength one (otherwise the Audio line is).</param>
-        public void Show(string audio, string subtitles, bool subtitlesChanged)
+        /// <param name="subtitlesFocused">The Subtitles row has focus (otherwise Audio does).</param>
+        public void Show(string audio, string subtitles, bool subtitlesFocused)
         {
             Surface.SetFitted(_value[0], audio ?? "", ValueW);
             Surface.SetFitted(_value[1], subtitles ?? "", ValueW);
             for (int i = 0; i < 2; i++)
             {
-                bool on = (i == 1) == subtitlesChanged;
-                int k = on ? KeyOn : KeyOff;
-                Efl.evas_object_color_set(_key[i], k, k, k, k);
+                bool on = (i == 1) == subtitlesFocused;
+                if (on) Efl.evas_object_hide(_arrow[i]); else Efl.evas_object_show(_arrow[i]);
                 Theme.TintText(_label[i], 0xFFFFFF, on ? LabelOn : LabelOff);
                 Theme.TintText(_value[i], 0xFFFFFF, on ? ValueOn : ValueOff);
             }
+            Efl.evas_object_move(_ok, KeyX, Y + PadY + (subtitlesFocused ? RowH : 0) + (RowH - KeySize) / 2);
             _s.Show();
         }
     }

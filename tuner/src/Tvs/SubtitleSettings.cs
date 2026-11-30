@@ -5,10 +5,8 @@ namespace Tuner.Tvs
 {
     /// <summary>
     /// The TV's own subtitle settings, two vconf keys: on/off (0 = off) and the chosen track (an index into the list the TV service gives for the
-    /// channel, <see cref="TvsClient.ReadSubtitles"/>). Switching subtitles is writing them: Samsung's live TV app draws the subtitles and follows
-    /// these keys, so the tuner never asks the daemon to change the track itself. The TV may put the index back to 0 after a channel change when the
-    /// new channel has fewer tracks, so the keys are read again after every tune, never kept. Written from the worker thread; nothing here throws.
-    /// Worked out from the firmware, not tried on a TV yet.
+    /// channel, <see cref="TvsClient.ReadSubtitles"/>). The keys keep Samsung's subtitle settings in sync and control its renderer's on/off state.
+    /// The TV may reset the index after a channel change, so the keys are read again after tuning. Called on the worker thread.
     /// </summary>
     internal static class SubtitleSettings
     {

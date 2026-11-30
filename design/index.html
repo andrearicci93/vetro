@@ -159,7 +159,7 @@
       <div><h3>Tuner · Info</h3><p class="muted">Lo stesso angolo che si allarga in alto e a destra: colonna sinistra 96–936, colonna destra allineata a 1296.</p><div class="tv-stage"><div class="tv-canvas" id="s-info"></div></div></div>
       <div><h3>Tuner · Channel list</h3><p class="muted">OK sul telecomando. A destra, centrata in altezza, numeri allineati a destra; la riga scelta è la capsula ghiaccio.</p><div class="tv-stage"><div class="tv-canvas" id="s-list"></div></div></div>
       <div><h3>Tuner · Channel pad</h3><p class="muted">Destra sul telecomando. Tasti a capsula bianca al 14%, il tasto scelto è la capsula ghiaccio; a destra, centrato come il Volume a sinistra.</p><div class="tv-stage"><div class="tv-canvas" id="s-pad"></div></div></div>
-      <div><h3>Tuner · Audio toast</h3><p class="muted">Sinistra sul telecomando: due righe, Audio e Subtitles, su un pannello di raggio 40 in alto a destra, 2,2 secondi; Giù mentre è aperto cambia i sottotitoli. La riga appena cambiata è piena, l'altra più quieta; misure e colonne fisse.</p><div class="tv-stage"><div class="tv-canvas" id="s-toast"></div></div></div>
+      <div><h3>Tuner · Audio toast</h3><p class="muted">Sinistra apre le righe Audio e Subtitles. Su e Giù spostano il focus, OK cambia la voce selezionata. La riga col focus mostra OK, l’altra la freccia. Il pannello si chiude dopo 8 secondi di inattività.</p><div class="tv-stage"><div class="tv-canvas" id="s-toast"></div></div></div>
       <div><h3>EPG</h3><p class="muted">Niente scheda: il velo copre lo schermo al 94%. Corsie di celle arrotondate, fuoco ghiaccio. Con circa 114 oggetti resta la schermata più cara: vedi “Prestazioni”.</p><div class="tv-stage"><div class="tv-canvas" id="s-guide"></div></div></div>
     </div>
     <p class="muted">Le stesse schermate, a tutto schermo e con i tasti del telecomando, sono in tre pagine a parte: <a href="dock.html">dock.html</a>, <a href="tuner.html">tuner.html</a> ed <a href="epg.html">epg.html</a>. Usano le immagini vere (<code>assets/</code>, copiate da <code>dock/res</code> e <code>tuner/res</code>) e la logica di layout del codice C#. <code>?still</code> le ferma per gli screenshot.</p>
@@ -399,11 +399,11 @@
     });
   };
   /* The Audio toast (tuner/src/Ui/Views.cs AudioToastView): panel x 1176..1824, y 96..248, radius 40; per row the key picture (40 px at x 1216),
-     the label (32 / 500) at x 1272 and the value (32 / 600) at x 1432 on the row's baseline (155, 211). Shown after Down: the Subtitles row is the
-     changed one (key .85, label .76, value 1), the Audio row the quieter one (.40, .55, .70). */
+     the label (32 / 500) at x 1272 and the value (32 / 600) at x 1432 on the row's baseline (155, 211). Subtitles has focus here
+     (OK .85, label .76, value 1). The Audio row shows Up (.40, .55, .70). */
   screens.toast = function (c) {
     Tv.panel(c, 1176, 96, 648, 152, 40);
-    [['left', 'Audio', 'English (2)', 155, false], ['down', 'Subtitles', 'Italian', 211, true]].forEach(function (r, i) {
+    [['up', 'Audio', 'English (2)', 155, false], ['ok', 'Subtitles', 'Italian', 211, true]].forEach(function (r, i) {
       var top = Math.round(r[3] - Tv.baseOff(32)), on = r[4];
       pic(c, 'assets/tuner/key_' + r[0] + '.png', 1216, 124 + i * 56, 40, 40).style.opacity = on ? .85 : .4;
       T(c, r[1], 1272, top, 32, on ? .76 : .55, 500, 160, false, 'l1');

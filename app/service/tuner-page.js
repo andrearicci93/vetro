@@ -196,17 +196,15 @@ function info() {
     ]);
 }
 
-// The Audio toast (Views.cs AudioToastView): a panel at the top right, x 1176..1824, y 96..248, radius 40, two rows. Each row: the remote key
-// that changes it (Left, Down; 40 px at x 1216), the label (32, white .76) at x 1272 and the value (32, 600) at x 1432 on the row's baseline
-// (155, 211). Drawn as after Down: the Subtitles row is the one just changed (key .85, value 100%), the Audio row is quieter (.40, .55, .70).
+// The Audio toast shows OK on the focused row and an arrow on the other row. Here Subtitles has focus.
 function audioToast() {
-    var icons = require('./remote-icons.js').icons, rows = [['pad-left', 'Audio', 'Italian', 155, false], ['pad-down', 'Subtitles', 'English', 211, true]], parts = [panel(1176, 96, 648, 152, 40)];
+    var icons = require('./remote-icons.js').icons, rows = [['pad-up', 'Audio', 'Italian', 155, false], ['pad-ok', 'Subtitles', 'English', 211, true]], parts = [panel(1176, 96, 648, 152, 40)];
     rows.forEach(function (r, i) {
         var on = r[4];
         parts.push(icons[r[0]].replace('<svg ', '<svg x="1216" y="' + (124 + i * 56) + '" width="40" height="40" style="color:#fff;opacity:' + (on ? '.85' : '.4') + '" '));
         parts.push(text(1272, r[3], 32, 500, on ? 0.76 : 0.55, r[1]), text(1432, r[3], 32, 600, on ? 1 : 0.7, r[2]));
     });
-    return screen('The Audio toast at the top right of the screen: Audio Italian, Subtitles English.', parts);
+    return screen('Audio Italian. Subtitles English, focused. Press OK to change.', parts);
 }
 
 // The shared definitions the pictures refer to: the veil's gradient and the TV picture.
@@ -231,9 +229,9 @@ function caps() {
 }
 var KEYS = [
     [caps('CH +', 'CH \u2212'), 'Next and previous channel.'],
-    [caps('OK'), 'Channel list. In the list, tunes.'],
-    [caps('\u25b2'), 'TV guide. Hold to scroll faster.'],
-    [caps('\u25c0'), 'Audio track; then Down for subtitles. In the guide, earlier.'],
+    [caps('OK'), 'Channel list. In the list, tunes. In Audio, changes the focused row.'],
+    [caps('\u25b2'), 'TV guide. Hold to scroll faster. In Audio, moves to the Audio row.'],
+    [caps('\u25c0'), 'Opens Audio. Use Up or Down to select a row, then OK to change it. In the guide, earlier.'],
     [caps('\u25b6'), 'Channel pad. In the guide, later.']
 ];
 
@@ -249,7 +247,7 @@ function slides() {
         {title: 'Channel list', keys: caps('OK'), text: 'Every channel, in order.', svg: channelList()},
         {title: 'Channel pad', keys: caps('\u25b6'), text: 'See the channel before you tune.', svg: numberPad()},
         {title: 'Info', keys: caps('Info'), text: 'Programme, description, clock and audio.', svg: info()},
-        {title: 'Audio toast', keys: caps('\u25c0'), text: 'Audio track; Down changes subtitles.', svg: audioToast()}
+        {title: 'Audio toast', keys: caps('\u25c0'), text: 'Up or Down to select Audio or Subtitles, OK to change.', svg: audioToast()}
     ];
 }
 

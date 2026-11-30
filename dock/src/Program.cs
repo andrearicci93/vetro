@@ -1838,6 +1838,11 @@ namespace Launcher
         private static NumberPad _pad;
         private static void TogglePad()
         {
+            if ((_pad == null || !_pad.IsShown) && TunerAudioOpen())
+            {
+                Log("pad: tuner Audio menu is open");
+                return;
+            }
             double keyAt = _perf ? Efl.ecore_time_get() : 0;
             bool first = _pad == null;
             if (_pad == null)
@@ -1865,6 +1870,21 @@ namespace Launcher
             }
             _pad.Toggle();
             if (_perf && opening) _padProbe.HandlerDone(Efl.ecore_time_get());
+        }
+
+        private static bool TunerAudioOpen()
+        {
+            string flag = TunerPipe + ".shown";
+            if (!File.Exists(flag)) return false;
+            try
+            {
+                string state = File.ReadAllText(flag);
+                int pid;
+                return state.StartsWith("audio:", StringComparison.Ordinal) && int.TryParse(state.Substring(6), out pid) && pid > 1
+                    && Directory.Exists("/proc/" + pid) && File.ReadAllText("/home/owner/vetro-tuner.pid").Trim() == pid.ToString();
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
         }
 
         // The Audio output card: the TV speakers and the paired Bluetooth audio devices, read when the Control center opens and again after a choice.

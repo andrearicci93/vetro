@@ -2,7 +2,7 @@
 
 Vetro TV Tuner is Vetro's own live TV screen: a channel banner, a channel list, a number pad, a TV guide and an audio switch, drawn in front of the picture. While it is on, it is shown in place of Samsung's tuner. In the dashboard it is the **Live TV** tab of [Vetro UI](VETRO-UI.md), with the remote buttons and a preview of each screen.
 
-**Status: new and not tried on a TV by this release.** The tuner itself was developed and run on one Q80A with an antenna (DVB-T). The way it is wired into Vetro (start at boot, takeover, restart after an update) is covered by tests on the computer, not yet by a run on a TV. Subtitles, teletext and the TV's other sources (HDMI, cable, satellite, apps) are not covered.
+**Status:** The tuner was developed and tested on a Q80A with an antenna (DVB-T). The way it is wired into Vetro (start at boot, takeover, restart after an update) is covered by tests on the computer. See Known limits for subtitles and other sources.
 
 ## What "replaces Samsung's tuner" means
 
@@ -35,9 +35,9 @@ It starts again by itself after a restart or a crash (back-off from 30 s up to 5
 | Button | What it does |
 | --- | --- |
 | CH +, CH − | Next and previous channel, with the banner |
-| OK | Opens the channel list; in the list it tunes; on the number pad it presses the key |
-| Up | Opens the TV guide; moves in lists and the guide |
-| Left | Switches the audio track and shows the Audio toast (while it is up, Down switches the subtitles); jumps a page back in the list |
+| OK | Opens the channel list. In a list it tunes, on the number pad it presses the key, and in the Audio toast it changes the focused row |
+| Up / Down | Move in lists and the guide. In the Audio toast, Up selects Audio and Down selects Subtitles. With no panel open, Up opens the TV guide |
+| Left | Opens the Audio toast on the current audio track. In the channel list it jumps a page back |
 | Right | Opens the number pad; jumps a page on in the list |
 | Back | Closes what is open, then clears the banner, then goes to the channel you were watching before (and back again on the next Back), as Samsung's tuner does. The tuner stays up, so Samsung's tuner does not appear |
 | Home | The tuner steps aside for the TV's own screen, and comes back when you return to live TV |
@@ -47,6 +47,8 @@ It starts again by itself after a restart or a crash (back-off from 30 s up to 5
 | Info | Opens the info panel at the top: programme with times and progress, its description, the clock and date, the tuner and the audio track. Any key closes it (Back and Info only close it); it closes by itself after ten seconds. Remotes that have an Info key; the Smart Control 2016 has none |
 
 The same list, with a picture of every screen, is on the Live TV tab of Vetro UI.
+
+While the Audio toast is open, the tuner handles Up, Down, OK and Back. It ignores keys for its other panels. Vetro's osd 123 also stays closed. Home and Power still go to the system.
 
 ## The info panel and the launcher's 123 pad
 
@@ -96,6 +98,6 @@ Because the client folder and the service cannot be seen in the old reports, **d
 ## Known limits
 
 - One TV tried (Q80A, DVB-T). Cable, satellite and other regions are untested.
-- Subtitles (Down in the Audio toast) were written from an analysis of the firmware and have not been tried on a TV yet. No teletext. Audio: switching works; listing tracks does not.
+- In the Audio toast, select Subtitles with Down and cycle Off and the available tracks with OK. On the Q80A, track selection works, but Samsung draws the subtitles only when its own live TV window has focus. Audio switching cycles the available tracks.
 - The takeover polling, the key wake, Home, Power and Source while the tuner is shown, still need runs on a TV.
 - Not yet seen on a TV (2026-11-12): whether the tuner's notification window reports the keyboard focus reliably and how soon after another window takes it, what the window manager names as the focused app while the launcher, Samsung's 123 pad or YouTube are open, the HDMI step-aside, the launcher's `resume`. The log (`/home/owner/vetro-tuner.log`) records every change: `focus:`, `front:`, `input:` and `takeover:` lines, and each key with the input node it came from.

@@ -9,7 +9,7 @@
   Banner and Info stand on the veil (assets/tuner/veil_corner.png) with the halo under every text; Channel list, Channel pad and
   Audio toast are panels of the osd 123's material (pill_rim + pill_bg, radius 40 or capsule, no shadow) with the ice focus capsule.
   URL: ?view=info|list|pad|toast|subtitles opens a state; ?tune=N starts on channel N; ?still keeps every view on screen (no auto-hide: screenshots).
-  Keys (tuner/src/Program.cs): CH+/CH- = PageUp/PageDown, Enter = Channel list, Right = Channel pad, Left = audio track (the Audio toast), Down while the toast is up = subtitles,
+  Keys (tuner/src/Program.cs): CH+/CH- = PageUp/PageDown, Enter = Channel list, Right = Channel pad, Left = Audio toast, Up/Down and Enter = select a row and cycle its value in the toast,
   I = Info, Up or G = EPG, digits = Channel pad, Esc = close, H = the toolbar.
 -->
 <link rel="stylesheet" href="tokens.css">
@@ -27,7 +27,7 @@
 <script>
 (function () {
   var C = document.getElementById('canvas');
-  var bar = Tv.toolbar('CH+ / CH-: PageUp / PageDown · Enter: list · Right: Channel pad · Left: audio · Down (toast up): subtitles · I: Info · Up: EPG · digits · Esc: close · H: this bar', [['EPG', 'epg.html'], ['Dock', 'dock.html'], ['Design system', 'index.html']]);
+  var bar = Tv.toolbar('CH+ / CH-: PageUp / PageDown · Enter: list · Right: Channel pad · Left: Audio · Up/Down + Enter in Audio · I: Info · Up: EPG · digits · Esc: close · H: this bar', [['EPG', 'epg.html'], ['Dock', 'dock.html'], ['Design system', 'index.html']]);
   var X_ = Tv.px, STILL = /[?&]still/.test(location.search);
 
   /* ---- sample channels and programmes (the TV has 517 channels and the daemon's schedule) ---- */
@@ -198,34 +198,36 @@
     return PADAPI;
   }());
 
-  /* ---- Audio toast (Left; Down while it is up): two rows, Audio and Subtitles, panel x 1176..1824, y 96..248, radius 40, 2.2 s (Views.cs AudioToastView).
+  /* ---- Audio toast (Left): two rows, Audio and Subtitles, panel x 1176..1824, y 96..248, radius 40, 8 s (Views.cs AudioToastView).
      Each row: the key picture (40 px), the label (32 / 500) at x 1272 and the value (32 / 600) at x 1432 on the row's baseline (155, 211).
-     The row just changed: key .85, label .76, value 1; the other: .40, .55, .70. Fixed size and columns: nothing moves when a value changes. ---- */
+     The focused row shows OK: key .85, label .76, value 1; the other shows its arrow at .40, .55, .70. ---- */
   var TOAST = (function () {
     var g = surface(), X = 1176, Y = 96, W = 648, H = 152, VW = 352;
     Tv.panel(g, X, Y, W, H, 40);
-    var rows = [['left', 'Audio', 155], ['down', 'Subtitles', 211]].map(function (r, i) {
+    var rows = [['up', 'Audio', 155], ['down', 'Subtitles', 211]].map(function (r, i) {
       var top = Math.round(r[2] - Tv.baseOff(32));
       return {
-        key: Tv.mk(g, 'keyimg', 1216, Y + 20 + i * 56 + 8, 40, 40, { 'background': 'url(assets/tuner/key_' + r[0] + '.png) center / contain no-repeat' }),
+        key: Tv.mk(g, 'keyimg', 1216, Y + 20 + i * 56 + 8, 40, 40, { 'background': 'center / contain no-repeat' }), arrow: r[0],
         label: txt(g, r[1], 1272, top, 32, 'l1', 160), value: txt(g, '', 1432, top, 32, 'l1 w600', VW)
       };
     });
     return {
-      show: function (audioText, subsText, subsChanged) {
+      show: function (audioText, subsText, subsFocused) {
         rows[0].value.textContent = fit(audioText, 32, 600, VW); rows[1].value.textContent = fit(subsText, 32, 600, VW);
         rows.forEach(function (r, i) {
-          var on = (i === 1) === subsChanged;
+          var on = (i === 1) === subsFocused;
+          r.key.style.backgroundImage = 'url(assets/tuner/key_' + (on ? 'ok' : r.arrow) + '.png)';
           r.key.style.opacity = on ? '.85' : '.4'; r.label.style.color = 'rgba(255,255,255,' + (on ? .76 : .55) + ')'; r.value.style.color = 'rgba(255,255,255,' + (on ? 1 : .7) + ')';
         });
-        g.style.display = ''; later('toast', 2200, function () { g.style.display = 'none'; });
+        g.style.display = ''; later('toast', 8000, function () { g.style.display = 'none'; });
       },
+      hide: function () { clearTimeout(timers.toast); g.style.display = 'none'; },
       visible: function () { return g.style.display !== 'none'; }
     };
   }());
 
   /* ---- behaviour ---- */
-  var AUDIO = ['Italian', 'English', 'Original'], audio = 0;
+  var AUDIO = ['Italian', 'English', 'Original'], audio = 0, subsFocused = false;
   function audioText() { return AUDIO[audio] + (audio > 0 ? ' (' + (audio + 1) + ')' : ''); }
   /* Subtitles: sample tracks per channel (Doc, 4, cannot be read; every fifth from 3 and the radios have none; Cinema, 1, also has the
      hard-of-hearing track); on/off and the track are the TV's two settings, one for every channel, as on the TV. */
@@ -233,20 +235,29 @@
   var subOn = false, subIdx = 0;
   function subSel(t) { return subOn && t.length ? (subIdx < t.length ? subIdx : 0) : -1; }
   function subsText() { var t = subTracks(CH[cur]); return t === null ? 'Not available' : !t.length ? 'None on this channel' : subSel(t) < 0 ? 'Off' : t[subSel(t)]; }
-  /* Down: Off -> track 1 -> ... -> Off; off keeps the index there is. With no track, or a list that cannot be read, nothing changes. */
+  /* OK on Subtitles cycles Off -> track 1 -> ... -> Off. */
   function nextSubs() {
     var t = subTracks(CH[cur]);
     if (t && t.length) { var sel = subSel(t), nx = sel + 1 < t.length ? sel + 1 : -1; if (nx < 0) { subIdx = sel >= 0 ? sel : subIdx; subOn = false; } else { subIdx = nx; subOn = true; } }
-    TOAST.show(audioText(), subsText(), true);
   }
-  function tune(i) { cur = i; bar.say('CH ' + CH[i].num + ' ' + CH[i].name); INFO.hide(); B.show(i); }
-  function closeViews() { LIST.hide(); PAD.close(); INFO.hide(); clearTimeout(timers.list); view = null; }
+  function showAudio() { TOAST.show(audioText(), subsText(), subsFocused); }
+  function tune(i) { cur = i; bar.say('CH ' + CH[i].num + ' ' + CH[i].name); INFO.hide(); TOAST.hide(); B.show(i); }
+  function closeViews() { LIST.hide(); PAD.close(); INFO.hide(); TOAST.hide(); clearTimeout(timers.list); view = null; }
 
   addEventListener('keydown', function (e) {
     var k = e.key;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (k === 'h' || k === 'H') { document.getElementById('bar').classList.toggle('idle'); return; }
-    if (/^[0-9]$/.test(k)) { if (view !== 'pad') { closeViews(); B.hide(); view = 'pad'; PAD.open(k); } else PAD.digit(k); }
+    if (TOAST.visible()) {
+      if (k === 'Tab') { TOAST.hide(); return; }
+      if (k === 'Escape' || k === 'Backspace') TOAST.hide();
+      else if (k === 'ArrowUp' || k === 'ArrowDown') { subsFocused = k === 'ArrowDown'; showAudio(); }
+      else if (k === 'Enter' && !e.repeat) {
+        if (subsFocused) nextSubs(); else audio = (audio + 1) % AUDIO.length;
+        showAudio();
+      }
+    }
+    else if (/^[0-9]$/.test(k)) { if (view !== 'pad') { closeViews(); B.hide(); view = 'pad'; PAD.open(k); } else PAD.digit(k); }
     else if (k === 'PageUp' || k === '+' || k === '=') { closeViews(); tune((cur + 1) % CH.length); }
     else if (k === 'PageDown' || k === '-') { closeViews(); tune((cur - 1 + CH.length) % CH.length); }
     else if (view === 'list') {
@@ -264,8 +275,7 @@
     } else {
       if (k === 'Enter') { B.hide(); view = 'list'; LIST.open(cur); }
       else if (k === 'ArrowRight') { B.hide(); view = 'pad'; PAD.open(''); }
-      else if (k === 'ArrowLeft') { audio = (audio + 1) % AUDIO.length; TOAST.show(audioText(), subsText(), false); }
-      else if (k === 'ArrowDown' && TOAST.visible()) nextSubs();
+      else if (k === 'ArrowLeft') { subsFocused = false; showAudio(); }
       else if (k === 'i' || k === 'I') { B.hide(); view = 'info'; INFO.show(cur); }
       else if (k === 'ArrowUp' || k === 'g' || k === 'G') location.href = 'epg.html?ch=' + cur;
       else if (k === 'Escape') { B.hide(); bar.say('Back: the tuner steps aside (resident) or exits'); } else return;
@@ -280,8 +290,8 @@
     if (v && v[1] === 'list') { view = 'list'; LIST.open(cur); }
     else if (v && v[1] === 'pad') { view = 'pad'; PAD.open(''); }
     else if (v && v[1] === 'info') { view = 'info'; INFO.show(cur); }
-    else if (v && v[1] === 'toast') { tune(cur); audio = 1; TOAST.show(audioText(), subsText(), false); }
-    else if (v && v[1] === 'subtitles') { tune(cur); subOn = true; subIdx = 0; TOAST.show(audioText(), subsText(), true); }
+    else if (v && v[1] === 'toast') { tune(cur); audio = 1; showAudio(); }
+    else if (v && v[1] === 'subtitles') { tune(cur); subOn = true; subIdx = 0; subsFocused = true; showAudio(); }
     else tune(cur);
   });
 }());
