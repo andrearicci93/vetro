@@ -36,6 +36,8 @@ const tv = {ip: '127.0.0.1', headers: {origin: 'null', host: '127.0.0.1:8099'}};
   assert.equal(page.code, 200); assert.match(page.body, /Pair with your TV/);
   assert.match(page.body, /<img src="\/icon\.png"/, 'the sign-in page shows the Vetro logo'); assert.match(page.body, /No code on the TV\?[\s\S]*Open the <b>Vetro app<\/b> on the TV/, 'and says what to do when no code appears');
   assert.equal((await call('GET', '/icon.png')).handled, false, 'the logo is public so the sign-in page can show it');
+  assert.equal(page.headers['x-frame-options'], 'DENY', 'the sign-in page cannot be framed (#356)');
+  assert.equal(page.headers['content-security-policy'], "frame-ancestors 'none'");
   const bar = auth.decorate('<html><body></body></html>');
   assert.match(bar, /id="gaOut"[^>]*>Sign out<\/button>/); assert.match(bar, /Only this device[\s\S]*All devices[\s\S]*Cancel/); assert.doesNotMatch(bar, /confirm\(/, 'the choice is a dialog, not a browser prompt');
   // DNS rebinding: a hostname on loopback doesn't count as the TV itself, so it needs a key like the LAN.
@@ -197,6 +199,18 @@ const tv = {ip: '127.0.0.1', headers: {origin: 'null', host: '127.0.0.1:8099'}};
       assert.equal((await call('GET', '/apps', {headers: {authorization: 'Bearer ' + r.body.token}})).handled, false);
       assert.equal((await call('GET', '/apps', {headers: {authorization: 'Bearer ' + 'f'.repeat(64)}})).code, 401);
     } finally { crypto.timingSafeEqual = real; }
+  }
+
+  // A pairing request whose body never ends is dropped after the body timeout instead of hanging (#356).
+  {
+    auth._reset(); auth._bodyTimeout(50);
+    const req = new EventEmitter(); let destroyed = false;
+    Object.assign(req, {method: 'POST', url: '/auth/pair', destroy() { destroyed = true; }, socket: {remoteAddress: '192.168.1.20'}, headers: {host: '192.168.1.10:8099'}});
+    const res = {writeHead() {}, end() {}};
+    auth.gate(req, res, '/auth/pair', {});
+    await new Promise(r => setTimeout(r, 150));
+    assert.equal(destroyed, true, 'a pairing body that never ends is destroyed');
+    auth._bodyTimeout(10000);
   }
 
   console.log('PASS auth: TV widget passes, LAN pairs with a TV-only code, one pairing at a time, cookie/bearer keys (any host name), rebinding and cross-site refused, sign-out, app-only open, 20-key limit, save failures reported, Node 4 fallback');

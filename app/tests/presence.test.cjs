@@ -8,6 +8,15 @@ assert.equal(parse(block(1, 'a.b', 4) + block(2, 'c.d', 8)).foreground, null, 'b
 assert.equal(parse(block(1, 'a.b', 3) + block(2, 'c.d', 2)).foreground.appId, 'c.d', 'focus outranks visible');
 assert.throws(() => parse('Error: no manager'), /unreadable/);
 assert.throws(() => parse(block(1, 'bad;id', 3)), /unreadable/, 'unsafe app ids are dropped');
+// The volume bar takes the focus at a volume change; the full-screen key stays on the app under it.
+const fs1 = '[memory] memory/appfw/current_fullscreen_appid = String: rTn6ClEurC.Jellyfin\n';
+const vol = block(986, 'rTn6ClEurC.Jellyfin', 3) + block(483, 'org.tizen.volume-app', 2);
+assert.equal(parse(vol).foreground.appId, 'org.tizen.volume-app', 'without the key, focus decides (the old way)');
+assert.deepEqual(parse(vol + fs1).foreground, {appId: 'rTn6ClEurC.Jellyfin', pid: 986, status: 3});
+assert.equal(parse(block(986, 'rTn6ClEurC.Jellyfin', 4) + block(483, 'org.tizen.volume-app', 2) + fs1).foreground.appId, 'rTn6ClEurC.Jellyfin', 'whatever its status');
+assert.equal(parse(block(1, 'a.b', 3) + fs1.replace('rTn6ClEurC.Jellyfin', 'gone.app')).foreground.appId, 'a.b', 'a full-screen app that is not running: focus decides');
+assert.equal(parse(block(1, 'a.b', 4) + fs1.replace('rTn6ClEurC.Jellyfin', 'bad;id')).foreground, null, 'an unsafe id in the key is not used');
+assert.match(COMMAND, /buxton2ctl get memory memory\/appfw\/current_fullscreen_appid/);
 assert.match(COMMAND, /^aul_test getallappstatus\b/);
 assert.ok(!/launch|resume|term|open/.test(COMMAND), 'only the read-only listing command is used');
 

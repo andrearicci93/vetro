@@ -1,7 +1,10 @@
 # Tizen 10 root backend (`vddebugmenu`)
 
 Status: ported to the release-0.7.1 line on branch `tizen10-root-071` (commit on top of `c48e56c`, from PR #309 by
-MaomaoADHD, plus the OS→payload rule below). The unit suites pass (`node rooting/tests/run.cjs`,
+MaomaoADHD, plus the OS→payload rule below). The transport sequence follows the public `tvroot.sh` reproducer and
+Tizen 10 test protocol from [geckods/samsung-tizen-root](https://github.com/geckods/samsung-tizen-root) (MIT),
+discussed in [#221](https://github.com/andrearicci93/vetro/issues/221); the Vetro provider implementation is by
+MaomaoADHD. The unit suites pass (`node rooting/tests/run.cjs`,
 `node app/tests/run.cjs`). No new field run was made from this branch; the mechanism is the one three retail
 Tizen 10 sets already reached `uid 0` with.
 

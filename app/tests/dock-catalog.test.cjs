@@ -316,3 +316,30 @@ console.log('PASS dock catalog: TV-Store takes the store pill when installed, un
     assert.equal(ytRow.allApps[0].viaShard, true, 'All-apps wrapper tile gets viaShard');
 }
 console.log('PASS dock catalog: YouTube wrapper and Cobalt app share Shard claims');
+
+// Every sqlite3 -readonly call waits for concurrent pkgcmd locks, and an empty web app registry never lets the YouTube wrapper
+// fallback overwrite the dock with a single-app list when the package list came back whole.
+{
+    const sqliteLines = catalog.script().split('\n').filter(l => l.includes('sqlite3 -readonly'));
+    assert.ok(sqliteLines.length >= 4);
+    sqliteLines.forEach(l => assert.ok(l.includes('-cmd ".timeout 5000"'), 'sqlite3 line sets busy timeout: ' + l));
+    assert.equal(catalog.script().split('\n').filter(l => l.includes('.webappservice.db')).length, 1);
+}
+(async () => {
+    const pkgs = Array.from({length: 25}, (_, i) => 'A|' + hex('pkg.fill' + i) + '|false');
+    const busyOutput = [
+        'F|csfs',
+        'O|d/webapp@111299001912',
+        'O|d/webapp@aaa',
+        'A|' + hex(catalog.COBALT_YOUTUBE) + '|false',
+        'A|' + hex('pkg.aaa') + '|false'
+    ].concat(pkgs).join('\n');
+    await assert.rejects(
+        catalog.load(async () => ({exit_code: 0, stdout: busyOutput})),
+        /app registry is empty or unreadable/i,
+        'empty webappservice.db while package manager reports installed apps fails closed'
+    );
+    const liveOnly = await catalog.load(async () => ({exit_code: 0, stdout: 'O|s/livetv@RF'}));
+    assert.equal(liveOnly.count, 1, 'live-only row with empty registry stays allowed when package DB is not needed');
+    console.log('PASS dock catalog: sqlite busy timeout and empty-registry guard');
+})().catch(e => { console.error(e); process.exitCode = 1; });

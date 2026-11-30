@@ -36,6 +36,12 @@ by a paired device. The public list is signed with its own key and spot-checked,
 file is the one the list published, not that its code is safe. Plugins outside the list need Developer mode. Switch on only
 plugins you trust.
 
+The dashboard and the sign-in page are sent with `X-Frame-Options: DENY` and `frame-ancestors 'none'`, so another page
+cannot frame them. The session cookie is `HttpOnly; SameSite=Strict` and lasts a year; it has no `Secure` flag because
+the service speaks plain HTTP only (a browser would drop a `Secure` cookie). `POST /exec` is the root command channel
+behind the dashboard's tools: it is intentional, it is reachable only by a paired device or by the TV's own apps, and while pairing is not
+on it is open like the rest of the API.
+
 Self-update (`app/docs/UPDATING.md`) replaces Vetro's files with the root helper. An update is accepted only if its manifest
 is signed with the Vetro release key, whose public half is part of the package; the private key is kept offline and is not
 the plugin list's key.

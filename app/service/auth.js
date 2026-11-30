@@ -39,6 +39,8 @@ var NON_DIGIT_RE = /\D/g;
 
 var STORE_PATH = process.env.VETRO_AUTH_PATH || '/opt/usr/home/owner/share/vetro-auth.json';
 var COOKIE = 'vetro_session';
+var BODY_MS = 10000;
+function bodyTimeout(ms) { BODY_MS = ms; }
 var PAIR_COOKIE = 'vetro_pair';   // the pairing id, kept by the browser that asked for the code so a reload does not lose it
 var SESSION_COOKIE_RE = new RegExp('(?:^|;\\s*)' + COOKIE + '=([0-9a-f]{64})');
 var PAIR_COOKIE_RE = new RegExp('(?:^|;\\s*)' + PAIR_COOKIE + '=([0-9a-f]{32})');
@@ -234,9 +236,17 @@ function sessionOf(req) {
 }
 
 function body(req, cb) {
-    var data = '';
+    var data = '', done = false;
+    // A client that never finishes its body is dropped after 10 s (the pairing slot is not held by it).
+    var timer = setTimeout(function () { if (!done) { done = true; req.destroy(); } }, BODY_MS);
     req.on('data', function (c) { data += c; if (data.length > 2048) req.destroy(); });
-    req.on('end', function () { var p; try { p = JSON.parse(data || '{}'); } catch (e) { p = {}; } cb(p && typeof p === 'object' ? p : {}); });
+    req.on('close', function () { clearTimeout(timer); });
+    req.on('end', function () {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        var p; try { p = JSON.parse(data || '{}'); } catch (e) { p = {}; }
+        cb(p && typeof p === 'object' ? p : {});
+    });
 }
 
 function startPair(req, res, onPair) {
@@ -343,7 +353,7 @@ function gate(req, res, url, options) {
         // The sign-in page shows the Vetro logo: the icon is public.
         if (url === '/icon.png' && req.method === 'GET') return false;
         if ((url === '/' || url === '/index.html') && req.method === 'GET') {
-            res.writeHead(200, {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store'});
+            res.writeHead(200, {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'"});
             return res.end(LOGIN), true;
         }
         return refuse(req, res, url, 401, {error: 'Pair this device first: open the dashboard and enter the code shown on the TV'});
@@ -418,7 +428,7 @@ var LOGIN = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta na
 // True for the TV itself and for a paired device: who may turn pairing on without locking themselves out.
 function trusted(req) { return (tvApp(req) && hostOk(req)) || !!sessionOf(req); }
 
-module.exports = {pendingLive: function () { return !!(pending && pending.expires > Date.now()); }, pairingMode: pairingMode, setPairingEnabled: setPairingEnabled, trusted: trusted, pageOrigin: pageOrigin, MODE_PATH: MODE_PATH, TV_PATH: TV_PATH, gate: gate, decorate: decorate, tvApp: tvApp, fromThisTv: fromThisTv, hostOk: hostOk, originOk: originOk, STORE_PATH: STORE_PATH,
+module.exports = {_bodyTimeout: bodyTimeout, pendingLive: function () { return !!(pending && pending.expires > Date.now()); }, pairingMode: pairingMode, setPairingEnabled: setPairingEnabled, trusted: trusted, pageOrigin: pageOrigin, MODE_PATH: MODE_PATH, TV_PATH: TV_PATH, gate: gate, decorate: decorate, tvApp: tvApp, fromThisTv: fromThisTv, hostOk: hostOk, originOk: originOk, STORE_PATH: STORE_PATH,
     _reset: function () { sessions = []; pending = null; lastPairAt = 0; },
     _forgetTv: function () { tvSeen = false; },
     _ownAddresses: function (fn) { interfaces = fn || function () { return os.networkInterfaces(); }; ownCache = {at: 0, list: []}; },

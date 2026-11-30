@@ -2,9 +2,29 @@
 
 ## Unreleased
 
+### Home Assistant (MQTT)
+
+- **A Playback sensor says whether something is playing** ([#358](https://github.com/andrearicci93/vetro/pull/358) by [alexw23](https://github.com/alexw23), read on a Freestyle 2nd gen, Tizen 8). `Playing`, `Preview`, `Paused` or `Idle`, from the hardware video decoder's interrupt count and the compositor's video plane, so an automation can dim the lights on play. The service reads the decoder count itself every second and runs the full read at once when it starts or stops. It stops looking on a TV without that decoder. Tried by us only through tests (the Q80A was off when we tried).
+- **The telemetry sensors have units and stay out of the logbook** ([#359](https://github.com/andrearicci93/vetro/pull/359) by alexw23). CPU frequency is shown in kHz (as a frequency), uptime as a duration, and the five telemetry sensors get a statistics class and the diagnostic category, so the load average no longer appears in Home Assistant's logbook every 10 seconds. Entity ids and history stay.
+- **The foreground app sensor ignores Samsung's volume bar** ([#360](https://github.com/andrearicci93/vetro/pull/360) by alexw23). The full-screen app the window manager reports wins over the app that has the focus for a moment at each volume change, so automations keyed on the foreground app no longer fire twice.
+- **Optional: remote key presses as MQTT events** ([#357](https://github.com/andrearicci93/vetro/pull/357) by [luismalves](https://github.com/luismalves)). Off by default. When on (all keys, or only the codes you list), each press of the physical remote goes to `<prefix>/<identity>/key`. It needs root, covers only the physical remote, and adds one listen-only helper process while on. A stream of key presses shows when the TV is used: leave it off unless you need it. See `app/docs/mqtt/README.md`.
+
+### Launcher
+
+- **The app list survives a busy database** ([#363](https://github.com/andrearicci93/vetro/pull/363) by [swiezaczek](https://github.com/swiezaczek)). The TV's app registry is read with a 5 second busy timeout, and an empty registry no longer replaces the dock with a one-app list (YouTube) while the package list is full.
+
 ### Updates
 
 - **After an update from inside Vetro, the TV and TV-Store show the new version.** A self-update replaces Vetro's files with the root agent and never installs a package, so the TV kept the version it recorded at install time (read from `config.xml`): Apps2Samsung's TV-Store, Samsung's own Apps menu and `pkgcmd -l` kept saying the old number and TV-Store offered an update that was already installed (reported by Topher, who had to reinstall from Apps2Samsung to clear it). Once the root agent is connected, Vetro now writes the running version into the two places the TV reads it from, the package manager (`package_info.package_version`) and the web app registry (`widgetinfo.version`). It does this at every start, so Go back and the watchdog's rollback put the older number back too, and a TV that was already out of step is repaired by the first start of this version. It skips a row that does not exist, changes nothing when the numbers already match, and waits while an update is still unconfirmed. The result shows in `GET /update` as `registry`. `config.xml` itself stays as installed. Not tried on a TV yet.
+
+### Live TV
+
+- **Home Assistant gets the programme on air** ([#348](https://github.com/andrearicci93/vetro/issues/348), asked by muza71). Next to the Channel sensor there is a new **Programme** sensor: its state is the title, and its attributes give `start`, `end` (ISO 8601, UTC) and, when the schedule has it, `next_title` and `next_start`. The same fields (`programme`, `programme_start`, `programme_end`, `next_programme`, `next_programme_start`) are added to the Channel sensor's attributes. The tuner writes the programme into its channel file when it finds it and again when it ends, so the sensor moves on without a zap; with no programme information, or after one has ended, the sensor is unavailable instead of keeping an old title. Home Assistant adds the new entity on its own; existing entities are unchanged. Not tried on a TV by us yet.
+
+### Security
+
+- **The dashboard and the sign-in page can no longer be put in a frame by another web page** ([#356](https://github.com/andrearicci93/vetro/issues/356), found by Dornuslp in a static review). They are sent with `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`. The pages of Shards that the dashboard shows inside itself are other responses and are not affected.
+- **A pairing request whose body never ends is dropped after 10 seconds** (same report). `SECURITY.md` now also says why the session cookie has no `Secure` flag (the service speaks plain HTTP) and what `POST /exec` is.
 
 ## 0.7.3 — 2026-11-28
 

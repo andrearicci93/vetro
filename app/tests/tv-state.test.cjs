@@ -25,6 +25,12 @@ assert.match(READ,/buxton2ctl/);assert.doesNotMatch(READ,/dotnet/,'the usual rea
 // the tuner's channel file, only from the running tuner
 const ch='TUNER|3999\nCHANNEL|{"number":21,"name":"Rai 4","tvPlus":false,"pid":3999,"at":1}';
 assert.deepEqual(decodeChannel(ch),{number:21,name:'Rai 4',tvPlus:false});
+// the programme on air (#348): kept when it is well formed, dropped (the channel stays) when it is not
+const prog='"programme":{"title":"Die Simpsons","start":1700000000,"end":1700002400,"nextTitle":"News","nextStart":1700002400}';
+assert.deepEqual(decodeChannel(ch.replace('"at":1','"at":1,'+prog)),{number:21,name:'Rai 4',tvPlus:false,programme:{title:'Die Simpsons',start:1700000000,end:1700002400,nextTitle:'News',nextStart:1700002400}});
+assert.deepEqual(decodeChannel(ch.replace('"at":1','"at":1,"programme":{"title":"X","start":5,"end":9}')).programme,{title:'X',start:5,end:9},'no next programme');
+for (const bad of ['{"title":"","start":5,"end":9}','{"title":"X","start":9,"end":5}','{"title":"X","start":"5","end":9}','{"title":"'+'a'.repeat(201)+'","start":5,"end":9}','[]','{"title":3,"start":5,"end":9}'])
+  assert.deepEqual(decodeChannel(ch.replace('"at":1','"at":1,"programme":'+bad)),{number:21,name:'Rai 4',tvPlus:false},'a bad programme is dropped: '+bad);
 assert.equal(decodeChannel(ch.replace('"pid":3999','"pid":12')),null,'a file left by another tuner');
 assert.equal(decodeChannel('TUNER|3999\nCHANNEL|'),null,'a tuner that wrote no channel yet');
 assert.equal(decodeChannel('CHANNEL|{"number":1,"name":"A","pid":3}'),null,'no running tuner');
@@ -61,8 +67,22 @@ const store=new Store(async c=>{calls++;commands.push(c);return {exit_code:0,std
  assert(sent.some(x=>x.topic.endsWith('/channel')&&x.payload==='21 Rai 4'&&x.retain));
  assert.deepEqual(JSON.parse(sent.find(x=>x.topic.endsWith('/channel-attrs')).payload),{number:21,name:'Rai 4',tv_plus:false});
  assert(sent.some(x=>x.topic.endsWith('/channel/availability')&&x.payload==='online'));
+ assert(sent.some(x=>x.topic.endsWith('/programme/availability')&&x.payload==='offline'),'no programme: the Programme sensor is unavailable');
  sent=[];bridge.publishTvState(a);
  assert(!sent.some(x=>/\/channel/.test(x.topic)),'the same channel is not published again');
+ // the programme on air: its own sensor, attributes as ISO times, the next one; nothing after it ended
+ const t0=Math.floor(Date.now()/1000),withProg=Object.assign({},a,{channel:{number:21,name:'Rai 4',tvPlus:false,programme:{title:'Die Simpsons',start:t0-600,end:t0+1800,nextTitle:'News',nextStart:t0+1800}}});
+ sent=[];bridge.publishTvState(withProg);
+ const iso=sec=>new Date(sec*1000).toISOString().replace('.000Z','Z');
+ assert.deepEqual(JSON.parse(sent.find(x=>x.topic.endsWith('/channel-attrs')).payload),{number:21,name:'Rai 4',tv_plus:false,programme:'Die Simpsons',programme_start:iso(t0-600),programme_end:iso(t0+1800),next_programme:'News',next_programme_start:iso(t0+1800)});
+ assert(sent.some(x=>x.topic.endsWith('/programme')&&x.payload==='Die Simpsons'&&x.retain));
+ assert.deepEqual(JSON.parse(sent.find(x=>x.topic.endsWith('/programme-attrs')).payload),{start:iso(t0-600),end:iso(t0+1800),next_title:'News',next_start:iso(t0+1800)});
+ assert(sent.some(x=>x.topic.endsWith('/programme/availability')&&x.payload==='online'));
+ sent=[];bridge.publishTvState(withProg);assert.equal(sent.filter(x=>/\/programme/.test(x.topic)).length,0,'the same programme is not published again');
+ const ended=Object.assign({},a,{channel:{number:21,name:'Rai 4',tvPlus:false,programme:{title:'Old',start:t0-7200,end:t0-10}}});
+ sent=[];bridge.publishTvState(ended);
+ assert(sent.some(x=>x.topic.endsWith('/programme')&&x.payload===''),'a programme that has ended is cleared, not kept');assert(sent.some(x=>x.topic.endsWith('/programme/availability')&&x.payload==='offline'));
+ sent=[];bridge.publishTvState(a);
  sent=[];bridge.publishTvState({volume:14,muted:false,source:'DisplayPort',channel:a.channel});
  assert(sent.some(x=>x.topic.endsWith('/source')&&x.payload==='DisplayPort'));
  assert(sent.some(x=>x.topic.endsWith('/channel')&&x.payload===''&&x.retain),'the channel is cleared away from TV');
