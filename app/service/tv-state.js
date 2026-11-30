@@ -109,17 +109,20 @@ function decodeChannel(text) {
 // The decoder's interrupt counts (decoderCounts) and the video plane from the IRQ| and HWC| lines. Null when the TV has no
 // known decoder line; plane is null when the compositor shows no video, undefined when the tool could not be asked.
 function decodeVideo(text) {
-    var irq = [], hwc = false, plane = null, screenWidth = 0;
+    var irq = [], hwc = false, plane = null, screenWidth = 0, st = 4, dst = 12;
     String(text || '').split('\n').forEach(function (l) {
         if (l.indexOf('IRQ|') === 0) { irq.push(l.slice(4)); return; }
         if (l.indexOf('HWC|') !== 0) return;
         if (l === 'HWC|ok') { hwc = true; return; }
-        // " No Win_ID Hwc_win zpos ST AC_ST ACTI TRANSI tsurface src_size src_pos FMT dst_pos ...": ST VD is the video plane.
-        var t = l.slice(4).trim().split(/\s+/), r = t.length > 12 && /^\d+$/.test(t[0]) && /^0x/.test(t[1]) ? RECT_RE.exec(t[12]) : null;
+        // " No Win_ID Hwc_win zpos ST AC_ST ACTI TRANSI tsurface src_size src_pos FMT dst_pos ...": ST VD is the video plane. The
+        // columns are taken from that header: the S95F's table has no TRANSI column (dst_pos is the 12th, not the 13th).
+        var t = l.slice(4).trim().split(/\s+/);
+        if (t[0] === 'No' && t.indexOf('dst_pos') > 0) { st = t.indexOf('ST'); dst = t.indexOf('dst_pos'); return; }
+        var r = t.length > dst && /^\d+$/.test(t[0]) && /^0x/.test(t[1]) ? RECT_RE.exec(t[dst]) : null;
         if (!r) return;
         var rect = {width: +r[1], height: +r[2], x: +r[3], y: +r[4]};
         if (rect.x + rect.width > screenWidth) screenWidth = rect.x + rect.width;
-        if (t[4] === 'VD' && !plane) plane = rect;
+        if (t[st] === 'VD' && !plane) plane = rect;
     });
     var d = decoderCount(irq.join('\n'));
     if (!d) return null;
