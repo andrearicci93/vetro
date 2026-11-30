@@ -28,7 +28,11 @@ var PROTECTED = ['org.tizen.tv-viewer', 'org.tizen.menu', 'org.tizen.function-os
     'org.tizen.hbbtv', 'org.tizen.ScreenMirroring-app-tv', 'com.samsung.hitcomp', 'org.tizen.volume', 'org.tizen.volume-app',
     'org.tizen.screen-saver', 'com.samsung.tv.notification', 'com.samsung.tv.coba.adagent', 'org.tizen.ambientapp', 'com.samsung.tv.quicklaunch',
     'com.samsung.tv.bixbycapsuleviewer', 'com.samsung.tv.airplay-app-2', 'org.tizen.voice-app', 'org.tizen.autofilld', 'org.tizen.litewebappservice',
-    'com.samsung.tv.preview-updater', 'capi-bnr-tv', 'com.samsung.tv.csfs', 'com.samsung.tv.home.sidebar', 'com.samsung.tv.home.media'];
+    'com.samsung.tv.preview-updater', 'capi-bnr-tv', 'com.samsung.tv.csfs', 'com.samsung.tv.home.sidebar', 'com.samsung.tv.home.media', 'p2p-asm-UI'];
+// Apps whose graceful terminate (-t) handler triggers tvctx-manager's recovery respawn (org.tizen.browser sets
+// memory/browser_service/should_preload = 1 on -t, causing browser.recovery to relaunch it in a ~17-minute loop).
+// Killing directly with -k skips the graceful handler and leaves should_preload = 0.
+var DIRECT_KILL = ['org.tizen.browser'];
 function isProtected(id) { return PROTECTED.indexOf(id) >= 0 || /^vetrotvapp/.test(id) || /^org\.tizen\.chromium-efl/.test(id); }
 
 function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base64 -d | sh'; }
@@ -89,14 +93,17 @@ function choose(s, lastFront, now, keepOpen, uiApps) {
     return out.map(function (c) { return {id: c.id, pid: c.pid}; });
 }
 
-// Asked to end (-t), then killed (-k) if its process is still there; counted as closed only when the process is gone. An app can take
-// over a second to leave after -k (Apple TV on the Q80A, 2026-11-22: still there at 1 s, gone at 2 s), so each step waits up to 2 s.
+// Asked to end (-t), then killed (-k) if its process is still there (or killed directly with -k for DIRECT_KILL apps);
+// counted as closed only when the process is gone. An app can take over a second to leave after -k (Apple TV on the Q80A,
+// 2026-11-22: still there at 1 s, gone at 2 s), so each step waits up to 2 s.
 function closeScript(apps) {
     function wait(p) { return 'i=0; while [ -d ' + p + ' ] && [ $i -lt 8 ]; do sleep 0.25; i=$((i+1)); done'; }
     return apps.map(function (a) {
         var p = '/proc/' + a.pid;
-        return 'app_launcher -t ' + a.id + ' >/dev/null 2>&1; ' + wait(p) + '; if [ -d ' + p + ' ]; then app_launcher -k ' + a.id + ' >/dev/null 2>&1; ' + wait(p) + '; fi; ' +
-            'if [ -d ' + p + ' ]; then echo "LEFT|' + a.id + '"; else echo "CLOSED|' + a.id + '"; fi';
+        var stop = DIRECT_KILL.indexOf(a.id) >= 0
+            ? 'app_launcher -k ' + a.id + ' >/dev/null 2>&1; ' + wait(p)
+            : 'app_launcher -t ' + a.id + ' >/dev/null 2>&1; ' + wait(p) + '; if [ -d ' + p + ' ]; then app_launcher -k ' + a.id + ' >/dev/null 2>&1; ' + wait(p) + '; fi';
+        return stop + '; if [ -d ' + p + ' ]; then echo "LEFT|' + a.id + '"; else echo "CLOSED|' + a.id + '"; fi';
     }).join('\n') + '\ntrue';
 }
 
