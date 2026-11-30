@@ -6,7 +6,9 @@ const factory = require('../service/factory-apps.js');
 const html = require('../service/dashboard.js')();
 const nodes = {}, el = id => nodes[id] || (nodes[id] = {value: '', hidden: true, textContent: '', innerHTML: '', disabled: false, focus() {}});
 const row = (id, name) => ({appId: id, packageId: id, name, show: true, disabled: false, system: true, onboot: false, autorestart: false, launchRisk: factory.risk(id, id)});
-const apps = [row('org.tizen.AgingApp', 'AgingApp'), row('org.tizen.cloning', 'Cloning'), row('org.tizen.netflix-app', 'Netflix')];
+const apps = [row('org.tizen.AgingApp', 'AgingApp'), row('org.tizen.cloning', 'Cloning'), row('org.tizen.netflix-app', 'Netflix'),
+    Object.assign(row('com.samsung.tv.glscreensaver-launcher', 'com.samsung.tv.glscreensaver-launcher'), {show: false}),
+    Object.assign(row('org.tizen.AgingHidden', 'AgingHidden'), {show: false, launchRisk: 'blocked'})];
 let aging = {key: 'db/FactoryApp/Aging', present: true, value: 1, type: 'Int32', active: true}, stopResult = null;
 const calls = [];
 const sandbox = {document: {getElementById: el, querySelectorAll: () => [], querySelector: () => null, addEventListener() {}}, console, confirm: () => true,
@@ -27,6 +29,15 @@ const tick = () => new Promise(r => setImmediate(r));
     // Pickers for remapper and MQTT rules
     assert.match(el('targetApp').innerHTML, /org\.tizen\.netflix-app/);
     assert.doesNotMatch(el('targetApp').innerHTML, /AgingApp|cloning/, 'no factory, hotel or shop app among the apps a rule can open');
+    // Hidden apps (no icon, `nodisplay`) are offered only on request, in their own group, and never the factory ones (0.7.4)
+    assert.doesNotMatch(el('targetApp').innerHTML, /glscreensaver/, 'hidden apps are not listed by default');
+    el('showHiddenApps').checked = true; sandbox.fillAppPickers();
+    assert.match(el('targetApp').innerHTML, /<optgroup label="Hidden apps \(advanced\)">[^]*glscreensaver-launcher/);
+    assert.ok(el('targetApp').innerHTML.indexOf('netflix') < el('targetApp').innerHTML.indexOf('glscreensaver'), 'the hidden group comes after the apps with an icon');
+    assert.doesNotMatch(el('targetApp').innerHTML, /AgingHidden/, 'a hidden factory app is never offered');
+    assert.equal(el('mqttTarget').innerHTML, el('targetApp').innerHTML, 'the Home Assistant rule list has the same apps');
+    el('showHiddenApps').checked = false; sandbox.fillAppPickers();
+    assert.doesNotMatch(el('targetApp').innerHTML, /glscreensaver|optgroup/);
     // Task manager drawer
     const aged = sandbox.detailMarkup(apps[0]);
     assert.match(aged, /id="launchApp" class="primary" disabled/);assert.match(aged, /Factory test or service menu/);
