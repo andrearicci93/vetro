@@ -1310,13 +1310,13 @@ Dock.prototype.iconFile = function (slug) {
     return null;
 };
 
-// Samsung's Home on screen as the window manager sees it. On 2021 firmware the fullscreen app key keeps naming the app under Samsung
-// Home's bar (Q80A 2026-11-22: com.samsung.tv.cobalt-yt with Home open over YouTube; csfs itself reads that key to learn what is under
-// it), so csfs's own window is asked too: shown, it is not iconified (Icon 0) and not fully covered (Vsbt 0); after Back it stays mapped
-// with Icon 1 and Vsbt 2. Columns are counted from the end of the row (the title, csfs's dll path, has no space; the Foc and InReg
-// columns before can be blank). Only csfs's window: on 2022 and later the key names the Home already, and a preloaded media hub
-// window must not keep the Home open. About 40 ms on the Q80A. A TV without enlightenment_info answers from the key alone.
-var HOME_ON_SCREEN_AWK = '$NF ~ /com[.]samsung[.]tv[.]csfs.bin.csfs[.]dll$/ && $(NF-6) == 0 && $(NF-7) != 2 { f = 1 } END { exit !f }';
+// Samsung's Home on screen as the window manager sees it. On 2021 (Q80A) and Tizen 9 (S90C) firmware the fullscreen app key can keep
+// naming the app under Samsung Home (cobalt-yt or org.tizen.tv-viewer), so csfs's own window is asked too: shown, it is mapped (Map=V),
+// visible (Vis=1), not iconified (Icon=0), and not covered or hidden (Vsbt >= 0 && Vsbt != 2). On Tizen 9 an idle/preloaded background
+// csfs.dll row can sit with Vsbt=-1, Icon=0 (and Map=N or Vis=0), and an optional TP column can appear between Parent and Title. Anchor on
+// Map=V followed by Frame (0|1) and HWC_ST ([A-Z]+|-) at NF-4 (blank TP) or NF-5 (populated TP). Only csfs's window counts: a preloaded
+// media hub window must not keep Home open. A TV without enlightenment_info answers from the key alone.
+var HOME_ON_SCREEN_AWK = '$NF ~ /com[.]samsung[.]tv[.]csfs.bin.csfs[.]dll$/ { m = 0; if (NF >= 8 && $(NF-4) == "V" && $(NF-3) ~ /^[01]$/ && $(NF-2) ~ /^([A-Z]+|-)$/) m = NF - 4; else if (NF >= 9 && $(NF-5) == "V" && $(NF-4) ~ /^[01]$/ && $(NF-3) ~ /^([A-Z]+|-)$/) m = NF - 5; if (m && $(m-1) == "1" && $(m-2) == "0" && $(m-3) ~ /^[0-9]+$/ && $(m-3) != 2) f = 1 } END { exit !f }';
 
 function idleHomeScript(allowKill) {
     var kill = allowKill ? (PREVIEW_OFF + '; ' + HOME_KILL.concat([PREVIEW_UNIT]).map(function (id) { return 'app_launcher -k ' + id + ' >/dev/null 2>&1'; }).join('; ') + '; ') : '';
