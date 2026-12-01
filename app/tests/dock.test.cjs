@@ -390,7 +390,7 @@ function fixture(options) {
         assert.equal(onScreen([youtube, afterBack, afterBack]), false, 'after Back: iconified and covered');
         assert.equal(onScreen([youtube, media]), false, 'only csfs\'s window counts');
         const unmapped = ' 15 0x00aac910    156  26594   1920  1080      0      0             32  -1   -1    0   0   N     0      NO     0          /usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
-        assert.equal(onScreen([youtube, unmapped]), false, 'csfs not mapped (Q80A capture of 2026-11-17): not on screen');
+        assert.equal(onScreen([youtube, unmapped]), false, 'csfs not mapped (row as the Q80A prints it): not on screen');
         assert.equal(onScreen([]), false, 'no enlightenment_info: nothing on screen');
         // Tizen 9 (S90C): optional TP column, Vsbt=-1 / Map=N / Vis=0 preload/hidden rows
         const t9Shown = ' 12 0x019e0a08    270   2303   1920  1080      0      0     0   O         24   1    0    0   1   V     1      DV    0           /opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
