@@ -45,9 +45,10 @@ function validateConfig(p,previous){previous=previous||{};if(p.enabled!=null&&ty
  if(typeof p.host!=='string'||p.host.length>253||(!p.host&&enabled)||p.host&&!HOST_RE.test(p.host))throw Error('Invalid MQTT host');
  if(p.port!=null&&(!Number.isInteger(p.port)||p.port<1||p.port>65535))throw Error('Invalid MQTT port');
  if(p.tls!=null&&typeof p.tls!=='boolean')throw Error('Invalid TLS option');
+ if(p.fastVolume!=null&&typeof p.fastVolume!=='boolean')throw Error('Invalid fast volume option');
  var prefix=p.topicPrefix||'vetro';if(typeof prefix!=='string'||!TOPIC_RE.test(prefix)||prefix.length>120)throw Error('Invalid topic prefix');
  ['username','password','deviceName','clientId','ca'].forEach(function(k){if(p[k]!=null&&(typeof p[k]!=='string'||p[k].length>(k==='ca'?32768:k==='password'?1024:120)))throw Error('Invalid field: '+k);});
- return {enabled:enabled,host:p.host,port:p.port||(p.tls?8883:1883),tls:p.tls===true,ca:p.ca||null,username:p.username||null,password:Object.prototype.hasOwnProperty.call(p,'password')?p.password:previous.password||null,topicPrefix:prefix,deviceName:p.deviceName||'Vetro',clientId:p.clientId||previous.clientId||newId()};
+ return {enabled:enabled,host:p.host,port:p.port||(p.tls?8883:1883),tls:p.tls===true,ca:p.ca||null,username:p.username||null,password:Object.prototype.hasOwnProperty.call(p,'password')?p.password:previous.password||null,topicPrefix:prefix,deviceName:p.deviceName||'Vetro',clientId:p.clientId||previous.clientId||newId(),fastVolume:p.fastVolume===true};
 }
 var saveSeq = 0;
 function saveConfig(cfg){var temp=CONFIG_PATH_PERSISTENT+'.'+(++saveSeq)+'.tmp';try{fs.writeFileSync(temp,JSON.stringify(cfg)+'\n',{mode:0o600});fs.chmodSync(temp,0o600);fs.renameSync(temp,CONFIG_PATH_PERSISTENT);}catch(e){try{if(fs.unlinkSync)fs.unlinkSync(temp);}catch(x){}throw e;}}
@@ -169,6 +170,13 @@ MqttBridge.prototype._discover = function () {
     this.discovered = true;
 };
 
+// The volume and mute alone, from the fast reads while a volume key is pressed (volume-watch.js): the same topics as below.
+MqttBridge.prototype.publishVolume=function(v){
+    if(!this.connected||!this.client||!this.identity||!v)return;
+    var prefix=(this.config.topicPrefix||'vetro')+'/'+this.identity;
+    if(Number.isInteger(v.volume)&&v.volume>=0&&v.volume<=100)this.publish(prefix+'/volume',String(v.volume),{retain:true});
+    if(typeof v.muted==='boolean')this.publish(prefix+'/muted',v.muted?'ON':'OFF',{retain:true});
+};
 MqttBridge.prototype.publishTvState = function(d) {
     if(!this.connected||!this.client||!this.identity)return;
     d=d||{};
