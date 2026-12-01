@@ -20,6 +20,7 @@ var IDLE_MS = 15 * 60000;          // a background app not on screen for this lo
 var LOW_MEMORY_KIB = 500 * 1024;   // under this much available memory the longest-idle background app goes at once
 var LOW_IDLE_MS = 2 * 60000;       // ...if it has been in the background for at least this long
 var TICK_MS = 60000;
+var IDLE_TICK_MS = 3 * TICK_MS;    // when no manageable user UI app is running, poll every 3 minutes
 var APP_ID_RE = /^[A-Za-z0-9_.-]{1,180}$/;
 var PKGDB = '/opt/dbspace/.pkgmgr_parser.db';
 var MCDB = '/opt/usr/home/owner/.applications/dbspace/.media_controller.db';
@@ -41,8 +42,7 @@ function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base
 var UIAPPS = 'sqlite3 -readonly -cmd ".timeout 3000" ' + PKGDB + ' "SELECT app_id FROM package_app_info WHERE app_component=\'uiapp\' AND ifnull(app_nodisplay,\'false\')!=\'true\';" 2>/dev/null; true';
 var UIAPPS_MS = 3600000;
 // One read of what runs, with no process started per app (shell builtins read /proc): the app on screen, available memory, whether
-// resourced uses the cpu background cgroup, every running app (pid, oom_score_adj, in that cgroup), the PulseAudio streams that play
-// (pid), and the media-controller servers that play (app id; Spotify registers there). About 0.3 s on a Q80A before this rewrite.
+// resourced uses the cpu background cgroup, and every running app (pid, oom_score_adj, in that cgroup). About 0.3 s on a Q80A before this rewrite.
 var READ = [
     'f=$(vconftool get memory/appfw/current_fullscreen_appid 2>/dev/null | sed -n "s/.*value = \\([^ (]*\\).*/\\1/p"); echo "FG|$f"',
     'echo "MEM|$(awk \'/^MemAvailable:/{print $2}\' /proc/meminfo 2>/dev/null)"',
@@ -53,8 +53,14 @@ var READ = [
     '  while read -r l; do case "$l" in *:cpu:/background*|*:cpu,cpuacct:/background*) c=1;; esac; done < "/proc/$pid/cgroup"',
     '  echo "BG|$id|$pid|$a|$c"',
     'done',
+    'true'
+].join('\n');
+
+// Checked only when choose() has at least one candidate ready to close: PulseAudio streams currently playing (pid) and
+// media-controller servers currently playing (app id; Spotify registers there).
+var AUDIO_READ = [
     'PULSE_SERVER=unix:/run/pulse/native pactl list sink-inputs 2>/dev/null | awk \'/^Sink Input/{c=""} /Corked:/{c=$2} /application.process.id/{gsub(/"/,"",$3); if(c=="no") print "AUD|" $3}\'',
-    '[ -r ' + MCDB + ' ] && sqlite3 -readonly ' + MCDB + ' "SELECT name FROM server_info WHERE playback_state NOT IN (0,2,3);" 2>/dev/null | sed "s/^/MC|/"',
+    '[ -r ' + MCDB + ' ] && sqlite3 -readonly -cmd ".timeout 3000" ' + MCDB + ' "SELECT name FROM server_info WHERE playback_state NOT IN (0,2,3);" 2>/dev/null | sed "s/^/MC|/"',
     'true'
 ].join('\n');
 
@@ -70,6 +76,17 @@ function parse(out) {
         else if (f[0] === 'MC' && APP_ID_RE.test(f[1])) s.playing.push(f[1]);
     });
     return s;
+}
+
+function isManageable(id, keep, uiApps) {
+    return !!id && !isProtected(id) && keep.indexOf(id) < 0 && uiApps.indexOf(id) >= 0;
+}
+
+function hasManageableApp(s, keepOpen, uiApps) {
+    if (!uiApps) return true;
+    var keep = keepOpen || [];
+    if (isManageable(s.fg, keep, uiApps)) return true;
+    return s.background.some(function (a) { return isManageable(a.id, keep, uiApps); });
 }
 
 // The apps to close now, longest idle first: {id, pid}. lastFront: app id -> ms the app was last seen on screen (or first seen at all).
@@ -121,6 +138,7 @@ function PerformanceMode(execute, options) {
     this.closedCount = 0;
     this.recent = [];   // the last closes: {id, at}
     this.uiApps = null; this.uiAt = 0;
+    this.idleAt = null;
 }
 
 PerformanceMode.prototype.loadUiApps = function () {
@@ -193,7 +211,7 @@ PerformanceMode.prototype.apply = function (on) {
     var st = this.load(), errors = [];
     function step(promise, what) { return promise.then(null, function (e) { errors.push(what + ': ' + (e && e.message || e)); }); }
     var task;
-    if (on) task = Promise.resolve().then(function () { st.on = true; self.lastFront = {}; });
+    if (on) task = Promise.resolve().then(function () { st.on = true; self.lastFront = {}; self.idleAt = null; });
     else {
         var l = st.legacy;
         task = Promise.resolve().then(function () {
@@ -213,7 +231,7 @@ PerformanceMode.prototype.apply = function (on) {
                     });
                 }, Promise.resolve());
             }, function (e) { errors.push('wins: ' + e.message); });
-        }).then(function () { st.on = false; st.legacy = {motion: false, idleHome: false, wins: []}; });
+        }).then(function () { st.on = false; st.legacy = {motion: false, idleHome: false, wins: []}; self.idleAt = null; });
     }
     return task.then(function () {
         self.save(st);
@@ -227,44 +245,58 @@ PerformanceMode.prototype.setKeepOpen = function (ids) {
         return Promise.reject(Error('Invalid app list'));
     var st = this.load();
     st.keepOpen = ids.filter(function (id, i) { return ids.indexOf(id) === i; });
+    this.idleAt = null;
     this.save(st);
     return this.read();
 };
 
 // Restore the TV: the mode goes off, and a test build's ledger goes (Restore turns those settings back with everything else).
 PerformanceMode.prototype.forget = function () {
+    this.idleAt = null;
     this.save({on: false, keepOpen: this.load().keepOpen});
 };
 
 // Every TICK_MS while the mode is on: note the app on screen, close what has been idle too long.
+// When no manageable user UI app is running, back off to IDLE_TICK_MS (3 minutes) to reduce root-agent wakeups.
 PerformanceMode.prototype.tick = function () {
     var self = this;
     if (this.busy || this.ticking) return Promise.resolve([]);
     var st = this.load();
-    if (!st.on) { this.lastFront = {}; return Promise.resolve([]); }
+    if (!st.on) { this.lastFront = {}; this.idleAt = null; return Promise.resolve([]); }
+    var startedAt = this.now();
+    if (this.idleAt !== null && startedAt >= this.idleAt && startedAt - this.idleAt < IDLE_TICK_MS) return Promise.resolve([]);
     this.ticking = true;
     var ui = null;
     return this.loadUiApps().then(function (u) { ui = u; return self.execute(wrap(READ), 20000); }).then(function (r) {
-        if (!r || r.exit_code || r.timed_out) return [];
+        if (!r || r.exit_code || r.timed_out) { self.idleAt = null; return []; }
         var s = parse(r.stdout), now = self.now();
         if (s.fg) self.lastFront[s.fg] = now;
         s.background.forEach(function (a) { if (self.lastFront[a.id] === undefined) self.lastFront[a.id] = now; });
         Object.keys(self.lastFront).forEach(function (id) {   // forget apps that are gone, so a reopened one starts a new count
             if (id !== s.fg && !s.background.some(function (a) { return a.id === id; })) delete self.lastFront[id];
         });
+        self.idleAt = hasManageableApp(s, st.keepOpen, ui) ? null : startedAt;
         var apps = choose(s, self.lastFront, now, st.keepOpen, ui);
         if (!apps.length) return [];
-        return self.execute(wrap(closeScript(apps)), 30000).then(function (c) {
-            var closed = String(c && c.stdout || '').split('\n').filter(function (l) { return l.indexOf('CLOSED|') === 0; }).map(function (l) { return l.slice(7); });
-            closed.forEach(function (id) { delete self.lastFront[id]; self.closedCount++; self.recent.unshift({id: id, at: now}); });
-            self.recent = self.recent.slice(0, 5);
-            var left = String(c && c.stdout || '').split('\n').filter(function (l) { return l.indexOf('LEFT|') === 0; }).map(function (l) { return l.slice(5); });
-            if (closed.length) self.log('performance: closed ' + closed.join(', ') + (s.memKiB !== null ? ' (available ' + Math.round(s.memKiB / 1024) + ' MiB)' : ''));
-            if (left.length) self.log('performance: still running after -t and -k: ' + left.join(', '));
-            return closed;
+        return self.execute(wrap(AUDIO_READ), 15000).then(function (a) {
+            if (!a || a.exit_code || a.timed_out) return [];
+            var audio = parse(a.stdout);
+            s.audioPids = s.audioPids.concat(audio.audioPids);
+            s.playing = s.playing.concat(audio.playing);
+            var toClose = choose(s, self.lastFront, now, st.keepOpen, ui);
+            if (!toClose.length) return [];
+            return self.execute(wrap(closeScript(toClose)), 30000).then(function (c) {
+                var closed = String(c && c.stdout || '').split('\n').filter(function (l) { return l.indexOf('CLOSED|') === 0; }).map(function (l) { return l.slice(7); });
+                closed.forEach(function (id) { delete self.lastFront[id]; self.closedCount++; self.recent.unshift({id: id, at: now}); });
+                self.recent = self.recent.slice(0, 5);
+                var left = String(c && c.stdout || '').split('\n').filter(function (l) { return l.indexOf('LEFT|') === 0; }).map(function (l) { return l.slice(5); });
+                if (closed.length) self.log('performance: closed ' + closed.join(', ') + (s.memKiB !== null ? ' (available ' + Math.round(s.memKiB / 1024) + ' MiB)' : ''));
+                if (left.length) self.log('performance: still running after -t and -k: ' + left.join(', '));
+                return closed;
+            });
         });
-    }).then(function (x) { self.ticking = false; return x; }, function () { self.ticking = false; return []; });
+    }).then(function (x) { self.ticking = false; return x; }, function () { self.ticking = false; self.idleAt = null; return []; });
 };
 
-module.exports = {PerformanceMode: PerformanceMode, parse: parse, choose: choose, closeScript: closeScript, READ: READ, UIAPPS: UIAPPS, FILE: FILE,
-    WINS: WINS, IDLE_MS: IDLE_MS, LOW_MEMORY_KIB: LOW_MEMORY_KIB, LOW_IDLE_MS: LOW_IDLE_MS, TICK_MS: TICK_MS, isProtected: isProtected};
+module.exports = {PerformanceMode: PerformanceMode, parse: parse, choose: choose, closeScript: closeScript, READ: READ, AUDIO_READ: AUDIO_READ, UIAPPS: UIAPPS, FILE: FILE,
+    WINS: WINS, IDLE_MS: IDLE_MS, LOW_MEMORY_KIB: LOW_MEMORY_KIB, LOW_IDLE_MS: LOW_IDLE_MS, TICK_MS: TICK_MS, IDLE_TICK_MS: IDLE_TICK_MS, isProtected: isProtected};

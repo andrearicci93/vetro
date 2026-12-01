@@ -31,7 +31,9 @@ function fakeWins(status) {
     assert.equal(s.background.length, 7, 'a malformed line is dropped'); assert.equal(s.cgroupInUse, false); assert.deepEqual(s.audioPids, [777]); assert.deepEqual(s.playing, ['rJeHak5zRg.Spotify']);
     assert.match(pm.READ, /cgroup\.procs/, 'the background cgroup counts only where resourced uses it');
     assert.doesNotMatch(pm.READ, /\$\(cat |grep -Fxq/, 'no process started per app');
-    assert.match(pm.READ, /oom_score_adj/); assert.match(pm.UIAPPS, /app_component='uiapp'/); assert.match(pm.READ, /pactl list sink-inputs/); assert.match(pm.READ, /media_controller\.db/);
+    assert.match(pm.READ, /oom_score_adj/); assert.match(pm.UIAPPS, /app_component='uiapp'/);
+    assert.doesNotMatch(pm.READ, /pactl|media_controller\.db/, 'audio check is lazy, not part of every READ');
+    assert.match(pm.AUDIO_READ, /pactl list sink-inputs/); assert.match(pm.AUDIO_READ, /media_controller\.db/); assert.match(pm.AUDIO_READ, /\.timeout 3000/);
 
     // choose: idle long enough, never the app on screen, the TV's own apps, sound, kept-open, or an app resourced keeps in use
     const now = 100 * 60000, front = {'org.tizen.netflix-app': now - 16 * 60000, 'com.samsung.tv.aria-video': now - 20 * 60000, 'com.samsung.tv.cobalt-yt': now - 30 * 60000};
@@ -111,24 +113,138 @@ function fakeWins(status) {
     r = await m.setKeepOpen(['rJeHak5zRg.Spotify', 'rJeHak5zRg.Spotify']); assert.deepEqual(r.keepOpen, ['rJeHak5zRg.Spotify']);
     m.forget(); assert.deepEqual(io.json, {on: false, keepOpen: ['rJeHak5zRg.Spotify']}, 'Restore: off, a test build\'s ledger gone, the owner\'s list kept');
 
-    // the cleanup over time: first tick notes the apps, 15 minutes later Netflix and Apple TV go; off: nothing runs
+    // the cleanup over time: first tick notes the apps, 15 minutes later Netflix and Apple TV go; audio check is lazy; off: nothing runs
     let clock = 0; const sent = [];
     io = store({on: true, keepOpen: []});
     m = new pm.PerformanceMode(async cmd => {
         const sh = Buffer.from(cmd.split(' ')[1], 'base64').toString(); sent.push(sh);
         if (sh.includes('echo "FG|')) return {exit_code: 0, stdout: TV_READ};
         if (sh.includes("app_component='uiapp'")) return {exit_code: 0, stdout: UI.join('\n')};
+        if (sh.includes('pactl list sink-inputs')) return {exit_code: 0, stdout: ''};
         // Netflix survives -t and -k on this fake TV: reported as left, not counted
         return {exit_code: 0, stdout: (sh.match(/echo "(?:CLOSED|LEFT)\|[^"]+"/g) || []).map(x => x.slice(6, -1)).map(x => x === 'CLOSED|org.tizen.netflix-app' ? 'LEFT|org.tizen.netflix-app' : x).join('\n')};
     }, {fs: io, now: () => clock});
     assert.deepEqual(await m.tick(), [], 'first look: everything is new');
+    assert.equal(sent.filter(x => x.includes('pactl list sink-inputs')).length, 0, 'no audio check before an app is ready to close');
     clock += 14 * 60000; assert.deepEqual(await m.tick(), []);
+    assert.equal(sent.filter(x => x.includes('pactl list sink-inputs')).length, 0, 'no audio check at 14 minutes');
     clock += 60000; assert.deepEqual(await m.tick(), ['com.samsung.tv.aria-video'], 'Netflix did not go: not counted');
+    assert.equal(sent.filter(x => x.includes('pactl list sink-inputs')).length, 1, 'audio check runs once when a candidate is ready to close');
     r = await m.read(); assert.equal(r.closed, 1); assert.equal(r.recent[0].id, 'com.samsung.tv.aria-video');
     assert.equal(sent.filter(x => x.includes("app_component='uiapp'")).length, 1, 'the UI app list is asked once an hour, not every minute');
     io = store({on: false}); const before = sent.length;
     m = new pm.PerformanceMode(async () => { throw Error('must not run'); }, {fs: io});
     assert.deepEqual(await m.tick(), []); assert.equal(sent.length, before);
+
+    // lazy audio check protects playing apps (both AUD and MC) and skips closeScript when all candidates play
+    clock = 0; let audioOut = 'AUD|9893\nMC|com.samsung.tv.aria-video'; let closedCalls = 0;
+    m = new pm.PerformanceMode(async cmd => {
+        const sh = Buffer.from(cmd.split(' ')[1], 'base64').toString();
+        if (sh.includes('echo "FG|')) return {exit_code: 0, stdout: TV_READ};
+        if (sh.includes("app_component='uiapp'")) return {exit_code: 0, stdout: UI.join('\n')};
+        if (sh.includes('pactl list sink-inputs')) return {exit_code: 0, stdout: audioOut};
+        closedCalls++;
+        return {exit_code: 0, stdout: (sh.match(/echo "CLOSED\|[^"]+"/g) || []).map(x => x.slice(6, -1)).join('\n')};
+    }, {fs: store({on: true, keepOpen: []}), now: () => clock});
+    await m.tick();
+    clock += 15 * 60000;
+    assert.deepEqual(await m.tick(), [], 'both candidates playing sound: neither closed');
+    assert.equal(closedCalls, 0, 'closeScript not invoked when all candidates play sound');
+    audioOut = 'AUD|9893';
+    clock += 60000;
+    assert.deepEqual(await m.tick(), ['com.samsung.tv.aria-video'], 'PulseAudio stream keeps Netflix open while silent Apple TV closes');
+    assert.equal(closedCalls, 1);
+
+    // low memory + audio on longest-idle app: falls back to second longest-idle silent app
+    clock = 0; closedCalls = 0;
+    const lowMemRead = TV_READ.replace('MEM|916464', 'MEM|' + (400 * 1024));
+    m = new pm.PerformanceMode(async cmd => {
+        const sh = Buffer.from(cmd.split(' ')[1], 'base64').toString();
+        if (sh.includes('echo "FG|')) return {exit_code: 0, stdout: lowMemRead};
+        if (sh.includes("app_component='uiapp'")) return {exit_code: 0, stdout: UI.join('\n')};
+        if (sh.includes('pactl list sink-inputs')) return {exit_code: 0, stdout: 'MC|com.samsung.tv.aria-video'};
+        closedCalls++;
+        return {exit_code: 0, stdout: (sh.match(/echo "CLOSED\|[^"]+"/g) || []).map(x => x.slice(6, -1)).join('\n')};
+    }, {fs: store({on: true, keepOpen: []}), now: () => clock});
+    m.lastFront = {'com.samsung.tv.aria-video': -10 * 60000, 'org.tizen.netflix-app': -5 * 60000, 'com.samsung.tv.cobalt-yt': 0};
+    assert.deepEqual(await m.tick(), ['org.tizen.netflix-app'], 'low memory protects playing Apple TV and closes second longest-idle Netflix');
+    assert.equal(closedCalls, 1);
+
+    // fail-closed when AUDIO_READ fails, times out, or rejects
+    for (const badAudio of [{exit_code: 1, stdout: ''}, {exit_code: 0, timed_out: true, stdout: ''}, null]) {
+        clock = 0; closedCalls = 0;
+        m = new pm.PerformanceMode(async cmd => {
+            const sh = Buffer.from(cmd.split(' ')[1], 'base64').toString();
+            if (sh.includes('echo "FG|')) return {exit_code: 0, stdout: TV_READ};
+            if (sh.includes("app_component='uiapp'")) return {exit_code: 0, stdout: UI.join('\n')};
+            if (sh.includes('pactl list sink-inputs')) {
+                if (!badAudio) throw Error('audio failed');
+                return badAudio;
+            }
+            closedCalls++;
+            return {exit_code: 0, stdout: ''};
+        }, {fs: store({on: true, keepOpen: []}), now: () => clock});
+        await m.tick();
+        clock += 15 * 60000;
+        assert.deepEqual(await m.tick(), [], 'audio check failure fails closed');
+        assert.equal(closedCalls, 0, 'no closeScript on audio failure');
+    }
+
+    // pure idle backoff (60s -> 180s): protected apps + non-UI daemons trigger 3-minute polling; manageable app or state reset restores 60s
+    const IDLE_READ = ['FG|org.tizen.tv-viewer', 'MEM|916464', 'CG|0', 'BG|org.tizen.menu|3837|540|1',
+        'BG|com.samsung.tv.csfs|1200|600|0', 'BG|ContentServiceManager|1474|600|0'].join('\n');
+    const FG_ONLY_READ = ['FG|com.samsung.tv.cobalt-yt', 'MEM|916464', 'CG|0', 'BG|org.tizen.menu|3837|540|1'].join('\n');
+    clock = 0; let currentRead = IDLE_READ; let readCount = 0; let audioCount = 0;
+    m = new pm.PerformanceMode(async cmd => {
+        const sh = Buffer.from(cmd.split(' ')[1], 'base64').toString();
+        if (sh.includes("app_component='uiapp'")) return {exit_code: 0, stdout: UI.join('\n')};
+        if (sh.includes('echo "FG|')) { readCount++; return {exit_code: 0, stdout: currentRead}; }
+        if (sh.includes('pactl list sink-inputs')) { audioCount++; return {exit_code: 0, stdout: ''}; }
+        return {exit_code: 0, stdout: ''};
+    }, {fs: store({on: true, keepOpen: []}), now: () => clock});
+    assert.equal(pm.IDLE_TICK_MS, 3 * pm.TICK_MS);
+    await m.tick();
+    assert.equal(readCount, 1); assert.equal(audioCount, 0);
+    clock = 60000; await m.tick();
+    clock = 120000; await m.tick();
+    clock = 179999; await m.tick();
+    assert.equal(readCount, 1, 'pure idle backs off for 180s');
+    clock = 180000; await m.tick();
+    assert.equal(readCount, 2, 'polls again at 180s');
+    assert.equal(audioCount, 0);
+
+    // setKeepOpen and apply(true) reset backoff, and clock rollback does not stall tick()
+    clock = 240000; await m.tick(); assert.equal(readCount, 2, 'still backed off at +60s');
+    await m.setKeepOpen([]);
+    await m.tick(); assert.equal(readCount, 3, 'setKeepOpen resets idle backoff');
+    clock = 250000; await m.tick(); assert.equal(readCount, 3, 'backed off again');
+    await m.apply(true);
+    await m.tick(); assert.equal(readCount, 4, 'apply(true) resets idle backoff');
+    clock = 100000; // clock moved backwards (e.g. NTP sync)
+    await m.tick(); assert.equal(readCount, 5, 'clock rollback does not block tick');
+
+    // manageable app even only on screen resets backoff to 60s
+    currentRead = FG_ONLY_READ;
+    clock = 100000; await m.tick(); assert.equal(readCount, 5, 'still backed off from previous idle read before FG_ONLY_READ');
+    clock = 280000; await m.tick(); assert.equal(readCount, 6, 'reads FG_ONLY_READ');
+    clock = 340000; await m.tick(); assert.equal(readCount, 7, 'manageable app on screen keeps 60s cadence');
+
+    // uiApps === null or READ failure must not enable backoff (retries in 60s)
+    clock = 0; readCount = 0; let uiReady = false; let readFail = false;
+    m = new pm.PerformanceMode(async cmd => {
+        const sh = Buffer.from(cmd.split(' ')[1], 'base64').toString();
+        if (sh.includes("app_component='uiapp'")) return {exit_code: 0, stdout: uiReady ? UI.join('\n') : ''};
+        if (sh.includes('echo "FG|')) { readCount++; return readFail ? {exit_code: 1, stdout: ''} : {exit_code: 0, stdout: IDLE_READ}; }
+        return {exit_code: 0, stdout: ''};
+    }, {fs: store({on: true, keepOpen: []}), now: () => clock});
+    await m.tick(); assert.equal(readCount, 1);
+    clock = 60000; uiReady = true; readFail = true;
+    await m.tick(); assert.equal(readCount, 2, 'uiApps=null did not back off');
+    clock = 120000; readFail = false;
+    await m.tick(); assert.equal(readCount, 3, 'READ failure did not back off');
+    clock = 180000;
+    await m.tick(); assert.equal(readCount, 3, 'after successful idle READ with uiApps ready, backoff engages');
+
     console.log('PASS performance mode: on/off change no other setting, a 0.7.1 test build\'s ledger put back once on Off (not what was changed by hand), ' +
-        'unknown wins untouched, keep-open list, Restore forget, background cleanup on a Q80A read (screen, TV apps, sound, kept-open, adj, low memory)');
+        'unknown wins untouched, keep-open list, Restore forget, background cleanup on a Q80A read (screen, TV apps, sound, kept-open, adj, low memory, lazy audio, idle backoff)');
 })().catch(e => { console.error(e); process.exit(1); });
