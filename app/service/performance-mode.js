@@ -28,7 +28,12 @@ var PROTECTED = ['org.tizen.tv-viewer', 'org.tizen.menu', 'org.tizen.function-os
     'org.tizen.hbbtv', 'org.tizen.ScreenMirroring-app-tv', 'com.samsung.hitcomp', 'org.tizen.volume', 'org.tizen.volume-app',
     'org.tizen.screen-saver', 'com.samsung.tv.notification', 'com.samsung.tv.coba.adagent', 'org.tizen.ambientapp', 'com.samsung.tv.quicklaunch',
     'com.samsung.tv.bixbycapsuleviewer', 'com.samsung.tv.airplay-app-2', 'org.tizen.voice-app', 'org.tizen.autofilld', 'org.tizen.litewebappservice',
-    'com.samsung.tv.preview-updater', 'capi-bnr-tv', 'com.samsung.tv.csfs', 'com.samsung.tv.home.sidebar', 'com.samsung.tv.home.media'];
+    'com.samsung.tv.preview-updater', 'capi-bnr-tv', 'com.samsung.tv.csfs', 'com.samsung.tv.home.sidebar', 'com.samsung.tv.home.media', 'p2p-asm-UI'];
+// On Tizen 9 and 10 tvctx-manager respawns org.tizen.browser when its graceful end (-t) leaves memory/browser_service/should_preload at 1
+// (#374 by swiezaczek, S90C), so there it is killed directly with -k. The firmware's own context rules say which TVs work that way:
+// the Q80A and the 2022 firmware have no should_preload rule and keep -t then -k.
+var DIRECT_KILL = ['org.tizen.browser'];
+var DIRECT_KILL_RULE = 'grep -q should_preload /etc/tvctx-manager/appctx-config.json 2>/dev/null';
 function isProtected(id) { return PROTECTED.indexOf(id) >= 0 || /^vetrotvapp/.test(id) || /^org\.tizen\.chromium-efl/.test(id); }
 
 function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base64 -d | sh'; }
@@ -91,12 +96,16 @@ function choose(s, lastFront, now, keepOpen, uiApps) {
 
 // Asked to end (-t), then killed (-k) if its process is still there; counted as closed only when the process is gone. An app can take
 // over a second to leave after -k (Apple TV on the Q80A, 2026-11-22: still there at 1 s, gone at 2 s), so each step waits up to 2 s.
+// A DIRECT_KILL app is killed with -k alone on firmware whose context rules ask for it.
 function closeScript(apps) {
     function wait(p) { return 'i=0; while [ -d ' + p + ' ] && [ $i -lt 8 ]; do sleep 0.25; i=$((i+1)); done'; }
     return apps.map(function (a) {
         var p = '/proc/' + a.pid;
-        return 'app_launcher -t ' + a.id + ' >/dev/null 2>&1; ' + wait(p) + '; if [ -d ' + p + ' ]; then app_launcher -k ' + a.id + ' >/dev/null 2>&1; ' + wait(p) + '; fi; ' +
-            'if [ -d ' + p + ' ]; then echo "LEFT|' + a.id + '"; else echo "CLOSED|' + a.id + '"; fi';
+        var both = 'app_launcher -t ' + a.id + ' >/dev/null 2>&1; ' + wait(p) + '; if [ -d ' + p + ' ]; then app_launcher -k ' + a.id + ' >/dev/null 2>&1; ' + wait(p) + '; fi';
+        var stop = DIRECT_KILL.indexOf(a.id) >= 0
+            ? 'if ' + DIRECT_KILL_RULE + '; then app_launcher -k ' + a.id + ' >/dev/null 2>&1; ' + wait(p) + '; else ' + both + '; fi'
+            : both;
+        return stop + '; if [ -d ' + p + ' ]; then echo "LEFT|' + a.id + '"; else echo "CLOSED|' + a.id + '"; fi';
     }).join('\n') + '\ntrue';
 }
 

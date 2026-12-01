@@ -48,10 +48,21 @@ function fakeWins(status) {
     assert.deepEqual(pm.choose(Object.assign({}, s, {background: [{id: 'org.tizen.netflix-app', pid: 9893, adj: 200, cg: false}]}), front, now, [], UI), [], 'adj under 300: resourced counts it as in use');
     const tizen9 = Object.assign({}, s, {cgroupInUse: true, background: [{id: 'org.tizen.netflix-app', pid: 9893, adj: 600, cg: false}, {id: 'com.samsung.tv.aria-video', pid: 4416, adj: 600, cg: true}]});
     assert.deepEqual(ids(pm.choose(tizen9, front, now, [], UI)), ['com.samsung.tv.aria-video'], 'where resourced uses the background cgroup (#281\'s S90C), an app outside it stays');
-    ['org.tizen.tv-viewer', 'com.samsung.tv.csfs', 'vetrotvapp.Vetro', 'org.tizen.chromium-efl.wrt-client', 'org.tizen.volume-app'].forEach(id => assert.ok(pm.isProtected(id), id));
+    ['org.tizen.tv-viewer', 'com.samsung.tv.csfs', 'vetrotvapp.Vetro', 'org.tizen.chromium-efl.wrt-client', 'org.tizen.volume-app', 'p2p-asm-UI'].forEach(id => assert.ok(pm.isProtected(id), id));
+    const p2pState = Object.assign({}, s, {cgroupInUse: true, background: [{id: 'p2p-asm-UI', pid: 5001, adj: 600, cg: true}]});
+    assert.deepEqual(pm.choose(p2pState, {'p2p-asm-UI': now - 20 * 60000}, now, [], UI.concat(['p2p-asm-UI'])), [], 'p2p-asm-UI stays protected');
     const cs = pm.closeScript([{id: 'org.tizen.netflix-app', pid: 9893}]);
     assert.match(cs, /app_launcher -t org\.tizen\.netflix-app[\s\S]*\[ -d \/proc\/9893 \][\s\S]*app_launcher -k org\.tizen\.netflix-app/);
     assert.match(cs, /if \[ -d \/proc\/9893 \]; then echo "LEFT\|org\.tizen\.netflix-app"; else echo "CLOSED\|org\.tizen\.netflix-app"; fi/, 'closed only when the process is gone');
+    // org.tizen.browser: -k alone where the firmware's context rules have should_preload (Tizen 9, 10), the usual -t then -k elsewhere
+    const bcs = pm.closeScript([{id: 'org.tizen.browser', pid: 5555}]);
+    assert.match(bcs, /^if grep -q should_preload \/etc\/tvctx-manager\/appctx-config\.json 2>\/dev\/null; then app_launcher -k org\.tizen\.browser[^;]*; i=0; while[\s\S]*; else app_launcher -t org\.tizen\.browser[\s\S]*app_launcher -k org\.tizen\.browser[\s\S]*; fi; if \[ -d \/proc\/5555 \]; then echo "LEFT\|org\.tizen\.browser"; else echo "CLOSED\|org\.tizen\.browser"; fi/);
+    const direct = bcs.slice(bcs.indexOf('then '), bcs.indexOf('; else '));
+    assert.doesNotMatch(direct, /app_launcher -t/, 'the direct branch never asks politely first');
+    const mixed = pm.closeScript([{id: 'org.tizen.netflix-app', pid: 9893}, {id: 'org.tizen.browser', pid: 5555}]).split('\n');
+    assert.match(mixed[0], /^app_launcher -t org\.tizen\.netflix-app[\s\S]*app_launcher -k org\.tizen\.netflix-app/);
+    assert.doesNotMatch(mixed[0], /should_preload/, 'other apps are untouched');
+    assert.match(mixed[1], /^if grep -q should_preload/);
 
     // on and off touch nothing else: not Reduce motion, not Close idle Samsung Home, not the wins
     let io = store(), dock = fakeDock({noMotion: false, closeIdleHome: false}), wins = fakeWins({telemetry: 'on'});
@@ -88,7 +99,7 @@ function fakeWins(status) {
 
     // the choices: the launcher's All apps list without inputs, keys, the TV's own apps and Vetro
     const tsv = '# header\napple-tv\tApple TV\tcom.samsung.tv.aria-video\t\nlivetv\tLive TV\tsource:0\t\nnetflix\tNetflix\torg.tizen.netflix-app\t\n' +
-        'tvplus\tSamsung TV Plus\torg.tizen.tv-viewer\t\nvetro\tVetro\tvetrotvapp.app\t\nsettings\tSettings\tkey:XF86SysMenu\torg.tizen.menu\n';
+        'tvplus\tSamsung TV Plus\torg.tizen.tv-viewer\t\np2p\tWi-Fi Direct\tp2p-asm-UI\t\nvetro\tVetro\tvetrotvapp.app\t\nsettings\tSettings\tkey:XF86SysMenu\torg.tizen.menu\n';
     const files = {'/x/allapps.tsv': tsv}, fsx = Object.assign(store(), {readFileSync(f) { if (files[f] !== undefined) return files[f]; throw Error('absent'); }});
     const mc = new pm.PerformanceMode(async () => ({exit_code: 0, stdout: ''}), {dock: Object.assign(fakeDock(), {allAppsFile: '/x/allapps.tsv'}), fs: fsx});
     assert.deepEqual(mc.choices(), [{appId: 'com.samsung.tv.aria-video', name: 'Apple TV'}, {appId: 'org.tizen.netflix-app', name: 'Netflix'}]);
