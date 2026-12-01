@@ -389,7 +389,32 @@ function fixture(options) {
         assert.equal(onScreen([youtube, shown]), true, 'Home open over YouTube');
         assert.equal(onScreen([youtube, afterBack, afterBack]), false, 'after Back: iconified and covered');
         assert.equal(onScreen([youtube, media]), false, 'only csfs\'s window counts');
+        const unmapped = ' 15 0x00aac910    156  26594   1920  1080      0      0             32  -1   -1    0   0   N     0      NO     0          /usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        assert.equal(onScreen([youtube, unmapped]), false, 'csfs not mapped (Q80A capture of 2026-11-17): not on screen');
         assert.equal(onScreen([]), false, 'no enlightenment_info: nothing on screen');
+        // Tizen 9 (S90C): optional TP column, Vsbt=-1 / Map=N / Vis=0 preload/hidden rows
+        const t9Shown = ' 12 0x019e0a08    270   2303   1920  1080      0      0     0   O         24   1    0    0   1   V     1      DV    0           /opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        const t9UnderDock = ' 12 0x019e0a08    270   2303   1920  1080      0      0     0             24   1    0    0   1   V     1      CL    0           /opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        const t9Partial = ' 12 0x019e0a08    270   2303   1920  1080      0      0     0             24   1    1    0   1   V     1      CL    0           /opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        const t9TpShown = ' 12 0x019e0a08    270   2303   1920  1080      0      0     0             24   1    0    0   1   V     1      CL    0     Y     /opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        const t9AfterBack = ' 12 0x019e0a08    270   2303   1920  1080      0      0     0             24   1    2    1   1   V     0      NO    0           /opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        const t9TpHidden = ' 12 0x019e0a08    270   2303   1920  1080      0      0     0             24   1    2    1   1   V     0      NO    0     Y     /opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        const t9PreloadUnmapped = ' 12 0x019e0a08    270   2303   1920  1080      0      0     0             24   1   -1    0   0   N     0      NO    0           /opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        const t9HiddenVsbtNeg = ' 12 0x019e0a08    270   2303   1920  1080      0      0     0             24   1   -1    0   1   V     0      NO    0           /opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        const t9Invisible = ' 12 0x019e0a08    270   2303   1920  1080      0      0     0             24   1    0    0   0   V     0      NO    0           /opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        const t9Unmapped = ' 12 0x019e0a08    270   2303   1920  1080      0      0     0             24   1    0    0   1   N     0      NO    0           /opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        const malformed = ' 12 0x019e0a08 /opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll';
+        assert.equal(onScreen([youtube, t9Shown]), true, 'Tizen 9: Home fullscreen');
+        assert.equal(onScreen([youtube, t9UnderDock]), true, 'Tizen 9: Vetro Dock over Home');
+        assert.equal(onScreen([youtube, t9Partial]), true, 'Tizen 9: partially obscured Home');
+        assert.equal(onScreen([youtube, t9TpShown]), true, 'Tizen 9: Home shown with populated TP column');
+        assert.equal(onScreen([youtube, t9AfterBack]), false, 'Tizen 9: Home hidden after Back');
+        assert.equal(onScreen([youtube, t9TpHidden]), false, 'Tizen 9: Home hidden with populated TP column');
+        assert.equal(onScreen([youtube, t9PreloadUnmapped]), false, 'Tizen 9: preloaded unmapped csfs.dll');
+        assert.equal(onScreen([youtube, t9HiddenVsbtNeg]), false, 'Tizen 9: hidden csfs.dll with Vsbt=-1');
+        assert.equal(onScreen([youtube, t9Invisible]), false, 'Tizen 9: mapped but Vis=0');
+        assert.equal(onScreen([youtube, t9Unmapped]), false, 'Tizen 9: Vis=1 but Map=N');
+        assert.equal(onScreen([malformed]), false, 'malformed short row does not match or crash');
         const probe = dockModule.idleHomeScript(true);
         assert.ok(probe.indexOf('topvwins') > probe.indexOf('current_fullscreen_appid') && probe.indexOf('topvwins') < probe.indexOf('app_launcher -k'), 'asked before anything is closed');
     }

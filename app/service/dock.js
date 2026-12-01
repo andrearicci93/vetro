@@ -1324,13 +1324,16 @@ Dock.prototype.iconFile = function (slug) {
     return null;
 };
 
-// Samsung's Home on screen as the window manager sees it. On 2021 firmware the fullscreen app key keeps naming the app under Samsung
-// Home's bar (Q80A 2026-11-22: com.samsung.tv.cobalt-yt with Home open over YouTube; csfs itself reads that key to learn what is under
-// it), so csfs's own window is asked too: shown, it is not iconified (Icon 0) and not fully covered (Vsbt 0); after Back it stays mapped
-// with Icon 1 and Vsbt 2. Columns are counted from the end of the row (the title, csfs's dll path, has no space; the Foc and InReg
-// columns before can be blank). Only csfs's window: on 2022 and later the key names the Home already, and a preloaded media hub
-// window must not keep the Home open. About 40 ms on the Q80A. A TV without enlightenment_info answers from the key alone.
-var HOME_ON_SCREEN_AWK = '$NF ~ /com[.]samsung[.]tv[.]csfs.bin.csfs[.]dll$/ && $(NF-6) == 0 && $(NF-7) != 2 { f = 1 } END { exit !f }';
+// Samsung's Home on screen as the window manager sees it. On 2021 (Q80A) and Tizen 9 (S90C) firmware the fullscreen app key can keep
+// naming the app under Samsung Home (cobalt-yt or org.tizen.tv-viewer), so csfs's own window is asked too: shown, it is mapped (Map V),
+// visible (Vis 1), not iconified (Icon 0) and not fully covered (Vsbt not 2, not negative); after Back it stays mapped with Icon 1 and
+// Vsbt 2. A csfs window that is not mapped (Map N, Vis 0, Vsbt -1: the Q80A's own capture of 2026-11-17 has one) is not on screen.
+// The row is anchored on Map (V or N) followed by Frame (0 or 1), which sits at NF-4, or at NF-5 when the TP column of 2022 and later
+// firmware is filled; whatever the HWC_ST column holds. A row with no such anchor (a layout not seen yet) falls back to the older rule
+// that counted Icon and Vsbt from the end, so an unknown layout keeps Home rather than closing it. Only csfs's window counts: on 2022
+// and later the key names the Home already, and a preloaded media hub window must not keep the Home open. A TV without
+// enlightenment_info answers from the key alone.
+var HOME_ON_SCREEN_AWK = '$NF ~ /com[.]samsung[.]tv[.]csfs.bin.csfs[.]dll$/ { m = 0; if (NF >= 8 && $(NF-4) ~ /^[VN]$/ && $(NF-3) ~ /^[01]$/) m = NF - 4; else if (NF >= 9 && $(NF-5) ~ /^[VN]$/ && $(NF-4) ~ /^[01]$/) m = NF - 5; if (m) { if ($m == "V" && $(m-1) == "1" && $(m-2) == "0" && $(m-3) ~ /^[0-9]+$/ && $(m-3) != 2) f = 1 } else if (NF >= 8 && $(NF-6) == 0 && $(NF-7) != 2) f = 1 } END { exit !f }';
 
 function idleHomeScript(allowKill) {
     var kill = allowKill ? (PREVIEW_OFF + '; ' + HOME_KILL.concat([PREVIEW_UNIT]).map(function (id) { return 'app_launcher -k ' + id + ' >/dev/null 2>&1'; }).join('; ') + '; ') : '';
