@@ -155,6 +155,17 @@ function tv(start) {
   assert.ok(!t.s.order.includes('hbbtv'), 'nothing is written for it');
   await r.eraseData();   // a manual item does not block removing the data
 
+  // HbbTV with appDisabled=true is still reported as changed even if menu value was turned back on
+  t = tv(); t.deps.hbbtv.read = () => Promise.resolve({value: 20, off: false, valueOff: false, flag: false, appManaged: true, appDisabled: true, appAbsent: false, canRestore: true});
+  r = new Restore(t.deps);
+  plan = await r.publicPlan();
+  assert.equal(plan.items.find(i => i.id === 'hbbtv').state, 'changed');
+  // a TV without the watchdog plugin reads the app as disabled by definition: nothing to restore
+  t = tv(); t.deps.hbbtv.read = () => Promise.resolve({value: 20, off: false, valueOff: false, flag: false, appManaged: false, appDisabled: true, appAbsent: false, canRestore: true});
+  r = new Restore(t.deps);
+  plan = await r.publicPlan();
+  assert.notEqual(plan.items.find(i => i.id === 'hbbtv').state, 'changed');
+
   // A TV that Vetro never touched has nothing to restore, and nothing is sent
   t = tv({launcher: false, plugins: [{id: 'launcher', bundled: true, enabled: true}], remote: false, mqtt: false,
     apps: [{appId: 'org.tizen.factory', packageId: 'org.tizen.factory', disabled: true, system: true}].concat(alexa.map(id => ({appId: id, packageId: id, disabled: false, system: true}))),

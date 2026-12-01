@@ -915,7 +915,7 @@ var launcherEnabled=null;
 var groupTitles={'tracking-all':'Disable advertising and tracking services','voice-all':'Disable all voice assistants',alexa:'Disable Alexa',google:'Disable Google Assistant',bixby:'Disable Bixby',voice:'Disable the other voice services','samsung-home':'Disable Samsung Home'};
 var winCopy={
  hbbtv:{title:'Disable HbbTV',desc:'Stops the red-button app and the service that restarts it, now and after every restart.',
-  detail:'Turns HbbTV off, disables its service app and stops both after a restart. Turning this off restores the previous menu value, enables the service app and starts both. Service disable by zabique.'},
+  detail:'Turns HbbTV off, disables its service app (where present) and stops both after a restart. On Tizen 9 and later, where Samsung\u2019s own watchdog starts HbbTV again, it also disables the HbbTV app itself, so apps that open through HbbTV (such as SVT Play) cannot open while this is on. Turning this off restores the previous menu value, enables them again and starts them. Service disable by zabique; the app disable by swiezaczek.'},
  multiscreen:{title:'Disable Multi View autostart',desc:'Multi View stops loading in the background; it still opens, a little slower the first time.',
   detail:'Stops Multi View now and prevents it from loading at startup.'},
  ambient:{title:'Stop Ambient',desc:'Stops Ambient now and after every restart; you can still open it yourself.',
@@ -1057,7 +1057,7 @@ function hbbtvItem(){
  else{
   var blocked=h.off&&!h.canRestore;
   if(h.off)state=chip('Done · HbbTV and its service are stopped','on');
-  else if(h.valueOff)state=chip('Partly done · the menu says Off, but '+(h.running?'the app is still running':h.serviceRunning?'its service can start it again':!h.flag?'the relaunch brake is missing':'its service is not disabled yet'),'partial');
+  else if(h.valueOff)state=chip('Partly done · the menu says Off, but '+(h.running?'the app is still running':h.serviceRunning?'its service can start it again':!h.flag?'the relaunch brake is missing':h.appDisabled===false?'the app is not disabled yet':'its service is not disabled yet'),'partial');
   control=switchMarkup('data-hbbtv-disable',!!h.off,settingBusy||blocked||!!(uninstallView&&uninstallView.busy),c.title)+(blocked?'<p class="section-note">Vetro does not have the previous value. Turn HbbTV on from the TV menu.</p>':'');
  }
  return quickItem('hbbtv',c.title,c.desc,state,control,'<details><summary>What this changes</summary><p>'+esc(c.detail)+'</p></details>');

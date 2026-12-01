@@ -198,11 +198,11 @@ Restore.prototype.plan = function () {
             if (!keep.error) flag(it, keep.value.owned > 0);
         }
 
-        it = add('hbbtv', 'HbbTV', 'Puts the HbbTV menu value back, removes the brake file, enables the service app again and starts it and the app.', hb);
+        it = add('hbbtv', 'HbbTV', 'Puts the HbbTV menu value back, removes the brake file, enables the service app (and, on Tizen 9 and later, the HbbTV app itself) again and starts them.', hb);
         if (!hb.error) {
             var h = hb.value, chosen = false;
             try { chosen = d.wins.load().hbbtv === true; } catch (e) { /* unreadable: only an off state counts */ }
-            var active = h.off || (chosen && (h.valueOff || h.flag));
+            var active = h.off || (h.appManaged === true && h.appDisabled === true && h.appAbsent !== true) || (h.serviceDisabled === true && h.serviceAbsent !== true) || (chosen && (h.valueOff || h.flag));
             flag(it, active);
             if (it.state === 'changed' && h.valueOff && !h.canRestore) { it.state = 'manual'; it.detail = 'The value HbbTV had before was not saved. Set HbbTV back in the TV’s own menu.'; }
         }

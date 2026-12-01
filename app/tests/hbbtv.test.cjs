@@ -1,28 +1,32 @@
 'use strict';
-const assert=require('assert').strict,{Control,FLAG,SERVICE}=require('../service/hbbtv.js');
+const assert=require('assert').strict,{Control,FLAG,APP,SERVICE}=require('../service/hbbtv.js');
 // A small TV: the menu value, the brake file in /tmp, whether hbbtv_app and hbbtv_service run. Scripts are read, not run.
-// Like the real one, it starts HbbTV again when the app dies while the service is running (the brake file does not stop that).
+// Like the real one, it starts HbbTV again when the app dies while the service is running (or on 2023+ firmware when
+// common-daemon-basic-monitor / libhbbtv-daemon.so relaunches it unless org.tizen.hbbtv is disabled).
 function tv(start){
- const s=Object.assign({value:20,flag:false,running:true,service:true,disabled:false,absent:false,autoRestart:false,fail:null,appStarts:0,svcStarts:0},start),scripts=[];
+ const s=Object.assign({value:20,flag:false,running:true,service:true,disabled:false,absent:false,appDisabled:false,appAbsent:false,daemon:null,autoRestart:false,daemonRelaunch:false,fail:null,appStarts:0,svcStarts:0,svcPkgcmdRuns:0,appPkgcmdRuns:0},start),scripts=[];
+ if(s.daemon===null)s.daemon=s.absent;   // the watchdog plugin of Tizen 9 and 10 comes with the TVs that have no service app
  const execute=async cmd=>{const sh=Buffer.from(cmd.split(' ')[1],'base64').toString();scripts.push(sh);
-  if(sh.includes('__FLAG__'))return {exit_code:0,stdout:'value = '+s.value+' (Int32)\n__FLAG__\n'+(s.flag?1:0)+'\n__RUN__\n'+(s.running?1:0)+'\n__SVC__\n'+(s.service?1:0)+'\n__DIS__\n'+(s.disabled?1:0)+'\n__ABS__\n'+(s.absent?1:0)+'\n'};
+  if(sh.includes('__FLAG__'))return {exit_code:0,stdout:'value = '+s.value+' (Int32)\n__FLAG__\n'+(s.flag?1:0)+'\n__RUN__\n'+(s.running?1:0)+'\n__SVC__\n'+(s.service?1:0)+'\n__DIS__\n'+(s.disabled?1:0)+'\n__ABS__\n'+(s.absent?1:0)+'\n__APPDIS__\n'+(s.appDisabled?1:0)+'\n__APPABS__\n'+(s.appAbsent?1:0)+'\n__DAEMON__\n'+(s.daemon?1:0)+'\n'};
   if(s.fail&&s.fail(sh))return {exit_code:1,stdout:'',stderr:'boom'};
   const set=/vconftool set -f -t int \S+ (-?\d+)/.exec(sh);if(set)s.value=Number(set[1]);
   if(sh.includes('touch '+FLAG))s.flag=true;if(/rm -f /.test(sh)&&sh.includes(FLAG))s.flag=false;
   let failed=false;
   // order inside the script matters: stop the service first, then the app
   sh.split('\n').forEach(line=>{
-   if(line.startsWith('if ! sqlite3')&&line.includes('pkgcmd -D')&&!s.absent&&!s.noDisable){s.disabled=true;s.service=false;s.pkgcmdRuns=(s.pkgcmdRuns||0)+1;}
-   if(line.startsWith('pkgcmd -D')&&line.includes(SERVICE)&&!s.noDisable){s.disabled=true;s.service=false;}
+   if(line.includes('pkgcmd -D')&&line.includes(SERVICE)&&!s.absent&&!s.noDisable){s.disabled=true;s.service=false;s.svcPkgcmdRuns++;}
    if(line.includes('pkgcmd -A')&&line.includes(SERVICE)&&s.disabled){s.disabled=false;}
+   if(line.includes('pkgcmd -D')&&line.includes(' -n '+APP+' ')&&s.daemon&&!s.appAbsent&&!s.noAppDisable){s.appDisabled=true;s.running=false;s.appPkgcmdRuns++;}
+   if(line.includes('pkgcmd -A')&&line.includes(' -n '+APP+' ')&&s.daemon&&s.appDisabled){s.appDisabled=false;}
    // QN85A: a service with auto-restart is started again right after a plain stop unless it is disabled
    if(line.startsWith('if app_launcher -S')&&line.includes('org\\.tizen\\.hbbtv-service')&&line.includes('-t org.tizen.hbbtv-service')){s.service=false;if(s.autoRestart&&!s.disabled){s.service=true;s.svcRestarts=(s.svcRestarts||0)+1;}}
-   if(line.startsWith('if app_launcher -S')&&line.includes('-t org.tizen.hbbtv ')){s.running=false;if(s.service)s.running=true;/* the service starts it again */}
-   // A TV without the service app refuses to start it, and the script runs under set -e: an unguarded start fails it all (#212).
+   if(line.startsWith('if app_launcher -S')&&line.includes('-t org.tizen.hbbtv ')){s.running=false;if(s.service||(s.daemonRelaunch&&!s.appDisabled))s.running=true;/* the service or daemon starts it again */}
+   // A TV without the service/app refuses to start it, and the script runs under set -e: an unguarded start fails it all (#212).
    if(line.startsWith('app_launcher -s '+SERVICE)&&s.absent)failed=true;
    if(line.startsWith('if ! sqlite3')&&line.includes('then app_launcher -s '+SERVICE)&&!s.absent&&!s.service){s.service=true;s.svcStarts++;}
-   if(line.startsWith('app_launcher -s '+SERVICE)||(line.startsWith('if ! app_launcher -S')&&line.includes('then app_launcher -s '+SERVICE))&&!s.service){s.service=true;s.svcStarts++;}
-   if(line==='app_launcher -s org.tizen.hbbtv'){s.running=true;s.appStarts++;}
+   if((line.startsWith('app_launcher -s '+SERVICE)||(line.startsWith('if ! app_launcher -S')&&line.includes('then app_launcher -s '+SERVICE)))&&!s.service){s.service=true;s.svcStarts++;}
+   if(line.startsWith('if ! sqlite3')&&line.includes('then app_launcher -s '+APP+';')&&!s.appAbsent&&!s.appDisabled){s.running=true;s.appStarts++;}
+   if((line==='app_launcher -s org.tizen.hbbtv'||(line.startsWith('if ! app_launcher -S')&&line.includes('then app_launcher -s '+APP+';')))&&!s.appDisabled){s.running=true;s.appStarts++;}
   });
   if(failed)return {exit_code:1,stdout:'',stderr:'... Fail to launch application'};
   return {exit_code:0,stdout:''};};
@@ -72,11 +76,36 @@ function tv(start){
  await assert.rejects(c.change(true,20),/HbbTV is not fully off: .* · previous state restored/);
  assert.equal(t.s.value,20);assert.equal(t.s.flag,false);
  // 2023 and later firmware has no service app at all (24 of 41 rooted TVs in the community reports): Off is the value,
- // the brake file and the app, as before; nothing is disabled, and an unreadable registry is not taken for "absent".
- t=tv({value:20,flag:false,running:true,service:false,absent:true});backup=null;c=new Control(t.execute,io);
- r=await c.change(true,20);assert.equal(r.off,true);assert.equal(r.serviceAbsent,true);assert.equal(r.serviceDisabled,true);assert.equal(t.s.pkgcmdRuns||0,0,'no service app: nothing to disable');assert.equal(t.s.running,false);
+ // the brake file, and disabling+stopping the app itself; nothing is disabled for the absent service, and an unreadable
+ // registry is not taken for "absent".
+ t=tv({value:20,flag:false,running:true,service:false,absent:true,daemonRelaunch:true});backup=null;c=new Control(t.execute,io);
+ r=await c.change(true,20);assert.equal(r.off,true);assert.equal(r.serviceAbsent,true);assert.equal(r.serviceDisabled,true);assert.equal(r.appDisabled,true);assert.equal(t.s.svcPkgcmdRuns,0,'no service app: nothing to disable');assert.equal(t.s.appPkgcmdRuns,1,'app itself is disabled via pkgcmd -D');assert.equal(t.s.running,false,'daemonRelaunch does not respawn a disabled app');
  assert.equal((await c.enforce()).stopped,false,'and enforce sees it already off');
- r=await c.change(false,19);assert.equal(r.off,false);assert.equal(t.s.appStarts,1);assert.equal(t.s.svcStarts,0,'no service app: On does not try to start it (#212)');
+ r=await c.change(false,19);assert.equal(r.off,false);assert.equal(t.s.appDisabled,false,'On enables org.tizen.hbbtv again');assert.equal(t.s.appStarts,1);assert.equal(t.s.svcStarts,0,'no service app: On does not try to start it (#212)');
  assert.equal((await c.change(false,r.value)).changed,false,'already on where there is no service app');
+ // Upgrade path on 2023+ TV: left off by earlier Vetro (app stopped, not disabled) reads as partly done until enforce disables it
+ t=tv({value:19,flag:true,running:false,service:false,absent:true,appDisabled:false});c=new Control(t.execute,io);
+ r=await c.read();assert.equal(r.valueOff,true);assert.equal(r.off,false,'app not disabled: not fully off yet');
+ assert.deepEqual(await c.enforce(),{stopped:true});assert.equal(t.s.appDisabled,true);assert.equal((await c.read()).off,true);
+ assert.equal((await c.enforce()).stopped,false,'then already off');
+ // App disable failure rolls back and says why
+ t=tv({value:20,flag:false,running:true,service:false,absent:true,noAppDisable:true});backup=null;c=new Control(t.execute,io);
+ await assert.rejects(c.change(true,20),/the app could not be disabled.*previous state restored/);
+ assert.equal(t.s.value,20);assert.equal(t.s.flag,false);assert.equal(t.s.running,true);
+ // TV without org.tizen.hbbtv at all: Off skips both pkgcmd -D, On skips both app_launcher -s
+ t=tv({value:20,flag:false,running:false,service:false,absent:true,appAbsent:true});backup=null;c=new Control(t.execute,io);
+ r=await c.change(true,20);assert.equal(r.off,true);assert.equal(r.appAbsent,true);assert.equal(t.s.svcPkgcmdRuns,0);assert.equal(t.s.appPkgcmdRuns,0);
+ r=await c.change(false,19);assert.equal(r.off,false);assert.equal(t.s.svcStarts,0);assert.equal(t.s.appStarts,0);
+ // Manual menu re-enable while app still disabled: change(false, 20) does not short-circuit
+ t=tv({value:20,flag:false,running:false,service:false,absent:true,appDisabled:true});backup=null;c=new Control(t.execute,io);
+ r=await c.change(false,20);assert.equal(r.changed,true);assert.equal(t.s.appDisabled,false);assert.equal(t.s.appStarts,1);
+ // Tizen 6 and 6.5 (the Q80A): the service app is there and there is no watchdog plugin, so nothing about the app itself changes: it is
+ // never disabled or enabled, and Off counts without it, exactly as before 0.7.4.
+ t=tv({value:20,flag:false,running:true,service:true,absent:false});backup=null;c=new Control(t.execute,io);
+ r=await c.read();assert.equal(r.appManaged,false);
+ r=await c.change(true,20);assert.equal(r.off,true);assert.equal(t.s.appPkgcmdRuns,0,'no watchdog plugin: the app is not disabled');assert.equal(t.s.appDisabled,false);
+ assert.ok(!t.scripts.some(sh=>/pkgcmd -[DA] -t app -n org\.tizen\.hbbtv --global/.test(sh)&&!sh.includes('libhbbtv-daemon.so')),'every pkgcmd for the app is behind the plugin test');
+ r=await c.change(false,19);assert.equal(r.off,false);assert.equal(t.s.appPkgcmdRuns,0);
+ assert.equal((await c.change(false,r.value)).changed,false,'already on, not asked again');
  console.log('PASS HbbTV: Off = value, brake file, service stopped first, app stopped; never starts anything; exact restore; boot enforcement');
 })().catch(e=>{console.error(e);process.exitCode=1});
