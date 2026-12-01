@@ -15,7 +15,7 @@
 // The same command reads the channel on screen from Vetro's tuner, while it runs: the tuner rewrites a small JSON file next
 // to its pid file at every channel change (tuner/src/Core/ChannelFile.cs). It is read through the root agent like the rest,
 // because the service may not be allowed to open the tuner's files itself on every TV. Only kept while the input is TV.
-// Playback, for the apps' own players (Netflix, YouTube, Prime Video, Apple TV, Jellyfin), read the same way: the
+// Playback, for the apps' own players (Netflix, YouTube, Prime Video, Apple TV), read the same way: the
 // interrupt count of the hardware video decoder (DECODERS below, in /proc/interrupts) and the video plane of the compositor
 // (the VD row of `enlightenment_info -hwc_wins`, its destination rectangle on screen). Decoding with the plane across the
 // screen is Playing, decoding in a smaller rectangle is a Preview (YouTube's home tiles, Prime Video's banner), a plane
@@ -45,8 +45,8 @@ var RAW_IRQ_RE = /^\s*\d+:((?:\s+\d+)+)\s/, RECT_RE = /^(\d+)x(\d+)\+(\d+)\+(\d+
 // A plane at least this share of the screen's width counts as full screen (a scope film letterboxed is 1920x872, Prime Video's
 // banner 1344, Netflix's home preview 1790 on the S95F).
 var FULL_WIDTH = 0.95;
-// How long the decoder must stay quiet before it counts as stopped (Paused). A stream that is starting (or a Jellyfin transcode
-// that is catching up) feeds it in bursts: about 1 s of decoding, then 4-5 s of nothing (Jellyfin, 2026-11-29). So for the
+// How long the decoder must stay quiet before it counts as stopped (Paused). A stream that is starting or still buffering can feed
+// it in bursts: about 1 s of decoding, then 4-5 s of nothing (a server stream, 2026-11-29). So for the
 // first 30 s after the video plane appears a pause needs 6 s of quiet; after that 1 s, so a real pause shows within 1-2 s.
 var PAUSE_AFTER_MS = 1000, PAUSE_AFTER_START_MS = 6000, START_MS = 30000;
 var READ = 'B=/usr/bin/buxton2ctl; if [ -x $B ]; then ' +

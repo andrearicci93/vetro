@@ -24,7 +24,7 @@ assert.deepEqual(play(out(73681,291757,[ui,vd('1920x1080+0000+0000'),dv])),{stat
 assert.equal(play(out(73681,291757,[ui,vd('1920x0872+0000+0104'),dv])).state,'playing','a scope film letterboxed fills the width');
 assert.equal(play(out(73681,291757,[ui,vd('0720x0405+0156+0243'),dv])).state,'preview','YouTube\'s home tile');
 assert.equal(play(out(73681,291757,[ui,vd('1344x0610+0576+0072'),dv])).state,'preview','Prime Video\'s banner');
-assert.equal(play(out(73961,291197,[ui,vd('1920x1080+0000+0000'),dv])).state,'playing','Jellyfin decodes on the other line (28/s)');
+assert.equal(play(out(73961,291197,[ui,vd('1920x1080+0000+0000'),dv])).state,'playing','another app decodes on the other line (28/s)');
 assert.equal(play(full).state,'paused','a plane with no decoding');
 assert.equal(play(out(73681,291207,[ui,vd('1920x1080+0000+0000'),dv])).state,'paused','1/s is not decoding');
 assert.deepEqual(play(out(73681,291197,[ui,dv])),{state:'idle',video:null,fullscreen:false});
@@ -44,7 +44,7 @@ assert.deepEqual(decoderCount(raw(73681,291197)),{count:73681+291197,ref:0,minRa
  c=2000;assert.equal(s.sample(F(1112)),false,'still decoding');c=3000;assert.equal(s.sample(F(1126)),false,'14 in the second of the pause: still counts as decoding');
  c=4000;assert.equal(s.sample(F(1126)),true,'stopped');assert.equal(s.rate.value,0);c=5000;assert.equal(s.sample(F(1126)),false);
  c=6000;assert.equal(s.sample(F(1182)),true,'started again');c=7000;assert.equal(s.sample(F(5)),false,'a count that went down says nothing');assert.equal(s.rate,null);}
-// A Jellyfin transcode starting (2026-11-29): 1 s of decoding, then 4-5 s of nothing, repeated. In the first 30 s after the
+// A server stream starting (2026-11-29): 1 s of decoding, then 4-5 s of nothing, repeated. In the first 30 s after the
 // video plane appeared that is not a pause; 6 s of quiet is; after 30 s, 1 s of quiet is.
 {let c=0,n=0;const s=new Store(async()=>({exit_code:0,stdout:''}),()=>c);s.planeSince=0;
  const tick=d=>{c+=1000;n+=d;return s.sample(F(n));};
