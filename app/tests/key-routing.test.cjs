@@ -17,6 +17,14 @@ assert.ok(kr.keyCommand('0', control.injectCommand('0')).includes("echo 'key 11'
 const home = kr.keyCommand('XF86Home', control.injectCommand('XF86Home'));
 assert.ok(home.includes("then ( exec 3<>/tmp/vetro-tuner.ctl && echo 'hide' >&3 ); fi; if p=$(cat /home/owner/tvlauncher.pid"), 'Home sends the tuner away first');
 assert.ok(home.endsWith("then ( exec 3<>/home/owner/tvlauncher.fifo && echo 'toggle' >&3 ); else /usr/bin/input_keyevent XF86Home; fi"), 'then the launcher that holds Home gets it as toggle, the system by name otherwise');
+// #369: the colour keys of a real remote are answered by Samsung's live TV app (HbbTV, restart from the beginning), so a colour key
+// first sends the tuner away and then goes by name — the way the osd pad's colour keys already do (TUNER.md).
+assert.equal(control.injectCommand('XF86Red'), '/usr/bin/input_keyevent XF86Red', 'the colour keys are keys Vetro may send');
+assert.ok(kr.keyCommand('XF86Red', control.injectCommand('XF86Red')).includes("then ( exec 3<>/tmp/vetro-tuner.ctl && echo 'hide' >&3 ); sleep 0.3; fi; /usr/bin/input_keyevent XF86Red"),
+    'Red: away with the tuner, then to Samsung by name, never into the tuner\'s own window');
+['XF86Green', 'XF86Yellow', 'XF86Blue'].forEach(function (k) {
+    assert.ok(kr.keyCommand(k, control.injectCommand(k)).endsWith("echo 'hide' >&3 ); sleep 0.3; fi; /usr/bin/input_keyevent " + k), k + ': the same line');
+});
 // #184: run the Home line in a real shell, with the launcher's files in a folder of their own.
 {
     const fs = require('fs'), os = require('os'), path = require('path'), {execFileSync} = require('child_process');

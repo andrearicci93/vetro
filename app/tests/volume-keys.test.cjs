@@ -31,6 +31,31 @@ const {Dock} = require('../service/dock.js');
     assert.equal(guideRep.active(), false, "Guide is a toggle: no repeat timer");
     guideRep.stop();
 
+    // Colour keys (#369): the colour buttons of a real remote (a Smart Control has none). Held back only while the tuner is on,
+    // sent away with the tuner and given back to Samsung by name; never a word on the launcher's FIFO.
+    assert.deepEqual(vk.withTokens([], {colour: true}), ['59', '60', '61', '62']);
+    assert.deepEqual(vk.withTokens(['59', '60', '61', '62'], {colour: true}), ['59', '60', '61', '62'], 'no duplicates');
+    assert.deepEqual(vk.withTokens([], {guide: true}), ['130'], 'the tuner being on does not by itself take the colour keys');
+    assert.equal(vk.wants({code: 59, action: 'down', decision: 'blocked'}, {colour: true}), true);
+    assert.equal(vk.wants({code: 62, action: 'down', decision: 'native'}, {colour: true}), false, 'not held back: Samsung sees it itself');
+    assert.equal(vk.wants({code: 59, action: 'down', decision: 'blocked'}, {}), false, 'tuner off: Samsung keeps the key');
+    const colourSent = [], colourWritten = [], colourBack = [];
+    let c = await vk.handle({code: 59, action: 'down', decision: 'blocked'}, {write: (p, t) => colourWritten.push(t), reinject: k => colourBack.push(k), tuner: n => colourSent.push(n)});
+    assert.equal(c, 'tuner');
+    assert.deepEqual(colourSent, ['XF86Red']);
+    assert.deepEqual(colourWritten, [], 'the launcher\'s FIFO is not touched');
+    assert.deepEqual(colourBack, []);
+    c = await vk.handle({code: 62, action: 'down', decision: 'blocked'}, {write: () => {}, reinject: async k => { colourBack.push(k); }, tuner: async () => { throw new Error('agent gone'); }});
+    assert.equal(c, 'native');
+    assert.deepEqual(colourBack, ['XF86Blue'], 'a colour key that cannot be routed still reaches Samsung');
+    assert.equal(vk.reinjectCommand('XF86Red'), '/usr/bin/input_keyevent XF86Red');
+    assert.equal(vk.reinjectCommand('XF86Blue'), '/usr/bin/input_keyevent XF86Blue');
+    const colourRep = vk.repeater({reinject: () => {}, tuner: () => {}});
+    await colourRep.event({code: 59, action: 'down', decision: 'blocked'});
+    await colourRep.event({code: 59, action: 'repeat', decision: 'blocked'});
+    assert.equal(colourRep.active(), false, 'a colour key is one press: no repeat timer');
+    colourRep.stop();
+
     const V = {volume: true}, P = {pad: true};
     const down = {code: 68, action: 'down', decision: 'blocked'};
     assert.equal(vk.wants(down, V), true);

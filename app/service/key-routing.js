@@ -29,7 +29,11 @@ var TUNER_KEYS = {
     '1': 'key 2', '2': 'key 3', '3': 'key 4', '4': 'key 5', '5': 'key 6', '6': 'key 7', '7': 'key 8', '8': 'key 9', '9': 'key 10', '0': 'key 11'
 };
 // Keys that send the tuner away on the real remote (its SystemKeys): it steps aside first, then the key goes to the system as before.
-var TUNER_STEPS_ASIDE = {XF86Home: true, XF86Menu: true};
+// The colour keys join them for a key sent by name and for the bridge's copy of a real press (#369): Red opens the broadcaster's HbbTV
+// page and Blue restarts the programme, both answered by Samsung's live TV app, which cannot see them while the tuner's window holds
+// the focus. Same order as the osd pad's colour keys (TUNER.md): away with the tuner, then the key.
+var TUNER_STEPS_ASIDE = {XF86Home: true, XF86Menu: true, XF86Red: true, XF86Green: true, XF86Yellow: true, XF86Blue: true};
+var TUNER_WAITS = {XF86Red: true, XF86Green: true, XF86Yellow: true, XF86Blue: true};
 
 function alive(pidFile, pipe) {
     return 'p=$(cat ' + pidFile + ' 2>/dev/null); [ -n "$p" ] && [ -d /proc/$p ] && [ -p ' + pipe + ' ]';
@@ -50,7 +54,8 @@ function keyCommand(nativeKey, inject, flags) {
     var shown = alive(TUNER_PID, TUNER_PIPE) + ' && [ -e ' + TUNER_SHOWN + ' ]';
     if (word) return 'if ' + shown + '; then ' + write(TUNER_PIPE, word) + '; else ' + inject + '; fi';
     if (nativeKey === 'XF86Home') inject = homeCommand(inject);
-    if (TUNER_STEPS_ASIDE[nativeKey]) return 'if ' + shown + '; then ' + write(TUNER_PIPE, 'hide') + '; fi; ' + inject;
+    // The colour keys wait a moment for the tuner to give up the focus, as the 123 pad does (NumberPadModel); Home and Menu go at once.
+    if (TUNER_STEPS_ASIDE[nativeKey]) return 'if ' + shown + '; then ' + write(TUNER_PIPE, 'hide') + (TUNER_WAITS[nativeKey] ? '; sleep 0.3' : '') + '; fi; ' + inject;
     return inject;
 }
 

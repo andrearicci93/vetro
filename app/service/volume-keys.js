@@ -1,6 +1,7 @@
 'use strict';
 // Vol+, Vol-, Mute and the 123 key on the real remote, handed to the dock's glass pill and number pad (each opt-in), and the Guide
-// key (130), handed to Vetro's TV tuner when it is on (#340).
+// key (130), handed to Vetro's TV tuner when it is on (#340). The real remote's colour keys (59-62) go to the tuner the same way:
+// while the tuner is on screen it holds the keyboard focus, and Samsung's live TV app never sees Red or Blue (#369).
 // The root input bridge swallows the two keys (so Samsung's own bar never draws) and reports them here;
 // the dock changes the level and shows the pill. If the dock cannot be reached the original key is
 // injected again, so the volume keys never go dead. Mute is soft (the dock drops the level to 0 and restores it), so Samsung's mute banner never draws.
@@ -18,21 +19,33 @@ var KEYS = {
     // Guide: Samsung's own guide also opens on this key, a moment after Vetro's own (the tuner reads the remote at the same time as
     // Samsung's TV app). Held back by the bridge it goes to the tuner when the tuner is on screen (key-routing.js keyCommand) and
     // back to Samsung by name when it is not, so Samsung's guide still opens from other apps. `tuner` marks the key's own route.
-    '130': {word: 'guide', native: 'XF86ChannelGuide', tuner: true}
+    '130': {word: 'guide', native: 'XF86ChannelGuide', tuner: true},
+    // The colour keys of a real remote (a Smart Control has none). Red opens the broadcaster's HbbTV page, Blue starts the
+    // programme from the beginning: Samsung's live TV app answers them, and so does the tuner's window when it is on screen,
+    // which leaves them dead (#369). Held back by the bridge they go the same way as the osd pad's colour keys (TUNER.md):
+    // the tuner is sent away first, then the key goes to Samsung by name. The names are control.js's; the codes are the
+    // ones this firmware's tizen_key_layout gives (read on a GQ75LS03BAUXZG, T-PTMDEUC-1720.7), and the same 59-62 the
+    // root input agent falls back to.
+    '59': {word: 'red', native: 'XF86Red', tuner: true},
+    '60': {word: 'green', native: 'XF86Green', tuner: true},
+    '61': {word: 'yellow', native: 'XF86Yellow', tuner: true},
+    '62': {word: 'blue', native: 'XF86Blue', tuner: true}
 };
-var GROUPS = {volume: ['66', '67', '68'], pad: ['140'], guide: ['130']};
-var TOKENS = GROUPS.volume.concat(GROUPS.pad, GROUPS.guide);
+var GROUPS = {volume: ['66', '67', '68'], pad: ['140'], guide: ['130'], colour: ['59', '60', '61', '62']};
+var TOKENS = GROUPS.volume.concat(GROUPS.pad, GROUPS.guide, GROUPS.colour);
+// One change per press, never a repeat: mute, the 123 key, Guide and the colour keys.
+var TOGGLES = {'66': true, '140': true, '130': true, '59': true, '60': true, '61': true, '62': true};
 
 function isVolumeCode(code) { return Object.prototype.hasOwnProperty.call(KEYS, String(code)); }
 
-// The key the remote sent, sent again by name when the dock cannot be reached: only the four names of the table above. Going through
+// The key the remote sent, sent again by name when the dock cannot be reached: only the names of the table above. Going through
 // control.js's list (the shortcuts' keys) left the 123 key dead whenever the dock was down.
 var NATIVE = {};
 Object.keys(KEYS).forEach(function (c) { NATIVE[KEYS[c].native] = true; });
 function reinjectCommand(native) { return NATIVE[native] === true ? '/usr/bin/input_keyevent ' + native : null; }
 
 // Tokens the bridge must hold back, beside the ones the shortcuts ask for (no duplicates).
-// flags: {volume: bool, pad: bool, guide: bool}
+// flags: {volume: bool, pad: bool, guide: bool, colour: bool}
 function withTokens(tokens, flags) {
     var out = tokens.slice();
     Object.keys(GROUPS).forEach(function (g) {
@@ -92,8 +105,8 @@ function repeater(opts) {
     return {
         event: function (event) {
             if (event.action === 'up') { stop(); return Promise.resolve(); }
-            // Mute, the 123 key and Guide are toggles: one press, one change, never repeated.
-            if (String(event.code) === '66' || String(event.code) === '140' || String(event.code) === '130') return event.action === 'down' ? send(event) : Promise.resolve();
+            // Mute, the 123 key, Guide and the colour keys are toggles: one press, one change, never repeated.
+            if (TOGGLES[String(event.code)]) return event.action === 'down' ? send(event) : Promise.resolve();
             if (event.action === 'repeat' && timer) return Promise.resolve();
             if (event.action === 'down') {
                 stop(); started = Date.now();
@@ -117,4 +130,4 @@ function repeater(opts) {
     };
 }
 
-module.exports = {enabled: enabled, repeater: repeater, KEYS: KEYS, TOKENS: TOKENS, FIFO: FIFO, isVolumeCode: isVolumeCode, withTokens: withTokens, wants: wants, handle: handle, reinjectCommand: reinjectCommand};
+module.exports = {enabled: enabled, repeater: repeater, KEYS: KEYS, GROUPS: GROUPS, TOKENS: TOKENS, FIFO: FIFO, isVolumeCode: isVolumeCode, withTokens: withTokens, wants: wants, handle: handle, reinjectCommand: reinjectCommand};
