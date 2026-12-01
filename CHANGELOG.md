@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.4 — 2026-12-01
 
 ### Home Assistant (MQTT)
 
@@ -12,7 +12,6 @@
 ### Diagnostic report
 
 - **The report says more about what 0.7.4 changed.** The platform section tells whether the boot-start key reached the TV's registry (`serviceMetadata`); a new `selfUpdate` section tells whether the running version was written into the TV's package and web app records, and whether an update is pending or can be rolled back; the MQTT section tells the key events mode (and how many codes, never the codes) and whether the Programme and Playback sensors have data; the tuner events note when the programme lookup found nothing (never a title). The GitHub review comment shows the first two as rows. Counts and yes/no only.
-
 - **The report says how the boot went and whether Quick boot can work on this TV** (so a report from a Tizen 6.5, 9 or 10 TV tells what its early boot script is, instead of a guess). `quickWins.quickboot` joins the other switches (status, chosen), and `firmware.boot` reads, without changing anything: Samsung's boot gate (`bootingStatus`: 1 done, 3 the 30 s wait ran out), the kind of `parseinfo.sh` the TV has (`hookKind`: none, Vetro's own, the known Q80A one, a small script Vetro would accept, or one it would refuse) with its size and sha256 (a Samsung file's; the vendor script's own when Vetro's is in place), which of the four boot markers exist, and when the basic, graphical and delayed targets became active (milliseconds since boot). Numbers, yes/no and a fixed word only.
 
 ### Remapper
@@ -23,7 +22,6 @@
 
 - **Optional: names under the icons.** A new switch in Launcher → Customization, **Names under icons** (off by default), writes the name of the selected app or source under its icon, on the Dock, All apps and Sources: useful where the picture alone does not say which app it is (a TV with many apps, All apps, an HDMI port). The bar gets one row, 44 px taller, and grows upward, so its bottom edge, the Control center and the hints keep their place; a long name ends in “…”. The names that were already there stay (“in the row”, “current”, the move arrows). Reduce motion applies as usual. Off, nothing changes. It is the first of the launcher's look options; the switch is also in the Settings file, the dashboard's launcher preview shows it, and the diagnostic report says whether it is on. Tried in the desktop preview only, not yet on a TV.
 - **The app list survives a busy database** ([#363](https://github.com/andrearicci93/vetro/pull/363) by [swiezaczek](https://github.com/swiezaczek)). The TV's app registry is read with a 5 second busy timeout, and an empty registry no longer replaces the dock with a one-app list (YouTube) while the package list is full.
-
 - **Samsung Home closes when it is hidden, also when the TV keeps its window unmapped** ([#373](https://github.com/andrearicci93/vetro/pull/373) by [swiezaczek](https://github.com/swiezaczek), read on an S90C, Tizen 9). "Close idle Samsung Home" and the close after boot ask the window manager whether Samsung Home is on screen. A Home that sits unmapped (Map N, Visible 0, Vsbt -1: the Q80A's own capture of 2026-11-17 has one) was read as "on screen" because only the Icon and Vsbt columns were looked at, so it was never closed and kept about 110 MiB. The check now reads Map and Visible too, finds the row by those columns whether or not the TV fills the TP column, and falls back to the old rule on a layout it does not know, so an unknown TV keeps Home rather than losing it. Not yet tried on a TV: the Q80A should show Samsung Home closed once when it is not on screen, and not closed and started again in a loop.
 - **The TizenTube tile opens TizenTube on Tizen 8** ([#188](https://github.com/andrearicci93/vetro/pull/188) by [chemicalsno](https://github.com/chemicalsno), reported in [#185](https://github.com/andrearicci93/vetro/issues/185), tried on a QN90D). The tile closes Samsung's YouTube and then starts TizenTube; a Tizen 8 TV starts the YouTube engine again within 0.4 s of the close, and TizenTube then reused it and opened as plain YouTube. The pause between the two is gone. Not yet tried on the Q80A: the tile should still open TizenTube there.
 
@@ -39,14 +37,12 @@
 ### Live TV
 
 - **Home Assistant gets the programme on air** ([#348](https://github.com/andrearicci93/vetro/issues/348), asked by muza71). Next to the Channel sensor there is a new **Programme** sensor: its state is the title, and its attributes give `start`, `end` (ISO 8601, UTC) and, when the schedule has it, `next_title` and `next_start`. The same fields (`programme`, `programme_start`, `programme_end`, `next_programme`, `next_programme_start`) are added to the Channel sensor's attributes. The tuner writes the programme into its channel file when it finds it and again when it ends, so the sensor moves on without a zap; with no programme information, or after one has ended, the sensor is unavailable instead of keeping an old title. Home Assistant adds the new entity on its own; existing entities are unchanged. Not tried on a TV by us yet.
-
 - **The colour keys of a real remote work while Vetro TV Tuner is on** ([#372](https://github.com/andrearicci93/vetro/pull/372) by [HerbertExtrem](https://github.com/HerbertExtrem), part of [#369](https://github.com/andrearicci93/vetro/issues/369), tried by the reporter's shell line on a GQ75LS03BAUXZG, Tizen 6.5). The tuner's window holds the keyboard focus, so Red (the broadcaster's HbbTV page) and Blue (start the programme from the beginning) never reached Samsung's live TV app. With the remote interception on and the tuner switched on, keys 59-62 (`XF86Red`, `XF86Green`, `XF86Yellow`, `XF86Blue`) are held back, the tuner is asked to hide, and after 0.3 s the key goes to Samsung by name, as the osd 123 pad does. A Remapper rule of your own on one of those keys leaves all four with Samsung. They are one press each, without repeat, and go through the root agent. Teletext and Subtitle are still dead with the tuner on (#369 stays open). Not tried on a TV with the whole path; the Q80A's remote has no colour keys.
 
 ### Security
 
 - **The dashboard and the sign-in page can no longer be put in a frame by another web page** ([#356](https://github.com/andrearicci93/vetro/issues/356), found by Dornuslp in a static review). They are sent with `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`. The pages of Shards that the dashboard shows inside itself are other responses and are not affected.
 - **A pairing request whose body never ends is dropped after 10 seconds** (same report). `SECURITY.md` now also says why the session cookie has no `Secure` flag (the service speaks plain HTTP) and what `POST /exec` is.
-
 - **The TV's own browser can change settings while pairing is on** ([#161](https://github.com/andrearicci93/vetro/issues/161), PR [#162](https://github.com/andrearicci93/vetro/pull/162)). With pairing on, the dashboard open in the TV's browser could read but not save, because its requests carry the dashboard's own Origin and were not recognised as the TV itself. A request from the TV that carries an Origin equal to the address it was sent to now counts as the TV, as the Vetro app does. A web page open in the TV's browser still does not: an opaque Origin (a sandboxed frame) counts as the TV only on the app's own routes (`/status`, `/probe`, `/screen`, `/auth/pending`) and the TV page's quick controls, and a rebound host name never does. Not tried on a TV yet.
 
 ## 0.7.3 — 2026-11-28

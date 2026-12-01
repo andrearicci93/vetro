@@ -5,7 +5,7 @@
 <p align="center"><strong>Launcher. Debloater. Remapper.<br>The all-in-one TV manager for Samsung Tizen.</strong></p>
 <p align="center">Manage your Samsung TV from a browser, and give it a launcher, a Control center and a live TV screen of its own.</p>
 <p align="center">
-  <a href="#whats-new-in-073">What's new</a> ·
+  <a href="#whats-new-in-074">What's new</a> ·
   <a href="#vetro-ui-preview">Vetro UI</a> ·
   <a href="#debloater">Debloater</a> ·
   <a href="#remapper">Remapper</a> ·
@@ -23,6 +23,16 @@ Vetro runs on your Samsung TV and gives you a dashboard, open from any computer 
   <img src="app/docs/images/launcher-0.7.jpg" alt="The Vetro launcher on the TV: a row of app tiles, All apps and Samsung Home buttons, Source above and Control center below" width="1000">
   <br><em>The Vetro launcher, rendered from its own code in Vetro's preview.</em>
 </p>
+
+## What's new in 0.7.4
+
+- **Optional names under the icons** of the launcher (Launcher → Customization, off by default).
+- **Home Assistant gets the programme on air and what is playing**, and the telemetry sensors have units. Optional: remote key presses as events.
+- **Updating from inside Vetro now shows the new version** in the TV and in TV-Store.
+- **Fixes:** a hidden Samsung Home is closed on more TVs, the colour keys work with the tuner on (a real remote), the TizenTube tile opens TizenTube on Tizen 8, Disable HbbTV works on Tizen 9 and 10 (HbbTV-link apps cannot open while it is on), and the TV's own browser can change settings while pairing is on. The dashboard and sign-in page can no longer be framed by another web page.
+- **The diagnostic report says more** about boot, Quick boot and the self-update. Most of this is not yet tried on a TV: the changelog says which.
+
+See the full [0.7.4 changelog](CHANGELOG.md#074--2026-12-01). Earlier: [0.7.3](CHANGELOG.md#073--2026-11-28), [0.7.2](CHANGELOG.md#072--2026-11-27).
 
 ## What's new in 0.7.3
 
@@ -253,9 +263,13 @@ The launcher (`dock/`) and the tuner (`tuner/`) are .NET programs that run on th
 
 Thanks to the people who contributed code and documentation to Vetro (including adapted work whose PR was not merged on GitHub):
 
-- [swiezaczek](https://github.com/swiezaczek): a code review and fixes taken into 0.7.0: keyless remote parts no longer listed, payload folders for later updates, pairing refused to sandboxed pages, Shard isolation in Restore the TV, smaller launcher icons, MQTT topics in place, release checks, the YouTube tile fallback, systemd restarts without waiting, the Channel list hold and Task manager fixes, and in 0.7.3 the screensaver idle reset and a sturdier SDB tunnel ([#218](https://github.com/andrearicci93/vetro/pull/218), [#227](https://github.com/andrearicci93/vetro/pull/227), [#231](https://github.com/andrearicci93/vetro/pull/231), [#241](https://github.com/andrearicci93/vetro/pull/241), [#243](https://github.com/andrearicci93/vetro/pull/243), [#245](https://github.com/andrearicci93/vetro/pull/245), [#249](https://github.com/andrearicci93/vetro/pull/249), [#258](https://github.com/andrearicci93/vetro/pull/258), [#259](https://github.com/andrearicci93/vetro/pull/259), [#268](https://github.com/andrearicci93/vetro/pull/268), [#270](https://github.com/andrearicci93/vetro/pull/270)).
+- [swiezaczek](https://github.com/swiezaczek): a code review and fixes taken into 0.7.0: keyless remote parts no longer listed, payload folders for later updates, pairing refused to sandboxed pages, Shard isolation in Restore the TV, smaller launcher icons, MQTT topics in place, release checks, the YouTube tile fallback, systemd restarts without waiting, the Channel list hold and Task manager fixes, and in 0.7.3 the screensaver idle reset and a sturdier SDB tunnel ([#218](https://github.com/andrearicci93/vetro/pull/218), [#227](https://github.com/andrearicci93/vetro/pull/227), [#231](https://github.com/andrearicci93/vetro/pull/231), [#241](https://github.com/andrearicci93/vetro/pull/241), [#243](https://github.com/andrearicci93/vetro/pull/243), [#245](https://github.com/andrearicci93/vetro/pull/245), [#249](https://github.com/andrearicci93/vetro/pull/249), [#258](https://github.com/andrearicci93/vetro/pull/258), [#259](https://github.com/andrearicci93/vetro/pull/259), [#268](https://github.com/andrearicci93/vetro/pull/268), [#270](https://github.com/andrearicci93/vetro/pull/270)). In 0.7.4: the app list surviving a busy database, closing a hidden Samsung Home, the browser and Smart View helper in Extra performance mode, and Disable HbbTV on Tizen 9 and 10 ([#363](https://github.com/andrearicci93/vetro/pull/363), [#373](https://github.com/andrearicci93/vetro/pull/373), [#374](https://github.com/andrearicci93/vetro/pull/374), [#381](https://github.com/andrearicci93/vetro/pull/381)).
+- [alexw23](https://github.com/alexw23): the Playback sensor, units for the telemetry sensors and the foreground-app fix in Home Assistant, read on a Freestyle 2nd gen ([#358](https://github.com/andrearicci93/vetro/pull/358), [#359](https://github.com/andrearicci93/vetro/pull/359), [#360](https://github.com/andrearicci93/vetro/pull/360)).
+- [luismalves](https://github.com/luismalves): remote key presses as Home Assistant events ([#357](https://github.com/andrearicci93/vetro/pull/357)).
+- [HerbertExtrem](https://github.com/HerbertExtrem): the colour keys with the tuner on, read on a The Frame LS03B ([#372](https://github.com/andrearicci93/vetro/pull/372), [#369](https://github.com/andrearicci93/vetro/issues/369)).
+- [Dornuslp](https://github.com/Dornuslp): a static security review of the dashboard and sign-in page ([#356](https://github.com/andrearicci93/vetro/issues/356)).
 - [YounessFkhach](https://github.com/YounessFkhach): the Home claim in custom launcher mode, tried on a Tizen 9 TV ([#341](https://github.com/andrearicci93/vetro/pull/341)).
-- [chemicalsno](https://github.com/chemicalsno): the idea and first version of the launcher's Home claim, which keeps Samsung's Home from flashing before the launcher ([#184](https://github.com/andrearicci93/vetro/pull/184)).
+- [chemicalsno](https://github.com/chemicalsno): the idea and first version of the launcher's Home claim, which keeps Samsung's Home from flashing before the launcher ([#184](https://github.com/andrearicci93/vetro/pull/184)). In 0.7.4: the TizenTube tile opening TizenTube on Tizen 8 ([#188](https://github.com/andrearicci93/vetro/pull/188)).
 - [genesai](https://github.com/genesai): SVT Play and other HbbTV-link apps open from Vetro ([#211](https://github.com/andrearicci93/vetro/pull/211)), tried on a Samsung The Frame LS03B.
 - [BirikuSistema](https://github.com/BirikuSistema): the input watcher that picks up a Bluetooth remote coming back from standby ([#219](https://github.com/andrearicci93/vetro/issues/219)).
 - [zerodevb](https://github.com/zerodevb): dashboard and API pairing sign-in ([#9](https://github.com/andrearicci93/vetro/pull/9)).
