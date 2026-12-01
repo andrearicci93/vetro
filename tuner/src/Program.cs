@@ -1025,6 +1025,21 @@ namespace Tuner
                 if (IsChannelKey(code)) { _noHold = code; ResyncSoon(); return; }   // Samsung's app has the same key and changes the channel itself: ours would be a second step from a stale channel (and no hold zap on it)
             }
             if (SystemKeys.Contains(code)) { Deactivate(code != KeyPower); return; }    // Home, Menu, Power...: step aside, the system does the rest
+            if (code == KeyUp && !GuideOpen && !_listView.Visible && !_padView.Visible && !InfoOpen)
+            {
+                int hbbtvStatus = -1;
+                try { hbbtvStatus = Efl.aul_app_get_status(Hbbtv.AppId); }
+                catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException) { }
+                if (Hbbtv.YieldOnUp(code, _active, false, hbbtvStatus))
+                {
+                    // This is a passive evdev reader: Samsung receives the original press too. Do not replay it,
+                    // which could move an HbbTV menu twice. Keep away until a TV shortcut explicitly brings us back.
+                    Log("hbbtv: Up left to Samsung, status " + hbbtvStatus);
+                    StopHold();
+                    Deactivate();
+                    return;
+                }
+            }
             if (code == Key123)
             {
                 // Samsung's own 123 pad is opening and takes the keys (KeyGate then leaves them to it): nothing of ours stays open under it.
@@ -1082,7 +1097,7 @@ namespace Tuner
                 return;
             }
             if (IsInfoKey(code)) { OpenInfo(); return; }
-            if (code == KeyUp || IsGuideKey(code)) { OpenGuide(); return; }
+            if (IsGuideKey(code)) { OpenGuide(); return; }
             if (code == KeyChannelUp || code == KeyChannelUp2) { if (_list != null) GoTo(_list.Step(+1)); return; }
             if (code == KeyChannelDown || code == KeyChannelDown2) { if (_list != null) GoTo(_list.Step(-1)); return; }
             if (code == KeyRight) { OpenPad(-1); return; }   // not "123" (140): Samsung opens its own pad on that key whatever we do
@@ -1151,7 +1166,7 @@ namespace Tuner
         {
             if (!_resident || _takeoverApp == null || _takeoverBroken || !IsTvKey(code)) return false;
             int status = ReadTargetStatus();
-            FrontApp.Kind front = CurrentFront();
+            FrontApp.Kind front = CurrentFront(true);
             if (!TakeoverState.KeyWake(status, TvInput(), front)) return false;
             if (!Ready()) return false;                                 // the key stays with Samsung's app until the tuner has channels
             Log("takeover: key " + code + " with " + _takeoverApp + " status " + status + " (front " + front + "), showing the tuner");
@@ -1906,7 +1921,7 @@ namespace Tuner
         }
 
         /// <summary>Who has the keys now (FrontApp), from the last reading of the thread above. Logs every change.</summary>
-        private static FrontApp.Kind CurrentFront()
+        private static FrontApp.Kind CurrentFront(bool tvShortcut = false)
         {
             if (_frontBroken) return FrontApp.Kind.Unknown;
             bool ok; int pid; string app; long at;
@@ -1920,7 +1935,7 @@ namespace Tuner
                 _frontLoggedKind = kind; _frontLoggedApp = app; _frontLoggedPid = ok ? pid : 0;
                 if (seen != _frontLogged) { Log("front: " + seen + (_active ? " (tuner shown)" : " (tuner hidden)")); _frontLogged = seen; }
             }
-            return kind;
+            return tvShortcut ? Hbbtv.TvShortcutFront(kind, app) : kind;
         }
         private static FrontApp.Kind _frontLoggedKind;
         private static string _frontLoggedApp;

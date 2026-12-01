@@ -7,11 +7,15 @@ const page = require('../service/tuner-page.js');
 // 1. Navigation and static content.
 assert.match(html, /<button type="button" role="tab" id="utab-tuner" data-ui-tab="tuner"[^>]*>Live TV<\/button>/, 'the tuner is the Live TV tab of Vetro UI');
 assert.match(html, /<section id="vetroui" hidden>[\s\S]*<div id="uiPanel-tuner"[^>]*hidden><div id="tuner" class="stack">/);
-assert.equal(page.KEYS.length, 5, 'the five main keys: CH, OK, Up, Left, Right');
+assert.equal(page.KEYS.length, 5, 'the five main keys: CH, OK, Guide, Left, Right');
+assert.match(page.KEYS[2][0], /Guide \/ EPG/, 'guide help names Guide / EPG rather than Up');
+assert.ok(!page.KEYS.some(k => /rkey-pad-up/.test(k[0])), 'Up is not advertised as a Vetro opening shortcut');
 page.KEYS.forEach(function (k) { assert.ok(html.indexOf(k[1]) >= 0, 'key help on the page: ' + k[1].slice(0, 30)); });
 assert.match(page.KEYS[3][1], /^Audio track; then Down for subtitles/, 'Left switches the audio and opens the toast where Down switches subtitles');
 assert.match(page.KEYS[4][1], /^Channel pad/, 'Right opens the Channel pad');
 const slides = page.slides(), previews = slides.map(s => s.svg).join('');
+assert.match(slides[1].keys, /Guide \/ EPG/, 'Live TV guide preview shows Guide / EPG');
+assert.doesNotMatch(html, /title:'TV guide',keys:remoteKey\('pad-up'/, 'overview does not advertise Up for the guide');
 assert.equal((previews.match(/<svg class="tuner-screen"/g) || []).length, 6, 'six screens: banner, guide, channel list, number pad, info panel, audio');
 assert.equal((previews.match(/<svg class="tuner-screen"[^>]*role="img" aria-label="[^"]{20,}/g) || []).length, 6, 'each preview has a text alternative');
 assert.doesNotMatch(previews, /<script|onload=|href="http/, 'previews are inert, self-contained pictures');

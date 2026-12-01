@@ -36,7 +36,6 @@ It starts again by itself after a restart or a crash (back-off from 30 s up to 5
 | --- | --- |
 | CH +, CH − | Next and previous channel, with the banner |
 | OK | Opens the channel list; in the list it tunes; on the number pad it presses the key |
-| Up | Opens the TV guide; moves in lists and the guide |
 | Left | Switches the audio track and shows the Audio toast (while it is up, Down switches the subtitles); jumps a page back in the list |
 | Right | Opens the number pad; jumps a page on in the list |
 | Back | Closes what is open, then clears the banner, then goes to the channel you were watching before (and back again on the next Back), as Samsung's tuner does. The tuner stays up, so Samsung's tuner does not appear |
@@ -47,6 +46,8 @@ It starts again by itself after a restart or a crash (back-off from 30 s up to 5
 | Info | Opens the info panel at the top: programme with times and progress, its description, the clock and date, the tuner and the audio track. Any key closes it (Back and Info only close it); it closes by itself after ten seconds. Remotes that have an Info key; the Smart Control 2016 has none |
 
 The same list, with a picture of every screen, is on the Live TV tab of Vetro UI.
+
+**HbbTV:** Up while watching is reserved for Samsung/broadcaster HbbTV shortcuts, not for opening Vetro's guide. When HbbTV is focused or visible, the tuner hides without replaying the key. Arrows and OK then stay with HbbTV. CH+/−, Guide/EPG or Info explicitly bring Vetro back even if HbbTV still holds the focus, so Right and OK can use Vetro's pad and list again. Arrows inside an already open Vetro panel remain navigation. This does not disable HbbTV or hide the tuner merely because a broadcaster's prompt is present. If the remote has no Guide key, use the dashboard's guide action or map a spare key to Guide/EPG in the Remapper; a shortcut that sends Up no longer opens the guide.
 
 ## The info panel and the launcher's 123 pad
 

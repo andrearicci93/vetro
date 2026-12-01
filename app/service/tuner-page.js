@@ -232,7 +232,7 @@ function caps() {
 var KEYS = [
     [caps('CH +', 'CH \u2212'), 'Next and previous channel.'],
     [caps('OK'), 'Channel list. In the list, tunes.'],
-    [caps('\u25b2'), 'TV guide. Hold to scroll faster.'],
+    [caps('Guide / EPG'), 'TV guide. Inside the guide, hold Up or Down to scroll faster.'],
     [caps('\u25c0'), 'Audio track; then Down for subtitles. In the guide, earlier.'],
     [caps('\u25b6'), 'Channel pad. In the guide, later.']
 ];
@@ -245,7 +245,7 @@ function keysMarkup() {
 function slides() {
     return [
         {title: 'Banner', keys: caps('CH +', 'CH \u2212'), text: 'Number, name and what’s on.', svg: banner()},
-        {title: 'TV guide', keys: caps('\u25b2'), text: 'Seven channels, three hours.', svg: guide()},
+        {title: 'TV guide', keys: caps('Guide / EPG'), text: 'Seven channels, three hours.', svg: guide()},
         {title: 'Channel list', keys: caps('OK'), text: 'Every channel, in order.', svg: channelList()},
         {title: 'Channel pad', keys: caps('\u25b6'), text: 'See the channel before you tune.', svg: numberPad()},
         {title: 'Info', keys: caps('Info'), text: 'Programme, description, clock and audio.', svg: info()},
