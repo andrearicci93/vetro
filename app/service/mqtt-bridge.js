@@ -19,6 +19,7 @@ var HOST_RE = /^[A-Za-z0-9:._-]+$/;
 var TOPIC_RE = /^[-A-Za-z0-9_.]+(?:\/[-A-Za-z0-9_.]+)*$/;
 var WHITESPACE_RE = /\s+/;
 var TV_SOURCE_RE = /^(TV|HDMI[1-4]|DisplayPort)$/;
+var PLAYBACK_STATES = ['playing', 'preview', 'paused', 'idle'];
 var PERCENT_RE = /%/g;
 var MEMINFO_LINE_RE = /^(\S+):\s*(\d+)/;
 
@@ -61,7 +62,7 @@ function MqttBridge(getTelemetry,onMessage) {
     this.publishTimer = null;
     this.reconnectTimer = null;
     this.running = false;
-    this.discovered = false;this.discoveryTopics=[];this.availabilityTopic=null;this.lastPresence=null;this.lastChannel=null;this.legacyIdentity=legacyIdentity();this.identity=null;
+    this.discovered = false;this.discoveryTopics=[];this.availabilityTopic=null;this.lastPresence=null;this.lastChannel=null;this.lastPlaybackAttrs=null;this.legacyIdentity=legacyIdentity();this.identity=null;
 }
 
 MqttBridge.prototype._publishTelemetry = function () {
@@ -151,6 +152,14 @@ MqttBridge.prototype._discover = function () {
         client.publish(prefix+'/'+s[3]+'/availability','offline',{retain:true});
         client.publish(topic,JSON.stringify(conf),{retain:true});client.discoveryTopics.push(topic);
     });
+    // What the apps' own player is doing: Playing, Preview (video in a window: a home screen's tiles), Paused or Idle, with the
+    // video's rectangle on screen as attributes. Unavailable on TVs where the decoder or the compositor cannot be read.
+    var playbackTopic='homeassistant/sensor/'+client.identity+'/playback/config';
+    client.publish(prefix+'/playback/availability','offline',{retain:true});
+    client.publish(playbackTopic,JSON.stringify({name:'Playback',state_topic:prefix+'/playback',json_attributes_topic:prefix+'/playback-attrs',
+        unique_id:client.identity+'_playback',device:device,icon:'mdi:play-pause',device_class:'enum',options:['Playing','Preview','Paused','Idle'],
+        value_template:'{{ value | capitalize }}',availability:[{topic:client.availabilityTopic},{topic:prefix+'/playback/availability'}],
+        availability_mode:'all',payload_available:'online',payload_not_available:'offline'}),{retain:true});client.discoveryTopics.push(playbackTopic);
     // The channel on screen, from Vetro's tuner while it runs and the input is TV: "<number> <name>", with both as attributes.
     var channelTopic='homeassistant/sensor/'+client.identity+'/channel/config';
     client.publish(prefix+'/channel/availability','offline',{retain:true});
@@ -184,6 +193,12 @@ MqttBridge.prototype.publishTvState = function(d) {
         self.publish(prefix+'/'+key+'/availability',available?'online':'offline',{retain:true});
         if(!available)self.publish(prefix+'/'+key,'',{retain:true});
     });
+    // Playback: the state every read like the others; the attributes only when the rectangle changes, not the rate of each read.
+    var p=d.playback,pb=p&&PLAYBACK_STATES.indexOf(p.state)>=0?p:null;
+    if(pb)self.publish(prefix+'/playback',pb.state,{retain:true});else self.publish(prefix+'/playback','',{retain:true});
+    self.publish(prefix+'/playback/availability',pb?'online':'offline',{retain:true});
+    var v=pb&&pb.video,attrs=JSON.stringify(v?{width:v.width,height:v.height,x:v.x,y:v.y,fullscreen:pb.fullscreen===true}:{width:null,height:null,x:null,y:null,fullscreen:false});
+    if(attrs!==this.lastPlaybackAttrs){self.publish(prefix+'/playback-attrs',attrs,{retain:true});this.lastPlaybackAttrs=attrs;}
     // Published only when it changes (a zap), and cleared when the tuner stops or the input is not TV.
     var c=d.channel,ch=values.source==='TV'&&c&&Number.isInteger(c.number)&&c.number>=0&&typeof c.name==='string'?c:null;
     var key=ch?ch.number+'|'+ch.name+'|'+(ch.tvPlus===true):'none';
@@ -267,7 +282,7 @@ MqttBridge.prototype._connect = function () {
         self.subscriptions=self.topics.map(function(t){client.subscribe(t);return {topic:t,status:'pending'};});
         // The channel command is always listened to (one extra subscription), whatever the rules are.
         var cmd=self.channelCommandTopic();if(cmd&&self.topics.indexOf(cmd)<0){client.subscribe(cmd);self.subscriptions.push({topic:cmd,status:'pending'});}
-        self.discovered = false;self.lastPresence = null;self.lastChannel = null;self.publish(self.availabilityTopic,'online',{retain:true});
+        self.discovered = false;self.lastPresence = null;self.lastChannel = null;self.lastPlaybackAttrs = null;self.publish(self.availabilityTopic,'online',{retain:true});
         self._publishTelemetry();
         self._discover();
     });
