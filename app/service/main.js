@@ -1222,6 +1222,7 @@ var physicalHooks={onStop:function(lost){volumeRepeat.stop();if(lost)inputNote(l
         if(bridgeWait&&status&&status.policy&&status.policy.mode==='filter'){bridgeWait.bridgeMs=Date.now()-bridgeWait.agentAt;bridgeTiming[bridgeTiming.first?'last':'first']=bridgeWait;bridgeWait=null;}
         if(status&&status.policy&&status.policy.mode==='filter')agentExecute(keyRouting.rescanCommand(),5000).catch(function(){});}};
 var physical=new PhysicalInput(agentExecute,function(event){
+    if(inputLifecycleActive&&bridge.config&&bridge.config.fastVolume===true)volumeWatch.key(event);
     if(inputLifecycleActive&&volumeKeys.wants(event,keyFlags())){
         volumeRepeat.event(event);
         return;
@@ -1691,6 +1692,35 @@ var tvStateTimer=setInterval(function(){
  if(!bridge.connected)return;
  tvState.read().then(function(d){bridge.publishTvState(d);}).catch(function(){bridge.publishTvState(null);});
 },10000);if(tvStateTimer.unref)tvStateTimer.unref();
+// Fast volume (an MQTT setting, off by default): the volume and mute read again as the remote's volume keys go down, so Home
+// Assistant follows each step instead of up to 10 s later (volume-watch.js). While the interception holds the remote its events
+// come through `physical` above; otherwise one helper listens to the remote without holding it (observe), and only while MQTT is
+// connected with the setting on. The remote is the only one found, else the only "Smart Control 20xx" with keys (the S95F lists
+// four remotes: the IR receiver, sdp-mcirb, "Smart Control" and "Smart Control 2016", whose node the presses came from).
+var volumeWatch=new (require('./volume-watch.js').VolumeWatch)(function(){return tvState.readVolume();},function(v){bridge.publishVolume(v);});
+var volumeObserver=null,volumeObserverBusy=false,volumeObserverError=null;   // made on first use, so a TV without the setting has none
+var SMART_REMOTE_RE=/^smart control 20\d\d$/i;
+function volumeRemote(list){
+    var keyed=list.filter(function(d){if(!d.selectable)return false;try{return KEY_CAPABILITY_RE.test(require('fs').readFileSync('/sys/class/input/'+d.node.split('/').pop()+'/device/capabilities/key','utf8'));}catch(e){return false;}});
+    var smart=keyed.filter(function(d){return SMART_REMOTE_RE.test(d.name);});
+    return keyed.length===1?keyed[0]:smart.length===1?smart[0]:null;
+}
+function syncVolumeObserver(){
+    var want=serviceOwner&&inputLifecycleActive&&bridge.connected&&bridge.config&&bridge.config.fastVolume===true&&
+        platform.status().agent.connected&&!physical.status().policy.connected;
+    if(!want){volumeWatch.stop();if(volumeObserver&&volumeObserver.status().policy.mode!=='off')volumeObserver.stop();return;}
+    if(!volumeObserver)volumeObserver=new PhysicalInput(agentExecute,function(event){volumeWatch.key(event);});
+    if(volumeObserverBusy||volumeObserver.status().policy.connected)return;
+    volumeObserverBusy=true;
+    volumeObserver.inventory().then(function(list){
+        var d=volumeRemote(list);
+        if(!d)throw new Error('fast volume: no single remote to listen to');
+        return volumeObserver.start(d.node,'observe',[],list);
+    }).then(function(){volumeObserverError=null;}).catch(function(e){
+        if(e.message!==volumeObserverError)console.log('VETRO '+e.message);volumeObserverError=e.message;
+    }).finally(function(){volumeObserverBusy=false;});
+}
+var volumeObserverTimer=setInterval(syncVolumeObserver,10000);if(volumeObserverTimer.unref)volumeObserverTimer.unref();
 var perfTimer=setInterval(function(){perfMode.tick();},perfModule.TICK_MS);if(perfTimer.unref)perfTimer.unref();
 
 // Boot tasks below also wait for the launcher (dock.bootSettled(): off, up, or 60 s after the agent connected): the root agent runs

@@ -29,6 +29,9 @@ var READ = 'B=/usr/bin/buxton2ctl; if [ -x $B ]; then ' +
     '$B get memory ' + KEYS.power + ' 2>/dev/null; fi; ' +
     'P=$(cat ' + TUNER_PID + ' 2>/dev/null); case "$P" in ""|*[!0-9]*) ;; *) if [ -d /proc/$P ]; then echo "TUNER|$P"; ' +
     'echo "CHANNEL|$(head -c 1024 ' + TUNER_CHANNEL + ' 2>/dev/null | tr -d "\\n")"; fi ;; esac; true';
+// Volume and mute alone, for the fast reads while a volume key is pressed (volume-watch.js): the same keys as READ, nothing else.
+var VOLUME_READ = 'B=/usr/bin/buxton2ctl; if [ -x $B ]; then $B get memory ' + KEYS.mute + ' 2>/dev/null; ' +
+    '$B get system ' + KEYS.volume + ' 2>/dev/null; $B get system ' + KEYS.apiMute + ' 2>/dev/null; fi; true';
 // One read, for a rule's condition (the Remapper's "only when the screen is on / off"): asked when the rule fires, not polled.
 var POWER_READ = '[ -x /usr/bin/buxton2ctl ] && /usr/bin/buxton2ctl get memory ' + KEYS.power + ' 2>/dev/null; true';
 var TUNER_RE = /^TUNER\|(\d+)$/m, CHANNEL_RE = /^CHANNEL\|(\{.*\})$/m;
@@ -102,4 +105,12 @@ Store.prototype.read = function () {
     }).finally(function () { self.pending = null; });
     return this.pending;
 };
-module.exports = {Store: Store, decode: decode, decodeVconf: decodeVconf, decodeChannel: decodeChannel, decodePower: decodePower, POWER_READ: POWER_READ, sourceName: sourceName, KEYS: KEYS, READ: READ};
+// {volume, muted} from VOLUME_READ, null when neither could be read.
+Store.prototype.readVolume = function () {
+    return this.execute(VOLUME_READ, 3000).then(function (r) {
+        if (r.timed_out || r.exit_code) throw Error('TV volume unavailable');
+        var d = decodeVconf(r.stdout);
+        return d && (d.volume !== null || d.muted !== null) ? {volume: d.volume, muted: d.muted} : null;
+    });
+};
+module.exports = {Store: Store, decode: decode, decodeVconf: decodeVconf, decodeChannel: decodeChannel, decodePower: decodePower, POWER_READ: POWER_READ, VOLUME_READ: VOLUME_READ, sourceName: sourceName, KEYS: KEYS, READ: READ};
