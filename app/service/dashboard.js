@@ -1802,7 +1802,7 @@ function overviewSlides(d){
  var edge=d&&d.volumeEdge||'left';
  return [
   {title:'Vetro launcher',keys:remoteKey('home','Home'),text:'Your apps in one row. Up opens Sources.',svg:lpMarkup(d||{},'lp-rise'),ms:6500},
-  {title:'TV guide',keys:remoteKey('pad-up','Up'),text:'Up, while watching live TV.',svg:UI_GUIDE_SCENE,ms:8000},
+  {title:'TV guide',keys:'<kbd class="keycap">Guide / EPG</kbd>',text:'Press the TV Guide / EPG key while watching live TV.',svg:UI_GUIDE_SCENE,ms:8000},
   {title:'Volume bar',keys:remoteKey('rocker-vol-up','Vol +'),text:edgeText(edge),svg:osdVolumePreview(edge,62)},
   {title:'Number pad',keys:remoteKey('color-123','123'),text:'Pick a channel by number.',svg:osdPadPreview()},
   {title:'Control center',keys:remoteKey('pad-down','Down'),text:'Running apps and audio output from the Dock.',svg:osdTasksPreview()}

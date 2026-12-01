@@ -81,7 +81,7 @@ would vanish on it.
   starts with the zap and is repeated every 1.2 s, up to 6 times; the banner stays up while it looks. If there is none (a radio, a data service) the title row says
   "No programme information". The big number stands on that second row's baseline from the start (also while the row is empty), so nothing moves when the programme arrives.
 * **Channel list** (OK): right side, 11 rows around the selection. Up/Down move (wrapping); held down they run on and speed up (1, 3, then 8 rows a step, if the remote auto-repeats); Left/Right jump a page. OK tunes, Back closes, it closes itself after 8 s.
-* **TV guide** (Up, or the Guide/EPG key): see "TV guide" below.
+* **TV guide** (Guide/EPG key): see "TV guide" below. Up while watching is left to Samsung/HbbTV, not used to open Vetro's guide.
 * **Number pad** (Right): 4x3 grid 1-9, Delete, 0, Go; arrows move, OK presses; shows the typed number and the channel it would go to
   ("No such channel" otherwise). Once a number is typed, 2 s without a key take it and tune (any key starts the 2 s again; Go still works at once). A real digit key opens it too. Closes after 20 s.
 * **Audio toast** (Left; Down while it is up): Left cycles the audio track and opens the toast, a two-line panel at the top right (x 1176..1824,
@@ -108,7 +108,7 @@ would vanish on it.
 | --- | --- | --- |
 | CH+ / CH- | 88 / 87 | next / previous channel |
 | OK | 28 | opens the channel list; in the list tunes the selection; on the pad presses the key |
-| Up / Down / Left / Right | 103 / 108 / 105 / 106 | list, pad and guide movement; with nothing open: Up opens the guide, Right our pad, Left switches audio (Audio toast); Down switches subtitles only while the Audio toast is up |
+| Up / Down / Left / Right | 103 / 108 / 105 / 106 | list, pad and guide movement; with nothing open: Up yields to HbbTV when its app is focused/visible, Right our pad, Left switches audio (Audio toast); Down switches subtitles only while the Audio toast is up |
 | Guide / EPG | 130 / 362 / 365 | opens (and closes) the guide on remotes that have the key (130 is Samsung's own Channel Guide key, read on a QN74F's Smart Control 2016); the Q80A's Smart Control has none |
 | Back | 1 (ESC) | closes the list/pad/guide/info panel, then clears the banner, then goes to the channel watched before (and back again on the next Back), as Samsung's tuner does; the tuner stays up and keeps the focus, so Samsung's app never sees the key (a hidden tuner hands the focus over and Samsung answers Back with its own "previous channel" and banner) |
 | Home | 63 | the tuner steps aside (hides/exits) and the system's Home handles the key; also 172 (HOMEPAGE), 139 (MENU), 116 (POWER) |
@@ -179,7 +179,7 @@ see the programmes of the multiplex the daemon was tuned to (`GetPresentProgram`
 
 * The integrated app: `TvsClient.ReadSchedule` (same reflection as `ReadPresentTexts` and the probe version), the guide window, drawing with EFL (the layout is checked with the offline preview, the EFL calls are not), the key handling and the 60 s timer.
 * The detail read (6 h window, same request as the bulk read; only the parser keeps the texts, so only the parser path is new).
-* Keys: Up opens the guide (Samsung's own tuner may react to Up too: not seen), Guide/EPG 362/365 are guesses from the key tables, no remote with the key was available.
+* Keys: Guide/EPG (130/362/365) opens the guide; Up no longer opens it while watching, to leave broadcaster HbbTV shortcuts available. Arrows inside an open Vetro panel still navigate it. CH+/−, Guide/EPG or Info explicitly return to Vetro even if HbbTV keeps focus; Right/OK can then operate the pad/list until Up hands control back. No press is replayed. The same handoff was checked on a QE49Q6FNA with the Tizen 4 fork; it still needs validation with this upstream build and other TVs. Remotes without a Guide key can use the dashboard's guide action or a Remapper shortcut that sends a Guide key, rather than mapping a key to Up.
 * The control-pipe command `guide`. Loading and moving speed on the TV (the daemon answers in ~40 ms per channel, so a full screen is expected in about 0.3 s).
 * Programmes right at the edge of the schedule (the last programme ends where the data ends: shown as "No information" after it).
 
