@@ -116,8 +116,11 @@ namespace Tuner.Tvs
             {
                 var list = new List<ServiceData>();
                 int r = nav.GetServiceList(Columns(), list);
-                foreach (ServiceData d in list) channels.Add(ToChannel(d));
-                status = "list r=" + r + " n=" + list.Count + " ms=" + sw.ElapsedMilliseconds;
+                int plus = 0;
+                foreach (ServiceData d in list) { Channel c = ToChannel(d); if (c.Virtual) plus++; channels.Add(c); }
+                // How many are Samsung TV Plus channels: their programmes are not in the daemon, so a guide of "No information" on a TV with
+                // only TV Plus channels is expected, and a diagnostic report says which case it is.
+                status = "list r=" + r + " n=" + list.Count + " ms=" + sw.ElapsedMilliseconds + " tvplus=" + plus;
             }
             return channels;
         }

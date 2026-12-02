@@ -98,6 +98,7 @@ Because the client folder and the service cannot be seen in the old reports, **d
 ## Known limits
 
 - One TV tried (Q80A, DVB-T). Cable, satellite and other regions are untested.
+- Samsung TV Plus channels are in the channel list, but their programmes come from Samsung's TV Plus service, not from the broadcast: the guide, the Banner and Info do not show them and point to Samsung TV Plus instead.
 - In the Audio toast, select Subtitles with Down and cycle Off and the available tracks with OK. On the Q80A, track selection works, but Samsung draws the subtitles only when its own live TV window has focus. Audio switching cycles the available tracks.
 - The takeover polling, the key wake, Home, Power and Source while the tuner is shown, still need runs on a TV.
 - Not yet seen on a TV (2026-11-12): whether the tuner's notification window reports the keyboard focus reliably and how soon after another window takes it, what the window manager names as the focused app while the launcher, Samsung's 123 pad or YouTube are open, the HDMI step-aside, the launcher's `resume`. The log (`/home/owner/vetro-tuner.log`) records every change: `focus:`, `front:`, `input:` and `takeover:` lines, and each key with the input node it came from.

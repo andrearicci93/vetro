@@ -52,6 +52,15 @@ namespace Tuner.Core
         /// <summary>Cells: rest .09, on air .16, loading .05, no information .035 (with the hatch); the focus is ice at .96. Lines: the axis .157, "now" .30.</summary>
         public const int CellRest = 23, CellOnAir = 41, CellLoading = 13, CellNone = 9, FocusAlpha = 245, AxisAlpha = 40, NowAlpha = 77;
 
+        /// <summary>
+        /// What a stretch with no programme says. A Samsung TV Plus channel gets its programmes from Samsung's TV Plus service over the internet,
+        /// not from the broadcast the daemon reads, so the daemon has nothing for it: the guide says where they are instead of "No information".
+        /// </summary>
+        public static string NothingFor(Channel c) { return c != null && c.Virtual ? TvPlusNothing : "No information"; }
+        public const string TvPlusNothing = "Guide in Samsung TV Plus";
+        /// <summary>The Banner's and the Info panel's line when there is no programme: the same idea, in their words.</summary>
+        public static string NoProgrammeFor(bool tvPlus) { return tvPlus ? "Programmes in Samsung TV Plus" : "No programme information"; }
+
         /// <summary>A "No information" cell: the ends are HatchEndW px each (pill.png's border), the stripes' tile is HatchTile px.</summary>
         public const int HatchEndW = 24, HatchTile = 16;
 
@@ -86,7 +95,7 @@ namespace Tuner.Core
             else
             {
                 // Not read yet is not "nothing known": the header says the same as the focused cell.
-                texts.Add(T(X0, GuideLayout.TitleTop, 64, 600, Faint, g.FocusLoading ? "Loading…" : "No information", GuideLayout.TitleW));
+                texts.Add(T(X0, GuideLayout.TitleTop, 64, 600, Faint, g.FocusLoading ? "Loading…" : NothingFor(fc), GuideLayout.TitleW));
                 if (fc != null) texts.Add(T(X0, GuideLayout.MetaTop, 30, 500, Muted, fc.Name, GuideLayout.MetaW));
             }
             var date = T(GuideLayout.Right, GuideLayout.DateTop, 32, 500, Muted, DateTimeOffset.FromUnixTimeSeconds(g.FocusTime).ToOffset(offset).ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture), 400);
@@ -138,7 +147,7 @@ namespace Tuner.Core
                         focus.Add(new Prim { Kind = PrimKind.Focus, X = cell.X, Y = cy, W = cell.W, H = GuideLayout.CellH, Alpha = FocusAlpha });
                         if (cell.W >= 64)
                         {
-                            string what = cell.Event != null ? cell.Event.Title : cell.Loading ? "Loading…" : "No information";
+                            string what = cell.Event != null ? cell.Event.Title : cell.Loading ? "Loading…" : NothingFor(c);
                             texts.Add(Ink(T(cell.X + 20, cy + (cell.Event != null ? 12 : 26), 28, cell.Event != null ? 600 : 500, 255, what, tw)));
                         }
                         if (cell.Event != null && cell.W >= 128)
@@ -165,7 +174,7 @@ namespace Tuner.Core
                             hatches.Add(new Prim { Kind = PrimKind.HatchEnd, X = cell.X + cell.W - HatchEndW, Y = cy, W = HatchEndW, H = GuideLayout.CellH, Alpha = 255, Phase = 1 + (cell.W - HatchEndW) % HatchTile });
                         }
                         else fills.Add(Cell(cell, cy, CellNone));
-                        if (cell.W >= 190) texts.Add(T(cell.X + 20, cy + 26, 24, 500, Faint, "No information", tw));
+                        if (cell.W >= 190) texts.Add(T(cell.X + 20, cy + 26, 24, 500, Faint, NothingFor(c), tw));
                     }
                     else
                     {

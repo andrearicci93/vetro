@@ -118,6 +118,11 @@ const probeStore=require('../service/probe');
     const lines = (tuner.events || []).map(e => e.line);
     assert.ok(lines.includes('live: the TV is on 4965 (TV Plus)') && lines.includes('input: source type -1 -> 0 (TV)'), 'live and source lines kept');
     assert.ok(!lines.some(l => l.indexOf("'") >= 0), 'a line with a quote is dropped');
+    // The guide's reads: the TV Plus count on the list line, empty and failed reads with their count, an exception by its type only.
+    const guide = report.projectors.tuner({installed: true, tunerLog: '+10ms tvs: list r=1 n=205 ms=105 tvplus=205\n+20ms schedule: empty reply (1 so far)\n'
+        + '+21ms schedule: the TV service gave no schedule (100 so far)\n+22ms schedule: TargetInvocationException: /opt/usr/x failed (1 so far)\n+23ms schedule: Rai 1 "Tg1"\n'});
+    assert.deepStrictEqual((guide.events || []).map(e => e.line), ['tvs: list r=1 n=205 ms=105 tvplus=205', 'schedule: empty reply (1 so far)',
+        'schedule: the TV service gave no schedule (100 so far)', 'schedule: TargetInvocationException']);
     // Days since Samsung's last update search: a number from a YYYY-MM-DD date, never the date; nothing for a bad or future date.
     const now = Date.UTC(2026, 10, 24, 12);
     assert.equal(report.searchDays('2026-08-28', now), 88);

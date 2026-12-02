@@ -108,7 +108,7 @@ namespace Tuner.Ui
             Theme.MoveHalo(_name, nameX, Theme.TopOf(NameTop, NameSize, Theme.HaloPad));
             Theme.MoveHalo(_num, X0, Theme.TopFor(Theme.Baseline(NameTop, NameSize), NumSize, Theme.HaloPad));   // the number stands on the name's baseline
             if (d.Logo != null) _logo.Show(d.Logo, LogoX, LogoY, LogoSize); else _logo.Hide();
-            if (d.NoProgram) { Texts.Set(_title, ""); Surface.SetFitted(_none, "No programme information", Right - X0); Efl.evas_object_show(_none); }
+            if (d.NoProgram) { Texts.Set(_title, ""); Surface.SetFitted(_none, GuideScene.NoProgrammeFor(d.TvPlus), Right - X0); Efl.evas_object_show(_none); }
             else { Efl.evas_object_hide(_none); Surface.SetFitted(_title, d.Title, Right - X0); }
             if (d.Fraction == null) _progress.Clear();
             else _progress.Set(X0, Col, TimesTop, LineY, d.Start, d.End, d.Left, d.Fraction.Value);

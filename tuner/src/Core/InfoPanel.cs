@@ -15,6 +15,7 @@ namespace Tuner.Core
         public string Clock = "", Date = "";
         public string Source = "", Audio = "";
         public bool NoProgram;             // the daemon was asked and has none for this channel: the title row says so (while it is being asked the row is empty)
+        public bool TvPlus;                // a Samsung TV Plus channel: its programmes are in Samsung TV Plus, and "no programme" says so
         public string Logo;                // file of the channel's logo, null when it has none
         public bool LogoRoom;              // the TV has logos: the text keeps its place for one whether or not this channel has it
     }

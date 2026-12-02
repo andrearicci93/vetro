@@ -149,10 +149,10 @@ namespace Tuner.Ui
             PlaceNumber();
         }
 
-        public void SetNoProgram()
+        public void SetNoProgram(bool tvPlus = false)
         {
             Texts.Set(_title, "");
-            Surface.SetFitted(_none, "No programme information", X1 - _nameX);
+            Surface.SetFitted(_none, GuideScene.NoProgrammeFor(tvPlus), X1 - _nameX);
             Theme.MoveHalo(_none, _nameX, Theme.TopFor(Theme.Baseline(TitleTop, TitleSize), NoneSize, Theme.HaloPad));   // on the programme's baseline
             Efl.evas_object_show(_none);
             _progress.Clear();

@@ -583,15 +583,30 @@ namespace Tuner
         private static bool ReadIntoStore(ulong id, long now)
         {
             bool ok = false;
+            string why = null;
             try
             {
                 List<GuideEvent> events;
                 ok = Tvs.ReadSchedule(id, now, GuideGrid.HorizonSeconds, false, out events);
                 if (ok) Store.Put(id, events, now, now + GuideGrid.HorizonSeconds);
+                if (ok && events.Count == 0) Counted(ref _scheduleEmpty, "schedule: empty reply");
             }
-            catch (Exception ex) { Log("schedule: " + ex.Message); }
-            if (!ok) Store.PutFailed(id, now, now + GuideGrid.HorizonSeconds);
+            catch (Exception ex) { Exception e = ex.InnerException ?? ex; why = "schedule: " + e.GetType().Name + ": " + e.Message; }
+            if (!ok)
+            {
+                Store.PutFailed(id, now, now + GuideGrid.HorizonSeconds);
+                Counted(ref _scheduleFailed, why ?? "schedule: the TV service gave no schedule");
+            }
             return ok;
+        }
+
+        // The guide reads up to 24 channels at a time: a read that fails, or a channel with no programmes, is logged the first time and then
+        // every 100th, with the count, so the log says what happens without filling up (and a diagnostic report keeps the line).
+        private static int _scheduleEmpty, _scheduleFailed;
+        private static void Counted(ref int counter, string line)
+        {
+            int n = Interlocked.Increment(ref counter);
+            if (n == 1 || n % 100 == 0) Log(line + " (" + n + " so far)");
         }
 
         private const int ProgramAttempts = 6;
@@ -613,7 +628,7 @@ namespace Tuner
                 if (f == null) return;                                  // nothing to show yet; with times but no title we show what we have
             }
             if (!_active || !_banner.Visible) return;
-            if (f == null) { _banner.SetNoProgram(); return; }
+            if (f == null) { _banner.SetNoProgram(c.Virtual); return; }
             _banner.SetProgram(title, ProgramClock.Clock(start, _utcOffset), ProgramClock.Clock(start + duration, _utcOffset), ProgramClock.Remaining(start, duration, now), f.Value);
             Restart(ref _bannerTimer, BannerSeconds, OnBannerTimeout);  // the owner gets the full time to read it, from when it appeared
         }
@@ -966,6 +981,7 @@ namespace Tuner
         private static void ApplyInfoProgram(Channel c, GuideEvent e, long now, bool asked)
         {
             double? f = e == null ? null : ProgramClock.Fraction(e.Start, e.Duration, now);
+            _info.TvPlus = c != null && c.Virtual;
             if (e == null || f == null) { _info.NoProgram = asked; _info.Fraction = null; _info.Title = ""; _info.Start = ""; _info.End = ""; _info.Left = ""; return; }
             _info.NoProgram = false; _info.Title = e.Title; _info.Fraction = f;
             _info.Start = ProgramClock.Clock(e.Start, _utcOffset);

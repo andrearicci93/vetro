@@ -267,6 +267,20 @@ internal static partial class Tests
         }
         Check(sceneOk, "400 scenes fit the pools and the screen, with one ice focus and each keyed text once" + (sceneOk ? "" : " (" + sceneWhy + ")"));
 
+        // a channel with nothing in the daemon: "No information" for an antenna channel, "Guide in Samsung TV Plus" for a TV Plus one
+        {
+            GuideStore st3; ChannelList l3;
+            GuideGrid g3 = SampleGrid(out st3, out l3);
+            Func<List<Prim>, string, int> count = (scene, s) => { int n = 0; foreach (Prim p in scene) if (p.Kind == PrimKind.Text && p.Text == s) n++; return n; };
+            g3.Open(7, ProbeNow);
+            List<Prim> antenna = GuideScene.Build(g3, ProbeNow, TimeSpan.FromHours(1), "");
+            Check(count(antenna, "No information") >= 2 && count(antenna, GuideScene.TvPlusNothing) == 0, "an empty antenna channel: the header and its cell say No information");
+            l3[7].Virtual = true;
+            List<Prim> plus = GuideScene.Build(g3, ProbeNow, TimeSpan.FromHours(1), "");
+            Check(count(plus, GuideScene.TvPlusNothing) == 2 && count(plus, "No information") == count(antenna, "No information") - 2, "an empty TV Plus channel: the header and its cell send to Samsung TV Plus, the other rows unchanged");
+            Check(GuideScene.NoProgrammeFor(false) == "No programme information" && GuideScene.NoProgrammeFor(true) == "Programmes in Samsung TV Plus", "Banner and Info: their own words for both");
+        }
+
         // the opened guide of the sample (a description read, logos for every row): about the mock-up's count of objects on screen (114 with the veil)
         {
             GuideStore st2; ChannelList l2;
