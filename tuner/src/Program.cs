@@ -35,6 +35,9 @@ namespace Tuner
         // The info panel opens on the Info key of remotes that have one (KEY_INFO 358; Samsung's own Info is 188 in the TV's key layout,
         // /usr/share/X11/xkb/tizen_key_layout.txt.tv) and on `info` from the control pipe: the dock's 123 pad sends that.
         private const int KeyInfo = 358, KeyInfoSamsung = 188;
+        // Teletext (the TV's own, drawn by tv-viewer) on the Smart Control: XF86TTXMIX is 192 in the TV's key layout. The tuner does not
+        // draw teletext: it only gets out of the way, because the window manager hands the key to Samsung's app as well.
+        private const int KeyTeletext = 192;
         // Play / pause on live TV shows the info panel too (the owner's choice: the Smart Control has no Info key). The Smart Control's play /
         // pause key reads 244 (XF86PlayBack in the TV's key layout; seen on the Q80A, 2026-11-17); the layout's other play codes, XF86AudioPlay 200,
         // XF86AudioPause 201 and XF86AudioPlayPause 520, are there for other remotes.
@@ -1024,6 +1027,19 @@ namespace Tuner
                 if (!WakeOnKey(code)) return;                           // resident and hidden: keys are not ours, unless Samsung's app is up and this is a TV key
                 if (IsChannelKey(code)) { _noHold = code; ResyncSoon(); return; }   // Samsung's app has the same key and changes the channel itself: ours would be a second step from a stale channel (and no hold zap on it)
             }
+            if (code == KeyTeletext)
+            {
+                // The TV's own teletext opens over live TV (Samsung's app gets the same press): step aside for it and stay away, as the tuner
+                // replaces the TV tuner, not its teletext pages. CH+/- then turn the page in Samsung's teletext (see WakeOnKey).
+                if (_active) { Log("teletext: stepping aside for the TV's own teletext"); Deactivate(); }
+                return;
+            }
+            if (IsChannelKey(code) && TeletextOn())
+            {
+                // Teletext is on screen: the key is Samsung's page up/down, not a zap, and this window covers the page.
+                Log("teletext: CH left to Samsung (page up/down)");
+                return;
+            }
             if (SystemKeys.Contains(code)) { Deactivate(code != KeyPower); return; }    // Home, Menu, Power...: step aside, the system does the rest
             if (code == Key123)
             {
@@ -1150,6 +1166,13 @@ namespace Tuner
         private static bool WakeOnKey(int code)
         {
             if (!_resident || _takeoverApp == null || _takeoverBroken || !IsTvKey(code)) return false;
+            if (IsChannelKey(code) && TeletextOn())
+            {
+                // CH+/- belong to the teletext on screen: Samsung turns the page with them. Coming back would close it and, as our own
+                // key, zap. The tuner is still a passive reader, so the press reaches Samsung's app as before.
+                Log("takeover: CH with the TV's teletext on screen: left to Samsung (page up/down)");
+                return false;
+            }
             int status = ReadTargetStatus();
             FrontApp.Kind front = CurrentFront();
             if (!TakeoverState.KeyWake(status, TvInput(), front)) return false;
@@ -1160,6 +1183,27 @@ namespace Tuner
         }
 
         /// <summary>
+        /// Whether the TV's own teletext is on screen. tv-viewer keeps its state in a vconf key (0 when teletext is closed); a key that
+        /// cannot be read keeps the tuner's old key-routing behaviour. The takeover poll also watches for a page closing.
+        /// </summary>
+        private static bool TeletextOn()
+        {
+            int? mode = ReadTeletextMode();
+            return mode.HasValue && Teletext.IsOn(mode.Value);
+        }
+
+        private static int? ReadTeletextMode()
+        {
+            try
+            {
+                int mode;
+                return Efl.vconf_get_int(Teletext.ModeKey, out mode) == 0 ? (int?)mode : null;
+            }
+            catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException) { return null; }
+            catch (Exception ex) { Log("teletext: " + ex.Message); return null; }
+        }
+
+        /// <summary>
         /// The launcher closed without opening anything, or switched to the TV input (it writes "resume" on the control pipe): the tuner that
         /// stepped aside for it comes back when live TV is what is on screen. Without this, Home then Back left Samsung's own app answering
         /// the remote (OK opened Samsung's channel list) until a CH key.
@@ -1167,6 +1211,7 @@ namespace Tuner
         private static void Resume()
         {
             if (_active || !_resident || _takeoverApp == null || _takeoverBroken) return;
+            if (TeletextOn()) return; // Closing the launcher's pad must not cover an open teletext page.
             if (LauncherOpen()) { Log("resume: a launcher window is still open"); return; }
             int status = ReadTargetStatus();
             FrontApp.Kind front = CurrentFront();
@@ -1738,6 +1783,8 @@ namespace Tuner
             return status;
         }
 
+        private static readonly TeletextSession TeletextState = new TeletextSession();
+
         private static void PollTakeover()
         {
             int status = ReadTargetStatus();
@@ -1746,6 +1793,18 @@ namespace Tuner
             if (_leftPlus && front == FrontApp.Kind.Other) { _leftPlus = false; Log("live: another app came in front, the TV input is read again"); }
             bool tv = TvInput();
             bool launcher = LauncherOpen();
+            int? teletextMode = ReadTeletextMode();
+            if (TeletextState.Observe(teletextMode, tv && front != FrontApp.Kind.Other,
+                !launcher && Ready() && status >= 0 && Takeover.IsUp(status) && front == FrontApp.Kind.Tv))
+            {
+                Log("teletext: page closed, resuming live TV");
+                Resume();
+            }
+            if (teletextMode.HasValue && Teletext.IsOn(teletextMode.Value) && tv)
+            {
+                if (_active) Deactivate();
+                return; // Neither automatic takeover nor focus reclaim may cover the page.
+            }
             if (_liveAskedAt >= 0)
             {
                 if (_active || Efl.ecore_time_get() - _liveAskedAt > LiveWindowSeconds) _liveAskedAt = -1;
