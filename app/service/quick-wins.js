@@ -97,6 +97,7 @@ var VCONF_INT32_RE = /value = (-?\d+) \(Int32\)/;
 var VCONF_BOOL_RE = /value = (True|False) \(Boolean\)/;
 var DIGITS_RE = /^\d+$/;
 var UP_RE = /up/;
+var ABSENT_RE = /\babsent\b/;
 var BTIME_RE = /^btime (\d+)$/m;
 
 var FILE = '/opt/usr/home/owner/share/vetro-quick-wins.json';
@@ -198,6 +199,12 @@ var MASK_WINS = {
 var MASK_IDS = Object.keys(MASK_WINS);
 var APP_ID_RE = /^[A-Za-z0-9_.-]{1,180}$/;
 var PKGDB = '/opt/dbspace/.pkgmgr_parser.db';
+// On the first boot poll, confirm org.tizen.ambientapp is actually installed on this TV; Tizen 9+ models do not ship it,
+// so fail open to normal polling if sqlite3 is unavailable or busy, and mark the boot done immediately only when absent is confirmed.
+var AMBIENT_FIRST_POLL = running(AMBIENT_ID) + ' && { echo up; exit 0; }\n' +
+    'if [ -d /usr/apps/' + AMBIENT_ID + ' ] || [ -d /opt/usr/apps/' + AMBIENT_ID + ' ]; then echo down; exit 0; fi\n' +
+    'c=$(sqlite3 -readonly -cmd ".timeout 3000" ' + PKGDB + ' "SELECT COUNT(*) FROM package_app_info WHERE app_id=\'' + AMBIENT_ID + '\';" 2>/dev/null)\n' +
+    '[ "$c" = "0" ] && echo absent || echo down';
 // One mask call, then the stops (as the update lock: systemd 244 masks a unit this firmware lacks with a warning and rc 0).
 // bin: '/usr/bin/' in the boot hook, which names every program by its path.
 function maskLines(units, bin) {
@@ -984,15 +991,20 @@ Wins.prototype.bootAmbient = function (mine, id, did) {
     var n = 0;
     function poll() {
         if (self.changing === 'ambient' || !self.load().ambient) return Promise.resolve();
-        return self.execute(wrap(running(AMBIENT_ID) + ' && echo up || echo down'), 8000).then(function (r) {
+        var cmd = n === 0 ? AMBIENT_FIRST_POLL : running(AMBIENT_ID) + ' && echo up || echo down';
+        return self.execute(wrap(cmd), 8000).then(function (r) {
             if (self.changing === 'ambient' || !self.load().ambient) return;
-            if (UP_RE.test(r.stdout || '') && !r.exit_code) {
+            if (!r.exit_code && UP_RE.test(r.stdout || '')) {
                 return self.execute(wrap(AMBIENT_OFF + '\nsleep 1\ntrue'), 15000).then(function (r) {
                     check(r);
                     if (!self.load().ambient) return;
                     did.push('ambient');
                     if (id) self.save({ambientBoot: id});
                 });
+            }
+            if (!r.exit_code && ABSENT_RE.test(r.stdout || '')) {
+                if (id) self.save({ambientBoot: id});
+                return null;
             }
             if (++n >= BOOT_POLLS) return null;
             return self.sleep(BOOT_POLL_MS).then(poll);
