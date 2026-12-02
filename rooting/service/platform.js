@@ -372,8 +372,10 @@ function rootFailure(stage, code) {
     state.rooting.failure = { stage: stage, code: code };
 }
 function transportCode(error) {
+    // The vddebugmenu route's own three (vddebugmenu.js) are kept apart too: folded into sdbError, a report from a firmware that blocks the
+    // archive route (1722.x) could not tell a closed menu stream from a timeout or a stream error (#389).
     var codes = ['sdbRefused', 'sdbTimeout', 'sdbReset', 'sdbAuthRequired', 'sdbError',
-        'sdbClosed', 'sdbStreamFailed', 'sdbStreamError'];
+        'sdbClosed', 'sdbStreamFailed', 'sdbStreamError', 'vddebugClosed', 'vddebugTimeout', 'vddebugStreamError'];
     return error && codes.indexOf(error.code) >= 0 ? error.code : 'sdbError';
 }
 
