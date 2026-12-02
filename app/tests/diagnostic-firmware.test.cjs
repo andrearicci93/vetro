@@ -68,9 +68,12 @@ function request() {
         assert.ok(JSON.stringify(r).indexOf('Acme') < 0 && JSON.stringify(r).indexOf('Soundbar') < 0, 'no activity or brand name'); assert.equal(d.displayState, 1); assert.equal(d.autoProtection, 2); assert.equal(d.screensaverOn, null);
         assert.equal(JSON.stringify(d.keyGuides), JSON.stringify({volume: false, viewer: true, viewerDb: null, settingsMenuGuide: true, oobStatus: 5}));
         assert.equal(d.dotnetRuntime, '6.0.9'); assert.equal(d.inputHelpers, 0); assert.ok(d.uptimeMinutes === null || Number.isInteger(d.uptimeMinutes), 'minutes, or nothing without /proc');
-        // Quick boot's facts, read on this Mac: no parseinfo.sh, none of the four markers, no systemd targets.
+        // Quick boot's facts, read on this computer: no parseinfo.sh, none of the four markers.
         assert.equal(d.boot.hookKind, 'missing'); assert.equal(d.boot.hookBytes, null); assert.equal(d.boot.hookSha, null); assert.equal(d.boot.vendorBackup, false);
-        assert.deepEqual(d.boot.markers, [false, false, false, false]); assert.equal(d.boot.targetsMs, null);
+        assert.deepEqual(d.boot.markers, [false, false, false, false]);
+        // No systemd on a Mac: nothing. A Linux runner with systemd has real target times: then only whole milliseconds by known name.
+        assert.ok(d.boot.targetsMs === null || Object.keys(d.boot.targetsMs).every(k => ['basic', 'graphical', 'delayed'].includes(k) && Number.isInteger(d.boot.targetsMs[k])),
+            JSON.stringify(d.boot.targetsMs));
         // The facts as a TV with the hook in place and the boot done reports them, then odd values.
         const b = report.projectors.firmware({bootingStatus: '1', qbHookKind: 'ours', qbHookSize: '1520', qbHookSha: 'a'.repeat(64), qbBackup: '1', qbBackupSha: 'B'.repeat(64),
             qbMarkers: '1111', qbTargets: 'basic=7490,graphical=35100,delayed=49000'}).boot;
