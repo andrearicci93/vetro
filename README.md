@@ -159,14 +159,14 @@ Vetro is developed on a **Samsung Q80A**. The table also draws on community repo
 
 **Tizen 10 root support starts in Vetro 0.7.1.** The four positive reports below came from test builds on firmware variants ending in **2103.1**. They confirm that root connected on those sets. Feature coverage varies by model, and field reports for the final 0.7.1 build are still pending. [Tizen 10 validation summary](CHANGELOG.md#tizen-10)
 
-**2022 TVs on firmware 1722.0 or 1722.1.** Owners reported losing root or being unable to connect on these versions. Vetro 0.7.1 can attempt recovery, which still needs confirmation on the affected TVs. [Firmware reports](https://github.com/andrearicci93/vetro/issues/223) · [1722.1 report](https://github.com/andrearicci93/vetro/issues/319)
+**2022 TVs on firmware 1722.0 or 1722.1.** Owners reported losing root or being unable to connect on these versions. Since 0.7.1 Vetro tries a fallback route on them, but no 1722 TV has got root with it so far (0.7.1 and 0.7.3 on a QN90B on 1722.1): assume root is not available on these versions. [Firmware reports](https://github.com/andrearicci93/vetro/issues/223) · [1722.1 report](https://github.com/andrearicci93/vetro/issues/319) · [QN90B on 0.7.3](https://github.com/andrearicci93/vetro/issues/389)
 
 | Tizen (typical year) | Dashboard, app list, diagnostics | Root features (launcher, privacy switches, remapper) | Reports |
 | --- | --- | --- | --- |
 | **10** (2025–2026) | Reported working on some models | Root connected in test builds on the QE65S85F, Q70F, U8000F and QN900F on 2103.1. See the model reports for earlier failures. | QE65S85F, Q70F, U8000F, QN900F, QN74F, M70H, M73H, U8000H, QN80F |
 | **9** (2024–2025 and some older TVs after updates) | Reported working | Reported working on some TVs. Some TVs have service connection or root issues ([#122](https://github.com/andrearicci93/vetro/issues/122), [#99](https://github.com/andrearicci93/vetro/issues/99)). | S90C, S90D, S90F, S95F, Q7F, GU75CU7179, DUE77, DU6900, DU7700, CU8070 |
 | **7 and 8** (2023–2024) | Reported working | Reported working | S90C, S95C, Q65D, QN90D, DU7000, DU7179 |
-| **6.5** (2022) | Reported working | Reported working on 1720.7. Root failures were reported on 1722.0 and 1722.1. | Q60B, Q67B, QN85B, QN90B, S95B, BU8002, BU8075, The Frame, Odyssey OLED G8 |
+| **6.5** (2022) | Reported working | Reported working on 1720.7. Root failures were reported on 1722.0 and 1722.1. | Q60B, Q67B, QN85B, QN90B, QN95B, S95B, BU8002, BU8075, The Frame, Odyssey OLED G8 |
 | **6** (2021) | Reported working | Reported working; one TV needs the Host PC IP step to be confirmed ([#134](https://github.com/andrearicci93/vetro/issues/134)) | Q80A, Q70A, Q60A, QN85A, QN95A, AU7000, AU7170, AU7172 |
 | **5.5** (2020) | Reported working | Not available | TU7090, T4300 |
 | **5.0** (2019) | Not with the stock package | One Q80R works with a personal port ([#35](https://github.com/andrearicci93/vetro/issues/35)) | Q80R |
@@ -193,6 +193,7 @@ Vetro is developed on a **Samsung Q80A**. The table also draws on community repo
 | QN90B (2022, Tizen 6.5) · [#223](https://github.com/andrearicci93/vetro/issues/223#issuecomment-7097349522) | 1722.1 | Root unavailable in the report |
 | Q60B QN75Q60BDFXZA (2022, Tizen 6.5) · [#319](https://github.com/andrearicci93/vetro/issues/319) | 1722.1 | Root unavailable with Vetro 0.7.0 |
 | Odyssey OLED G8 LS34BG850SNXZA (Tizen 6.5) · [#316](https://github.com/andrearicci93/vetro/issues/316) | T-PTMLWWC-1720.7 | Root, launcher and remote interception verified on a test build for the input fix |
+| QN95B GQ75QN95BATXZG (2022, Tizen 6.5) · [#386](https://github.com/andrearicci93/vetro/issues/386) | T-PTMDEUC-1720.7 | Vetro 0.7.3 (Apps2Samsung): root agent with UID 0 on the first attempt, after Host PC IP 127.0.0.1 and a cold boot |
 | QN55S95B QN55S95BAFXZA (2022) · [#14](https://github.com/andrearicci93/vetro/issues/14) | T-PTMAKUC-1720.7 | Reported working |
 | Q65S95C (2023) · [#13](https://github.com/andrearicci93/vetro/issues/13) | T-PTMCDEUC-0090-2220.4 | Reported working |
 | GU75CU7179 (2023, Tizen 9.0) · [#17](https://github.com/andrearicci93/vetro/issues/17) | Tizen 9.0 (23_KSUE_UB_T09) | Reported working, installed with Apps2Samsung |
