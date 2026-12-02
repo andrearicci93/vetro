@@ -354,10 +354,13 @@ function allFormersOff(rows) {
     return GROUPS.reduce(function (all, g) { return all.concat(formersOff(g, rows).filter(function (id) { return all.indexOf(id) < 0; })); }, []);
 }
 // A former member's unit (formerServices) that an earlier Vetro kept from starting: its "do not start" file is taken away, the
-// name leaves the ledger, and the unit is started. Units without the file are left alone.
-function formerServicesCommand(units) {
+// name leaves the ledger, and the unit is started. Units without the file are left alone. notedOnly: only a unit whose name is in
+// Vetro's ledger, so a file the owner put down by hand stays (#386); without it any file goes, for the TVs where an earlier Vetro
+// left the former member itself off (0.7.0 wrote the file before the ledger existed, and live TV needs the unit).
+function formerServicesCommand(units, notedOnly) {
     units.forEach(function (u) { if (!SERVICE_RE.test(u)) throw new Error('Invalid service'); });
-    return wrap('for u in ' + units.join(' ') + '; do if [ -e ' + SERVICE_DIR + '$u ]; then rm -f ' + SERVICE_DIR + '$u; ' +
+    var cond = '[ -e ' + SERVICE_DIR + '$u ]' + (notedOnly ? ' && grep -qx "$u" ' + MARKERS_LEDGER + ' 2>/dev/null' : '');
+    return wrap('for u in ' + units.join(' ') + '; do if ' + cond + '; then rm -f ' + SERVICE_DIR + '$u; ' +
         'systemctl reset-failed $u 2>/dev/null; systemctl start --no-block $u 2>/dev/null; echo "FS|$u"; fi; done\n' +
         'if [ -f ' + MARKERS_LEDGER + ' ]; then grep -vx -e ' + units.join(' -e ') + ' ' + MARKERS_LEDGER + ' > ' + MARKERS_LEDGER + '.tmp; ' +
         'mv -f ' + MARKERS_LEDGER + '.tmp ' + MARKERS_LEDGER + '; fi\ntrue');
@@ -365,9 +368,11 @@ function formerServicesCommand(units) {
 // Best effort, after the group's own change: a failure is reported in the result, nothing is undone. The flags first, then the units.
 function enableFormers(result, deps) {
     var group = find(result.id);
+    // Read before the flags change: a former member an earlier Vetro left off says that Vetro also put its unit's file down.
+    var leftOff = formersOff(group, result.apps).length > 0;
     return enableFormerIds(result, deps).then(function (res) {
         if (!group || !group.formerServices || !group.formerServices.length) return res;
-        return deps.execute(formerServicesCommand(group.formerServices), 20000).then(function (r) {
+        return deps.execute(formerServicesCommand(group.formerServices, !leftOff), 20000).then(function (r) {
             res.formerServicesStarted = String(r.stdout || '').split('\n').map(function (l) { return /^FS\|(.+)$/.exec(l.trim()); })
                 .filter(Boolean).map(function (m) { return m[1]; });
             return res;

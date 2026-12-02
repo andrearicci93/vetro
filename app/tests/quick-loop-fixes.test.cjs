@@ -92,5 +92,28 @@ const decode = cmd => { const m = /^echo (\S+) \| base64 -d \| sh$/.exec(cmd); r
         assert.ok(!ran.some(s => /pkgcmd -D/.test(s) && /slive-daemon/.test(s)) && !ran.some(s => /touch [^\n]*slive-provider-daemon/.test(s)), 'never switched off');
     }
 
+    // #386: with the channel service switched on (no earlier Vetro left it off), only a "do not start" file Vetro noted in its ledger
+    // goes: one the owner put down by hand stays.
+    for (const off of [true, false]) {
+        const apps = tvplus.ids.map(id => row(id, !off)).concat([row('com.samsung.tv.slive-daemon', false)]);
+        const ran = [];
+        const deps = {
+            invalidate() {},
+            inventory: () => Promise.resolve({apps: apps.map(r => Object.assign({}, r))}),
+            execute: (cmd) => {
+                const s = decode(cmd); ran.push(s);
+                const fm = /for id in (.+); do pkgcmd (-[DA])/.exec(s);
+                if (fm) { fm[1].split(' ').forEach(id => { const r = apps.find(a => a.appId === id); if (r) r.disabled = fm[2] === '-D'; });
+                    return Promise.resolve({exit_code: 0, stdout: fm[1].split(' ').map(id => id + ' 0').join('\n')}); }
+                return Promise.resolve({exit_code: 0, stdout: ''});
+            }
+        };
+        const res = await qs.apply('tvplus', off, deps);
+        assert.ok(!res.formersEnabled, 'off=' + off + ': nothing to switch on');
+        const unit = ran.find(s => /echo "FS\|\$u"/.test(s));
+        assert.ok(unit && /if \[ -e \/opt\/usr\/share\/systemd\/system\/\$u \] && grep -qx "\$u" \/home\/owner\/share\/vetro\/quick-markers 2>\/dev\/null; then rm -f/.test(unit),
+            'off=' + off + ': the file goes only when the ledger names it');
+    }
+
     console.log('PASS loop fixes: a component disabled alone gets Samsung\'s file where a group uses one; content-grab-service out of tracking, switched on again; TV Plus keeps the channel service (#299)');
 })().catch(e => { console.error(e); process.exit(1); });
