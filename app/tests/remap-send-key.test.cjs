@@ -14,6 +14,11 @@ assert.equal(control.injectCommand(control.nativeKey('KEY_POWER')), '/usr/bin/in
 assert.match(control.injectCommand(control.nativeKey('KEY_DISPLAYPORT')), /^\/usr\/bin\/app_launcher -s org\.tizen\.tv-viewer change_source 33 sourceType 33 /, 'DisplayPort is asked of tv-viewer, as the launcher does (#303)');
 assert.equal(control.nativeKey('KEY_PLAYPAUSE'), 'XF86PlayBack', 'Play/Pause is the remote\'s own toggle key (code 244)');
 assert.equal(control.nativeKey('KEY_FF'), 'XF86AudioForward');
+// #390 by sSpeaker: the colour keys, e.g. for a box on an HDMI input that gets them over HDMI-CEC.
+['KEY_RED', 'KEY_GREEN', 'KEY_YELLOW', 'KEY_BLUE'].forEach(k => assert.ok(offered.includes(k), k + ' is offered'));
+assert.equal(control.injectCommand(control.nativeKey('KEY_RED')), '/usr/bin/input_keyevent XF86Red', 'red is the 123 pad\'s A key; on an HDMI input the TV passes it on over HDMI-CEC');
+assert.equal(control.nativeKey('KEY_CYAN'), 'XF86Blue', 'Samsung\'s own name for the blue key (its network remote API) is KEY_CYAN');
+assert.ok(kr.keyCommand(control.nativeKey('KEY_YELLOW'), control.injectCommand('XF86Yellow')).includes("sleep 0.3; fi; /usr/bin/input_keyevent XF86Yellow"), 'a colour key sent by a rule steps the tuner aside first (#372)');
 assert.ok(kr.keyCommand('XF86PlayBack', control.injectCommand('XF86PlayBack')).includes("echo 'key 244' >&3"), 'with Vetro TV Tuner on screen, Play/Pause goes to it as the remote\'s key');
 const mqttKeys = /<select id="mqttKey">(.*?)<\/select>/.exec(html)[1].match(/KEY_[A-Z0-9]+/g);
 assert.deepEqual(mqttKeys, offered, 'the Home Assistant rule editor offers the same keys');

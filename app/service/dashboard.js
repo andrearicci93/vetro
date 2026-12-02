@@ -27,7 +27,8 @@ function sectionIcon(name){return '<svg class="section-icon" viewBox="0 0 24 24"
 // The keys a Remapper shortcut or a Home Assistant rule can send, grouped as on the remote; control.js turns each name into the TV's own key.
 var SEND_KEYS=[['Inputs',[['KEY_TV','TV'],['KEY_HDMI1','HDMI 1'],['KEY_HDMI2','HDMI 2'],['KEY_HDMI3','HDMI 3'],['KEY_HDMI4','HDMI 4'],['KEY_DISPLAYPORT','DisplayPort (monitors)']]],
  ['Playback',[['KEY_PLAYPAUSE','Play/Pause'],['KEY_PLAY','Play'],['KEY_PAUSE','Pause'],['KEY_STOP','Stop'],['KEY_REWIND','Rewind'],['KEY_FF','Fast forward']]],
- ['Remote',[['KEY_POWER','Power'],['KEY_HOME','Home'],['KEY_RETURN','Back'],['KEY_EXIT','Exit'],['KEY_UP','Up'],['KEY_DOWN','Down'],['KEY_LEFT','Left'],['KEY_RIGHT','Right'],['KEY_ENTER','OK'],['KEY_VOLUP','Volume up'],['KEY_VOLDOWN','Volume down'],['KEY_MUTE','Mute']]]];
+ ['Remote',[['KEY_POWER','Power'],['KEY_HOME','Home'],['KEY_RETURN','Back'],['KEY_EXIT','Exit'],['KEY_UP','Up'],['KEY_DOWN','Down'],['KEY_LEFT','Left'],['KEY_RIGHT','Right'],['KEY_ENTER','OK'],['KEY_VOLUP','Volume up'],['KEY_VOLDOWN','Volume down'],['KEY_MUTE','Mute']]],
+ ['Colour keys',[['KEY_RED','Red (A)'],['KEY_GREEN','Green (B)'],['KEY_YELLOW','Yellow (C)'],['KEY_BLUE','Blue (D)']]]];
 function keyOptions(includeInputs){return SEND_KEYS.filter(function(g){return includeInputs!==false||g[0]!=='Inputs'}).map(function(g){return '<optgroup label="'+g[0]+'">'+g[1].map(function(k){return '<option value="'+k[0]+'">'+k[1]+'</option>'}).join('')+'</optgroup>'}).join('')}
 var sendKeyLabels={};SEND_KEYS.forEach(function(g){g[1].forEach(function(k){sendKeyLabels[k[0]]=k[1]})});
 var aboutPhoto=require('./about-photo.js');
