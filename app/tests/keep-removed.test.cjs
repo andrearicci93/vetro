@@ -171,5 +171,58 @@ const app = (id, removable = true, system = false) => ({ id, removable, system }
     await inFlight;
     assert.equal(t.reserved, '3201712015358', 'owned ids left although the first run had written them');
     assert.deepEqual(k.state(), { enabled: false, owned: 0 });
+
+    // Unchanged periodic idle check() does not rewrite the JSON file on disk.
+    t = tv({ rows: { MCmYXNxgcu: '3201901017640' }, reserved: '3201712015358' });
+    k = new KeepRemoved(t.execute, { path: fresh() }); k.setEnabled(true);
+    k.change('set', ['MCmYXNxgcu']);
+    await k.check();
+    let diskWrites = 0;
+    const origWrite = k.write;
+    k.write = function (s) { diskWrites++; return origWrite.call(this, s); };
+    r = await k.check();
+    assert.equal(r.source.changed, false);
+    assert.equal(diskWrites, 0, 'no disk write when storeIds and owned are unchanged');
+    delete t.rows.MCmYXNxgcu;
+    r = await k.check();
+    assert.equal(r.source.changed, false);
+    assert.equal(diskWrites, 0, 'no disk write when remembered storeId stays unchanged');
+
+    // When RESERVED_19 already matches pl.want, still write if storeIds gains or updates an entry.
+    t = tv({ rows: { MCmYXNxgcu: '3201901017640' }, reserved: '3201901017640' });
+    k = new KeepRemoved(t.execute, { path: fresh() }); k.setEnabled(true);
+    k.change('set', ['MCmYXNxgcu']);
+    diskWrites = 0;
+    const origWrite2 = k.write;
+    k.write = function (s) { diskWrites++; return origWrite2.call(this, s); };
+    r = await k.check();
+    assert.deepEqual([r.source.changed, t.writes, diskWrites], [false, 0, 1]);
+    assert.equal(k.read().storeIds.MCmYXNxgcu, '3201901017640');
+    r = await k.check();
+    assert.equal(diskWrites, 1, 'second check with same storeId skips disk write');
+    t.rows.MCmYXNxgcu = '3201901017641';
+    t.reserved = '3201901017641';
+    r = await k.check();
+    assert.deepEqual([r.source.changed, diskWrites], [false, 2]);
+    assert.equal(k.read().storeIds.MCmYXNxgcu, '3201901017641');
+    r = await k.check();
+    assert.equal(diskWrites, 2, 'subsequent check after storeId update skips disk write');
+
+    // When RESERVED_19 already matches pl.want, still write if owned changes.
+    t = tv({ rows: { MCmYXNxgcu: '3201901017640' }, reserved: '3201712015358' });
+    k = new KeepRemoved(t.execute, { path: fresh() }); k.setEnabled(true);
+    k.change('set', ['MCmYXNxgcu']);
+    await k.check();
+    assert.equal(k.state().owned, 1);
+    k.change('set', []);
+    t.reserved = '3201712015358';
+    diskWrites = 0;
+    const origWrite3 = k.write;
+    k.write = function (s) { diskWrites++; return origWrite3.call(this, s); };
+    r = await k.check();
+    assert.deepEqual([r.source.changed, diskWrites, k.state().owned], [false, 1, 0]);
+    r = await k.check();
+    assert.equal(diskWrites, 1, 'subsequent check after owned cleared skips disk write');
+
     console.log('PASS keep-removed: store ids recorded in RESERVED_19 (Samsung entries kept), backstop uninstalls and logs, unlisted/system/Vetro never touched');
 })().catch(e => { console.error(e); process.exit(1); });
