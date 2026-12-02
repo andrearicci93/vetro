@@ -17,6 +17,10 @@ assert.ok(kr.keyCommand('0', control.injectCommand('0')).includes("echo 'key 11'
 const home = kr.keyCommand('XF86Home', control.injectCommand('XF86Home'));
 assert.ok(home.includes("then ( exec 3<>/tmp/vetro-tuner.ctl && echo 'hide' >&3 ); fi; if p=$(cat /home/owner/tvlauncher.pid"), 'Home sends the tuner away first');
 assert.ok(home.endsWith("then ( exec 3<>/home/owner/tvlauncher.fifo && echo 'toggle' >&3 ); else /usr/bin/input_keyevent XF86Home; fi"), 'then the launcher that holds Home gets it as toggle, the system by name otherwise');
+const red = kr.keyCommand('XF86Red', control.injectCommand('XF86Red'));
+assert.ok(red.includes("then ( exec 3<>/tmp/vetro-tuner.ctl && echo 'hide' >&3 ); sleep 0.3; fi; /usr/bin/input_keyevent XF86Red"),
+    'a colour key sends the tuner away first, as the 123 pad does, then goes by name to Samsung\'s live TV app (or over HDMI-CEC on an HDMI input)');
+['XF86Green', 'XF86Yellow', 'XF86Blue'].forEach(k => assert.ok(kr.keyCommand(k, control.injectCommand(k)).endsWith('fi; /usr/bin/input_keyevent ' + k), k + ' by name after the tuner'));
 // #184: run the Home line in a real shell, with the launcher's files in a folder of their own.
 {
     const fs = require('fs'), os = require('os'), path = require('path'), {execFileSync} = require('child_process');

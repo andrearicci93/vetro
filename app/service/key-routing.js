@@ -30,6 +30,8 @@ var TUNER_KEYS = {
 };
 // Keys that send the tuner away on the real remote (its SystemKeys): it steps aside first, then the key goes to the system as before.
 var TUNER_STEPS_ASIDE = {XF86Home: true, XF86Menu: true};
+// Colour keys, as the 123 pad sends them (NumberPadModel.ForLiveTv): the tuner steps aside first.
+var LIVE_TV_KEYS = {XF86Red: true, XF86Green: true, XF86Yellow: true, XF86Blue: true};
 
 function alive(pidFile, pipe) {
     return 'p=$(cat ' + pidFile + ' 2>/dev/null); [ -n "$p" ] && [ -d /proc/$p ] && [ -p ' + pipe + ' ]';
@@ -51,6 +53,7 @@ function keyCommand(nativeKey, inject, flags) {
     if (word) return 'if ' + shown + '; then ' + write(TUNER_PIPE, word) + '; else ' + inject + '; fi';
     if (nativeKey === 'XF86Home') inject = homeCommand(inject);
     if (TUNER_STEPS_ASIDE[nativeKey]) return 'if ' + shown + '; then ' + write(TUNER_PIPE, 'hide') + '; fi; ' + inject;
+    if (LIVE_TV_KEYS[nativeKey]) return 'if ' + shown + '; then ' + write(TUNER_PIPE, 'hide') + '; sleep 0.3; fi; ' + inject;
     return inject;
 }
 
