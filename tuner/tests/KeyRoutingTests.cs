@@ -131,7 +131,7 @@ internal static partial class Tests
         tt.Poll(2, true, true, FrontApp.Kind.Own); tt.Dismissed();
         bool shown = false;
         for (int i = 0; i < 6; i++) shown |= tt.Poll(2, false, true, FrontApp.Kind.Tv) == Takeover.Step.Show;
-        Check(!shown && tt.Held, "held: teletext in Samsung's app (it keeps the keys): the tuner stays away until CH+/CH-");
+        Check(!shown && tt.Held, "held: teletext in Samsung's app (it keeps the keys): the tuner stays away until teletext closes, then CH+/CH- bring it back");
     }
 }
 
