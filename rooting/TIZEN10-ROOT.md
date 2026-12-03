@@ -64,10 +64,15 @@ Backend `vddebugmenu`, service running on the TV (`rooting/service/vddebugmenu.j
    Vetro LAN tunnel (26101 is what the TV's own sdbd listens on; the tunnel is 26201 and causes a local
    `sdbClosed`). Developer mode must be on, which is what makes `sdbd_tcp.socket` listen at all.
 5. **Dispatch**: create the SDB stream with the **wire service name** `shell:0 hyperuart_vddebugmenu` (with the
-   `shell:` prefix; without it the TV closes the stream before OKAY/open). Then send, waiting 1 s between
-   writes, the published one-shot sequence:
+   `shell:` prefix; without it the TV closes the stream before OKAY/open). Then send the published one-shot
+   sequence in a single write (that is what `vddebugmenu.js` does; the step delay only applies between writes):
    `20089999` → `94` → `7` → `1` → `x;pkill -f dlogd_sdb;#` → `1` →
    `x;echo VB<id>;<command>;echo VE<id>;echo VD<id>;#` → `99` → `99` → `99`.
+   On 2104.0 (S95H), sending each answer as its own write fails: after the menu choice `1`, the task-name
+   prompt reads the rest of the current input and answers `Invalid input` before the task line arrives. Keep
+   the sequence in one write, or at least each choice together with its input. The task line is also cut
+   short on that firmware: a task of about 180 characters lost its `VE`/`VD` markers, one of about 90 did not,
+   so keep `<command>` short, as `cat /tmp/vetro/l.sh|/bin/sh` is.
 6. **Wait**: the menu echoes input, so the success test is a line that **starts with `VD<id>`** (the TV may
    append the menu separator on the same line). A marker that only appears after `echo ` in the echoed input
    is not success. Timeout 60 s → `vddebugTimeout`.
@@ -102,7 +107,9 @@ node app/tests/run.cjs        # 149 suites
 - What still needs a TV: a real `uid 0` on a firmware you are about to support, the timing (3 s / 21 s on two
   retail boards) and that the menu ids/password are unchanged (94/7/1, `20089999`). The static source for those
   is the PTMH 01204 dump; the wiki holds the full trace.
-- Field evidence: four Tizen 10 sets reached `uid 0` with this backend (Q70F `25_RSL_QTV_T10`,
+- Field evidence: the one-shot sequence of this backend also reached `uid 0` on an S95H (`TQ65S95HFTXXC`) on
+  `T-RSMFDEUC-0100-2104.0`, sent from a host with SDB 4.2.36 (root path only, the Vetro app was not installed).
+- Earlier field evidence: four Tizen 10 sets reached `uid 0` with this backend (Q70F `25_RSL_QTV_T10`,
   U8000F `25_KSUE_UB_T10`, QN900F `25_OSCP_8K_T10` — the model code the released archive path failed on, with
   retries `sdbClosed`, `sdbClosed`, `ok` and Vetro's launcher off — and the PR reports on `T-PTMFDEUC-2103.1`).
 

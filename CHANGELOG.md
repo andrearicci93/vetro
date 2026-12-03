@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Compatibility
+
+- **Tizen 10 root on the S95H with firmware 2104.0.** The published one-shot `vddebugmenu` sequence that Vetro's Tizen 10 backend sends reached `uid=0` on a TQ65S95HFTXXC after its upgrade to T-RSMFDEUC-0100-2104.0 (host with SDB 4.2.36). On this firmware a version that writes each answer separately gets "Invalid input" at the task-name prompt, and long task lines are cut short; `TIZEN10-ROOT.md` now says to keep the sequence in one write and the command short. Only the root path was tried, not the Vetro app.
+
 ## 0.7.3 — 2026-11-28
 
 ### Launcher
