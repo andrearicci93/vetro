@@ -182,7 +182,7 @@ function TYPED_KEY(c){return (c>=2&&c<=11)||(c>=16&&c<=25)||(c>=30&&c<=38)||(c>=
 var ROOT_CODES=['platformUnsupported','prepare-failed','token-write-failed','preflight-failed','runtime-unsupported','runtime-probe-failed',
     'capabilities-probe-failed','dotnet-capabilities-missing','launcher-capabilities-missing','tar-probe-failed','tar-unsupported','agent-disconnected','agent-timeout',
     'sdbRefused','sdbTimeout','sdbReset','sdbAuthRequired','sdbError','sdbClosed','sdbStreamFailed','sdbStreamError',
-    'vddebugClosed','vddebugTimeout','vddebugStreamError','error'];
+    'vddebugClosed','vddebugTimeout','vddebugStreamError','vddebugDesync','error'];
 function rooting(d) {
     var r=d.rooting||{}, f=r.failure||{};
     return {backend:choice(r.backend,['sdb-archive','vddebugmenu']),

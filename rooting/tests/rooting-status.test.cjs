@@ -66,7 +66,7 @@ const plain = v => JSON.parse(JSON.stringify(v));
     assert.equal(f.provider.status().rooting.failure.code, 'sdbStreamError', 'callback timeout retains the specific stream failure');
     f.provider.stop();
     // The vddebugmenu route's own failures keep their names (#389: a 1722.1 report said only sdbError).
-    for (const code of ['vddebugClosed', 'vddebugTimeout', 'vddebugStreamError']) {
+    for (const code of ['vddebugClosed', 'vddebugTimeout', 'vddebugStreamError', 'vddebugDesync']) {
         f = fixture(); f.provider.start(); await flush(); f.connect.resolve({}); await flush();
         f.exec.reject(Object.assign(Error('menu'), {code})); await flush();
         assert.deepEqual(plain(f.provider.status().rooting.failure), {stage: 'launch-command', code}, code + ' is reported as itself');

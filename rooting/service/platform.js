@@ -375,7 +375,7 @@ function transportCode(error) {
     // The vddebugmenu route's own three (vddebugmenu.js) are kept apart too: folded into sdbError, a report from a firmware that blocks the
     // archive route (1722.x) could not tell a closed menu stream from a timeout or a stream error (#389).
     var codes = ['sdbRefused', 'sdbTimeout', 'sdbReset', 'sdbAuthRequired', 'sdbError',
-        'sdbClosed', 'sdbStreamFailed', 'sdbStreamError', 'vddebugClosed', 'vddebugTimeout', 'vddebugStreamError'];
+        'sdbClosed', 'sdbStreamFailed', 'sdbStreamError', 'vddebugClosed', 'vddebugTimeout', 'vddebugStreamError', 'vddebugDesync'];
     return error && codes.indexOf(error.code) >= 0 ? error.code : 'sdbError';
 }
 
@@ -691,10 +691,14 @@ function relaunch() {
             Promise.resolve().then(function () {
                 if (!state.running || gen !== launchGen || agentConnected) return;
                 if (ROOT_BACKEND === 'vddebugmenu') {
-                    // The one-shot sequence matches the published reproducer.
-                    var vdProfile = 'generic';
+                    // The one-shot sequence matches the published reproducer and
+                    // is what works on Tizen 10. An archive-fallback on Tizen 6-9
+                    // (#397, firmware 1740) shows the top menu eating one line of
+                    // the batch and exiting, so there we send one line per prompt.
+                    var fallback = state.rootBackendDetection.source === 'archive-fallback';
+                    var vdProfile = fallback ? 'paced' : 'generic';
                     bootstrapStep('vddebugmenu', 'dispatching', 'profile=' + vdProfile + ' submitted over local SDB');
-                    return vddebugmenu.run(client, launchCmd, { timeout: 60000, profile: vdProfile, log: function (event, detail) {
+                    return vddebugmenu.run(client, launchCmd, { timeout: 60000, profile: vdProfile, paced: fallback, log: function (event, detail) {
                         bootstrapLog('vddebug-' + event, detail);
                     }});
                 }
