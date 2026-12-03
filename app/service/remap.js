@@ -39,6 +39,9 @@ function validateAction(a) {
     }
     // Picture Off: the screen goes dark, the sound stays. No arguments; the command is fixed (control.js SCREEN_OFF_COMMAND).
     if (a.type === 'screenoff') return {type: 'screenoff'};
+    // Do nothing: the key is held back by the remote interception (every physical rule's key is) and nothing runs, so the key is
+    // switched off. Only on a remote key, alone in its rule, without a condition (validateRules).
+    if (a.type === 'none') return {type: 'none'};
     // A condition, kept in the action list on purpose: an older Vetro does not know this type and refuses the rule set (a Settings
     // file, a saved rules file) instead of running the rule without its condition. Not an action: runActions never sees it.
     if (a.type === 'when') {
@@ -76,6 +79,10 @@ function validateRules(rules) {
         var guards = checked.filter(function (a) { return a.type === 'when'; });
         if (guards.length > 1) throw new Error('rule ' + r.id + ' has more than one condition');
         if (guards.length && checked.length === 1) throw new Error('rule ' + r.id + ' has a condition but no action');
+        if (checked.some(function (a) { return a.type === 'none'; })) {
+            if (t.type !== 'physical') throw new Error('rule ' + r.id + ': Do nothing is only for a remote key');
+            if (checked.length !== 1) throw new Error('rule ' + r.id + ': Do nothing is the only action of its rule, without a condition');
+        }
         // The condition always comes last, so the first action is what the rule does.
         return {
             id: r.id,
@@ -100,9 +107,13 @@ function guardOf(rule) {
     var g = (rule.actions || []).filter(function (a) { return a.type === 'when'; })[0];
     return g ? g.screen : null;
 }
-// What a rule does: its actions without the condition.
+// What a rule does: its actions without the condition. Do nothing does nothing, so it is not one.
 function actionsOf(rule) {
-    return rule.actions.filter(function (a) { return a.type !== 'when'; });
+    return rule.actions.filter(function (a) { return a.type !== 'when' && a.type !== 'none'; });
+}
+// A rule that only switches its key off (Do nothing).
+function blocksOnly(rule) {
+    return !!rule && Array.isArray(rule.actions) && rule.actions.some(function (a) { return a && a.type === 'none'; });
 }
 // Actions of every enabled rule matching the trigger, in rule order. A rule with a condition is left out: its condition needs the
 // TV's state, which the caller reads (main.js guardedActions); a caller that cannot read it never runs it unguarded.
@@ -119,16 +130,25 @@ function resolve(rules, type, value, payload) {
 // validates "rules" all or nothing, and one entry it does not know would make it drop every shortcut, and the next save would erase them.
 // Kept apart, it loads the plain rules, never sees the guarded ones, saves the whole file back with the key it does not know, and the
 // conditioned rules are still there when this version comes back. In memory and in the API all of them stay in one list.
+// The same for the rules that switch a key off ("blocked"): Vetro 0.7.2 and 0.7.3 know "guarded" and would drop a Do nothing rule
+// from it (and the conditioned ones with it), but keep a key they do not know.
 function toDisk(rules) {
-    return {rules: rules.filter(function (r) { return !guardOf(r); }), guarded: rules.filter(function (r) { return !!guardOf(r); })};
+    return {
+        rules: rules.filter(function (r) { return !guardOf(r) && !blocksOnly(r); }),
+        guarded: rules.filter(function (r) { return !!guardOf(r) && !blocksOnly(r); }),
+        blocked: rules.filter(blocksOnly)
+    };
 }
 // What the file holds, as one valid list. A bad "guarded" part loses only the conditioned rules, never the plain ones.
 function fromDisk(store) {
-    var plain = [], guarded = [];
+    var plain = [], guarded = [], blocked = [];
     try { plain = validateRules((store && store.rules) || []); } catch (e) { return []; }
-    try { guarded = validateRules(((store && store.guarded) || []).filter(function (r) { return !plain.some(function (p) { return r && p.id === r.id; }); })); } catch (e) { guarded = []; }
-    var all = plain.concat(guarded.filter(function (r) { return !!guardOf(r); }));
-    return all.length > MAX_RULES ? plain : all;
+    function fresh(list, taken) { return (list || []).filter(function (r) { return !taken.some(function (p) { return r && p.id === r.id; }); }); }
+    try { guarded = validateRules(fresh(store && store.guarded, plain)).filter(function (r) { return !!guardOf(r); }); } catch (e) { guarded = []; }
+    var all = plain.concat(guarded);
+    if (all.length > MAX_RULES) all = plain;
+    try { blocked = validateRules(fresh(store && store.blocked, all)).filter(blocksOnly); } catch (e) { blocked = []; }
+    return all.concat(blocked).length > MAX_RULES ? all : all.concat(blocked);
 }
 
 // New rules only: rules saved by an older version still load (validateRules), and runActions skips the action.
@@ -141,5 +161,5 @@ function checkLaunchable(rules, packageOf) {
     }); });
     return rules;
 }
-module.exports = {validateRules: validateRules, validateAction: validateAction, resolve: resolve, matches: matches, toDisk: toDisk, fromDisk: fromDisk, guardOf: guardOf, actionsOf: actionsOf, launchable: launchable,
+module.exports = {validateRules: validateRules, validateAction: validateAction, resolve: resolve, matches: matches, toDisk: toDisk, fromDisk: fromDisk, guardOf: guardOf, actionsOf: actionsOf, blocksOnly: blocksOnly, launchable: launchable,
     checkLaunchable: checkLaunchable, ruleRisk: ruleRisk, NOT_LAUNCHABLE_PREFIX: NOT_LAUNCHABLE_PREFIX};

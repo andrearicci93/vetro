@@ -18,6 +18,7 @@
 
 ### Remapper
 
+- **A remote key can be switched off** (asked by a user for the app buttons at the bottom of the remote). A new action, **Do nothing (switch the key off)**: Vetro holds the key back, as it does for every shortcut, and runs nothing, so the key stops opening Netflix, Prime Video and the like. Only for a remote key, without a condition. It needs the remote interception on, and the key works as before while Listen is on or before Vetro starts. A key the Remapper cannot hear when listening cannot be switched off. On disk these rules are kept apart (`blocked`), so going back to 0.7.3 keeps every other shortcut; that version does not switch the key off.
 - **Hidden apps can be chosen for a shortcut** (asked on Discord for Samsung's screensaver launcher, `com.samsung.tv.glscreensaver-launcher`). Some Samsung apps have no icon, so the app list left them out. A new **Show hidden apps (advanced)** tick under the list adds them in their own group (also in the Home Assistant rule list). Factory, hotel and shop apps and disabled apps are still never offered. Whether a given hidden app does something useful when opened is up to the app; not tried on a TV by us.
 
 ### Launcher

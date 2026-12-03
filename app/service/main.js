@@ -789,12 +789,13 @@ var REMAP_PATH = '/opt/usr/home/owner/share/vetro-remap.json';
 var remapStore = (function () {
     try { return JSON.parse(fs.readFileSync(REMAP_PATH, 'utf8')); } catch (e) { return {}; }
 })();
-// Rules with a condition are kept under their own key on disk (remap.js toDisk): a Vetro from before the condition must not see them.
-remapStore.rules = remap.fromDisk(remapStore); delete remapStore.guarded;
+// Rules with a condition, and Do nothing rules, are kept under their own keys on disk (remap.js toDisk): an older Vetro must not see them.
+remapStore.rules = remap.fromDisk(remapStore); delete remapStore.guarded; delete remapStore.blocked;
 function saveRemap() {
     try {
         var split = remap.toDisk(remapStore.rules), out = Object.assign({}, remapStore, {rules: split.rules});
         if (split.guarded.length) out.guarded = split.guarded;
+        if (split.blocked.length) out.blocked = split.blocked;
         atomicFile.write(fs, REMAP_PATH, JSON.stringify(out)); return true;
     } catch (e) { return false; }
 }
@@ -1196,6 +1197,8 @@ function runActions(actions, direct, dispatchGuard) {
         // A named key goes to the window with the focus; with Vetro TV Tuner on screen that is the tuner's, so its keys go to it (key-routing.js).
         else if(a.type==='key')return sendShortcutKey(a.key,dispatchGuard).then(function(){sent++;});
         // Picture Off. A TV that refuses it is not an input fault (that would hand the remote back to Samsung for a minute): skipped, and the diagnostics say so.
+        // Do nothing (actionsOf leaves it out): the key was held back by the interception, which is all the rule wants.
+        else if(a.type==='none')return;
         else if(a.type==='screenoff')return turnScreenOff(dispatchGuard).then(function(ok){if(ok)sent++;else skipped.push('screenoff:refused');});
         else {skipped.push(a.type);return;}
         return agentExecute(command,10000,dispatchGuard).then(function(r){if(r.exit_code||r.timed_out)throw new Error(r.stderr||'native action failed');sent++;});

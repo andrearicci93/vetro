@@ -66,6 +66,18 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.deepEqual(remap.resolve(remap.validateRules(saved), 'physical', '116'), [{type: 'screenoff'}], 'the service accepts it as it is');
     sandbox.showRules();
     assert.match(el('rules').innerHTML, /Key <code>116<\/code> → Turn off screen/, 'the list names it');
+    // "Do nothing" switches the key off: no target, no condition, a bare none action that resolves to nothing to run.
+    el('ruleWhen').value = 'on';
+    el('ruleAction').value = 'none'; el('ruleAction').onchange.call(el('ruleAction'));
+    assert.equal(el('targetKeyField').hidden, true); assert.equal(el('targetAppField').hidden, true);
+    assert.equal(el('blockNote').hidden, false); assert.equal(el('ruleWhenField').hidden, true); assert.equal(el('ruleWhen').value, '', 'the condition is cleared');
+    el('inputCode').value = '226';
+    await el('saveRule').onclick.call(el('saveRule'));
+    for (let i = 0; i < 4; i++) await tick();
+    assert.deepEqual(saved.find(r => r.id === 'physical_226'), {id: 'physical_226', enabled: true, trigger: {type: 'physical', value: '226'}, actions: [{type: 'none'}]});
+    assert.deepEqual(remap.resolve(remap.validateRules(saved), 'physical', '226'), [], 'the service accepts it and runs nothing');
+    sandbox.showRules();
+    assert.match(el('rules').innerHTML, /Key <code>226<\/code> → Nothing \(key off\)/, 'the list names it');
     el('ruleAction').value = 'launch'; el('ruleAction').onchange.call(el('ruleAction'));
     assert.equal(el('targetAppField').hidden, false, 'Open app brings the app list back');
     console.log('PASS remapper send key: offered keys are sendable, the rule carries a key action, the list names it');
