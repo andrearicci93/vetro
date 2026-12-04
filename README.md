@@ -168,8 +168,8 @@ Vetro is developed on a **Samsung Q80A**. The table also draws on community repo
 | --- | --- | --- | --- |
 | **10** (2025–2026) | Reported working on some models | Root connected in test builds on the QE65S85F, Q70F, U8000F and QN900F on 2103.1. See the model reports for earlier failures. | QE65S85F, Q70F, U8000F, QN900F, QN74F, M70H, M73H, U8000H, QN80F |
 | **9** (2024–2025 and some older TVs after updates) | Reported working | Reported working on some TVs. Some TVs have service connection or root issues ([#122](https://github.com/andrearicci93/vetro/issues/122), [#99](https://github.com/andrearicci93/vetro/issues/99)). | S90C, S90D, S90F, S95F, Q7F, GU75CU7179, DUE77, DU6900, DU7700, CU8070 |
-| **7 and 8** (2023–2024) | Reported working | Reported working | S90C, S95C, Q65D, QN90D, DU7000, DU7179 |
-| **6.5** (2022) | Reported working | Reported working on 1720.7. Root failures were reported on 1722.0 and 1722.1. | Q60B, Q67B, QN85B, QN90B, QN95B, S95B, BU8002, BU8075, The Frame, Odyssey OLED G8 |
+| **7 and 8** (2023–2024) | Reported working | Reported working | S90C, S95C, Q65D, QN90D, DU7000, DU7179, DU8100 |
+| **6.5** (2022) | Reported working | Reported working on 1720.7. Root failures were reported on 1722.0 and 1722.1. | Q60B, Q67B, Q70B, QN85B, QN90B, QN95B, S95B, BU8002, BU8075, The Frame, Odyssey OLED G8 |
 | **6** (2021) | Reported working | Reported working; one TV needs the Host PC IP step to be confirmed ([#134](https://github.com/andrearicci93/vetro/issues/134)) | Q80A, Q70A, Q60A, QN85A, QN95A, AU7000, AU7170, AU7172 |
 | **5.5** (2020) | Reported working | Not available | TU7090, T4300 |
 | **5.0** (2019) | Not with the stock package | One Q80R works with a personal port ([#35](https://github.com/andrearicci93/vetro/issues/35)) | Q80R |
@@ -188,6 +188,7 @@ Vetro is developed on a **Samsung Q80A**. The table also draws on community repo
 | UE43AU7170UXZT (2021, Tizen 6.0) · [#195](https://github.com/andrearicci93/vetro/issues/195) | T-KSU2EDEUC-2310.0 | Reported working with Vetro 0.5.0, installed with a coding agent following the guide |
 | QN95A 65QN95A (2021, Tizen 6.0) · [#165](https://github.com/andrearicci93/vetro/issues/165) | 2310.0 | Vetro 0.5.0, diagnostic report only: root agent connected |
 | Q67B QE43Q67BAUXXH (2022) | T-NKLBDEUC-1720.7 | Reported working |
+| Q70B QE55Q70BATXXC (2022, Tizen 6.5) · [#393](https://github.com/andrearicci93/vetro/issues/393) | T-PTMLDEUC-1720.7 | Vetro 0.7.3 (Apps2Samsung): root agent with UID 0 on the first cold boot after Host PC IP 127.0.0.1; the Vetro launcher was running |
 | Q60B QE43Q60BAUXXC (43", 2022, Tizen 6.5) | T-NKLBDEUC-1720.7 | Vetro 0.5.0: dashboard, UID-0 agent, dock and physical Home key verified; service, root and dock recovered automatically after a software restart (observed after about 100 s). Power-cut recovery not tested. |
 | UE65BU8002KXXH (2022) · [#22](https://github.com/andrearicci93/vetro/issues/22) | T-KSU2EBDEUC-1720.7 | Reported working; the Launcher needed the 0.3.1 fix for the Home cache folder |
 | QE75QN85BATXXU (2022) · [#25](https://github.com/andrearicci93/vetro/issues/25) | 1720.7 | Core functions reported working; the Launcher failed before 0.3.1 (Home cache folder) |
@@ -198,6 +199,7 @@ Vetro is developed on a **Samsung Q80A**. The table also draws on community repo
 | Odyssey OLED G8 LS34BG850SNXZA (Tizen 6.5) · [#316](https://github.com/andrearicci93/vetro/issues/316) | T-PTMLWWC-1720.7 | Root, launcher and remote interception verified on a test build for the input fix |
 | QN95B GQ75QN95BATXZG (2022, Tizen 6.5) · [#386](https://github.com/andrearicci93/vetro/issues/386) | T-PTMDEUC-1720.7 | Vetro 0.7.3 (Apps2Samsung): root agent with UID 0 on the first attempt, after Host PC IP 127.0.0.1 and a cold boot |
 | QN55S95B QN55S95BAFXZA (2022) · [#14](https://github.com/andrearicci93/vetro/issues/14) | T-PTMAKUC-1720.7 | Reported working |
+| QN65S95B QN65S95BAFXZA (2022) · [#394](https://github.com/andrearicci93/vetro/issues/394) | T-PTMAKUC-1720.7 | Vetro 0.7.3: root agent with UID 0; custom launcher mode on |
 | Q65S95C (2023) · [#13](https://github.com/andrearicci93/vetro/issues/13) | T-PTMCDEUC-0090-2220.4 | Reported working |
 | GU75CU7179 (2023, Tizen 9.0) · [#17](https://github.com/andrearicci93/vetro/issues/17) | Tizen 9.0 (23_KSUE_UB_T09) | Reported working, installed with Apps2Samsung |
 | QN55Q65D QN55Q65DAGXZS (2024) · [#10](https://github.com/andrearicci93/vetro/issues/10) | T-NKLDUABC-0090-2123.9 | Reported working, installed with Apps2Samsung |
@@ -211,6 +213,7 @@ Vetro is developed on a **Samsung Q80A**. The table also draws on community repo
 | UN65DU6900FXZA (Crystal UHD DU6900, 2024, Tizen 9) · [#68](https://github.com/andrearicci93/vetro/issues/68) | T-KSU2EDAKUC-0090-2130.0 | Reported working with Vetro 0.3.5: root agent with UID 0 after setting Host PC IP to 127.0.0.1 and restarting; custom launcher running |
 | UA85DU7700WXXY (Crystal UHD DU7700, 2024, Tizen 9) · [#72](https://github.com/andrearicci93/vetro/issues/72) | T-KSU2EDUABC-0090-2130.0 | Reported working with Vetro 0.3.5 (Apps2Samsung, installed under a new package ID): root and Debloater |
 | DU7000 / DU7179 (Tizen 8) · [#313](https://github.com/andrearicci93/vetro/issues/313) | T-KSU2EDDEUC-1400.0 | Reported working with Vetro 0.7.0 |
+| UA55DU8100KXXT (Crystal UHD DU8100, 2024, Tizen 8) · [#391](https://github.com/andrearicci93/vetro/issues/391) | T-NKLDUABC-1301.1 | Vetro 0.7.3 (Apps2Samsung): after the install and a cold boot the service did not answer; it started after two more restarts, then the root agent connected with UID 0. Why the first starts failed is not known |
 | S90F (2025, Tizen 9) · [#85](https://github.com/andrearicci93/vetro/issues/85) | T-RSMFAKUC-0090-1301.0 | Reported working with Vetro 0.3.5 on port 9000 (another YouTube app uses 8099) |
 | S95F QN65S95FAFXZA (2025, Tizen 9) · [#284](https://github.com/andrearicci93/vetro/issues/284) | T-RSMFAKUC-0090-1301.0 | Root reported working across restarts with Vetro 0.7.0 |
 | Q7F QN43Q7FAAFXZA (2025) · [#203](https://github.com/andrearicci93/vetro/issues/203) | Not reported | Reported working; no firmware or Vetro version given |
