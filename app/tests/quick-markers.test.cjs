@@ -22,6 +22,14 @@ assert.equal(left.status, 'partial', 'apps on again (Samsung re-enabled them) wh
 assert.equal(quick.state(voice, rowsOf(voice, false), mk(false)).status, 'on');
 assert.equal(quick.state(quick.find('alexa'), rowsOf(quick.find('alexa'), true), mk(false)).status, 'off', 'a group without marker units ignores them');
 assert.ok(quick.find('voice-all').markerUnits.includes('com.samsung.tv.bixby-prov.service') && quick.find('voice-all').markerUnits.includes('org.tizen.voice-app.service'));
+assert.ok(quick.MARKER_UNITS.includes('com.samsung.tv.wakeupless.service') && voice.markerUnits.includes('com.samsung.tv.wakeupless.service') && quick.find('voice-all').markerUnits.includes('com.samsung.tv.wakeupless.service'));
+const wakeOpen = quick.state(voice, rowsOf(voice, true), mk(false, ['com.samsung.tv.wakeupless.service']));
+assert.equal(wakeOpen.status, 'partial'); assert.deepEqual(wakeOpen.markersOpen, ['com.samsung.tv.wakeupless.service']);
+assert.equal(quick.state(voice, rowsOf(voice, true), mk(true, ['com.samsung.tv.wakeupless.service'])).status, 'off');
+assert.ok(quick.MARKER_UNITS.includes('com.samsung.tv.passthru-service.service') && voice.markerUnits.includes('com.samsung.tv.passthru-service.service') && quick.find('voice-all').markerUnits.includes('com.samsung.tv.passthru-service.service'));
+const passthruOpen = quick.state(voice, rowsOf(voice, true), mk(false, ['com.samsung.tv.passthru-service.service']));
+assert.equal(passthruOpen.status, 'partial'); assert.deepEqual(passthruOpen.markersOpen, ['com.samsung.tv.passthru-service.service']);
+assert.equal(quick.state(voice, rowsOf(voice, true), mk(true, ['com.samsung.tv.passthru-service.service'])).status, 'off');
 const health = quick.find('app-health');
 assert.deepEqual(health.ids, ['com.samsung.tv.samsung-health'], 'Health\'s service app is never a member (it is on TVs without Samsung Health)');
 assert.ok(health.markerUnits.every(u => /^samsunghealth-service-tv/.test(u)));
