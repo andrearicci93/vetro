@@ -1502,7 +1502,7 @@ function runBackup(){
  }).finally(function(){backupView.busy=false;renderBackup();loadQuick(true);[loadDock,loadRules,loadMqtt,loadPerf,function(){return loadPlugins(true)}].forEach(function(f){try{Promise.resolve(f()).catch(function(){})}catch(e){}})});
 }
 // --- Launcher: a minimal launcher for the Home key. The service builds its app list from Samsung's Home row. ---
-var dockData=null,dockError=null,dockBusy=false,dockConfirm=false,dockTab='vetro',customConfirm=false,customChoice=null,customChosen='';
+var dockData=null,dockError=null,dockBusy=false,dockConfirm=false,dockTab='vetro',customConfirm=false,customChoice=null,customChosen='',doubleHomeDraft=null,doubleHomeError=null;
 ${require('./dock.js').customCandidate.toString()}
 function launcherOn(d){return d.mode?d.mode!=='off':!!d.enabled}
 var dockSeq=0;
@@ -1603,6 +1603,16 @@ function fitOne(lp,width){
   if(img.complete){if(img.naturalWidth)judge();else img.onerror();}else img.onload=judge;
  });
 }
+function doubleHomeControls(d){
+ var value=doubleHomeDraft||d.doubleHome||{enabled:false,mode:'shortcut',appId:null};
+ var rows=inventory.filter(function(a){return a.show&&a.disabled===false&&!a.launchRisk&&a.appId!=='vetrotvapp'&&a.appId.indexOf('vetrotvapp.')!==0&&a.appId!=='com.samsung.tv.csfs'});
+ var opts='<option value="com.samsung.tv.csfs"'+(value.appId==='com.samsung.tv.csfs'?' selected':'')+'>Samsung Home</option>';
+ if(value.appId&&value.appId!=='com.samsung.tv.csfs'&&!rows.some(function(a){return a.appId===value.appId}))opts+='<option selected value="'+esc(value.appId)+'">'+esc(value.appId)+' (unavailable)</option>';
+ opts+=rows.map(function(a){return '<option value="'+esc(a.appId)+'"'+(value.appId===a.appId?' selected':'')+'>'+esc(appLabel(a))+'</option>'}).join('');
+ return '<div class="quick-item"><div><h3>Double-press Home</h3><p>A single press toggles the overlay immediately. Two presses within 350 ms open the chosen destination. Active only in Vetro overlay mode.</p><label class="switch"><input id="doubleHomeEnabled" type="checkbox" '+(value.enabled?'checked ':'')+(dockBusy?'disabled':'')+'>Enable double press</label><label class="field" for="doubleHomeMode"><span>Destination</span><select id="doubleHomeMode" '+(dockBusy?'disabled':'')+'><option value="shortcut"'+(value.mode==='shortcut'?' selected':'')+'>Use Home shortcut</option><option value="app"'+(value.mode==='app'?' selected':'')+'>Choose a different app</option></select></label><label class="field" for="doubleHomeApp" '+(value.mode==='app'?'':'hidden')+'><span>App</span><select id="doubleHomeApp" '+(dockBusy?'disabled':'')+'>'+opts+'</select></label><p role="alert" class="quick-callout" '+(doubleHomeError?'':'hidden')+'>'+esc(doubleHomeError||'')+'</p><button data-double-home-save '+(dockBusy?'disabled':'')+'>Save double-press action</button></div></div>';
+}
+function rememberDoubleHome(){doubleHomeDraft={enabled:!!$('doubleHomeEnabled').checked,mode:$('doubleHomeMode').value,appId:$('doubleHomeMode').value==='app'?$('doubleHomeApp').value:null};doubleHomeError=null;}
+
 function renderDock(){
  var box=$('dockBody');if(!box)return;var d=dockData,cbox=$('dockCards');
  if(!d){var wait='<div class="panel"><p class="notice">'+esc(dockError||'Reading…')+'</p></div>';paint(box,wait);paint(cbox,wait);return}
@@ -1630,7 +1640,7 @@ function renderDock(){
  var names='<div class="quick-item" data-quick-item="name-labels"><div><h3>Names under icons</h3><p>Writes the name of the selected app or source under it. The bar is one row taller, and a long name ends in “…”. Off, the bar stays as it is.</p><div class="quick-state">'+(d.nameLabels?chip('On','on'):chip('Off'))+(d.enabled?'':chip('Applies when the launcher is on'))+'</div></div>'+switchMarkup('data-dock-names',!!d.nameLabels,dockBusy||!d.installed,'Names under icons')+'</div>';
  var idleHomeOn=d.closeIdleHome!==false;
  var idleHome='<div class="quick-item" data-quick-item="close-idle-home"><div><h3>Close idle Samsung Home</h3><p>While Vetro’s launcher is on, Samsung Home and its background parts are closed 25 s after the TV wakes from standby, or after 10 minutes unused. Samsung Home opens again when you choose it, a little slower the first time.</p><div class="quick-state">'+(idleHomeOn?chip('On','on'):chip('Off'))+(d.enabled?'':chip('Applies when the launcher is on'))+(d.idleHomeClears?chip('Closed '+d.idleHomeClears+(d.idleHomeClears===1?' time':' times')+' since Vetro started'):'')+'</div></div>'+switchMarkup('data-dock-idle-home',idleHomeOn,dockBusy||!d.installed,'Close idle Samsung Home')+'</div>';
- var look='<h2 class="section-title" id="dockLookTitle">${sectionIcon('home')}Customization</h2>'+row+store+sourceOptions+names+still+idleHome+fix;
+ var look='<h2 class="section-title" id="dockLookTitle">${sectionIcon('home')}Customization</h2>'+doubleHomeControls(d)+row+store+sourceOptions+names+still+idleHome+fix;
  // The preview (a TV picture and the app icons) is drawn again only when it changes; a busy or changed switch redraws the
  // switches beside it, not the pictures.
  var preview=previewMarkup(d),lay=box.firstChild,group=lay&&lay.lastChild,sec=box.lastChild;
@@ -1683,12 +1693,13 @@ function renderCustom(){
  paint(box,'<div class="stack"><section class="quick-group">'+main+'</section>'+home+'</div>');
 }
 function setDock(action,label,extra){
- if(dockBusy)return;dockBusy=true;dockConfirm=false;customConfirm=false;renderDock();renderUi();   // the Overview's and the displays' switches lock too
+ if(dockBusy)return;++dockSeq;if(action==='doubleHome'){doubleHomeDraft=Object.assign({},extra.value);doubleHomeError=null;}dockBusy=true;dockConfirm=false;customConfirm=false;renderDock();renderUi();   // the Overview's and the displays' switches lock too
  return runUiOperation('dock',label,'Launcher',null,function(mark){return api('/dock',Object.assign({action:action},extra||{})).then(function(d){
   dockSeq++;dockData=d;launcherEnabled=launcherOn(d);dockError=null;if(action==='cards'){cardsDraft=null;cardsPick=null}
-  var message=action==='appStore'?'All apps now opens '+(d.appStore==='samsung'?'Samsung’s store':'TV-Store')+(d.enabled?'; the launcher was restarted.':'.'):action==='enableCustom'?'Custom launcher on'+(d.running?' and running':'')+'. Press Home on the remote to open it.':action==='disableCustom'?'Custom launcher off. Home opens Samsung Home.':action==='enable'?'Launcher on'+(d.running?' and running':'')+'. Press Home on the remote to open it.':action==='disable'?'Launcher off. Home opens Samsung Home.':action==='showHomeSources'||action==='useSourceImages'?'Source preference saved; '+(d.enabled?'the launcher was restarted.':'the preview was updated.'):action==='fixTizenTube'?'Fix TizenTube '+(d.fixTizenTube?'on':'off')+(d.enabled?'; the launcher was restarted with the new list.':'; it applies when the launcher is on.'):action==='noMotion'?'Reduce motion '+(d.noMotion?'on':'off')+(d.enabled?'; the launcher was restarted.':'; it applies when the launcher is on.'):action==='closeIdleHome'?'Close idle Samsung Home '+(d.closeIdleHome!==false?'on':'off')+(d.enabled?'.':'; it applies when the launcher is on.'):action==='resetRow'?'Samsung’s row is back'+(d.enabled?'; the launcher was restarted.':'.'):action==='cards'?'Control center: '+(dockCards(d).length?dockCards(d).map(function(c){return cardInfo(c,d).name}).join(', '):'off')+(d.enabled?'; the launcher was restarted.':d.mode==='custom'?'; it shows in the Vetro launcher only.':'; it applies when the launcher is on.'):action==='volumePill'?'Volume bar '+(d.volumePill?'on.':'off: Samsung’s bar is back.'):action==='numberPad'?'Number pad '+(d.numberPad?'on.':'off: Samsung’s pad is back.'):action==='volumeEdge'?(d.volumeEdge==='hidden'?'The volume bar is hidden: Vol changes the level without a bar':'The volume bar moves to the '+(d.volumeEdge||'left')+' edge')+(d.enabled?'; the launcher was restarted.':'.'):'App list rebuilt and the launcher restarted.';
+  if(action==='doubleHome'){var actualDouble=d.doubleHome,wantedDouble=extra.value;if(!actualDouble||actualDouble.enabled!==wantedDouble.enabled||actualDouble.mode!==wantedDouble.mode||actualDouble.appId!==wantedDouble.appId)throw Error('The TV returned a different double-press setting.');doubleHomeDraft=null;doubleHomeError=null;}
+  var message=action==='doubleHome'?'Double-press action saved.':action==='appStore'?'All apps now opens '+(d.appStore==='samsung'?'Samsung’s store':'TV-Store')+(d.enabled?'; the launcher was restarted.':'.'):action==='enableCustom'?'Custom launcher on'+(d.running?' and running':'')+'. Press Home on the remote to open it.':action==='disableCustom'?'Custom launcher off. Home opens Samsung Home.':action==='enable'?'Launcher on'+(d.running?' and running':'')+'. Press Home on the remote to open it.':action==='disable'?'Launcher off. Home opens Samsung Home.':action==='showHomeSources'||action==='useSourceImages'?'Source preference saved; '+(d.enabled?'the launcher was restarted.':'the preview was updated.'):action==='fixTizenTube'?'Fix TizenTube '+(d.fixTizenTube?'on':'off')+(d.enabled?'; the launcher was restarted with the new list.':'; it applies when the launcher is on.'):action==='noMotion'?'Reduce motion '+(d.noMotion?'on':'off')+(d.enabled?'; the launcher was restarted.':'; it applies when the launcher is on.'):action==='closeIdleHome'?'Close idle Samsung Home '+(d.closeIdleHome!==false?'on':'off')+(d.enabled?'.':'; it applies when the launcher is on.'):action==='resetRow'?'Samsung’s row is back'+(d.enabled?'; the launcher was restarted.':'.'):action==='cards'?'Control center: '+(dockCards(d).length?dockCards(d).map(function(c){return cardInfo(c,d).name}).join(', '):'off')+(d.enabled?'; the launcher was restarted.':d.mode==='custom'?'; it shows in the Vetro launcher only.':'; it applies when the launcher is on.'):action==='volumePill'?'Volume bar '+(d.volumePill?'on.':'off: Samsung’s bar is back.'):action==='numberPad'?'Number pad '+(d.numberPad?'on.':'off: Samsung’s pad is back.'):action==='volumeEdge'?(d.volumeEdge==='hidden'?'The volume bar is hidden: Vol changes the level without a bar':'The volume bar moves to the '+(d.volumeEdge||'left')+' edge')+(d.enabled?'; the launcher was restarted.':'.'):'App list rebuilt and the launcher restarted.';
   mark(message,'Service confirmed');return {state:'success',resultLabel:'Service confirmed',message:message};
- })}).then(function(ok){if(!ok)return loadDock()}).finally(function(){dockBusy=false;renderDock();renderQuick();renderUi();if(action==='enableCustom'||action==='disableCustom')loadApps(true)});
+ }).catch(function(e){if(action==='doubleHome')doubleHomeError='Save could not be confirmed. '+e.message;throw e;})}).then(function(ok){if(!ok)return loadDock()}).finally(function(){dockBusy=false;renderDock();renderQuick();renderUi();if(action==='enableCustom'||action==='disableCustom')loadApps(true)});
 }
 var tunerData=null,tunerError=null,tunerBusy=false,tunerSeq=0,tunerConfirm=false;
 function loadTuner(withDock){if(!dockData&&!withDock)loadDock();var mine=++tunerSeq;return api('/tuner').then(function(d){if(mine===tunerSeq){tunerData=d;tunerError=null}}).catch(function(e){if(mine===tunerSeq)tunerError=e.message}).finally(function(){renderTuner();renderUi()})}
@@ -2045,6 +2056,7 @@ $('plugins').onclick=function(e){var t=e.target,ds=t.dataset||{};
  if(e.target.dataset&&e.target.dataset.pluginResume!=null){if(pluginBusy)return;pluginBusy=true;renderPlugins();api('/plugins/resume',{}).then(function(){pluginBusy=false;return loadPlugins(true)}).catch(function(err){pluginBusy=false;pluginError=err.message;renderPlugins()})}};
 setInterval(function(){var a=document.activeElement;if(currentPanel==='plugins'&&!document.hidden&&!pluginBusy&&!(a&&a.dataset&&a.dataset.pluginFile!=null))loadPlugins()},5000);
 $('dock').onchange=function(e){var x=e.target;if(!x.dataset)return;
+ if(x.id==='doubleHomeMode'||x.id==='doubleHomeApp'||x.id==='doubleHomeEnabled'){rememberDoubleHome();renderDock();return}
  if(x.dataset.quickToggle!=null)return $('quick').onchange(e);
  if(x.dataset.customApp!=null){customChoice=x.value;customConfirm=false;renderCustom();return}
  if(x.dataset.customSwitch!=null){if(x.checked){x.checked=false;customConfirm=true;renderCustom();var c=document.querySelector('[data-custom-confirm]');if(c)c.focus();return}return setDock('disableCustom','Turn off the custom launcher')}
@@ -2067,6 +2079,7 @@ $('dock').onclick=function(e){var b=e.target.closest?e.target.closest('button'):
  if(ds.quickCancel!=null||ds.quickConfirm!=null||ds.quickApp!=null||ds.appsRetry!=null)return $('quick').onclick(e);   // the Samsung Home switch of the Custom launcher tab
  if(ds.customCancel!=null){customConfirm=false;renderCustom();var sw=document.querySelector('[data-custom-switch]');if(sw)sw.focus();return}
  if(ds.customConfirm!=null||ds.customChange!=null){var id=customChosen;if(!id)return;return setDock('enableCustom',ds.customChange!=null?'Change the custom launcher app':'Turn on the custom launcher',{appId:id})}
+ if(ds.doubleHomeSave!=null){rememberDoubleHome();return setDock('doubleHome','Save double-press action',{value:doubleHomeDraft})}
  if(ds.dockCancel!=null){dockConfirm=false;renderDock();var s=document.querySelector('[data-dock-switch]');if(s)s.focus();return}
  if(ds.dockConfirm!=null)return setDock('enable','Turn on the launcher');
  if(ds.dockRebuild!=null)return setDock('refresh','Rebuild the launcher app list');
