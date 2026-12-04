@@ -107,8 +107,7 @@ namespace Launcher.Ui
         public void Close(string appId)
         {
             if (!Catalog.ValidAppId(appId)) return;   // plain id characters: safe on the command line
-            string cmd = "( /usr/bin/app_launcher -t " + appId + "; sleep 2; /usr/bin/app_launcher -r " + appId
-                + " | grep -q 'result: running' && /usr/bin/app_launcher -k " + appId + " ) >/dev/null 2>&1 &";
+            string cmd = Tasks.CloseCommand(appId);
             int rc = Libc.system(cmd);
             _log("tasks: close " + appId + " rc=" + rc);
         }

@@ -51,9 +51,32 @@ namespace Launcher.Core
         {
             "org.tizen.tv-viewer", "org.tizen.menu", "org.tizen.function-osd", "com.samsung.tv.sboard-app",
             "org.tizen.welcome-mode", "org.tizen.hbbtv", "org.tizen.ScreenMirroring-app-tv", "com.samsung.hitcomp",
-            "org.tizen.volume", "org.tizen.volume-app", "org.tizen.screen-saver", "com.samsung.tv.notification",
+            "org.tizen.volume", "org.tizen.volume-app", "org.tizen.screen-saver", "org.tizen.rscm-screensaver",
+            "com.samsung.tv.spotlight-ss", "com.samsung.tv.glscreensaver-launcher", "com.samsung.tv.notification",
             "com.samsung.tv.coba.adagent", "org.tizen.ambientapp", "com.samsung.tv.quicklaunch",
+            "p2p-asm-UI",
         };
+
+        /// <summary>
+        /// Apps whose graceful terminate (-t) handler triggers tvctx-manager's recovery respawn on Tizen 9/10
+        /// (org.tizen.browser sets memory/browser_service/should_preload = 1 on -t, matched by appctx-config.json).
+        /// Firmware without the should_preload rule (e.g. Tizen 6) keeps -t then -k.
+        /// </summary>
+        private static readonly HashSet<string> DirectKill = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "org.tizen.browser",
+        };
+
+        /// <summary>Shell command to close an app from the Task Manager.</summary>
+        public static string CloseCommand(string appId)
+        {
+            string fallback = "/usr/bin/app_launcher -t " + appId + "; sleep 2; /usr/bin/app_launcher -r " + appId
+                + " | grep -q 'result: running' && /usr/bin/app_launcher -k " + appId;
+            if (DirectKill.Contains(appId))
+                return "( if grep -q should_preload /etc/tvctx-manager/appctx-config.json 2>/dev/null; then /usr/bin/app_launcher -k "
+                    + appId + "; else " + fallback + "; fi ) >/dev/null 2>&1 &";
+            return "( " + fallback + " ) >/dev/null 2>&1 &";
+        }
 
         /// <summary>
         /// Background helpers that Samsung registers as visible UI apps (component uiapp, Nodisplay 0) although they
