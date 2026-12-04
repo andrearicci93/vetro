@@ -251,7 +251,7 @@ function settle() { return new Promise(r => setImmediate(r)); }
     // --- callback timeouts back off, and the counter resets on connect and on stop ------------------------
     {
         const t = load();
-        Object.assign(t.sdb, {connect: () => Promise.resolve({}), exec: () => new Promise(() => {})});
+        Object.assign(t.sdb, {connect: () => Promise.resolve({}), exec: () => Promise.resolve('')});
         t.provider.start();
         const waits = [];
         for (let i = 0; i < 7; i++) {
@@ -343,6 +343,87 @@ function settle() { return new Promise(r => setImmediate(r)); }
         await assert.rejects(t.provider.install('vetrotvapp', '/tmp/failed.wgt'), error => error === failed && error.submitted === null);
         assert.equal(closed, 2);
         console.log('PASS package install rejects path traversal and closes SDB after success or failure');
+    }
+
+    // --- slow dispatch pending past callbackWait never starts a concurrent attempt -----------------------
+    {
+        let connects = 0, execs = 0, resolveFirstExec;
+        const t = load({
+            './sdb.js': {
+                connect: () => { connects++; return Promise.resolve({}); },
+                close: () => {},
+                exec: () => {
+                    execs++;
+                    return execs === 1 ? new Promise(resolve => { resolveFirstExec = resolve; }) : new Promise(() => {});
+                }
+            }
+        });
+        t.provider.start();
+        for (let i = 0; i < 6; i++) await settle();
+        assert.equal(connects, 1);
+        assert.equal(execs, 1);
+        assert.equal(t.context.launching, true, 'launching stays true while dispatch is pending');
+        const timer = t.timers.filter(x => !x.cleared && !x.fired && x.ms >= 30000).pop();
+        assert(timer, 'callback timer is armed');
+        timer.fired = true;
+        timer.fn();
+        await settle();
+        assert.equal(t.context.launching, true, 'callback timeout must not clear launching while dispatch is still pending');
+        assert.equal(connects, 1, 'no second SDB connect while first dispatch is in flight');
+        assert.equal(execs, 1, 'no second dispatch while first dispatch is in flight');
+        assert.equal(t.context.launchFailures, 0, 'failure counter waits until the in-flight dispatch settles');
+        assert.equal(t.provider.retryNow(), false, 'retryNow refuses to overlap an in-flight dispatch');
+        // Once the slow dispatch finally settles without an agent callback, the deferred timeout retry runs.
+        resolveFirstExec('late');
+        for (let i = 0; i < 6; i++) await settle();
+        assert.equal(t.context.launchFailures, 1, 'deferred callback timeout counts once dispatch settles');
+        assert.equal(connects, 2, 'retry starts after the first dispatch settles');
+        assert.equal(execs, 2, 'second dispatch runs only after the first settled');
+        const secondTimer = t.context.callbackTimer;
+        assert.ok(secondTimer && !secondTimer.cleared, 'callbackTimer is tracked for the new attempt');
+        t.provider.stop();
+        assert.equal(secondTimer.cleared, true, 'stop() cancels callbackTimer');
+        assert.equal(t.context.callbackTimer, null);
+        console.log('PASS slow dispatch pending past callbackWait holds launching lock until dispatch settles');
+    }
+
+    // --- callbackTimer cleared on onConnect and pre-listen agentServer error resets state.running --------
+    {
+        const t = load({
+            './sdb.js': { connect: () => Promise.resolve({}), close: () => {}, exec: () => Promise.resolve('ok') }
+        });
+        t.provider.start();
+        for (let i = 0; i < 6; i++) await settle();
+        const cbTimer = t.context.callbackTimer;
+        assert.ok(cbTimer && !cbTimer.cleared, 'callbackTimer tracked while awaiting callback');
+        t.agentOptions().onConnect({identity: {pid: 1, uid: 0, gid: 0, cap_eff: '0', smack: ''}, _socket: {destroy() {}}});
+        assert.equal(cbTimer.cleared, true, 'onConnect cancels callbackTimer');
+        assert.equal(t.context.callbackTimer, null);
+        t.provider.stop();
+
+        // Pre-listen server error (e.g. EADDRINUSE before listen callback) must not leave state.running stuck true.
+        let starts = 0;
+        const u = load({
+            './root-agent.js': { RootAgentServer: function (o) {
+                this.start = function (cb) {
+                    starts++;
+                    if (starts === 1) { o.onClose(new Error('listen EADDRINUSE')); return; }
+                    cb(4321);
+                };
+                this.close = function () {};
+                this.log = [];
+            }}
+        });
+        u.provider.start();
+        await settle();
+        assert.equal(u.provider.status().running, false, 'pre-listen error resets state.running to false');
+        assert.equal(u.provider.status().rooting.failure.code, 'agent-disconnected');
+        u.provider.start();
+        await settle();
+        assert.equal(starts, 2, 'a subsequent start() can proceed after a pre-listen error');
+        assert.equal(u.provider.status().running, true);
+        u.provider.stop();
+        console.log('PASS callbackTimer cancels on connect and pre-listen server errors reset state.running');
     }
 
 })().catch(e => { console.error(e); process.exit(1); });
