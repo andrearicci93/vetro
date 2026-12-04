@@ -11,7 +11,7 @@ const dock = {enabled: true, customApp: null, fixTizenTube: true, noMotion: true
     autorunWas: 1, customHomeDisabled: true, since: 123, build: 'x', row: {order: ['app:secret.row'], hidden: [], labels: {}}, lastCards: ['audio']};
 const src = {appVersion: '0.7.1', now: '2026-11-23T10:00:00.000Z', root: true, dock, tuner: {enabled: true, since: 5, buildPid: 9},
     rules: [{id: 'r1', enabled: true, trigger: {type: 'key', value: 'KEY_RED'}, actions: [{type: 'launch', appId: 'org.example.app'}]}],
-    wins: {firmware: true, quickboot: false, ambient: true, telemetry: false, hbbtv: true, autoupdatePrevious: 7, deliveryApps: ['ledger.app'], firmwareBoot: 'b'},
+    wins: {firmware: true, quickboot: false, ambient: true, telemetry: false, hbbtv: true, autoupdatePrevious: 7, deliveryApps: ['ledger.app'], firmwareBoot: 'b', vetrocpuPrev: {self: '/background'}, vetrooomPrev: {wrt: {adj: 300, mcg: '/', rcg: '/Apps', excluded: true}}},
     multiscreen: false, keyGuides: true, perf: {on: false, keepOpen: ['org.keep'], owned: {motion: true, idleHome: false, wins: ['ambient']}},
     keepRemoved: true, quickOff: ['alexa', 'tvplus'], dns: {enabled: true, domains: ['ads.example'], resolvers: ['192.0.2.1']},
     mqtt: {enabled: true, host: 'broker.lan', port: 1883, tls: false, ca: '', username: 'me', topicPrefix: 'vetro', deviceName: 'TV', hasPassword: true, password: 'hunter2', clientId: 'vetro-abc'},
@@ -20,11 +20,11 @@ const src = {appVersion: '0.7.1', now: '2026-11-23T10:00:00.000Z', root: true, d
 // 1. What goes into the file
 const file = b.build(src), text = JSON.stringify(file);
 assert.equal(file.format, 'vetro-settings'); assert.equal(file.schemaVersion, 1); assert.deepEqual(file.notRead, {});
-['autorunWas', 'customHomeDisabled', 'secret.row', 'autoupdatePrevious', 'ledger.app', 'firmwareBoot', 'owned', 'hunter2', 'password"', 'clientId', 'vetro-abc', 'resolvers', '192.0.2.1', 'buildPid', 'lastCards']
+['autorunWas', 'customHomeDisabled', 'secret.row', 'autoupdatePrevious', 'ledger.app', 'firmwareBoot', 'vetrocpuPrev', 'vetrooomPrev', 'owned', 'hunter2', 'password"', 'clientId', 'vetro-abc', 'resolvers', '192.0.2.1', 'buildPid', 'lastCards']
     .forEach(s => assert.ok(!text.includes(s), 'not in the file: ' + s));
 assert.equal(file.sections.mqtt.hadPassword, true, 'only whether a password has to be typed again');
 assert.deepEqual(file.sections.launcher.cards, ['tasks', 'shard:clock']); assert.equal(file.sections.launcher.mode, 'vetro');
-assert.deepEqual(file.sections.essentials, {wins: {firmware: true, quickboot: false, multiscreen: false, ambient: true, telemetry: false, airplay: false, remotesupport: false, delivery: false, wifipresence: false}, keyGuides: true, hbbtvOff: true});
+assert.deepEqual(file.sections.essentials, {wins: {firmware: true, quickboot: false, multiscreen: false, ambient: true, telemetry: false, airplay: false, remotesupport: false, delivery: false, wifipresence: false, vetrocpu: false, vetrooom: false}, keyGuides: true, hbbtvOff: true});
 assert.deepEqual(file.sections.shards.list.map(p => p.id), ['clock'], 'bundled Shards are part of Vetro, not of the file');
 // A shortcut for an input of the Odyssey OLED G8 (#314) is an ordinary Remapper rule: it is saved, read again, and the service accepts it.
 const g8Rule = {id: 'physical_615', enabled: true, trigger: {type: 'physical', value: '615'}, actions: [{type: 'key', key: 'KEY_INPUT_41'}]};
