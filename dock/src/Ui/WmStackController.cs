@@ -75,6 +75,7 @@ namespace Launcher.Ui
         private volatile bool _guardedHomeActive;
         private volatile bool _partialActive;
         private volatile bool _screensaverActive;
+        private volatile bool _screensaverTakeover;
         private volatile bool _launchingApp;
         private volatile bool _idleShown;
         private uint _idleWinId;
@@ -89,6 +90,7 @@ namespace Launcher.Ui
         private bool _activeAppWinPresent;
         private bool _launchscreenWinPresent;
         private bool _screensaverWinPresent;
+        private bool _voiceOverlayWinPresent;
         private bool _alertPopupWinPresent;
         private bool _launchTargetReady;
         private long _completedSeq;
@@ -106,6 +108,7 @@ namespace Launcher.Ui
         public bool ActiveAppWinPresent { get { return Volatile.Read(ref _activeAppWinPresent); } }
         public bool LaunchscreenWinPresent { get { return Volatile.Read(ref _launchscreenWinPresent); } }
         public bool ScreensaverWinPresent { get { return Volatile.Read(ref _screensaverWinPresent); } }
+        public bool VoiceOverlayWinPresent { get { return Volatile.Read(ref _voiceOverlayWinPresent); } }
         public bool AlertPopupWinPresent { get { return Volatile.Read(ref _alertPopupWinPresent); } }
         public bool LaunchTargetReady { get { return Volatile.Read(ref _launchTargetReady); } }
         public long CompletedSeq { get { lock (_gate) { return _completedSeq; } } }
@@ -160,6 +163,17 @@ namespace Launcher.Ui
                     lock (_gate) { _shieldUntilMs = 0; Monitor.PulseAll(_gate); }
                 }
                 if (changed) EnsureStack(value ? 2500 : 450);
+            }
+        }
+
+        public bool ScreensaverTakeover
+        {
+            get { return _screensaverTakeover; }
+            set
+            {
+                bool changed = _screensaverTakeover != value;
+                _screensaverTakeover = value;
+                if (changed) EnsureStack(1500);
             }
         }
 
@@ -476,18 +490,19 @@ namespace Launcher.Ui
                 shieldTime = !launching && !saverActive && nowMs < _shieldUntilMs;
                 ls = launching ? _launchState : null;
             }
-            bool effectiveShield = shieldTime && !_allowSamsungHome && !launching && !saverActive;
+            bool effectiveShield = _screensaverTakeover || (shieldTime && !_allowSamsungHome && !launching && !saverActive);
             WmStackObservation obs;
             bool active = Volatile.Read(ref _active);
             lock (_stepGate)
             {
-                WmStackLogic.Step(NativeBackend, _allowSamsungHome, _guardedHomeActive, _partialActive, effectiveShield, saverActive, ref active, ref _probed, ref _idleWinId, out obs, _log, launching, ls, nowMs, () => _cachedFullscreenAppId);
+                WmStackLogic.Step(NativeBackend, _allowSamsungHome, _guardedHomeActive, _partialActive, effectiveShield, saverActive, ref active, ref _probed, ref _idleWinId, out obs, _log, launching, ls, nowMs, () => _cachedFullscreenAppId, _screensaverTakeover);
             }
             bool prevObserved = Volatile.Read(ref _hasObservedWindows);
             bool prevHome = Volatile.Read(ref _guardedHomeWinPresent);
             bool prevApp = Volatile.Read(ref _activeAppWinPresent);
             bool prevLaunchscreen = Volatile.Read(ref _launchscreenWinPresent);
             bool prevScreensaver = Volatile.Read(ref _screensaverWinPresent);
+            bool prevVoice = Volatile.Read(ref _voiceOverlayWinPresent);
             bool prevAlertPopup = Volatile.Read(ref _alertPopupWinPresent);
             bool prevLaunchTargetReady = Volatile.Read(ref _launchTargetReady);
             Volatile.Write(ref _active, active);
@@ -498,6 +513,7 @@ namespace Launcher.Ui
                 Volatile.Write(ref _activeAppWinPresent, obs.ActiveAppWinPresent);
                 Volatile.Write(ref _launchscreenWinPresent, obs.LaunchscreenWinPresent);
                 Volatile.Write(ref _screensaverWinPresent, obs.ScreensaverWinPresent);
+                Volatile.Write(ref _voiceOverlayWinPresent, obs.VoiceOverlayWinPresent);
                 Volatile.Write(ref _alertPopupWinPresent, obs.AlertPopupWinPresent);
                 Volatile.Write(ref _launchTargetReady, obs.LaunchTargetReady);
                 Volatile.Write(ref _hasObservedWindows, true);
@@ -506,6 +522,7 @@ namespace Launcher.Ui
                     || prevApp != obs.ActiveAppWinPresent
                     || prevLaunchscreen != obs.LaunchscreenWinPresent
                     || prevScreensaver != obs.ScreensaverWinPresent
+                    || prevVoice != obs.VoiceOverlayWinPresent
                     || prevAlertPopup != obs.AlertPopupWinPresent
                     || prevLaunchTargetReady != obs.LaunchTargetReady;
                 if (changed && _onObserved != null)

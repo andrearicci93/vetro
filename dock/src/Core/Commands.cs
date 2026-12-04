@@ -11,7 +11,7 @@ namespace Launcher.Core
     /// Newline-delimited command stream read from the control FIFO ("show", "hide", "toggle", and the volume keys
     /// "volup", "voldown", "volmute" and "pad" that the Vetro service forwards when it swallows the remote's volume and 123 keys, and
     /// "rescan", which the service sends when its remote bridge has just made a new forwarding node, so it is watched at once, and "reload",
-    /// which it sends when it has written the app lists again after an app was installed or removed, plus "idle &lt;mode&gt; &lt;0|1&gt; &lt;potoff&gt;"
+    /// which it sends when it has written the app lists again after an app was installed or removed, plus "idle &lt;mode&gt; &lt;0|1&gt; &lt;potoff&gt; [0|1] [screensavermin]"
     /// for live reconfiguration of the Empty TV screen without restarting and "launch [seconds]" when an app is started externally).
     /// Unknown words are dropped, a line without a terminator waits for more bytes, and a
     /// writer that never sends a newline cannot grow the buffer past <see cref="MaxLine"/>.
