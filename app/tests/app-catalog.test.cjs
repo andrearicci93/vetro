@@ -24,4 +24,24 @@ assert.equal(rows[0].role,'tracking','probe-only rows carry the catalog too');
 ['AQKO41xyKP.AmazonAlexa','com.samsung.tv.device-assistant-service','com.samsung.tv.salute-assistant','com.samsung.tv.google-fullscreen-app','org.tizen.tts-download-service'].forEach(id=>assert.equal(d(id).area,'voice',id));
 assert.equal(catalog.describe({appId:'IkWsFHtOY9.StremioService',packageId:'IkWsFHtOY9',origin:'installed'}).role,'optional','a store-installed app is optional, not a system service to keep');
 assert.equal(catalog.describe({appId:'com.samsung.tv.unknown-core',packageId:'com.samsung.tv.unknown-core',origin:'system'}).role,'keep','unknown system packages stay protected by default');
+// Tizen 9 voice & AI Sound entries
+assert.equal(d('com.samsung.tv.wakeupless').area,'voice');
+assert.equal(d('com.samsung.tv.wakeupless').role,'optional');
+assert.ok(d('com.samsung.tv.wakeupless').purpose);
+['com.samsung.tv.utterance-recommender-app','com.samsung.tv.utterance-recommender-core'].forEach(id=>{
+ const desc=catalog.describe({appId:id,packageId:'com.samsung.tv.utterance-recommender-service'});
+ assert.equal(desc.area,'voice',id);assert.equal(desc.role,'optional',id);assert.ok(desc.purpose,id);
+});
+['com.samsung.tv.aisound-app','com.samsung.tv.aisound-app-engine'].forEach(id=>{
+ assert.equal(d(id).area,'devices',id);assert.equal(d(id).role,'optional',id);assert.ok(d(id).purpose,id);
+});
+['com.samsung.tv.passthru-service','com.samsung.tv.aov-service'].forEach(id=>{
+ assert.equal(d(id).area,'voice',id);assert.equal(d(id).role,'optional',id);assert.ok(d(id).purpose,id);
+});
+['org.tizen.ScreenMirroring-app-tv','dmr_service_app'].forEach(id=>{
+ assert.equal(d(id).area,'sharing',id);assert.equal(d(id).role,'optional',id);assert.ok(d(id).purpose,id);
+});
+assert.equal(d('com.samsung.tv.mde-framework').area,'samsung');
+assert.equal(d('com.samsung.tv.mde-framework').role,'optional');
+assert.ok(d('com.samsung.tv.mde-framework').purpose);
 console.log('PASS app catalog: areas, roles, protected keeps, firmware facts, no private data');
