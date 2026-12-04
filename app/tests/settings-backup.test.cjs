@@ -24,7 +24,7 @@ assert.equal(file.format, 'vetro-settings'); assert.equal(file.schemaVersion, 1)
     .forEach(s => assert.ok(!text.includes(s), 'not in the file: ' + s));
 assert.equal(file.sections.mqtt.hadPassword, true, 'only whether a password has to be typed again');
 assert.deepEqual(file.sections.launcher.cards, ['tasks', 'shard:clock']); assert.equal(file.sections.launcher.mode, 'vetro');
-assert.deepEqual(file.sections.essentials, {wins: {firmware: true, quickboot: false, multiscreen: false, ambient: true, telemetry: false, airplay: false, remotesupport: false, delivery: false, wifipresence: false}, keyGuides: true, hbbtvOff: true});
+assert.deepEqual(file.sections.essentials, {wins: {firmware: true, quickboot: false, multiscreen: false, ambient: true, telemetry: false, airplay: false, remotesupport: false, delivery: false, wifipresence: false, tagpro: false, cidaemon: false, wirelesscam: false, displayrotator: false, sddp: false, gamebar: false, browserpreload: false, quicklaunch: false}, keyGuides: true, hbbtvOff: true});
 assert.deepEqual(file.sections.shards.list.map(p => p.id), ['clock'], 'bundled Shards are part of Vetro, not of the file');
 // A shortcut for an input of the Odyssey OLED G8 (#314) is an ordinary Remapper rule: it is saved, read again, and the service accepts it.
 const g8Rule = {id: 'physical_615', enabled: true, trigger: {type: 'physical', value: '615'}, actions: [{type: 'key', key: 'KEY_INPUT_41'}]};
@@ -76,6 +76,18 @@ const mqtt = p.steps.find(s => s.path === '/mqtt'); assert.ok(!('password' in mq
 assert.deepEqual(p.steps.find(s => s.path === '/hbbtv').body, {off: true, expected: 0}, 'HbbTV carries the value it expects to change');
 assert.deepEqual(p.steps.find(s => s.label === 'Disable Multi View autostart off').body, {id: 'multiscreen', on: false});
 assert.ok(p.steps.every(s => ['/plugins/clock/enable', '/mqtt', '/remap', '/dock', '/tuner', '/wins', '/hbbtv', '/quick', '/dns', '/keep-removed', '/performance'].indexOf(s.path) >= 0));
+
+// Optional hardware and profiler mask wins: saved and planned as root-required /wins steps
+const pr5File = JSON.parse(text);
+pr5File.sections.essentials.wins.tagpro = true;
+pr5File.sections.essentials.wins.cidaemon = true;
+pr5File.sections.essentials.wins.browserpreload = true;
+pr5File.sections.essentials.wins.quicklaunch = true;
+const pr5Plan = b.plan(b.parse(pr5File), curOf(fresh));
+assert.ok(pr5Plan.steps.some(s => s.path === '/wins' && s.root === true && s.body.id === 'tagpro' && s.body.on === true));
+assert.ok(pr5Plan.steps.some(s => s.path === '/wins' && s.root === true && s.body.id === 'cidaemon' && s.body.on === true));
+assert.ok(pr5Plan.steps.some(s => s.path === '/wins' && s.root === true && s.body.id === 'browserpreload' && s.body.on === true));
+assert.ok(pr5Plan.steps.some(s => s.path === '/wins' && s.root === true && s.body.id === 'quicklaunch' && s.body.on === true));
 
 // The two launchers exclude each other: the one that is on is turned off first
 const toCustom = JSON.parse(text); Object.assign(toCustom.sections.launcher, {mode: 'custom', customApp: 'org.example.home'});
