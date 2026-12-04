@@ -4,6 +4,7 @@
     <TargetFramework>netcoreapp3.1</TargetFramework>
     <AssemblyName>vetro-tuner</AssemblyName>
     <RootNamespace>Tuner</RootNamespace>
+    <DefineConstants>$(DefineConstants);TUNER</DefineConstants>
     <Version>0.3.0</Version>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -19,6 +20,8 @@
     <!-- The glass pictures (the dock's own sheet and shadow, plus two plain rounded rectangles) -->
     <None Include="res/*.png" CopyToOutputDirectory="PreserveNewest" LinkBase="res" />
     <Compile Remove="tests/**;tools/**;bin/**;obj/**" />
+    <Compile Include="../dock/src/Core/HdrDim.cs" Link="Core/HdrDim.cs" />
+    <Compile Include="../dock/src/Native/HdrWatcher.cs" Link="Native/HdrWatcher.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- Samsung's TV service client. Compile-time only: the TV already has it, TvsClient loads it from there.
