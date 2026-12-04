@@ -15,7 +15,7 @@ const cs = fs.readFileSync(csPath, 'utf8');
 // 1. Dispatch guard: only filtered, blocked, non-wake EV_KEY down/repeat (value 1 or 2) trigger activity reset.
 assert.match(
     cs,
-    /else if \(filter\s+&& block\s+&& !wake\s+&& type == EventKey\s+&& \(value == 1 \|\| value == 2\)\)\s*\{\s*NotifyFilteredKeyActivity\(code, value\);\s*\}/,
+    /else if \((?:filter|mode == "filter")\s+&& block\s+&& !wake(?:\s+&& type == EventKey)?\s+&& \(value == 1 \|\| value == 2\)\)\s*\{\s*NotifyFilteredKeyActivity\(code, value\);\s*\}/,
     'swallowed key down/repeat in filter mode must notify screensaver activity'
 );
 

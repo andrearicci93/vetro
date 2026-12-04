@@ -2,10 +2,10 @@
 const assert=require('assert').strict,vm=require('vm');
 const html=require('../service/dashboard.js')();
 const nodes={};const el=id=>nodes[id]||(nodes[id]={value:'',hidden:true,textContent:'',innerHTML:'',focus(){}});
-let devices=[];
+let devices=[],inputState=null;
 const calls=[];const inventory=[{appId:'app.one',packageId:'pkg.one',show:true,name:'Example <TV>',kind:'other'}];
 const sandbox={document:{getElementById:el,querySelectorAll:()=>[],addEventListener(){}},
- fetch:(url,opts)=>{calls.push({url,body:opts&&opts.body?JSON.parse(opts.body):undefined});let data=url.startsWith('/apps')?{apps:inventory,summary:{total:1},source:'public probe'}:url==='/status'?{mode:'app-only'}:url==='/input'?{devices:devices,status:{policy:{mode:'off'},events:[]}}:url.startsWith('/monitor')?{scope:url.includes('summary')?'summary':'full',ts:Date.now(),memory:{totalBytes:1000,availableBytes:500},cpu:{percent:5,cores:[]},processes:url.includes('summary')?undefined:[],network:[]}:url==='/remap'?{rules:opts&&opts.body?JSON.parse(opts.body).rules:[]}:{};return Promise.resolve({ok:true,json:()=>Promise.resolve(data)})},
+ fetch:(url,opts)=>{const body=opts&&opts.body?JSON.parse(opts.body):undefined;calls.push({url,body});let data;if(url.startsWith('/apps'))data={apps:inventory,summary:{total:1},source:'public probe'};else if(url==='/status')data={mode:'app-only'};else if(url==='/input'){if(inputState&&body){const dev=devices.find(d=>d.node===body.device||d.name===body.device);inputState.policy=body.mode==='off'?{mode:'off'}:{mode:body.mode,connected:true,device:body.device==='all'?'all':(dev?dev.name:body.device),node:body.device==='all'?'all':(dev?dev.node:body.device),exclude:Array.isArray(body.exclude)?body.exclude.slice():[]};if(body.mode==='filter')inputState.preference={enabled:true,device:inputState.policy.device,node:inputState.policy.node,exclude:inputState.policy.exclude};else if(body.mode==='off')inputState.preference={enabled:false};}data=inputState?{devices:devices,status:inputState}:{devices:devices,status:{policy:{mode:'off'},events:[]}};}else if(url.startsWith('/monitor'))data={scope:url.includes('summary')?'summary':'full',ts:Date.now(),memory:{totalBytes:1000,availableBytes:500},cpu:{percent:5,cores:[]},processes:url.includes('summary')?undefined:[],network:[]};else if(url==='/remap')data={rules:body?body.rules:[]};else data={};return Promise.resolve({ok:true,json:()=>Promise.resolve(data)})},
  setTimeout(){return 1},clearTimeout(){},setInterval(){},confirm(){return true},console};
 vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],sandbox);
 (async()=>{await new Promise(r=>setImmediate(r));assert.ok(!calls.some(c=>c.url.startsWith('/monitor')),'live sampling starts off');assert.equal(el('sampleStatus').textContent,'Live updates off');assert.ok(!calls.some(c=>c.url==='/input'),'remote state is read only when the panel opens');sandbox.switchPanel('remote');await new Promise(r=>setImmediate(r));assert.equal(calls.filter(c=>c.url==='/input').length,1);assert.match(el('device').innerHTML,/No compatible device/,'an empty first read replaces the loading placeholder');devices=[{name:'Smart Control 2016',node:'/dev/input/event5',selectable:true}];await sandbox.pollInput();el('inputCode').value='068';el('targetApp').value='app.one';el('saveRule').onclick();await new Promise(r=>setImmediate(r));
@@ -19,5 +19,27 @@ vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],sandbox);
  sandbox.liveUntil=Date.now()-1;sandbox.monitorLastAt={};var before=calls.length;sandbox.pollMonitor();await new Promise(r=>setImmediate(r));assert.equal(calls.length,before,'expired live stops sampling');sandbox.liveUntil=Date.now()+5000;el('liveToggle').onclick();assert.equal(sandbox.liveUntil,0);assert.equal(el('liveToggle').textContent,'Start live · 2 min');assert.match(el('sampleStatus').textContent,/^Live updates off · last sample/);
  sandbox.inputListening=true;sandbox.inputPreferenceState={enabled:true,device:'Smart Control 2016',node:'/dev/input/event5'};await el('observe').onclick();var stop=calls.filter(c=>c.url==='/input'&&c.body).at(-1);assert.deepEqual(stop.body,{device:'/dev/input/event5',mode:'filter'},'stop listening restores saved interception');
  sandbox.inputListening=true;sandbox.inputPreferenceState={enabled:false};await el('observe').onclick();assert.deepEqual(calls.filter(c=>c.url==='/input'&&c.body).at(-1).body.mode,'off');
- console.log('PASS dashboard: physical rule builder, exact input node, escaped labels, native API, 2-minute on-demand live sampling, remote polling only while listening');
+ sandbox.inputListening=false;el('captureBlock').checked=true;assert.equal(sandbox.captureModeChoice(),'capture');el('captureBlock').checked=false;assert.equal(sandbox.captureModeChoice(),'observe');
+ devices=[{name:'wt61p807 rc device',node:'/dev/input/event1',selectable:true},{name:'Smart Control 2016',node:'/dev/input/event5',selectable:true}];
+ inputState={policy:{mode:'filter',connected:true,device:'Smart Control 2016',node:'/dev/input/event5'},preference:{enabled:true,device:'Smart Control 2016',node:'/dev/input/event5'},events:[]};
+ await sandbox.pollInput();
+ assert.equal(el('device').value,'/dev/input/event5');
+ el('device').value='all';
+ await el('device').onchange();
+ const switchToAll=calls.filter(c=>c.url==='/input'&&c.body).at(-1);
+ assert.deepEqual(switchToAll.body,{device:'all',mode:'filter',exclude:[]},'switching to All remotes while interception is active posts /input immediately');
+ assert.equal(el('device').value,'all','device select remains on All remotes after pollInput');
+ el('device').value='/dev/input/event5';
+ await el('device').onchange();
+ const switchToSingle=calls.filter(c=>c.url==='/input'&&c.body).at(-1);
+ assert.deepEqual(switchToSingle.body,{device:'/dev/input/event5',mode:'filter'},'switching back to a single remote while interception is active posts /input immediately');
+ assert.equal(el('device').value,'/dev/input/event5','device select remains on single remote after pollInput');
+ inputState={policy:{mode:'off'},preference:{enabled:false},events:[]};
+ await sandbox.pollInput();
+ const postsBeforeOffChange=calls.filter(c=>c.url==='/input'&&c.body).length;
+ el('device').value='all';
+ await el('device').onchange();
+ assert.equal(calls.filter(c=>c.url==='/input'&&c.body).length,postsBeforeOffChange,'changing device while interception is off does not post /input');
+ assert.equal(el('device').value,'all');
+ console.log('PASS dashboard: physical rule builder, exact input node, escaped labels, native API, capture mode, active device switch, remote polling only while listening');
 })().catch(e=>{console.error(e);process.exitCode=1});
