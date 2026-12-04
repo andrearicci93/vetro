@@ -24,6 +24,7 @@ fs.writeFileSync(path.join(bin, 'vconftool'), '#!/bin/sh\ncase "$2" in\n' +
     Object.keys(vconf).map(k => '  ' + k + ') echo "' + k + ', value = ' + vconf[k] + '";;').join('\n') + '\n  *) exit 1;;\nesac\n', {mode: 0o755});
 fs.writeFileSync(path.join(bin, 'busctl'), '#!/bin/sh\necho "ii 327705 0"\n', {mode: 0o755});
 fs.writeFileSync(path.join(bin, 'readlink'), '#!/bin/sh\necho /usr/share/dotnet/shared/Microsoft.NETCore.App/6.0.9/\n', {mode: 0o755});
+fs.writeFileSync(path.join(bin, 'dotnet'), '#!/bin/sh\ncase "$1:$2" in\n  */TvState.dll:--otn-support) echo 0;;\n  *) exit 1;;\nesac\n', {mode: 0o755});
 
 const service = require('./service-harness.cjs')(path.resolve(__dirname, '..'));
 vm.runInContext(`
@@ -42,7 +43,7 @@ service.context.agentExecute = function (command) {
     if (!m) return Promise.reject(Error('not in this test'));
     const script = Buffer.from(m[1], 'base64').toString();
     if (script.indexOf('rootApp|') < 0) return Promise.reject(Error('not in this test'));
-    return Promise.resolve({exit_code: 0, stdout: execFileSync('/bin/sh', ['-c', script], {env: {PATH: bin + ':/usr/bin:/bin'}}).toString()});
+    return Promise.resolve({exit_code: 0, stdout: execFileSync('/bin/sh', ['-c', script.replace('/usr/bin/dotnet ', 'dotnet ')], {env: {PATH: bin + ':/usr/bin:/bin'}}).toString()});
 };
 function request() {
     return new Promise(resolve => {
@@ -58,6 +59,7 @@ function request() {
         assert.equal(f.status, 'ok', JSON.stringify(f));
         const d = f.data;
         assert.equal(d.rootApp, false, 'this Mac has no get_root_app');
+        assert.equal(d.otnSupport, false, 'OTN Off remains distinguishable from an unavailable read');
         assert.equal(d.rootColdBoot, 1); assert.equal(d.homeApp, 'com.samsung.tv.csfs'); assert.equal(d.autoStart, 0); assert.equal(d.appBooting, 0);
         assert.equal(d.firstscreenState, 1); assert.equal(d.showStatus, 'none');
         assert.equal(d.front, 'other', 'the app in front is a kind, never its id');
@@ -84,9 +86,12 @@ function request() {
         assert.equal(report.projectors.firmware({qbTargets: 'graphical=35100'}).boot.targetsMs.graphical, 35100);
         // The projector on its own: hostile or odd values become null or a fixed word.
         const p = report.projectors.firmware({homeApp: 'evil;rm', front: 'com.samsung.tv.csfs', showStatus: '<x>', pictureMode: 'ii 1 2 3', speakerSelection: '1e9', extVolume: 'soundbar',
-            netcoreapp: '/etc/passwd', rootApp: 'yes', inputHelpers: '-1'});
+            netcoreapp: '/etc/passwd', rootApp: 'yes', inputHelpers: '-1', otnSupport: '/home/owner/private'});
         assert.equal(p.homeApp, 'other'); assert.equal(p.front, 'samsung-home'); assert.equal(p.showStatus, 'other'); assert.equal(p.pictureMode, null);
         assert.equal(p.speakerSelection, null); assert.equal(p.extVolume, null); assert.equal(report.projectors.firmware({extVolume: 'True'}).extVolume, true); assert.equal(p.dotnetRuntime, null); assert.equal(p.rootApp, null); assert.equal(p.inputHelpers, null);
+        assert.equal(p.otnSupport, null);
+        assert.equal(report.projectors.firmware({otnSupport: '1'}).otnSupport, true);
+        assert.equal(report.projectors.firmware({}).otnSupport, null);
         assert.equal(report.projectors.firmware({front: 'vetrotvapp.app'}).front, 'vetro');
         assert.equal(report.projectors.firmware({front: 'org.tizen.tv-viewer'}).front, 'tv-viewer');
 
