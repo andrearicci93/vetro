@@ -388,14 +388,15 @@ var BAR = '<div id="gaAuth"><button type="button" id="gaOut" aria-haspopup="dial
     '<div class="gaRow"><button type="button" id="gaThis" class="gaMain">Only this device</button><button type="button" id="gaAll">All devices</button><button type="button" id="gaNo">Cancel</button></div>' +
     '<p id="gaMsg" role="status" aria-live="polite"></p></div></dialog>' +
     '<style>#gaAuth{display:flex;flex-wrap:wrap;gap:var(--s1,4px);padding:var(--s3,12px) 0 0}' +
-    '#gaAuth button{height:auto;min-height:44px;padding:0 var(--s3,12px);font-size:var(--fs-s,12px);color:var(--muted,#aab8d1);background:transparent}' +
-    '#gaAuth button:hover{color:var(--text,#f5f8ff)}' +
+    '#gaAuth button{height:auto;min-height:44px;padding:0 var(--s3,12px);font-size:var(--fs-s,.875rem);color:var(--muted,#aab8d1);background:transparent;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:color var(--vetro-duration-fast,120ms) var(--vetro-ease,cubic-bezier(.2,0,0,1)),background-color var(--vetro-duration-fast,120ms) var(--vetro-ease,cubic-bezier(.2,0,0,1))}' +
+    '@media(hover:hover){#gaAuth button:hover{color:var(--text,#f5f8ff)}}' +
     '#gaAuth.loose{position:fixed;left:12px;bottom:12px;z-index:3;padding:0}' +
-    '#gaDlg{width:min(440px,calc(100% - 32px));padding:0;border:1px solid var(--border,#344360);border-radius:16px;background:var(--surface,#101c35);color:var(--text,#f5f8ff)}' +
+    '#gaDlg{width:min(440px,calc(100% - 32px));max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--border,#344360);border-radius:16px;background:var(--surface,#101c35);color:var(--text,#f5f8ff);overflow:auto;overscroll-behavior:contain;box-shadow:var(--vetro-shadow,0 12px 32px rgba(0,8,35,.24)),inset 0 1px 0 rgba(225,235,253,.14)}' +
     '#gaDlg::backdrop{background:var(--overlay,rgba(0,8,35,.62))}' +
-    '#gaDlg .gaBox{padding:24px;display:grid;gap:12px}#gaDlg h2{margin:0;font-size:20px;font-weight:500}#gaDlg p{margin:0;color:var(--muted,#aab8d1);line-height:1.5}' +
+    '#gaDlg .gaBox{padding:24px;display:grid;gap:12px}#gaDlg h2{margin:0;font-size:var(--fs-l,1.125rem);line-height:var(--vetro-line-heading,1.15);font-weight:500}#gaDlg p{margin:0;color:var(--muted,#aab8d1);line-height:1.5}' +
     '#gaDlg .gaRow{display:grid;gap:8px;margin-top:8px}#gaDlg .gaRow button{min-height:44px;width:100%}' +
-    '#gaDlg .gaMain{background:var(--action,#123bb5);border-color:var(--action,#123bb5);color:var(--text,#f5f8ff);font-weight:600}' +
+    '#gaDlg .gaMain{background-color:var(--vetro-action,#123bb5);background-image:var(--vetro-gradient-glass,linear-gradient(145deg,rgba(245,248,255,.16),rgba(225,235,253,.04) 55%,rgba(245,248,255,.10)));border-color:var(--vetro-action,#123bb5);color:var(--vetro-on-action,#f5f8ff);font-weight:500;box-shadow:inset 0 1px 0 rgba(225,235,253,.24),0 6px 18px rgba(0,8,35,.28)}' +
+    '@media(hover:hover){#gaDlg .gaMain:hover{background-color:var(--vetro-action-hover,#0e3095);border-color:var(--vetro-action-hover,#0e3095)}}' +
     '@media(max-width:620px){#gaAuth{flex-wrap:nowrap;white-space:nowrap;padding:0}}</style>' +
     '<script>(function(){var box=document.getElementById("gaAuth"),side=document.querySelector(".sidebar"),foot=side&&side.querySelector("footer"),dlg=document.getElementById("gaDlg"),msg=document.getElementById("gaMsg");' +
     'if(foot&&getComputedStyle(foot).display!=="none")foot.appendChild(box);else if(side)side.appendChild(box);else box.className="loose";' +
@@ -409,24 +410,24 @@ var BAR = '<div id="gaAuth"><button type="button" id="gaOut" aria-haspopup="dial
 function decorate(html) { return html.indexOf('</body>') >= 0 ? html.replace('</body>', BAR + '</body>') : html + BAR; }
 
 // The sign-in page uses the dashboard's tokens (design-system/tokens.css, dark) with the same control sizes.
-var LOGIN = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="color-scheme" content="dark">' +
+var LOGIN = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="color-scheme" content="dark"><meta name="theme-color" content="#080f23"><link rel="icon" href="/icon.png">' +
 '<title>Vetro sign-in</title><style>:root{--bg:#080f23;--surface:#101c35;--raised:#192943;--text:#f5f8ff;--muted:#aab8d1;--border:#344360;--control-border:#7183a2;--action:#123bb5;--action-hover:#0e3095;--link:#8fbaff;--danger:rgb(239,138,128)}' +
-'*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:16px;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}' +
-'main{width:100%;max-width:420px;padding:32px;background:var(--surface);border:1px solid var(--border);border-radius:16px}' +
+'*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse 75% 50% at 50% 0%,rgba(22,116,251,.14),transparent 70%),radial-gradient(circle at 80% 85%,rgba(4,80,239,.08),transparent 50%),var(--bg);color:var(--text);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:16px;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}' +
+'main{width:100%;max-width:420px;padding:32px;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 12px 32px rgba(0,8,35,.24),inset 0 1px 0 rgba(225,235,253,.14)}' +
 '.brand{display:flex;align-items:center;gap:12px;font-size:22px;font-weight:500;letter-spacing:-.01em;margin:0 0 20px}.brand img{width:44px;height:44px;border-radius:22%;display:block}h1{font-size:24px;line-height:1.15;font-weight:500;letter-spacing:-.02em;margin:0 0 8px}p{color:var(--muted);margin:0 0 24px;font-size:14px}' +
 'label{display:block;font-size:14px;color:var(--muted);margin-bottom:8px}' +
 '.steps{margin:0 0 20px;padding:0 0 0 20px;color:var(--muted);font-size:14px;line-height:1.6}.steps b,.help b{color:var(--text);font-weight:500}' +
-'.help{margin-top:20px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--raised);color:var(--muted);font-size:14px;line-height:1.5}' +
+'.help{margin-top:20px;padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:var(--raised);color:var(--muted);font-size:14px;line-height:1.5;box-shadow:inset 0 1px 0 rgba(225,235,253,.1)}' +
 'input,button{font:inherit;height:44px;border-radius:8px;border:1px solid var(--control-border);width:100%}' +
-'input{background:var(--raised);color:var(--text);font-size:24px;letter-spacing:8px;text-align:center;padding:0 16px}' +
-'button{margin-top:16px;background:var(--action);border-color:var(--action);color:var(--text);font-weight:600;cursor:pointer}button:hover{background:var(--action-hover);border-color:var(--action-hover)}' +
+'input{background:var(--raised);color:var(--text);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums;font-size:24px;letter-spacing:8px;text-align:center;padding:0 16px;transition:border-color 120ms cubic-bezier(.2,0,0,1),box-shadow 120ms cubic-bezier(.2,0,0,1)}' +
+'button{margin-top:16px;background-color:var(--action);background-image:linear-gradient(145deg,rgba(245,248,255,.16),rgba(225,235,253,.04) 55%,rgba(245,248,255,.10));border-color:var(--action);color:var(--text);font-weight:500;cursor:pointer;box-shadow:inset 0 1px 0 rgba(225,235,253,.24),0 6px 18px rgba(0,8,35,.28);touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:background-color 120ms cubic-bezier(.2,0,0,1),border-color 120ms cubic-bezier(.2,0,0,1),box-shadow 120ms cubic-bezier(.2,0,0,1)}@media(hover:hover){button:hover{background-color:var(--action-hover);border-color:var(--action-hover)}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}' +
 '#s1 button{margin-top:0}input:focus-visible,button:focus-visible{outline:2px solid var(--link);outline-offset:3px}' +
 '.msg{margin-top:16px;min-height:1.5em;font-size:14px;color:var(--muted)}.err{color:var(--danger)}[hidden]{display:none}</style></head><body><main>' +
 '<div class="brand"><img src="/icon.png" alt="" width="44" height="44"><span>vetro</span></div>' +
 '<h1>Pair with your TV</h1><p>Vetro controls your TV as root, so each browser pairs once with a code shown on the TV screen.</p>' +
 '<ol class="steps"><li>Press <b>Show a code on the TV</b>.</li><li>Look at the TV: a 6-digit code appears on the screen.</li><li>Type the code here.</li></ol>' +
 '<div id="s1"><button id="start">Show a code on the TV</button></div>' +
-'<form id="s2" hidden><label for="code">Code shown on the TV</label><input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000"><button>Pair</button></form>' +
+'<form id="s2" hidden><label for="code">Code shown on the TV</label><input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" spellcheck="false" placeholder="000000"><button>Pair</button></form>' +
 '<div class="help" role="note"><b>No code on the TV?</b> Open the <b>Vetro app</b> on the TV (Apps, then Vetro), wait a few seconds and press the button again. The TV has to be on and connected to the same network.</div>' +
 '<div class="msg" id="msg" role="status" aria-live="polite"></div></main><script>' +
 'var id,wait,$=function(i){return document.getElementById(i)},say=function(t,e){$("msg").textContent=t;$("msg").className=e?"msg err":"msg"};' +
