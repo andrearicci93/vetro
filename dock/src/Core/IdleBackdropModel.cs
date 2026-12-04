@@ -16,20 +16,39 @@ namespace Launcher.Core
         /// <summary>-1 = no dim (keep full brightness); 0 = dim after 10 min (keep visible); 5/10/15 = trigger Samsung lcdoff Picture Off after N minutes.</summary>
         public int PictureOffMinutes { get; private set; }
         public int NotificationLevel { get; private set; }
+        public bool SuppressScreensaver { get; private set; }
+        public int ScreensaverTimeoutMinutes { get; private set; }
+        public bool ShouldOverrideScreensaverTimeout { get { return Mode != IdleMode.Off && SuppressScreensaver && ScreensaverTimeoutMinutes > 0; } }
         public bool UsesWallpaper { get { return UsesLake || UsesAurora; } }
         public bool UsesLake { get { return Mode == IdleMode.Wallpaper || Mode == IdleMode.Clean; } }
         public bool UsesAurora { get { return Mode == IdleMode.Aurora || Mode == IdleMode.AuroraClean; } }
         public bool ShowsClock { get { return Mode == IdleMode.Clock || Mode == IdleMode.Wallpaper || Mode == IdleMode.Aurora; } }
 
-        public IdleConfig(IdleMode mode, bool autoDock, int pictureOffMinutes, int notificationLevel)
+        public static readonly int[] ValidScreensaverTimeoutMinutes = new[] { 0, 1, 2, 5, 10, 15, 30 };
+
+        public static int ParseScreensaverTimeoutMinutes(string s, int fallback = 0)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return fallback;
+            int parsed;
+            if (int.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed)
+                && Array.IndexOf(ValidScreensaverTimeoutMinutes, parsed) >= 0)
+                return parsed;
+            return fallback;
+        }
+
+        public IdleConfig(IdleMode mode, bool autoDock, int pictureOffMinutes, int notificationLevel, bool suppressScreensaver = false, int screensaverTimeoutMinutes = 0)
         {
             Mode = mode;
             AutoDock = autoDock;
             PictureOffMinutes = pictureOffMinutes;
             NotificationLevel = notificationLevel;
+            SuppressScreensaver = suppressScreensaver;
+            ScreensaverTimeoutMinutes = Array.IndexOf(ValidScreensaverTimeoutMinutes, screensaverTimeoutMinutes) >= 0
+                ? screensaverTimeoutMinutes
+                : 0;
         }
 
-        public static IdleConfig Parse(string mode, bool autoDock, string potOff, string level)
+        public static IdleConfig Parse(string mode, bool autoDock, string potOff, string level, bool suppressScreensaver = false, string screensaverMin = null)
         {
             IdleMode m = IdleMode.Off;
             if (string.Equals(mode, "clock", StringComparison.OrdinalIgnoreCase)) m = IdleMode.Clock;
@@ -49,16 +68,24 @@ namespace Launcher.Core
             if (int.TryParse(level, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedLvl))
                 lvl = parsedLvl < 0 ? 0 : (parsedLvl > 40 ? 40 : parsedLvl);
 
-            return new IdleConfig(m, autoDock, po, lvl);
+            int ssMin = ParseScreensaverTimeoutMinutes(screensaverMin, 0);
+
+            return new IdleConfig(m, autoDock, po, lvl, suppressScreensaver, ssMin);
         }
 
-        public static IdleConfig ParseLiveArgs(string argsLine, int fallbackNotificationLevel)
+        public static IdleConfig ParseLiveArgs(string argsLine, int fallbackNotificationLevel, bool fallbackSuppressScreensaver = false, int fallbackScreensaverMin = 0)
         {
             if (string.IsNullOrEmpty(argsLine)) return null;
             string[] parts = argsLine.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length < 3) return null;
             string lvl = fallbackNotificationLevel.ToString(CultureInfo.InvariantCulture);
-            return Parse(parts[0], parts[1] == "1" || string.Equals(parts[1], "true", StringComparison.OrdinalIgnoreCase), parts[2], lvl);
+            bool suppressSs = parts.Length >= 4
+                ? (parts[3] == "1" || string.Equals(parts[3], "true", StringComparison.OrdinalIgnoreCase))
+                : fallbackSuppressScreensaver;
+            string ssMinStr = parts.Length >= 5
+                ? parts[4]
+                : fallbackScreensaverMin.ToString(CultureInfo.InvariantCulture);
+            return Parse(parts[0], parts[1] == "1" || string.Equals(parts[1], "true", StringComparison.OrdinalIgnoreCase), parts[2], lvl, suppressSs, ssMinStr);
         }
     }
 
@@ -81,8 +108,10 @@ namespace Launcher.Core
         public bool WmLaunchscreenPresent;
         public bool WmScreensaverWinPresent;
         public bool WmLaunchTargetReady;
+        public bool VoiceOverlayWinPresent;
         public bool AlertPopupWinPresent;
         public bool PowerOffBannerVisible;
+        public bool ExternalScreensaverDisabled;
         public bool PendingTvSource;
         public bool TvPlusActive;
         public bool ScreensaverActive;
@@ -658,6 +687,148 @@ namespace Launcher.Core
         }
 
         /// <summary>
+        /// Builds a navigation-safe Enlightenment screensaver activity command using <c>org.enlightenment.wm.info.scrsaver</c>.
+        /// Serialized across processes (<c>SamsungTvRemoteInputAgent</c> and <c>tvlauncher</c>) via an atomic lock directory
+        /// with a crash-recovery marker (<c>/d</c>) so concurrent presses never observe each other's transient disable window
+        /// and a <c>SIGKILL</c> mid-cycle self-heals <c>State: Enabled</c> on the next run without ever enabling a user-disabled screensaver.
+        /// </summary>
+        public static string BuildScreensaverActivityCommand(string lockDir = "/tmp/vetro-scrsaver.lock")
+        {
+            string lk = string.IsNullOrEmpty(lockDir) ? "/tmp/vetro-scrsaver.lock" : lockDir;
+            string qlk = "'" + lk.Replace("'", "'\"'\"'") + "'";
+            const string scrsaverCall = "dbus-send --system --reply-timeout=1000 --print-reply=literal --dest=org.enlightenment.wm /org/enlightenment/wm org.enlightenment.wm.info.scrsaver ";
+            return "lk=" + qlk + "; "
+                + "if ! mkdir \"$lk\" 2>/dev/null; then "
+                + "for _ in 1 2 3 4 5; do [ -e \"$lk/p\" ] && break; done; "
+                + "read -r lp < \"$lk/p\" 2>/dev/null || lp=; "
+                + "if [ -n \"$lp\" ] && (kill -0 \"$lp\" 2>/dev/null || [ -d \"/proc/$lp\" ]); then exit 0; fi; "
+                + "if [ -e \"$lk/d\" ]; then "
+                + "if " + scrsaverCall + "int32:2 double:0 >/dev/null 2>&1 || " + scrsaverCall + "int32:2 double:0 >/dev/null 2>&1; then "
+                + "rm -f \"$lk/d\" 2>/dev/null; else exit 1; fi; "
+                + "fi; "
+                + "rm -rf \"$lk\" 2>/dev/null; "
+                + "mkdir \"$lk\" 2>/dev/null || exit 0; "
+                + "fi; "
+                + "trap '' HUP INT TERM; "
+                + "echo $$ > \"$lk/p\" 2>/dev/null; "
+                + "s=$(" + scrsaverCall + "int32:1 double:0 2>/dev/null); "
+                + "case \"$s\" in *\"State: Enabled\"*) "
+                + ": > \"$lk/d\" 2>/dev/null; "
+                + scrsaverCall + "int32:3 double:0 >/dev/null 2>&1; "
+                + "if " + scrsaverCall + "int32:2 double:0 >/dev/null 2>&1 || " + scrsaverCall + "int32:2 double:0 >/dev/null 2>&1; then "
+                + "rm -f \"$lk/d\" 2>/dev/null; fi ;; esac; "
+                + "if [ ! -e \"$lk/d\" ]; then rm -rf \"$lk\" 2>/dev/null; fi";
+        }
+
+        private static string ExtractFieldTokenAfterColon(string text, string keyColon)
+        {
+            int searchFrom = 0;
+            while (searchFrom < text.Length)
+            {
+                int idx = text.IndexOf(keyColon, searchFrom, StringComparison.OrdinalIgnoreCase);
+                if (idx < 0) return null;
+                if (idx > 0 && !char.IsWhiteSpace(text[idx - 1]))
+                {
+                    searchFrom = idx + keyColon.Length;
+                    continue;
+                }
+                int pos = idx + keyColon.Length;
+                while (pos < text.Length && (text[pos] == ' ' || text[pos] == '\t')) pos++;
+                int end = pos;
+                while (end < text.Length && !char.IsWhiteSpace(text[end]) && text[end] != ',' && text[end] != ';')
+                    end++;
+                return end > pos ? text.Substring(pos, end - pos) : "";
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Parses Enlightenment <c>scrsaver info</c> output (<c>State: Enabled/Disabled</c>, <c>Timeout period: 120.000000</c>, <c>Timeout: 120.00 sec</c>).
+        /// Returns true when either State or Timeout is parsed cleanly.
+        /// </summary>
+        public static bool TryParseScreensaverInfo(string replyText, out bool enabled, out double timeoutSeconds)
+        {
+            bool hasExplicitState;
+            return TryParseScreensaverStateExplicit(replyText, out enabled, out hasExplicitState, out timeoutSeconds);
+        }
+
+        /// <summary>
+        /// Parses Enlightenment <c>scrsaver info</c> output and reports whether an explicit <c>State: Enabled/Disabled</c>
+        /// token was present so callers can distinguish external inhibition from replies that omit <c>State:</c>.
+        /// </summary>
+        public static bool TryParseScreensaverStateExplicit(string replyText, out bool enabled, out bool hasExplicitState, out double timeoutSeconds)
+        {
+            enabled = false;
+            hasExplicitState = false;
+            timeoutSeconds = 0.0;
+            if (string.IsNullOrWhiteSpace(replyText)) return false;
+
+            string stateToken = ExtractFieldTokenAfterColon(replyText, "State:");
+            if (!string.IsNullOrEmpty(stateToken))
+            {
+                if (string.Equals(stateToken, "Enabled", StringComparison.OrdinalIgnoreCase))
+                {
+                    enabled = true;
+                    hasExplicitState = true;
+                }
+                else if (string.Equals(stateToken, "Disabled", StringComparison.OrdinalIgnoreCase))
+                {
+                    enabled = false;
+                    hasExplicitState = true;
+                }
+            }
+
+            bool hasTimeout = false;
+            string timeoutToken = ExtractFieldTokenAfterColon(replyText, "Timeout period:");
+            if (string.IsNullOrEmpty(timeoutToken))
+                timeoutToken = ExtractFieldTokenAfterColon(replyText, "Timeout:");
+            if (!string.IsNullOrEmpty(timeoutToken))
+            {
+                string numPart = timeoutToken;
+                string[] suffixes = { "seconds", "second", "secs", "sec", "s" };
+                for (int i = 0; i < suffixes.Length; i++)
+                {
+                    string sfx = suffixes[i];
+                    if (numPart.Length > sfx.Length && numPart.EndsWith(sfx, StringComparison.OrdinalIgnoreCase))
+                    {
+                        numPart = numPart.Substring(0, numPart.Length - sfx.Length);
+                        break;
+                    }
+                }
+                double parsed;
+                if (double.TryParse(numPart, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out parsed)
+                    && !double.IsNaN(parsed)
+                    && !double.IsInfinity(parsed)
+                    && parsed >= 0.0)
+                {
+                    timeoutSeconds = parsed;
+                    hasTimeout = true;
+                }
+            }
+
+            return hasExplicitState || hasTimeout;
+        }
+
+        public static bool ShouldReapplyScreensaverTimeout(IdleConfig cfg, double currentTimeoutSeconds)
+        {
+            if (cfg == null || !cfg.ShouldOverrideScreensaverTimeout) return false;
+            if (double.IsNaN(currentTimeoutSeconds) || double.IsInfinity(currentTimeoutSeconds) || currentTimeoutSeconds <= 0.0)
+                return true;
+            return Math.Abs(currentTimeoutSeconds - cfg.ScreensaverTimeoutMinutes * 60.0) >= 1.0;
+        }
+
+        public static string BuildScreensaverTimeoutShellCommand(double seconds)
+        {
+            double s = double.IsNaN(seconds) ? 10.0 : seconds;
+            if (s < 10.0) s = 10.0;
+            else if (s > 7200.0) s = 7200.0;
+            int secInt = (int)Math.Round(s, MidpointRounding.AwayFromZero);
+            if (secInt < 10) secInt = 10;
+            else if (secInt > 7200) secInt = 7200;
+            return "/usr/bin/enlightenment_info -scrsaver timeout " + secInt.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
         /// Returns true only for an active Samsung Layer-900 screensaver overlay process (<c>glscreensaver</c> /
         /// <c>ScreenSaverContent</c>), excluding the permanent <c>screend</c> daemon and background-preloaded <c>AmbientApp</c>.
         /// </summary>
@@ -718,6 +889,12 @@ namespace Launcher.Core
         private double _wakeBadgeSuppressUntil;
         private double _displayOffSince = -1.0;
         private bool _pictureOffActive;
+        private string _takeoverFullscreenAppId = "";
+        private int _takeoverSourceType = -1;
+        private bool _takeoverHadVoiceOverlayAtEntry;
+        private bool _takeoverHadAlertPopupAtEntry;
+        private bool _takeoverHadPowerOffBannerAtEntry;
+        private double _takeoverEnteredAt = -1.0;
         private readonly double _dimAfterSeconds;
 
         public IdleBackdropModel(IdleConfig cfg, double dimAfterSeconds = DimAfterSeconds)
@@ -730,13 +907,16 @@ namespace Launcher.Core
 
         public bool Visible { get; private set; }
         public bool HoldOcclusionForScreensaver { get; private set; }
+        public bool ScreensaverTakeoverActive { get; private set; }
+        public string LastTakeoverDismissReason { get; private set; }
+        public double TakeoverEnteredAt { get { return _takeoverEnteredAt; } }
         public bool Dimmed { get { return _dimmed; } }
         public double WakeSuppressUntil { get; private set; }
         public bool WakeRestackPending { get; private set; }
         public bool IsPendingNoSignalDebounce { get; private set; }
         public bool LastHideWasSignalActive { get; private set; }
         public bool IsPictureOffActive { get { return _pictureOffActive; } }
-        public bool IsEmptyTvContext { get { return _cfg.Mode != IdleMode.Off && (Visible || HoldOcclusionForScreensaver) && _lastKnownSource <= 0; } }
+        public bool IsEmptyTvContext { get { return _cfg.Mode != IdleMode.Off && !ScreensaverTakeoverActive && (Visible || HoldOcclusionForScreensaver) && _lastKnownSource <= 0; } }
         public int LastKnownSource { get { return _lastKnownSource; } }
         public int PendingSourceSwitchTarget { get { return _pendingSourceSwitchTarget; } }
         public bool ShouldShowSourceBadge { get; private set; }
@@ -774,7 +954,7 @@ namespace Launcher.Core
 
         private void TryConsumePendingBadge(TvSnapshot snap, double now)
         {
-            if (!_pendingBadge || !Visible || HoldOcclusionForScreensaver)
+            if (!_pendingBadge || !Visible || ScreensaverTakeoverActive || HoldOcclusionForScreensaver)
                 return;
             int effLabelSrc = EffectiveLabelSource(snap.SourceType, now);
             bool targetMatches = _pendingBadgeTarget < 0 || effLabelSrc == _pendingBadgeTarget;
@@ -788,6 +968,116 @@ namespace Launcher.Core
             }
         }
 
+        private void ClearTakeoverState()
+        {
+            ScreensaverTakeoverActive = false;
+            _takeoverFullscreenAppId = "";
+            _takeoverSourceType = -1;
+            _takeoverHadVoiceOverlayAtEntry = false;
+            _takeoverHadAlertPopupAtEntry = false;
+            _takeoverHadPowerOffBannerAtEntry = false;
+            _takeoverEnteredAt = -1.0;
+        }
+
+        public static bool IsForwardableTakeoverKey(string keyName)
+        {
+            if (string.IsNullOrEmpty(keyName)) return false;
+            switch (keyName)
+            {
+                case "XF86AudioPlay":
+                case "XF86AudioPause":
+                case "XF86PlayBack":
+                case "XF86AudioPlayPause":
+                case "XF86AudioStop":
+                case "XF86AudioNext":
+                case "XF86AudioPrev":
+                case "XF86AudioRewind":
+                case "XF86AudioForward":
+                case "XF86AudioRecord":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public static bool IsImmediateDismissTakeoverKey(string keyName)
+        {
+            if (string.IsNullOrEmpty(keyName)) return false;
+            switch (keyName)
+            {
+                case "XF86VoiceWakeUp":
+                case "XF86Search":
+                case "XF86Voice":
+                case "XF86Bixby":
+                case "XF86Assistant":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public static bool IsForwardableVolumeKey(string keyName)
+        {
+            if (string.IsNullOrEmpty(keyName)) return false;
+            return keyName == "XF86AudioRaiseVolume"
+                || keyName == "XF86AudioLowerVolume"
+                || keyName == "XF86AudioMute";
+        }
+
+        public static string BuildForwardTakeoverKeyCommand(string keyName)
+        {
+            if (!IsForwardableTakeoverKey(keyName) && !IsForwardableVolumeKey(keyName))
+                return "";
+            return "/usr/bin/input_keyevent " + keyName + " >/dev/null 2>&1";
+        }
+
+        public IdleAction DismissScreensaverTakeover(double now)
+        {
+            if (!ScreensaverTakeoverActive) return IdleAction.None;
+            ClearTakeoverState();
+            LastTakeoverDismissReason = "user-wake";
+            Visible = false;
+            _dimmed = false;
+            _lcdOffSent = false;
+            _pictureOffActive = false;
+            _idleSince = now;
+            WakeSuppressUntil = now + 0.35;
+            return IdleAction.Hide;
+        }
+
+        /// <summary>
+        /// Seamlessly transitions an active global screensaver takeover into the normal No-signal backdrop
+        /// without hiding the window when Home is pressed while takeover covers a guarded Samsung Home
+        /// window over an eligible No-signal input. Keeping <c>Visible = true</c> lets the caller hold the
+        /// Layer-250 shield across <c>SamsungHomeRequested = false</c> and dock open with zero Smart Hub flash.
+        /// </summary>
+        public bool TryHandoffTakeoverToNoSignalOnHome(TvSnapshot snap, double now)
+        {
+            if (!ScreensaverTakeoverActive || _cfg.Mode == IdleMode.Off) return false;
+            if (snap.DisplayState >= DisplayStateOff) return false;
+            if (IsRealUserApp(snap.FullscreenAppId) || IsRealUserApp(_takeoverFullscreenAppId)) return false;
+
+            bool overGuardedHome = IsGuardedSamsungHome(snap.FullscreenAppId)
+                || IsGuardedSamsungHome(_takeoverFullscreenAppId)
+                || (snap.WmStateObserved && snap.WmGuardedHomePresent)
+                || (snap.SamsungHomeRequested
+                    && (string.IsNullOrEmpty(snap.FullscreenAppId) || snap.FullscreenAppId == TvViewerAppId));
+            if (!overGuardedHome || !IsNoSignalHomeGuardEligible(snap)) return false;
+
+            ClearTakeoverState();
+            LastTakeoverDismissReason = "home-handoff";
+            Visible = true;
+            HoldOcclusionForScreensaver = false;
+            _wasOtherApp = false;
+            _dimmed = false;
+            _lcdOffSent = false;
+            _pictureOffActive = false;
+            _idleSince = now;
+            _guardedHomeHoldUntil = now + GuardedHomeHoldSeconds;
+            _screensaverExitGraceUntil = 0;
+            return true;
+        }
+
         public static bool CanClaimExitKey(
             bool idleEnabled,
             bool samsungHomeRequested,
@@ -796,10 +1086,13 @@ namespace Launcher.Core
             bool holdOcclusionForScreensaver = false,
             bool screensaverActive = false,
             bool coldBootSilentHome = false,
+            bool screensaverTakeoverActive = false,
             bool alertPopupWinPresent = false)
         {
             if (alertPopupWinPresent)
                 return false;
+            if (screensaverTakeoverActive)
+                return idleEnabled && !holdOcclusionForScreensaver && !coldBootSilentHome;
             return idleEnabled
                 && !samsungHomeRequested
                 && sourceType <= 0
@@ -822,12 +1115,30 @@ namespace Launcher.Core
         /// <c>app-control-service::IsTvsInvisible()</c> return <c>true</c> and immediately remove/suppress Samsung's
         /// No-Signal Power Off timers (<c>CTVNoSignalTimer</c> / <c>CExternalNoSignalTimer</c>).
         /// Matching Samsung's own 32-bit NUI screensaver surface keeps <c>tv-viewer</c> continuously unobscured
-        /// (<c>0 -&gt; 0</c>) across No-Signal, connected/disconnected inputs, and native
+        /// (<c>0 -&gt; 0</c>) across No-Signal, connected/disconnected inputs, screensaver takeover, and native
         /// screensaver parking, while preserving HWC <c>DV</c> direct scanout on Tizen 9.
         /// </summary>
         public static bool ShouldUseNonOccludingAlpha()
         {
             return true;
+        }
+
+        public const double SuppressScreensaverKeepaliveSeconds = 40.0;
+
+        public static bool ShouldKeepScreensaverSuppressed(
+            IdleConfig cfg,
+            bool visible,
+            bool holdOcclusionForScreensaver,
+            bool displayOff,
+            bool realScreensaver = false)
+        {
+            return cfg != null
+                && cfg.Mode != IdleMode.Off
+                && cfg.SuppressScreensaver
+                && visible
+                && !holdOcclusionForScreensaver
+                && !displayOff
+                && !realScreensaver;
         }
 
         public static bool ComputeGuardedHomeActive(bool samsungHomeRequested, string fullApp, string partialApp, bool wmStateObserved, bool wmGuardedHomePresent)
@@ -881,6 +1192,7 @@ namespace Launcher.Core
             return _cfg.Mode != IdleMode.Off
                 && Visible
                 && _lastKnownSource <= 0
+                && !ScreensaverTakeoverActive
                 && !HoldOcclusionForScreensaver
                 && !screensaverActive
                 && !coldBootSilentHome
@@ -908,7 +1220,7 @@ namespace Launcher.Core
             if (standbyWake && !_pictureOffActive)
             {
                 _wakeBadgeSuppressUntil = Math.Max(_wakeBadgeSuppressUntil, now + StandbyWakeBadgeSuppressSeconds);
-                _wasOtherApp = true;
+                if (!ScreensaverTakeoverActive) _wasOtherApp = true;
             }
             _pictureOffActive = false;
             _displayOffSince = -1.0;
@@ -967,6 +1279,11 @@ namespace Launcher.Core
             {
                 Visible = false;
                 HoldOcclusionForScreensaver = false;
+                ClearTakeoverState();
+            }
+            else if (!_cfg.SuppressScreensaver)
+            {
+                ClearTakeoverState();
             }
         }
 
@@ -974,7 +1291,7 @@ namespace Launcher.Core
         {
             if (snap.SignalState == InputSignalState.Active || snap.TunerActive || snap.TvPlusActive)
                 return false;
-            bool noSignalVisible = Visible;
+            bool noSignalVisible = Visible && !ScreensaverTakeoverActive;
             if (snap.SourceType <= 0 && _lastKnownSource <= 0)
             {
                 if (!snap.SignalKeyAvailable) return true;
@@ -1016,6 +1333,7 @@ namespace Launcher.Core
                 || snap.SamsungHomeRequested
                 || realScreensaver
                 || HoldOcclusionForScreensaver
+                || ScreensaverTakeoverActive
                 || snap.ColdBootSilentHome)
             {
                 _dismissHomeAttempts = 0;
@@ -1049,6 +1367,7 @@ namespace Launcher.Core
         {
             bool wasHolding = HoldOcclusionForScreensaver;
             HoldOcclusionForScreensaver = false;
+            ClearTakeoverState();
             _screensaverExitGraceUntil = 0;
             _newAppStartId = "";
             _newAppStartGraceUntil = 0;
@@ -1125,6 +1444,7 @@ namespace Launcher.Core
         {
             if (_cfg.Mode == IdleMode.Off || targetSourceType < 0) return IdleAction.None;
             HoldOcclusionForScreensaver = false;
+            ClearTakeoverState();
             _screensaverExitGraceUntil = 0;
             _launchSuppressUntil = 0;
             _launchStartedAt = 0;
@@ -1228,6 +1548,7 @@ namespace Launcher.Core
             _dimmed = false;
             _lcdOffSent = false;
             _wasOtherApp = false;
+            ClearTakeoverState();
             Visible = true;
             return _cfg.AutoDock ? IdleAction.ShowWithDock : IdleAction.Show;
         }
@@ -1245,6 +1566,12 @@ namespace Launcher.Core
             if (displayOff)
             {
                 if (code == 116 || code == 112 || code == 142) _pictureOffActive = false;
+                if (ScreensaverTakeoverActive)
+                {
+                    ClearTakeoverState();
+                    Visible = false;
+                    hideBackdrop = true;
+                }
                 WakeSuppressUntil = now + WakeSuppressSeconds;
                 return true;
             }
@@ -1265,6 +1592,7 @@ namespace Launcher.Core
             ShouldShowSourceBadge = false;
             if (_cfg.Mode == IdleMode.Off)
             {
+                ClearTakeoverState();
                 ClearPendingBadge();
                 IsPendingNoSignalDebounce = false;
                 _noSignalSince = -1.0;
@@ -1287,6 +1615,15 @@ namespace Launcher.Core
                 if (_lastDisplayState < DisplayStateOff) _displayOffSince = now;
                 if (_lcdOffSent) _pictureOffActive = true;
                 _lastDisplayState = snap.DisplayState;
+                if (ScreensaverTakeoverActive)
+                {
+                    if (_pictureOffActive) return IdleAction.None;
+                    ClearTakeoverState();
+                    Visible = false;
+                    _dimmed = false;
+                    _lcdOffSent = false;
+                    return IdleAction.Hide;
+                }
                 bool standbyNoSignalEligible = (!snap.SignalKeyAvailable && snap.SourceType <= 0 && _lastKnownSource <= 0)
                     || (snap.SignalKeyAvailable && !snap.TvPlusActive && IsNoSignalHomeGuardEligible(snap));
                 if (!Visible
@@ -1308,11 +1645,18 @@ namespace Launcher.Core
                 }
                 return IdleAction.None;
             }
+            bool wasPictureOffTakeoverWake = false;
             if (_lastDisplayState >= DisplayStateOff)
             {
+                wasPictureOffTakeoverWake = ScreensaverTakeoverActive && _pictureOffActive;
                 bool isStandbyWake = !_pictureOffActive
                     && (_displayOffSince < 0.0 || (now - _displayOffSince) >= StandbyMinOffSeconds);
                 WakeRestackPending = OnWake(now, isStandbyWake);
+                if (wasPictureOffTakeoverWake)
+                {
+                    ClearTakeoverState();
+                    Visible = false;
+                }
             }
             _lastDisplayState = snap.DisplayState;
 
@@ -1512,7 +1856,7 @@ namespace Launcher.Core
                 && !string.IsNullOrEmpty(_lastNonIdleAppId)
                 && SameLaunchAppOrYouTubeAlias(snap.FullscreenAppId, _lastNonIdleAppId)
                 && (!_launchWasVisible || (!string.IsNullOrEmpty(_launchTargetAppId) && SameLaunchAppOrYouTubeAlias(snap.FullscreenAppId, _launchTargetAppId)));
-            bool noSignalVisible = Visible;
+            bool noSignalVisible = Visible && !ScreensaverTakeoverActive;
             bool guardedHomeHold = noSignalVisible
                 && !snap.SamsungHomeRequested
                 && !realScreensaver
@@ -1559,7 +1903,9 @@ namespace Launcher.Core
                 && (!snap.SignalKeyAvailable || snap.CableState == InputCableState.Disconnected || snap.SignalState == InputSignalState.NoSignal)
                 && string.IsNullOrEmpty(snap.FullscreenAppId);
 
-            bool screensaverOverEmptyTv = (noSignalVisible || HoldOcclusionForScreensaver)
+            bool screensaverOverEmptyTv = !ScreensaverTakeoverActive
+                && !_cfg.SuppressScreensaver
+                && (noSignalVisible || HoldOcclusionForScreensaver)
                 && realScreensaver
                 && !snap.SamsungHomeRequested
                 && !snap.TvPlusActive
@@ -1658,7 +2004,7 @@ namespace Launcher.Core
                     else
                     {
                         IsPendingNoSignalDebounce = true;
-                        if (!realScreensaver) _wasOtherApp = true;
+                        if (!realScreensaver && !ScreensaverTakeoverActive) _wasOtherApp = true;
                     }
                 }
             }
@@ -1705,7 +2051,7 @@ namespace Launcher.Core
             }
             else if (launchCurtainHold)
             {
-                if (!realScreensaver) _wasOtherApp = true;
+                if (!realScreensaver && !ScreensaverTakeoverActive) _wasOtherApp = true;
                 _launchClearSince = 0;
                 _launchClearAppId = "";
                 _idleSince = now;
@@ -1715,7 +2061,7 @@ namespace Launcher.Core
             }
             else
             {
-                if (!realScreensaver) _wasOtherApp = true;
+                if (!realScreensaver && !ScreensaverTakeoverActive) _wasOtherApp = true;
                 if (!string.IsNullOrEmpty(snap.FullscreenAppId)
                     && snap.FullscreenAppId != TvViewerAppId
                     && !IsGuardedSamsungHome(snap.FullscreenAppId)
@@ -1765,12 +2111,74 @@ namespace Launcher.Core
                 && !snap.PowerOffBannerVisible
                 && (snap.WmStackActive || string.IsNullOrEmpty(normPartial) || guardedPartial || IsScreensaverApp(normPartial))
                 && (!snap.TunerActive || (pendingSourceSwitchHold && _pendingSourceSwitchTarget > 0));
-            bool allowed = allowedBase && !realScreensaver;
+            bool allowed = allowedBase && (!realScreensaver || _cfg.SuppressScreensaver);
 
             if (!allowed)
             {
                 bool pendingHide = _pendingLaunchHide;
                 _pendingLaunchHide = false;
+                bool takeoverTrigger = realScreensaver || snap.ScreensaverActive;
+                bool activeNonScreensaverPartial = !string.IsNullOrEmpty(normPartial)
+                    && !IsScreensaverApp(normPartial)
+                    && !IsGuardedSamsungHome(normPartial);
+                bool canEnterTakeover = takeoverTrigger
+                    && !launchSuppressed
+                    && now >= WakeSuppressUntil
+                    && !activeNonScreensaverPartial
+                    && !snap.AlertPopupWinPresent
+                    && !snap.PowerOffBannerVisible
+                    && !snap.ExternalScreensaverDisabled;
+                if (_cfg.SuppressScreensaver && !allowedBase && (ScreensaverTakeoverActive || canEnterTakeover))
+                {
+                    if (ScreensaverTakeoverActive)
+                    {
+                        string dismissReason = GetTakeoverAutoDismissReason(snap, normPartial);
+                        if (!string.IsNullOrEmpty(dismissReason))
+                        {
+                            ClearTakeoverState();
+                            HoldOcclusionForScreensaver = false;
+                            LastTakeoverDismissReason = dismissReason;
+                            Visible = false;
+                            _dimmed = false;
+                            _lcdOffSent = false;
+                            _pictureOffActive = false;
+                            _idleSince = now;
+                            WakeSuppressUntil = now + 0.35;
+                            _screensaverExitGraceUntil = 0;
+                            return IdleAction.Hide;
+                        }
+                    }
+                    bool enteredTakeover = !ScreensaverTakeoverActive;
+                    if (enteredTakeover)
+                    {
+                        _takeoverFullscreenAppId = snap.FullscreenAppId ?? "";
+                        _takeoverSourceType = snap.SourceType;
+                        _takeoverHadVoiceOverlayAtEntry = snap.VoiceOverlayWinPresent;
+                        _takeoverHadAlertPopupAtEntry = snap.AlertPopupWinPresent;
+                        _takeoverHadPowerOffBannerAtEntry = snap.PowerOffBannerVisible;
+                        _takeoverEnteredAt = now;
+                        LastTakeoverDismissReason = "";
+                    }
+                    HoldOcclusionForScreensaver = false;
+                    ScreensaverTakeoverActive = true;
+                    _screensaverExitGraceUntil = 0;
+                    if (enteredTakeover || !Visible)
+                    {
+                        Visible = true;
+                        _idleSince = now;
+                        _dimmed = false;
+                        _lcdOffSent = false;
+                        return IdleAction.Show;
+                    }
+                    if (dockActive || padOpen || pillOpen)
+                    {
+                        _idleSince = now;
+                        if (_dimmed) _dimmed = false;
+                        _lcdOffSent = false;
+                        return IdleAction.None;
+                    }
+                    return EvaluateIdleTimer(now);
+                }
                 if (realScreensaver && allowedBase && (Visible || HoldOcclusionForScreensaver) && !pendingHide)
                 {
                     HoldOcclusionForScreensaver = true;
@@ -1799,9 +2207,11 @@ namespace Launcher.Core
                     return IdleAction.None;
                 }
                 bool wasHolding = HoldOcclusionForScreensaver;
+                bool wasTakeover = ScreensaverTakeoverActive;
                 HoldOcclusionForScreensaver = false;
+                ClearTakeoverState();
                 _screensaverExitGraceUntil = 0;
-                if (!Visible && !pendingHide && !wasHolding) return IdleAction.None;
+                if (!Visible && !pendingHide && !wasHolding && !wasTakeover && !wasPictureOffTakeoverWake) return IdleAction.None;
                 Visible = false;
                 _dimmed = false;
                 _lcdOffSent = false;
@@ -1820,6 +2230,7 @@ namespace Launcher.Core
             }
 
             HoldOcclusionForScreensaver = false;
+            ClearTakeoverState();
             if (!Visible)
             {
                 if (launchSuppressed)
@@ -1889,6 +2300,37 @@ namespace Launcher.Core
             }
 
             return EvaluateIdleTimer(now);
+        }
+
+        private string GetTakeoverAutoDismissReason(TvSnapshot snap, string normPartial)
+        {
+            if (!string.IsNullOrEmpty(normPartial) && !IsScreensaverApp(normPartial) && !IsGuardedSamsungHome(normPartial))
+                return "partial:" + normPartial;
+            if (!snap.VoiceOverlayWinPresent)
+                _takeoverHadVoiceOverlayAtEntry = false;
+            else if (!_takeoverHadVoiceOverlayAtEntry)
+                return "voice-overlay";
+            if (!snap.AlertPopupWinPresent)
+                _takeoverHadAlertPopupAtEntry = false;
+            else if (!_takeoverHadAlertPopupAtEntry)
+                return "alert-popup";
+            if (!snap.PowerOffBannerVisible)
+                _takeoverHadPowerOffBannerAtEntry = false;
+            else if (!_takeoverHadPowerOffBannerAtEntry)
+                return "power-off-banner";
+            if (!string.IsNullOrEmpty(snap.FullscreenAppId)
+                && !IsScreensaverApp(snap.FullscreenAppId)
+                && !IsGuardedSamsungHome(snap.FullscreenAppId)
+                && !string.IsNullOrEmpty(_takeoverFullscreenAppId)
+                && !SameLaunchAppOrYouTubeAlias(snap.FullscreenAppId, _takeoverFullscreenAppId))
+            {
+                return "app-change:" + snap.FullscreenAppId;
+            }
+            if (snap.SourceType >= 0 && _takeoverSourceType >= 0 && snap.SourceType != _takeoverSourceType)
+                return "source-change:" + snap.SourceType.ToString(CultureInfo.InvariantCulture);
+            if (snap.ExternalScreensaverDisabled)
+                return "external-scrsaver-off";
+            return null;
         }
 
         private IdleAction EvaluateIdleTimer(double now)
@@ -2932,7 +3374,8 @@ namespace Launcher.Core
             bool launchingApp = false,
             WmLaunchState launchState = null,
             long nowMs = 0,
-            Func<string> readFullscreenAppId = null)
+            Func<string> readFullscreenAppId = null,
+            bool screensaverTakeover = false)
         {
             observation = default(WmStackObservation);
             if (backend == null) return;
@@ -3286,9 +3729,10 @@ namespace Launcher.Core
             // Outside an active app launch, pre-stage hidden vetro-idle at LayerShield (250) whenever !saverNow && !allowSamsungHome,
             // keep visible steady-state vetro-idle on LayerNormal (200) above tv-viewer, and promote visible vetro-idle to
             // LayerShield (250) during an active shield or guarded-home teardown (dropping to LayerNormal whenever a real screensaver is active).
-            bool saverNow = screensaverActive || screensaverWinPresent;
+            bool saverNow = !screensaverTakeover && (screensaverActive || screensaverWinPresent);
             bool prestageHiddenShield = !idleVisible && !saverNow && !allowSamsungHome;
-            bool wantShield = prestageHiddenShield
+            bool wantShield = (screensaverTakeover && idleVisible && !alertPopupWinPresent)
+                || prestageHiddenShield
                 || (!allowSamsungHome
                     && !saverNow
                     && !voiceOverlayWinPresent
@@ -3331,7 +3775,7 @@ namespace Launcher.Core
                 if (curLayer == LayerShield)
                 {
                     // Ensure vetro-idle sits above any guarded Samsung Home window on layer >= 250.
-                    if (!allowSamsungHome && homeWin != 0 && (homeLayer < 0 || (homeLayer >= LayerShield && homeLayer < 900)) && (layerChanged || idleIndex > homeIndex))
+                    if ((!allowSamsungHome || screensaverTakeover) && homeWin != 0 && (homeLayer < 0 || (homeLayer >= LayerShield && homeLayer < 900)) && (layerChanged || idleIndex > homeIndex))
                     {
                         backend.TrySetWindowStack(idleWin, homeWin, 1);
                         stackChanged = true;

@@ -852,17 +852,24 @@ function fixture(options) {
             }
         });
         assert.deepEqual(
-            {m: d.readState().idleMode, a: d.readState().idleAutoDock, p: d.readState().idlePictureOffMin},
-            {m: 'off', a: false, p: 0},
-            'idleScreen defaults to off / false / 0'
+            {m: d.readState().idleMode, a: d.readState().idleAutoDock, p: d.readState().idlePictureOffMin, s: d.readState().idleSuppressScreensaver, sm: d.readState().idleScreensaverMin},
+            {m: 'off', a: false, p: 0, s: false, sm: 0},
+            'idleScreen defaults to off / false / 0 / false / 0'
         );
+        assert.equal((await d.status()).idleSuppressScreensaver, false, 'status exposes idleSuppressScreensaver default');
+        assert.equal((await d.status()).idleScreensaverMin, 0, 'status exposes idleScreensaverMin default');
         assert.ok(!d.startScript().includes('--idle-mode'), 'off mode omits --idle-mode from startScript');
+        assert.ok(!d.startScript().includes('--idle-no-screensaver'), 'off mode omits --idle-no-screensaver from startScript');
+        assert.ok(!d.startScript().includes('--idle-screensaver-min'), 'off mode omits --idle-screensaver-min from startScript');
 
         await assert.rejects(() => d.setIdleScreen({mode: 'invalid'}), /Invalid idle mode/);
         await assert.rejects(() => d.setIdleScreen({mode: 'beacon'}), /Invalid idle mode/);
         await assert.rejects(() => d.setIdleScreen({autoDock: 'yes'}), /Invalid auto-dock/);
         await assert.rejects(() => d.setIdleScreen({pictureOffMin: 30}), /Invalid idle picture-off/);
         await assert.rejects(() => d.setIdleScreen({pictureOffMin: -2}), /Invalid idle picture-off/);
+        await assert.rejects(() => d.setIdleScreen({suppressScreensaver: 'yes'}), /Invalid screensaver setting/);
+        await assert.rejects(() => d.setIdleScreen({screensaverMin: 3}), /Invalid screensaver delay/);
+        await assert.rejects(() => d.setIdleScreen({screensaverMin: '10'}), /Invalid screensaver delay/);
 
         await d.setIdleScreen({mode: 'aurora'});
         assert.equal(d.readState().idleMode, 'aurora');
@@ -873,14 +880,24 @@ function fixture(options) {
         assert.ok(d.startScript().includes('--idle-mode aurora-clean --idle-potoff -1'), 'startScript carries --idle-potoff -1 for no-dim mode');
         await d.setIdleScreen({mode: 'off', pictureOffMin: 0});
 
-        await d.setIdleScreen({mode: 'clock', autoDock: true, pictureOffMin: 5});
+        await d.setIdleScreen({mode: 'clock', autoDock: true, pictureOffMin: 5, suppressScreensaver: true, screensaverMin: 10});
         assert.equal(d.readState().idleMode, 'clock');
         assert.equal(d.readState().idleAutoDock, true);
         assert.equal(d.readState().idlePictureOffMin, 5);
+        assert.equal(d.readState().idleSuppressScreensaver, true);
+        assert.equal(d.readState().idleScreensaverMin, 10);
+        assert.equal((await d.status()).idleSuppressScreensaver, true, 'status reflects idleSuppressScreensaver');
+        assert.equal((await d.status()).idleScreensaverMin, 10, 'status reflects idleScreensaverMin');
         const script = d.startScript();
-        assert.ok(script.includes('--idle-mode clock --idle-autodock --idle-potoff 5'), 'startScript carries idle flags');
+        assert.ok(script.includes('--idle-mode clock --idle-autodock --idle-potoff 5 --idle-no-screensaver --idle-screensaver-min 10'), 'startScript carries idle flags including --idle-no-screensaver and --idle-screensaver-min');
         assert.ok(script.includes('DOTNET_EnableDiagnostics=0'), 'startScript keeps DOTNET_EnableDiagnostics=0');
         assert.ok(!script.includes('DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1'), 'startScript omits rejected DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 (#278)');
+        assert.ok(d.stopLines().includes('/tmp/vetro-scrsaver-orig-timeout'), 'stopLines restores original screensaver timeout if present');
+
+        // Omitting suppressScreensaver/screensaverMin preserves existing values
+        await d.setIdleScreen({mode: 'wallpaper'});
+        assert.equal(d.readState().idleSuppressScreensaver, true, 'setIdleScreen preserves idleSuppressScreensaver when omitted');
+        assert.equal(d.readState().idleScreensaverMin, 10, 'setIdleScreen preserves idleScreensaverMin when omitted');
 
         powerOnCmds = 0;
         await d.showAtPowerOn({enabled: true, customApp: null, idleMode: 'clock', idleAutoDock: true});
@@ -892,10 +909,14 @@ function fixture(options) {
         await new Promise(r => setTimeout(r, 30));
         assert.equal(plRes.code, 200);
         assert.equal(d.readState().idleMode, 'wallpaper');
+        assert.equal(d.readState().idleSuppressScreensaver, true, 'plugin route without suppressScreensaver preserves state');
+        assert.equal(d.readState().idleScreensaverMin, 10, 'plugin route without screensaverMin preserves state');
 
-        await d.setIdleScreen({mode: 'clean'});
+        await d.setIdleScreen({mode: 'clean', suppressScreensaver: false, screensaverMin: 0});
         assert.equal(d.readState().idleMode, 'clean');
-        assert.ok(d.startScript().includes('--idle-mode clean'));
+        assert.equal(d.readState().idleSuppressScreensaver, false);
+        assert.equal(d.readState().idleScreensaverMin, 0);
+        assert.ok(d.startScript().includes('--idle-mode clean') && !d.startScript().includes('--idle-no-screensaver') && !d.startScript().includes('--idle-screensaver-min'), 'startScript omits --idle-no-screensaver and --idle-screensaver-min when off/0');
 
         // Enabled launcher: live FIFO update succeeds without calling refreshOr / restart; external launch sends launch curtain.
         d.patchState({enabled: true});
@@ -904,14 +925,14 @@ function fixture(options) {
         let refreshed = 0;
         const origRefreshOr = d.refreshOr.bind(d);
         d.refreshOr = undo => { refreshed++; return origRefreshOr(undo); };
-        await d.setIdleScreen({mode: 'wallpaper', autoDock: true, pictureOffMin: 5});
+        await d.setIdleScreen({mode: 'wallpaper', autoDock: true, pictureOffMin: 5, suppressScreensaver: true, screensaverMin: 5});
         assert.equal(refreshed, 0, 'live FIFO update avoids launcher restart');
-        assert.ok(execLog.some(cmd => cmd.includes('echo "idle wallpaper 1 5" >&3')), 'FIFO command carries 3 tokens: mode, autoDock, potOff');
+        assert.ok(execLog.some(cmd => cmd.includes('echo "idle wallpaper 1 5 1 5" >&3')), 'FIFO command carries 5 tokens: mode, autoDock, potOff, suppressScreensaver=1, screensaverMin=5');
         assert.ok(!execLog.some(cmd => cmd.includes('kill -9')), 'live FIFO update does not kill or restart launcher');
 
         execLog = [];
-        await d.setIdleScreen({pictureOffMin: -1});
-        assert.ok(execLog.some(cmd => cmd.includes('echo "idle wallpaper 1 -1" >&3')), 'FIFO command carries -1 for no-dim');
+        await d.setIdleScreen({suppressScreensaver: false, pictureOffMin: -1, screensaverMin: 0});
+        assert.ok(execLog.some(cmd => cmd.includes('echo "idle wallpaper 1 -1 0 0" >&3')), 'FIFO command carries -1 for no-dim, suppressScreensaver=0, and screensaverMin=0');
 
         execLog = [];
         await d.notifyAppLaunch(true, 'com.samsung.tv.cobalt-yt');
@@ -926,7 +947,24 @@ function fixture(options) {
         d.refreshOr = origRefreshOr;
 
         const dashHtml = require('../service/dashboard.js')();
-        assert.ok(!dashHtml.includes('Minimal Beacon') && !dashHtml.includes('quick-item-wide') && dashHtml.includes('<div class="quick-item" data-quick-item="idle-autodock">') && !dashHtml.includes('data-quick-item="idle-noscreensaver"') && dashHtml.includes('data-dock-idle-mode') && dashHtml.includes('data-dock-idle-autodock') && dashHtml.includes('data-dock-idle-potoff') && dashHtml.includes('No dim (Keep full brightness)') && dashHtml.includes('No-signal screen') && dashHtml.includes('dockIdleSec') && dashHtml.includes('Pure Black + Clock (OLED)') && dashHtml.includes('Midnight Lake + Clock') && dashHtml.includes('Midnight Lake (No text)') && dashHtml.includes('Aurora Silk + Clock') && dashHtml.includes('Aurora Silk (No text)'), 'dashboard includes No-signal screen section and backdrop mode labels without screensaver takeover');
+        assert.ok(!dashHtml.includes('Minimal Beacon') && !dashHtml.includes('quick-item-wide') && dashHtml.includes('<div class="quick-item" data-quick-item="idle-autodock">') && dashHtml.includes('<div class="quick-item" data-quick-item="idle-noscreensaver">') && !dashHtml.includes('data-quick-item="idle-screensaver-min"') && dashHtml.includes('data-dock-idle-mode') && dashHtml.includes('data-dock-idle-autodock') && dashHtml.includes('data-dock-idle-potoff') && dashHtml.includes('No dim (Keep full brightness)') && dashHtml.includes('data-dock-idle-noscreensaver') && dashHtml.includes('data-dock-idle-screensaver-min') && dashHtml.includes('Replace Samsung screensaver') && dashHtml.includes('Shows Vetro’s backdrop instead of Samsung’s screen saver whenever the TV goes idle in apps, menus, HDMI inputs or no-signal inputs. Active video playback stays uninterrupted.') && dashHtml.includes('No-signal screen') && dashHtml.includes('dockIdleSec') && dashHtml.includes('Pure Black + Clock (OLED)') && dashHtml.includes('Midnight Lake + Clock') && dashHtml.includes('Midnight Lake (No text)') && dashHtml.includes('Aurora Silk + Clock') && dashHtml.includes('Aurora Silk (No text)'), 'dashboard includes No-signal screen section, merged Replace Samsung screensaver card, and updated backdrop mode labels without beacon');
+        {
+            const vm = require('vm');
+            const nodes = {};
+            const el = id => nodes[id] || (nodes[id] = {id, value: '', hidden: true, textContent: '', innerHTML: '', disabled: false, checked: false, focus() {}});
+            const sb = {document: {getElementById: el, querySelectorAll: () => [], querySelector: () => null, addEventListener() {}}, console, setTimeout() { return 1; }, clearTimeout() {}, setInterval() {}, confirm: () => true, fetch: url => Promise.resolve({ok: true, json: () => Promise.resolve(url.startsWith('/apps') ? {apps: [], summary: {total: 0}} : {})})};
+            vm.runInNewContext(dashHtml.match(/<script>([\s\S]*)<\/script>/)[1], sb);
+            sb.dockData = {installed: true, enabled: true, mode: 'vetro', running: true, idleMode: 'clock', idleAutoDock: false, idlePictureOffMin: 0, idleSuppressScreensaver: false, idleScreensaverMin: 5, entries: [], inputs: []};
+            sb.renderDock();
+            const offStart = el('dockBody').innerHTML.indexOf('data-quick-item="idle-noscreensaver"');
+            const offCard = el('dockBody').innerHTML.slice(offStart, el('dockBody').innerHTML.indexOf('</section>', offStart));
+            assert.ok(offCard.includes('>Off<') && !offCard.includes('data-dock-idle-screensaver-min'), 'delay selector hidden when Replace Samsung screensaver is off');
+            sb.dockData = Object.assign({}, sb.dockData, {idleSuppressScreensaver: true, idleScreensaverMin: 5});
+            sb.renderDock();
+            const onStart = el('dockBody').innerHTML.indexOf('data-quick-item="idle-noscreensaver"');
+            const onCard = el('dockBody').innerHTML.slice(onStart, el('dockBody').innerHTML.indexOf('</section>', onStart));
+            assert.ok(onCard.includes('On · 5 min') && onCard.includes('data-dock-idle-screensaver-min') && onCard.includes('<option value="5" selected>5 min</option>') && !el('dockBody').innerHTML.includes('data-quick-item="idle-screensaver-min"'), 'delay selector rendered inside idle-noscreensaver card when on');
+        }
         console.log('PASS dock idleScreen: defaults, validation, startScript flags, showAtPowerOn guard, plugin route, dashboard');
     } finally {
         fs.rmSync(dir, {recursive: true, force: true});

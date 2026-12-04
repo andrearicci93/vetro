@@ -177,6 +177,7 @@ Dock.prototype.installed = function () {
 var VOLUME_EDGES = ['left', 'right', 'top', 'bottom', 'hidden'];   // where the volume bar sits (the dock's --volume-edge); hidden: the level changes, no bar
 var IDLE_MODES = ['off', 'clock', 'wallpaper', 'clean', 'aurora', 'aurora-clean'];
 var IDLE_POTOFF_MINS = [-1, 0, 5, 10, 15];
+var IDLE_SCREENSAVER_MINS = [0, 1, 2, 5, 10, 15, 30];
 // The Control center's cards (Down on the apps row), in the order they stand on screen; at most three (the dock's --cards).
 var CARDS = ['tasks', 'audio', 'picture', 'sleep'], MAX_CARDS = 3;
 // A Shard (plugin) can add one card (manifest "controlCenter"): it is named "shard:<plugin id>". A saved list keeps such a name even while
@@ -263,9 +264,11 @@ Dock.prototype.readState = function () {
             appStore: s && s.appStore === 'samsung' ? 'samsung' : 'tvstore',
             idleMode: s && IDLE_MODES.indexOf(s.idleMode) >= 0 ? s.idleMode : 'off',
             idleAutoDock: s && s.idleAutoDock === true,
-            idlePictureOffMin: s && IDLE_POTOFF_MINS.indexOf(s.idlePictureOffMin) >= 0 ? s.idlePictureOffMin : 0};
+            idlePictureOffMin: s && IDLE_POTOFF_MINS.indexOf(s.idlePictureOffMin) >= 0 ? s.idlePictureOffMin : 0,
+            idleSuppressScreensaver: s && s.idleSuppressScreensaver === true,
+            idleScreensaverMin: s && IDLE_SCREENSAVER_MINS.indexOf(s.idleScreensaverMin) >= 0 ? s.idleScreensaverMin : 0};
     } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, autorunWas: null, customApp: null, customSince: null, customHomeDisabled: false,
-        showHomeSources: this.legacy('home'), useSourceImages: this.legacy('images'), connectedSourcesOnly: false, hideTvSource: false, appStore: 'tvstore', idleMode: 'off', idleAutoDock: false, idlePictureOffMin: 0}; }
+        showHomeSources: this.legacy('home'), useSourceImages: this.legacy('images'), connectedSourcesOnly: false, hideTvSource: false, appStore: 'tvstore', idleMode: 'off', idleAutoDock: false, idlePictureOffMin: 0, idleSuppressScreensaver: false, idleScreensaverMin: 0}; }
 };
 
 // Source-option migration must never overwrite an unreadable or malformed existing state.
@@ -458,7 +461,7 @@ Dock.prototype.bootSettled = function () {
 Dock.prototype.statusNow = function () {
     var self = this, state = this.readState();
     var base = {installed: this.installed(), enabled: state.enabled, since: state.since, busy: this.busy,
-        error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, volumePill: state.volumePill, volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, idleMode: state.idleMode, idleAutoDock: state.idleAutoDock, idlePictureOffMin: state.idlePictureOffMin, autorunSwitchedOff: state.autorunWas === 1,
+        error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, volumePill: state.volumePill, volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, idleMode: state.idleMode, idleAutoDock: state.idleAutoDock, idlePictureOffMin: state.idlePictureOffMin, idleSuppressScreensaver: !!state.idleSuppressScreensaver, idleScreensaverMin: state.idleScreensaverMin, autorunSwitchedOff: state.autorunWas === 1,
         mode: state.customApp ? 'custom' : state.enabled ? 'vetro' : 'off', customApp: state.customApp, customSince: state.customSince,
         customHomeDisabled: state.customHomeDisabled,
         entries: this.entries(), inputs: this.inputEntries(), lastShardLaunch: this.lastShardLaunch, bootTimeline: this.timeline,
@@ -534,7 +537,7 @@ Dock.prototype.startScript = function () {
         // The launcher calls Vetro for a tile a plugin took over and to save the row: on the port this build answers on.
         (servicePort(this.port) ? ' --service-port ' + servicePort(this.port) : '') +
         ' --home-code ' + HOME_CODE + ' --kill-on-home ' + HOME_KILL.join(',') + (state.noMotion && !state.customApp ? ' --no-motion' : '') + (state.nameLabels && !state.customApp ? ' --name-labels' : '') + ' --volume-edge ' + state.volumeEdge +
-        (!state.customApp && state.idleMode !== 'off' ? ' --idle-mode ' + state.idleMode + (state.idleAutoDock ? ' --idle-autodock' : '') + (state.idlePictureOffMin !== 0 ? ' --idle-potoff ' + state.idlePictureOffMin : '') : '') +
+        (!state.customApp && state.idleMode !== 'off' ? ' --idle-mode ' + state.idleMode + (state.idleAutoDock ? ' --idle-autodock' : '') + (state.idlePictureOffMin !== 0 ? ' --idle-potoff ' + state.idlePictureOffMin : '') + (state.idleSuppressScreensaver ? ' --idle-no-screensaver' : '') + (state.idleScreensaverMin > 0 ? ' --idle-screensaver-min ' + state.idleScreensaverMin : '') : '') +
         // The Control center (Down from the apps row) is opt-in: without a card the dock looks and acts as before.
         (!state.customApp && this.cardsArg(state) ? ' --cards ' + this.cardsArg(state) : ' --no-tasks');
     return [
@@ -561,7 +564,8 @@ Dock.prototype.stopLines = function () {
         'if [ -n "$p" ] && tr "\\0" " " < /proc/$p/cmdline 2>/dev/null | grep -q ' + DLL + '; then kill -9 $p; sleep 0.3; m=1; fi; ' +
         '[ -n "$m" ] && [ "$lp" = "$p" ] && lp=; ' +
         'for u in "${m:+$p}" "$lp"; do case "$u" in ""|*[!0-9]*) ;; *) dbus-send --system --reply-timeout=1000 --print-reply=literal --dest=keyrouter.dbus.server /com/burtonini/dbus/ping wm.keyroutertv.longpress.info.unset_longpress_key_info string:"XF86Back" double:1.0 int32:"$u" >/dev/null 2>&1 || true ;; esac; done; ' +
-        'rm -f ' + PID_FILE + ' ' + FIFO + ' ' + FIFO_READY + ' ' + CLAIM_FILE + ' ' + LONGPRESS_FILE;
+        'rm -f ' + PID_FILE + ' ' + FIFO + ' ' + FIFO_READY + ' ' + CLAIM_FILE + ' ' + LONGPRESS_FILE + '; ' +
+        'if [ -f /tmp/vetro-scrsaver-orig-timeout ]; then ot=$(cat /tmp/vetro-scrsaver-orig-timeout 2>/dev/null); case "$ot" in ""|*[!0-9.]*) ;; *) [ -x /usr/bin/enlightenment_info ] && /usr/bin/enlightenment_info -scrsaver timeout "$ot" >/dev/null 2>&1 || true ;; esac; rm -f /tmp/vetro-scrsaver-orig-timeout 2>/dev/null || true; fi';
 };
 
 Dock.prototype.writeCatalog = function () {
@@ -1291,8 +1295,9 @@ Dock.prototype.setVolumeEdge = function (edge) {
     return this.refreshOr(function () { self.patchState({volumeEdge: state.volumeEdge}); });
 };
 // "idle" down the launcher's control pipe so Empty TV screen settings apply live with zero restart flash.
-Dock.prototype.tellIdle = function (mode, autoDock, potOff) {
-    var cmd = 'idle ' + mode + ' ' + (autoDock ? 1 : 0) + ' ' + potOff;
+Dock.prototype.tellIdle = function (mode, autoDock, potOff, suppressScreensaver, screensaverMin) {
+    var ssMin = IDLE_SCREENSAVER_MINS.indexOf(screensaverMin) >= 0 ? screensaverMin : 0;
+    var cmd = 'idle ' + mode + ' ' + (autoDock ? 1 : 0) + ' ' + potOff + ' ' + (suppressScreensaver ? 1 : 0) + ' ' + ssMin;
     var line = 'if ' + dockAliveCmd() + ' && [ "$(cat ' + FIFO_READY + ' 2>/dev/null)" = "$p" ]; then ( exec 3<>' + FIFO + ' && echo "' + cmd + '" >&3 ) && echo live; fi; true';
     return this.execute(line, 5000).then(function (r) {
         return !!(r && /\blive\b/.test(r.stdout || ''));
@@ -1318,15 +1323,19 @@ Dock.prototype.setIdleScreen = function (opts) {
     var mode = o.mode !== undefined ? o.mode : state.idleMode;
     var autoDock = o.autoDock !== undefined ? o.autoDock : state.idleAutoDock;
     var potOff = o.pictureOffMin !== undefined ? o.pictureOffMin : state.idlePictureOffMin;
+    var suppressSs = o.suppressScreensaver !== undefined ? o.suppressScreensaver : state.idleSuppressScreensaver;
+    var screensaverMin = o.screensaverMin !== undefined ? o.screensaverMin : state.idleScreensaverMin;
     if (IDLE_MODES.indexOf(mode) < 0) return Promise.reject(new Error('Invalid idle mode'));
     if (typeof autoDock !== 'boolean') return Promise.reject(new Error('Invalid auto-dock setting'));
     if (IDLE_POTOFF_MINS.indexOf(potOff) < 0) return Promise.reject(new Error('Invalid idle picture-off interval'));
-    try { this.patchState({idleMode: mode, idleAutoDock: autoDock, idlePictureOffMin: potOff}); }
+    if (typeof suppressSs !== 'boolean') return Promise.reject(new Error('Invalid screensaver setting'));
+    if (IDLE_SCREENSAVER_MINS.indexOf(screensaverMin) < 0) return Promise.reject(new Error('Invalid screensaver delay'));
+    try { this.patchState({idleMode: mode, idleAutoDock: autoDock, idlePictureOffMin: potOff, idleSuppressScreensaver: suppressSs, idleScreensaverMin: screensaverMin}); }
     catch (e) { return Promise.reject(e); }
     var run = function () {
         var cur = self.readState();
         if (!cur.enabled || cur.customApp) return self.status();
-        return self.tellIdle(cur.idleMode, cur.idleAutoDock, cur.idlePictureOffMin).then(function (live) {
+        return self.tellIdle(cur.idleMode, cur.idleAutoDock, cur.idlePictureOffMin, cur.idleSuppressScreensaver, cur.idleScreensaverMin).then(function (live) {
             if (live) return self.status();
             if (self.busy) return self.status();
             return self.refreshOr(function () {});

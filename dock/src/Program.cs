@@ -168,7 +168,12 @@ namespace Launcher
         private static bool _lastTunerActive;
         private static double _lastTunerCheckMono = -100.0;
         private static string _fifoReadyPath;
-        private static IntPtr _idleWatchTimer, _idleLcdVerifyTimer, _syncBackTimer, _elmRunStartTimer, _backPrewarmTimer, _backHoldTimer, _backForceCloseTimer, _deferredForceCloseTimer;
+        private static IntPtr _idleWatchTimer, _idleLcdVerifyTimer, _screensaverKeepaliveTimer, _screensaverTimeoutTimer, _screensaverWakeReleaseTimer, _syncBackTimer, _elmRunStartTimer, _backPrewarmTimer, _backHoldTimer, _backForceCloseTimer, _deferredForceCloseTimer;
+        private static bool _wasScreensaverTakeoverActive, _screensaverWakePendingRelease;
+        private static int _externalScreensaverDisabled, _takeoverInhibitPollInFlight, _takeoverEpisodeGen;
+        private static double _lastTakeoverInhibitPollAt = -100.0;
+        private static string _lastForwardedTakeoverKey = "";
+        private static double _lastForwardedTakeoverKeyAt = -100.0, _lastFifoVolumeAt = -100.0;
         private static string _deferredForceCloseApp = "";
         private static int _deferredForceCloseGen;
         private static bool _deferredForceCloseWasLaunching;
@@ -213,6 +218,8 @@ namespace Launcher
         private static readonly object LongpressGate = new object();
         private static bool _longpressBusy, _longpressDesired, _longpressApplied;
         private static readonly Efl.TaskCb IdleWatchCb = OnIdleWatch;
+        private static readonly Efl.TaskCb ScreensaverKeepaliveCb = OnScreensaverKeepalive;
+        private static readonly Efl.TaskCb ScreensaverTimeoutCb = OnScreensaverTimeoutTimer;
         private static readonly Efl.TaskCb SyncBackCb = OnSyncBackTimer;
         private static readonly Efl.TaskCb ElmRunStartCb = OnElmRunStarted;
         private static readonly Efl.TaskCb BackPrewarmCb = OnBackPrewarm;
@@ -255,6 +262,180 @@ namespace Launcher
         private static readonly byte[] ScreensaverCommBuf = new byte[32];
         private static bool _lastRealScreensaverActive;
         private static bool _lastColdBootSilentHome;
+        private static readonly object ScreensaverActivityGate = new object();
+        private static bool _screensaverActivityBusy;
+        private static bool _screensaverActivityPending;
+        private static bool _screensaverActivityDismiss;
+        private static double _lastScreensaverActivityAt = -100.0;
+
+        private const string ScreensaverOrigTimeoutPath = "/tmp/vetro-scrsaver-orig-timeout";
+        private static readonly object ScreensaverTimeoutGate = new object();
+        private static bool _screensaverTimeoutBusy;
+        private static bool _screensaverTimeoutPending;
+        private static bool _screensaverTimeoutForce;
+        private static string _screensaverTimeoutReason = "sync";
+
+        private static void SyncScreensaverTimeoutTimer()
+        {
+            IdleConfig cfg = System.Threading.Volatile.Read(ref _idleConfig);
+            bool want = _homeLaunch == null && cfg != null && cfg.ShouldOverrideScreensaverTimeout;
+            if (!want)
+            {
+                if (_screensaverTimeoutTimer != IntPtr.Zero)
+                {
+                    Efl.ecore_timer_del(_screensaverTimeoutTimer);
+                    _screensaverTimeoutTimer = IntPtr.Zero;
+                }
+                return;
+            }
+            if (_screensaverTimeoutTimer == IntPtr.Zero)
+                _screensaverTimeoutTimer = Efl.ecore_timer_add(60.0, ScreensaverTimeoutCb, IntPtr.Zero);
+        }
+
+        private static byte OnScreensaverTimeoutTimer(IntPtr data)
+        {
+            IdleConfig cfg = System.Threading.Volatile.Read(ref _idleConfig);
+            if (_homeLaunch != null || cfg == null || !cfg.ShouldOverrideScreensaverTimeout)
+            {
+                _screensaverTimeoutTimer = IntPtr.Zero;
+                return 0;
+            }
+            SyncScreensaverTimeout("periodic", false);
+            return 1;
+        }
+
+        private static bool TryReadOriginalScreensaverTimeout(out double origSeconds)
+        {
+            origSeconds = 0.0;
+            try
+            {
+                if (!File.Exists(ScreensaverOrigTimeoutPath)) return false;
+                string raw = (File.ReadAllText(ScreensaverOrigTimeoutPath) ?? "").Trim();
+                double parsed;
+                if (double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out parsed)
+                    && !double.IsNaN(parsed)
+                    && !double.IsInfinity(parsed)
+                    && parsed >= 10.0
+                    && parsed <= 7200.0)
+                {
+                    origSeconds = parsed;
+                    return true;
+                }
+            }
+            catch (Exception) { }
+            return false;
+        }
+
+        private static void SyncScreensaverTimeout(string reason, bool force = false)
+        {
+            lock (ScreensaverTimeoutGate)
+            {
+                _screensaverTimeoutReason = reason ?? "sync";
+                if (force) _screensaverTimeoutForce = true;
+                if (_screensaverTimeoutBusy)
+                {
+                    _screensaverTimeoutPending = true;
+                    return;
+                }
+                _screensaverTimeoutBusy = true;
+                _screensaverTimeoutPending = false;
+            }
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    while (true)
+                    {
+                        string curReason;
+                        bool curForce;
+                        lock (ScreensaverTimeoutGate)
+                        {
+                            curReason = _screensaverTimeoutReason;
+                            curForce = _screensaverTimeoutForce;
+                            _screensaverTimeoutForce = false;
+                        }
+                        try
+                        {
+                            IdleConfig cfg = System.Threading.Volatile.Read(ref _idleConfig);
+                            if (_homeLaunch == null && cfg != null && cfg.ShouldOverrideScreensaverTimeout)
+                            {
+                                double targetSec = cfg.ScreensaverTimeoutMinutes * 60.0;
+                                bool infoOk = DbusBus.TryGetScreensaverInfo(out _, out double currentTimeout, out string infoRaw);
+                                double origSec;
+                                if (!File.Exists(ScreensaverOrigTimeoutPath))
+                                {
+                                    if (infoOk && currentTimeout > 0.0)
+                                    {
+                                        origSec = currentTimeout;
+                                        try
+                                        {
+                                            string tmpPath = ScreensaverOrigTimeoutPath + ".tmp";
+                                            File.WriteAllText(tmpPath, currentTimeout.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                                            File.Move(tmpPath, ScreensaverOrigTimeoutPath, true);
+                                        }
+                                        catch (Exception) { }
+                                    }
+                                    else
+                                    {
+                                        origSec = 0.0;
+                                    }
+                                }
+                                else if (!TryReadOriginalScreensaverTimeout(out origSec))
+                                {
+                                    origSec = 0.0;
+                                }
+
+                                if (curForce || IdleBackdropModel.ShouldReapplyScreensaverTimeout(cfg, currentTimeout))
+                                {
+                                    bool setOk = DbusBus.TrySetScreensaverTimeout(targetSec, out double actualSec, out string method, out string setRaw);
+                                    string cleanRaw = (setRaw ?? infoRaw ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+                                    if (setOk)
+                                        Log("idle: screensaver timeout set target=" + targetSec + "s actual=" + actualSec + "s orig=" + origSec + "s via=" + method + " (" + curReason + ") raw=" + cleanRaw);
+                                    else
+                                        Log("idle: screensaver timeout set failed target=" + targetSec + "s current=" + currentTimeout + "s orig=" + origSec + "s via=" + method + " (" + curReason + ") raw=" + cleanRaw);
+                                }
+                            }
+                            else if (File.Exists(ScreensaverOrigTimeoutPath))
+                            {
+                                if (TryReadOriginalScreensaverTimeout(out double origSec))
+                                {
+                                    bool restored = DbusBus.TrySetScreensaverTimeout(origSec, out double actualSec, out string method, out string restoreRaw);
+                                    string cleanRaw = (restoreRaw ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+                                    Log("idle: screensaver timeout restore target=" + origSec + "s actual=" + actualSec + "s ok=" + restored + " via=" + method + " (" + curReason + ") raw=" + cleanRaw);
+                                    if (restored)
+                                    {
+                                        try { File.Delete(ScreensaverOrigTimeoutPath); } catch (Exception) { }
+                                    }
+                                }
+                                else
+                                {
+                                    try { File.Delete(ScreensaverOrigTimeoutPath); } catch (Exception) { }
+                                    Log("idle: screensaver timeout orig file invalid, removed (" + curReason + ")");
+                                }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Log("idle: screensaver timeout sync error (" + curReason + "): " + ex.Message);
+                        }
+                        lock (ScreensaverTimeoutGate)
+                        {
+                            if (!_screensaverTimeoutPending && !_screensaverTimeoutForce)
+                            {
+                                _screensaverTimeoutBusy = false;
+                                return;
+                            }
+                            _screensaverTimeoutPending = false;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    lock (ScreensaverTimeoutGate) { _screensaverTimeoutBusy = false; _screensaverTimeoutPending = false; _screensaverTimeoutForce = false; }
+                }
+            });
+        }
+
         private static bool IsCachedScreensaverOverlayPidAlive(int pid)
         {
             if (pid <= 0) return false;
@@ -380,6 +561,77 @@ namespace Launcher
             string full = Efl.VconfGetString(FullscreenAppIdKey);
             if (IdleBackdropModel.IsScreensaverApp(full)) return true;
             return IsScreensaverActive();
+        }
+
+        private static void TriggerScreensaverActivityReset(double now, double minIntervalSeconds, bool dismissActive = false)
+        {
+            lock (ScreensaverActivityGate)
+            {
+                if (!dismissActive && minIntervalSeconds > 0.0 && (now - _lastScreensaverActivityAt) < minIntervalSeconds) return;
+                _lastScreensaverActivityAt = now;
+                if (dismissActive) _screensaverActivityDismiss = true;
+                if (_screensaverActivityBusy)
+                {
+                    _screensaverActivityPending = true;
+                    return;
+                }
+                _screensaverActivityBusy = true;
+                _screensaverActivityPending = false;
+            }
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    while (true)
+                    {
+                        bool dismiss;
+                        lock (ScreensaverActivityGate)
+                        {
+                            dismiss = _screensaverActivityDismiss;
+                            _screensaverActivityDismiss = false;
+                        }
+                        try
+                        {
+                            if (!DbusBus.TryResetScreensaverActivity(dismiss))
+                                Libc.system(IdleBackdropModel.BuildScreensaverActivityCommand());
+                            IdleConfig ssCfg = System.Threading.Volatile.Read(ref _idleConfig);
+                            if (ssCfg != null && ssCfg.ShouldOverrideScreensaverTimeout)
+                                SyncScreensaverTimeout("activity-reset", false);
+                        }
+                        catch (Exception) { }
+                        lock (ScreensaverActivityGate)
+                        {
+                            if (!_screensaverActivityPending && !_screensaverActivityDismiss)
+                            {
+                                _screensaverActivityBusy = false;
+                                return;
+                            }
+                            _screensaverActivityPending = false;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    lock (ScreensaverActivityGate) { _screensaverActivityBusy = false; _screensaverActivityPending = false; _screensaverActivityDismiss = false; }
+                }
+            });
+        }
+
+        private static void WakeOrResetScreensaverForUserAction(bool openingOverlay)
+        {
+            if (IsDisplayOff()) return;
+            double now = Efl.ecore_time_get();
+            if (IsAnyRealScreensaverActive())
+            {
+                _lastRealScreensaverActive = false;
+                SyncBackClaim();
+                _fastIdleWatchUntil = Math.Max(_fastIdleWatchUntil, now + 2.5);
+                UpdateIdleWatchTimer(0.10);
+                Log("idle: waking active screensaver for overlay");
+                TriggerScreensaverActivityReset(now, 0.0, dismissActive: true);
+                return;
+            }
+            TriggerScreensaverActivityReset(now, openingOverlay ? 0.25 : 1.5);
         }
 
         private static double ReadSystemUptimeSeconds()
@@ -509,7 +761,7 @@ namespace Launcher
                 && _idleModel.CanClaimBackKey(_idleWin.IsShown, DockActive, _lastPartialApp, _pad != null && _pad.IsOnScreen, false, _lastRealScreensaverActive, _lastColdBootSilentHome, wmAlertPopup);
             bool wantExit = idleEnabled
                 && claimNow >= _exitReleaseUntil
-                && IdleBackdropModel.CanClaimExitKey(true, _samsungHomeRequested, _idleModel.LastKnownSource, _lastTunerActive, _idleModel.HoldOcclusionForScreensaver, _lastRealScreensaverActive, _lastColdBootSilentHome, wmAlertPopup);
+                && IdleBackdropModel.CanClaimExitKey(true, _samsungHomeRequested, _idleModel.LastKnownSource, _lastTunerActive, _idleModel.HoldOcclusionForScreensaver, _lastRealScreensaverActive, _lastColdBootSilentHome, _idleModel.ScreensaverTakeoverActive, wmAlertPopup);
             if ((wantBack == _backClaimed) && (wantBack == _longpressClaimed) && (wantExit == _exitClaimed)) return;
             try
             {
@@ -673,6 +925,9 @@ namespace Launcher
 
         private static void ReleaseBackClaimOnExit()
         {
+            if (_screensaverKeepaliveTimer != IntPtr.Zero) { Efl.ecore_timer_del(_screensaverKeepaliveTimer); _screensaverKeepaliveTimer = IntPtr.Zero; }
+            if (_screensaverTimeoutTimer != IntPtr.Zero) { Efl.ecore_timer_del(_screensaverTimeoutTimer); _screensaverTimeoutTimer = IntPtr.Zero; }
+            CancelScreensaverWakeReleaseTimer();
             if (_syncBackTimer != IntPtr.Zero) { Efl.ecore_timer_del(_syncBackTimer); _syncBackTimer = IntPtr.Zero; }
             if (_elmRunStartTimer != IntPtr.Zero) { Efl.ecore_timer_del(_elmRunStartTimer); _elmRunStartTimer = IntPtr.Zero; }
             if (_taskRecycleTimer != IntPtr.Zero) { Efl.ecore_timer_del(_taskRecycleTimer); _taskRecycleTimer = IntPtr.Zero; }
@@ -1137,22 +1392,21 @@ namespace Launcher
                 HideDock();
                 return;
             }
+            if ((_idleModel != null && _idleModel.ScreensaverTakeoverActive) || _screensaverWakePendingRelease)
+            {
+                _lastExitForceCloseMono = now;
+                ArmScreensaverTakeoverWakeRelease(now);
+                return;
+            }
             if (_idleModel == null || _idleWin == null || _homeLaunch != null || (_idleConfig != null && _idleConfig.Mode == IdleMode.Off))
                 return;
 
             string partial = IdleBackdropModel.NormalizePartialAppId(Efl.VconfGetString("memory/appfw/current_partial_appid"));
             string full = Efl.VconfGetString(FullscreenAppIdKey);
-            if (!_idleModel.IsLaunchSuppressed(now) && (_idleModel.HoldOcclusionForScreensaver || IdleBackdropModel.IsScreensaverApp(full) || IsAnyRealScreensaverActive()))
+            if ((!_idleModel.IsLaunchSuppressed(now) && (_idleModel.HoldOcclusionForScreensaver || IdleBackdropModel.IsScreensaverApp(full) || IsAnyRealScreensaverActive())))
             {
                 _lastExitForceCloseMono = now;
-                _exitReleaseUntil = now + 1.0;
-                _backReleaseUntil = now + 1.0;
-                SyncBackClaim();
-                PollIdleBackdrop();
-                System.Threading.Tasks.Task.Run(() =>
-                {
-                    try { Libc.system("/usr/bin/input_keyevent XF86Back >/dev/null 2>&1"); } catch (Exception) { }
-                });
+                WakeOrResetScreensaverForUserAction(false);
                 return;
             }
             if (!string.IsNullOrEmpty(partial) && !IdleBackdropModel.IsGuardedSamsungHome(partial) && !IdleBackdropModel.IsScreensaverApp(partial))
@@ -1193,8 +1447,135 @@ namespace Launcher
             _idleWatchInterval = 0;
             if (_idleWatchTimer != IntPtr.Zero) { Efl.ecore_timer_del(_idleWatchTimer); _idleWatchTimer = IntPtr.Zero; }
             if (_idleLcdVerifyTimer != IntPtr.Zero) { Efl.ecore_timer_del(_idleLcdVerifyTimer); _idleLcdVerifyTimer = IntPtr.Zero; }
+            if (_screensaverKeepaliveTimer != IntPtr.Zero) { Efl.ecore_timer_del(_screensaverKeepaliveTimer); _screensaverKeepaliveTimer = IntPtr.Zero; }
+            if (_screensaverTimeoutTimer != IntPtr.Zero) { Efl.ecore_timer_del(_screensaverTimeoutTimer); _screensaverTimeoutTimer = IntPtr.Zero; }
+            CancelScreensaverWakeReleaseTimer();
             CancelBackHoldTimer();
             CancelDeferredForceClose();
+        }
+
+        private static bool IsScreensaverSuppressionKeepaliveWanted()
+        {
+            return _idleConfig != null
+                && _idleModel != null
+                && _idleWin != null
+                && IdleBackdropModel.ShouldKeepScreensaverSuppressed(
+                    _idleConfig,
+                    _idleModel.Visible && _idleWin.IsShown,
+                    _idleModel.HoldOcclusionForScreensaver,
+                    IsDisplayOff(),
+                    _lastRealScreensaverActive);
+        }
+
+        private static void SyncScreensaverSuppressionKeepalive(double now, bool forceImmediate = false)
+        {
+            if (!IsScreensaverSuppressionKeepaliveWanted())
+            {
+                if (_screensaverKeepaliveTimer != IntPtr.Zero)
+                {
+                    Efl.ecore_timer_del(_screensaverKeepaliveTimer);
+                    _screensaverKeepaliveTimer = IntPtr.Zero;
+                }
+                return;
+            }
+            if (_screensaverKeepaliveTimer == IntPtr.Zero)
+            {
+                _screensaverKeepaliveTimer = Efl.ecore_timer_add(
+                    IdleBackdropModel.SuppressScreensaverKeepaliveSeconds,
+                    ScreensaverKeepaliveCb,
+                    IntPtr.Zero);
+                TriggerScreensaverActivityReset(now, forceImmediate ? 0.0 : 25.0);
+            }
+            else if (forceImmediate)
+            {
+                TriggerScreensaverActivityReset(now, 0.0);
+            }
+        }
+
+        private static byte OnScreensaverKeepalive(IntPtr data)
+        {
+            if (!IsScreensaverSuppressionKeepaliveWanted())
+            {
+                _screensaverKeepaliveTimer = IntPtr.Zero;
+                return 0;
+            }
+            TriggerScreensaverActivityReset(Efl.ecore_time_get(), 25.0);
+            return 1;
+        }
+
+        private static void ResetTakeoverPollingState()
+        {
+            System.Threading.Interlocked.Increment(ref _takeoverEpisodeGen);
+            System.Threading.Volatile.Write(ref _externalScreensaverDisabled, 0);
+        }
+
+        private static bool ForwardTakeoverKeyIfAllowed(string keyName, double now)
+        {
+            bool allowed = IdleBackdropModel.IsForwardableTakeoverKey(keyName)
+                || (IdleBackdropModel.IsForwardableVolumeKey(keyName) && _pill == null && (now - _lastFifoVolumeAt) >= 0.35);
+            if (!allowed) return false;
+            if (string.Equals(keyName, _lastForwardedTakeoverKey, StringComparison.Ordinal)
+                && (now - _lastForwardedTakeoverKeyAt) < 0.50)
+            {
+                return true;
+            }
+            _lastForwardedTakeoverKey = keyName;
+            _lastForwardedTakeoverKeyAt = now;
+            string cmd = IdleBackdropModel.BuildForwardTakeoverKeyCommand(keyName);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            Log("idle: screensaver takeover forwarding key=" + keyName);
+            CompleteScreensaverTakeoverWake(true);
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    System.Threading.Thread.Sleep(70);
+                    Libc.system(cmd);
+                }
+                catch (Exception) { }
+            });
+            return true;
+        }
+
+        private static void StartTakeoverInhibitPollIfDue(double now)
+        {
+            if (_idleModel == null || !_idleModel.ScreensaverTakeoverActive) return;
+            double enteredAt = _idleModel.TakeoverEnteredAt;
+            if (enteredAt < 0.0 || (now - enteredAt) < 1.5 || (now - _lastTakeoverInhibitPollAt) < 1.5)
+                return;
+            if (_screensaverActivityBusy || DbusBus.IsScreensaverActivityLockHeld())
+                return;
+            if (System.Threading.Interlocked.CompareExchange(ref _takeoverInhibitPollInFlight, 1, 0) != 0)
+                return;
+            _lastTakeoverInhibitPollAt = now;
+            int epGen = System.Threading.Volatile.Read(ref _takeoverEpisodeGen);
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    if (System.Threading.Volatile.Read(ref _takeoverEpisodeGen) != epGen || DbusBus.IsScreensaverActivityLockHeld())
+                        return;
+                    if (!DbusBus.TryGetScreensaverState(out bool enabled1, out bool explicit1, out _, out _))
+                        return;
+                    if (!explicit1 || enabled1 || DbusBus.IsScreensaverActivityLockHeld())
+                        return;
+                    System.Threading.Thread.Sleep(250);
+                    if (System.Threading.Volatile.Read(ref _takeoverEpisodeGen) != epGen || DbusBus.IsScreensaverActivityLockHeld())
+                        return;
+                    if (!DbusBus.TryGetScreensaverState(out bool enabled2, out bool explicit2, out _, out _))
+                        return;
+                    if (explicit2 && !enabled2 && System.Threading.Volatile.Read(ref _takeoverEpisodeGen) == epGen)
+                    {
+                        System.Threading.Volatile.Write(ref _externalScreensaverDisabled, 1);
+                        ScheduleAsyncIdlePoll();
+                    }
+                }
+                catch (Exception) { }
+                finally
+                {
+                    System.Threading.Volatile.Write(ref _takeoverInhibitPollInFlight, 0);
+                }
+            });
         }
 
         private static void InitIdleBackdrop()
@@ -1213,6 +1594,33 @@ namespace Launcher
             _wmStack.AllowSamsungHome = _samsungHomeRequested;
             _idleWin.OnShown = () => _wmStack.EnsureStack(1500);
             _idleWin.OnAnimatorStarted = () => System.Threading.Tasks.Task.Run((Action)PromoteRenderThreads);
+            _idleWin.OnKeyDown = keyName =>
+            {
+                if (_idleModel != null && (_idleModel.ScreensaverTakeoverActive || _screensaverWakePendingRelease))
+                {
+                    double now = Efl.ecore_time_get();
+                    if (!string.IsNullOrEmpty(keyName)) Log("idle: takeover evas key=" + keyName);
+                    if (keyName == "XF86Home")
+                    {
+                        WindowHome();
+                        return;
+                    }
+                    if (IdleBackdropModel.IsImmediateDismissTakeoverKey(keyName))
+                    {
+                        CompleteScreensaverTakeoverWake(true);
+                        return;
+                    }
+                    if (ForwardTakeoverKeyIfAllowed(keyName, now)) return;
+                    ArmScreensaverTakeoverWakeRelease(now);
+                }
+            };
+            _idleWin.OnKeyUp = keyName =>
+            {
+                if (_screensaverWakePendingRelease || (_idleModel != null && _idleModel.ScreensaverTakeoverActive))
+                    CompleteScreensaverTakeoverWake(keyName != "XF86Home", homePress: keyName == "XF86Home");
+            };
+            _idleWin.Prewarm();
+            _wmStack.EnsureStack(1500);
             SubscribeFullscreenNotify();
         }
 
@@ -1220,19 +1628,30 @@ namespace Launcher
         {
             if (_homeLaunch != null || string.IsNullOrEmpty(argsLine)) return;
             int fallbackLvl = _idleConfig != null ? _idleConfig.NotificationLevel : 10;
-            IdleConfig next = IdleConfig.ParseLiveArgs(argsLine, fallbackLvl);
+            bool fallbackSuppress = _idleConfig != null && _idleConfig.SuppressScreensaver;
+            int fallbackScreensaverMin = _idleConfig != null ? _idleConfig.ScreensaverTimeoutMinutes : 0;
+            IdleConfig next = IdleConfig.ParseLiveArgs(argsLine, fallbackLvl, fallbackSuppress, fallbackScreensaverMin);
             if (next == null) return;
             System.Threading.Volatile.Write(ref _idleConfig, next);
             if (next.Mode == IdleMode.Off)
             {
                 CancelIdleTimers();
                 UnsubscribeFullscreenNotify();
+                ResetTakeoverPollingState();
                 _lastRealScreensaverActive = false;
                 _lastColdBootSilentHome = false;
+                _wasScreensaverTakeoverActive = false;
+                _screensaverWakePendingRelease = false;
                 if (_idleModel != null) _idleModel.Reconfigure(next, Efl.ecore_time_get());
-                if (_idleWin != null) _idleWin.Hide(true);
-                if (_wmStack != null) { _wmStack.ScreensaverActive = false; _wmStack.IdleShown = false; }
+                if (_idleWin != null)
+                {
+                    _idleWin.SetScreensaverOverlay(false);
+                    _idleWin.SetInteractiveFocus(false);
+                    _idleWin.Hide(true);
+                }
+                if (_wmStack != null) { _wmStack.ScreensaverActive = false; _wmStack.ScreensaverTakeover = false; _wmStack.IdleShown = false; }
                 SyncBackClaim();
+                SyncScreensaverTimeout("live-off", false);
                 Log("idle: live off");
                 return;
             }
@@ -1243,10 +1662,25 @@ namespace Launcher
             else
             {
                 _idleModel.Reconfigure(_idleConfig, Efl.ecore_time_get());
+                if (!next.SuppressScreensaver)
+                {
+                    ResetTakeoverPollingState();
+                    CancelScreensaverWakeReleaseTimer();
+                    _wasScreensaverTakeoverActive = false;
+                    _screensaverWakePendingRelease = false;
+                    _idleWin.SetScreensaverOverlay(false);
+                    _idleWin.SetInteractiveFocus(false);
+                    if (_wmStack != null) _wmStack.ScreensaverTakeover = false;
+                }
                 _idleWin.Reconfigure(_idleConfig);
                 SubscribeFullscreenNotify();
             }
+            if (next.SuppressScreensaver && next.Mode != IdleMode.Off && IsAnyRealScreensaverActive())
+                WakeOrResetScreensaverForUserAction(false);
             PollIdleBackdrop();
+            SyncScreensaverSuppressionKeepalive(Efl.ecore_time_get(), forceImmediate: next.SuppressScreensaver);
+            SyncScreensaverTimeoutTimer();
+            SyncScreensaverTimeout("live-config", next.ShouldOverrideScreensaverTimeout);
         }
 
         private static void HandleExternalLaunch(string argsLine)
@@ -1361,6 +1795,8 @@ namespace Launcher
             {
                 _wasDisplayOff = false;
                 _idleWin.SetDisplayOff(false);
+                if (_idleConfig != null && _idleConfig.ShouldOverrideScreensaverTimeout)
+                    SyncScreensaverTimeout("display-wake", false);
             }
             else
             {
@@ -1404,12 +1840,23 @@ namespace Launcher
                 }
                 _screensaverFilter.Reset();
                 IdleAction offAct = _idleModel.Evaluate(new TvSnapshot { DisplayState = pm, SourceType = -1 }, now, DockActive, false, false);
+                if (offAct == IdleAction.Hide || (!_idleModel.ScreensaverTakeoverActive && _wasScreensaverTakeoverActive))
+                {
+                    ResetTakeoverPollingState();
+                    CancelScreensaverWakeReleaseTimer();
+                    _wasScreensaverTakeoverActive = false;
+                    _screensaverWakePendingRelease = false;
+                    _idleWin.SetScreensaverOverlay(false);
+                    _idleWin.SetInteractiveFocus(false);
+                    if (_wmStack != null) _wmStack.ScreensaverTakeover = false;
+                    SyncBackClaim();
+                }
                 if (offAct == IdleAction.Hide)
                 {
                     _idleWin.Hide();
                     if (_wmStack != null) _wmStack.IdleShown = false;
-                    SyncBackClaim();
                 }
+                SyncScreensaverSuppressionKeepalive(now);
                 UpdateIdleWatchTimer(0.15);
                 return;
             }
@@ -1460,6 +1907,7 @@ namespace Launcher
             bool wmActiveApp = wmObserved && _wmStack.ActiveAppWinPresent;
             bool wmLaunchscreen = wmObserved && _wmStack.LaunchscreenWinPresent;
             bool wmScreensaver = wmObserved && _wmStack.ScreensaverWinPresent;
+            bool wmVoiceOverlay = wmObserved && _wmStack.VoiceOverlayWinPresent;
             bool wmAlertPopup = wmObserved && _wmStack.AlertPopupWinPresent;
             bool wmLaunchTargetReady = wmObserved && _wmStack.LaunchTargetReady;
             string partialApp = null;
@@ -1491,8 +1939,10 @@ namespace Launcher
                 WmLaunchscreenPresent = wmLaunchscreen,
                 WmScreensaverWinPresent = wmScreensaver,
                 WmLaunchTargetReady = wmLaunchTargetReady,
+                VoiceOverlayWinPresent = wmVoiceOverlay,
                 AlertPopupWinPresent = wmAlertPopup,
                 PowerOffBannerVisible = powerOffBanner,
+                ExternalScreensaverDisabled = System.Threading.Volatile.Read(ref _externalScreensaverDisabled) != 0,
                 PendingTvSource = now < _pendingTvSourceUntil,
                 TvPlusActive = _tvPlusActive,
                 SignalState = sigState,
@@ -1524,6 +1974,10 @@ namespace Launcher
                         }
                     }
                 }
+            }
+            if (!displayOff && _idleModel.ScreensaverTakeoverActive && snap.PartialAppId == null)
+            {
+                snap.PartialAppId = IdleBackdropModel.NormalizePartialAppId(Efl.VconfGetString(PartialAppIdKey));
             }
             _lastTunerActive = snap.TunerActive;
             bool rawScreensaverFlag = !displayOff && ReadScreensaverVconfFlag();
@@ -1573,12 +2027,39 @@ namespace Launcher
                 _wmStack.GuardedHomeActive = guardedHomeActive;
                 _wmStack.PartialActive = partialActive;
                 _wmStack.ScreensaverActive = realScreensaver;
+                _wmStack.ScreensaverTakeover = _idleModel.ScreensaverTakeoverActive || (_idleConfig.SuppressScreensaver && realScreensaver && _idleModel.Visible);
                 _wmStack.LaunchingApp = _idleModel.IsLaunchSuppressed(now);
             }
 
             bool dockWasActive = DockActive;
             bool strWake = !displayOff && strResumed && _idleModel.OnWake(now, true);
+            if (!displayOff && strResumed && _idleConfig != null && _idleConfig.ShouldOverrideScreensaverTimeout)
+                SyncScreensaverTimeout("str-wake", false);
             IdleAction action = _idleModel.Evaluate(snap, now, dockWasActive, padOpen, pillOpen);
+            bool takeoverNow = _idleModel.ScreensaverTakeoverActive;
+            bool enteredTakeover = takeoverNow && !_wasScreensaverTakeoverActive;
+            bool leftTakeover = !takeoverNow && _wasScreensaverTakeoverActive;
+            _wasScreensaverTakeoverActive = takeoverNow;
+            if (_wmStack != null)
+                _wmStack.ScreensaverTakeover = takeoverNow || (_idleConfig.SuppressScreensaver && realScreensaver && _idleModel.Visible);
+            if (enteredTakeover)
+            {
+                ResetTakeoverPollingState();
+                _lastTakeoverInhibitPollAt = now;
+            }
+            if (leftTakeover)
+            {
+                ResetTakeoverPollingState();
+                CancelScreensaverWakeReleaseTimer();
+                _screensaverWakePendingRelease = false;
+                _idleWin.SetInteractiveFocus(false);
+                _idleWin.SetScreensaverOverlay(false);
+                string dismissReason = _idleModel.LastTakeoverDismissReason;
+                if (!string.Equals(dismissReason, "external-scrsaver-off", StringComparison.Ordinal))
+                    TriggerScreensaverActivityReset(now, 0.0, dismissActive: realScreensaver);
+                Log("idle: screensaver takeover dismissed (reason=" + (string.IsNullOrEmpty(dismissReason) ? "auto" : dismissReason) + ")");
+                _fastIdleWatchUntil = Math.Max(_fastIdleWatchUntil, now + 2.5);
+            }
             bool launchSuppressed = _idleModel.IsLaunchSuppressed(now);
             if (_wmStack != null) _wmStack.LaunchingApp = launchSuppressed;
             bool woke = !displayOff && (_idleModel.ConsumeWakeRestack() || strWake);
@@ -1612,20 +2093,23 @@ namespace Launcher
                 string partialLog = (action == IdleAction.Hide && snap.PartialAppId == null) ? Efl.VconfGetString("memory/appfw/current_partial_appid") : (snap.PartialAppId ?? "");
                 string actLabel = (action == IdleAction.Hide && _idleModel.HoldOcclusionForScreensaver) ? "ParkForScreensaver" : action.ToString();
                 string wmLog = wmObserved ? (" wmObs=True wmHome=" + wmGuardedHome + " wmApp=" + wmActiveApp + (wmLaunchscreen ? " wmLs=True" : "") + (wmScreensaver ? " wmSs=True" : "")) : "";
-                Log("idle: " + actLabel + " src=" + snap.SourceType + " srcRc=" + srcRc + " sig=" + snap.SignalState + " cable=" + snap.CableState + " full=" + fullLog + " partial=" + partialLog + " pm=" + snap.DisplayState + " ss=" + realScreensaver + " tuner=" + snap.TunerActive + " dock=" + DockActive + " pad=" + padOpen + " pill=" + pillOpen + " wm=" + snap.WmStackActive + wmLog);
+                Log("idle: " + actLabel + " src=" + snap.SourceType + " srcRc=" + srcRc + " sig=" + snap.SignalState + " cable=" + snap.CableState + " full=" + fullLog + " partial=" + partialLog + " pm=" + snap.DisplayState + " ss=" + realScreensaver + " tuner=" + snap.TunerActive + " dock=" + DockActive + " pad=" + padOpen + " pill=" + pillOpen + " wm=" + snap.WmStackActive + (takeoverNow ? " takeover=True" : "") + wmLog);
             }
             bool canRaise = IdleBackdropModel.ShouldRaiseBackdrop(DockActive, padOpen, pillOpen, _lastPartialApp, _samsungHomeRequested, now < _backReleaseUntil, wmAlertPopup);
+            if (enteredTakeover)
+                TriggerScreensaverActivityReset(now, 0.0, dismissActive: true);
             int labelSrc = _idleModel.EffectiveLabelSource(src, now);
             bool labelPwr;
             InputCableState labelCable = (labelSrc == effectiveSrc)
                 ? cableState
                 : ReadCableAndPowerState(labelSrc, out labelPwr);
             bool triggerBadge = _idleModel.ShouldShowSourceBadge
+                && !takeoverNow
                 && !displayOff
                 && !launchSuppressed
                 && action != IdleAction.Hide
                 && action != IdleAction.TriggerLcdOff;
-            if (!displayOff && action != IdleAction.Hide)
+            if (!takeoverNow && !displayOff && action != IdleAction.Hide)
             {
                 bool deferConnectedSwitchLabel = !triggerBadge
                     && labelCable == InputCableState.Connected
@@ -1657,13 +2141,14 @@ namespace Launcher
                     else
                     {
                         if (_wmStack != null) _wmStack.LaunchingApp = false;
-                        bool showDockOverlay = DockActive;
-                        _idleWin.Show(_idleModel.Dimmed, showDockOverlay, canRaise, showSourceBadge: triggerBadge);
+                        if (takeoverNow) _idleWin.SetScreensaverOverlay(true);
+                        bool showDockOverlay = DockActive && !takeoverNow;
+                        _idleWin.Show(_idleModel.Dimmed, showDockOverlay, canRaise || takeoverNow, interactiveFocus: takeoverNow, showSourceBadge: triggerBadge);
                         if (showDockOverlay) RaiseActiveDockWin();
                         if (_wmStack != null)
                         {
                             _wmStack.IdleShown = _idleWin.IsShown;
-                            if (!_samsungHomeRequested && !realScreensaver) _wmStack.ActivateShield(displayOff ? 5000 : 4500);
+                            if ((!_samsungHomeRequested && !realScreensaver) || takeoverNow) _wmStack.ActivateShield(displayOff ? 5000 : 4500);
                             _wmStack.EnsureStack(true);
                         }
                     }
@@ -1697,6 +2182,8 @@ namespace Launcher
                     }
                     else
                     {
+                        _idleWin.SetScreensaverOverlay(false);
+                        _idleWin.SetInteractiveFocus(false);
                         _idleWin.Hide();
                         if (_idleModel.LastHideWasSignalActive && DockActive && _arrivalDockUntouched)
                         {
@@ -1722,6 +2209,20 @@ namespace Launcher
                     if (_idleLcdVerifyTimer != IntPtr.Zero) Efl.ecore_timer_del(_idleLcdVerifyTimer);
                     _idleLcdVerifyTimer = Efl.ecore_timer_add(1.5, IdleLcdVerifyCb, IntPtr.Zero);
                     break;
+            }
+
+            if (enteredTakeover)
+            {
+                Log("idle: entering global screensaver takeover (src=" + src + " full=" + (fullApp ?? "") + ")");
+                _idleWin.SetScreensaverOverlay(true);
+                _idleWin.SetInteractiveFocus(true);
+                HideTunerForScreensaverTakeover();
+                if (_wmStack != null) _wmStack.EnsureStack(2500);
+                _fastIdleWatchUntil = Math.Max(_fastIdleWatchUntil, now + 3.5);
+            }
+            else if (realScreensaver && _idleConfig.SuppressScreensaver && !takeoverNow && _idleModel.Visible)
+            {
+                TriggerScreensaverActivityReset(now, 0.5, dismissActive: true);
             }
 
             if (_guardApps != null && _idleModel.ShouldDismissGuardedHome(snap, now))
@@ -1753,12 +2254,16 @@ namespace Launcher
             }
             else if (!_idleModel.Visible && (_idleWin.IsShown || _idleWin.IsParkedForScreensaver))
             {
+                _idleWin.SetScreensaverOverlay(false);
+                _idleWin.SetInteractiveFocus(false);
                 _idleWin.Hide();
             }
             else if (_idleModel.Visible && !_idleWin.IsShown)
             {
                 _idleWin.SetLiveSignalAlpha(wantLiveAlpha);
-                _idleWin.Show(launchSuppressed ? false : _idleModel.Dimmed, launchSuppressed ? false : DockActive, canRaise, showSourceBadge: triggerBadge);
+                _idleWin.SetScreensaverOverlay(takeoverNow);
+                _idleWin.Show(launchSuppressed ? false : _idleModel.Dimmed, (launchSuppressed || takeoverNow) ? false : DockActive, canRaise || takeoverNow, showSourceBadge: triggerBadge);
+                if (takeoverNow) _idleWin.SetInteractiveFocus(true);
             }
             if (_wmStack != null) _wmStack.IdleShown = _idleWin.IsShown || _idleWin.IsParkedForScreensaver;
 
@@ -1792,7 +2297,7 @@ namespace Launcher
                 && !displayOff
                 && !launchSuppressed
                 && !realScreensaver
-;
+                && !takeoverNow;
             if (sourceRestack)
             {
                 _fastIdleWatchUntil = Math.Max(_fastIdleWatchUntil, now + 2.0);
@@ -1807,25 +2312,170 @@ namespace Launcher
                 && !displayOff
                 && !launchSuppressed)
             {
-                double stackCheckInterval = SteadyStackCheckSeconds;
-                if (woke || sourceRestack || activeGuardedDismiss || action != IdleAction.None || !_wmStack.IsActive || now >= _nextSteadyStackCheckAt)
+                double stackCheckInterval = takeoverNow ? 1.5 : SteadyStackCheckSeconds;
+                if (woke || sourceRestack || activeGuardedDismiss || enteredTakeover || action != IdleAction.None || !_wmStack.IsActive || now >= _nextSteadyStackCheckAt)
                 {
                     _nextSteadyStackCheckAt = now + stackCheckInterval;
                     _wmStack.EnsureStack(sourceRestack ? 1500 : 0);
                 }
             }
-            if (realScreensaver || _idleModel.HoldOcclusionForScreensaver) SyncBackClaim();
+            if (realScreensaver || _idleModel.HoldOcclusionForScreensaver || takeoverNow) SyncBackClaim();
             else if (_anim != IntPtr.Zero || action != IdleAction.None) ScheduleSyncBackClaim(0.02);
             else SyncBackClaim();
 
             double postNow = Efl.ecore_time_get();
+            if (takeoverNow && !displayOff) StartTakeoverInhibitPollIfDue(postNow);
+            SyncScreensaverSuppressionKeepalive(postNow);
             if (displayOff) UpdateIdleWatchTimer(0.15);
             else if (postNow < _backHoldFastUntil && !_idleModel.Visible && !_idleModel.HoldOcclusionForScreensaver) UpdateIdleWatchTimer(0.02);
             else if (IdleBackdropModel.ShouldPollFastIdle(postNow, _fastIdleWatchUntil, src, fullApp, _idleModel.Visible, _idleModel.HoldOcclusionForScreensaver, realScreensaver, guardedHomeActive, _idleModel.IsPendingNoSignalDebounce)) UpdateIdleWatchTimer(0.10);
             else if (_idleModel.IsLaunchSuppressed(postNow)) UpdateIdleWatchTimer(0.25);
+            else if (takeoverNow && !displayOff) UpdateIdleWatchTimer(1.0);
             else if (_idleModel.Visible && _idleWin.IsShown && !displayOff && _vconfFullscreenSubscribed && !guardedHomeActive && !_idleModel.IsLaunchSuppressed(postNow) && postNow >= _fastIdleWatchUntil) UpdateIdleWatchTimer(3.0);
             else if (src <= 0 || _idleModel.Visible || _idleModel.HoldOcclusionForScreensaver) UpdateIdleWatchTimer(1.5);
             else UpdateIdleWatchTimer(5.0);
+        }
+
+        private static readonly Efl.TaskCb ScreensaverWakeReleaseCb = OnScreensaverWakeRelease;
+
+        private static void CancelScreensaverWakeReleaseTimer()
+        {
+            if (_screensaverWakeReleaseTimer != IntPtr.Zero)
+            {
+                Efl.ecore_timer_del(_screensaverWakeReleaseTimer);
+                _screensaverWakeReleaseTimer = IntPtr.Zero;
+            }
+        }
+
+        private static void HideTunerForScreensaverTakeover()
+        {
+            int fd = Libc.open(TunerPipe, Libc.O_WRONLY | Libc.O_NONBLOCK);
+            if (fd < 0) return;
+            try
+            {
+                byte[] b = System.Text.Encoding.ASCII.GetBytes("hide\n");
+                Libc.write(fd, b, (UIntPtr)b.Length);
+                Log("tuner: hide (screensaver takeover)");
+            }
+            catch (Exception) { }
+            finally { Libc.close(fd); }
+        }
+
+        private static void ArmScreensaverTakeoverWakeRelease(double now)
+        {
+            if (_screensaverWakePendingRelease) return;
+            _screensaverWakePendingRelease = true;
+            _fastIdleWatchUntil = Math.Max(_fastIdleWatchUntil, now + 1.5);
+            CancelScreensaverWakeReleaseTimer();
+            _screensaverWakeReleaseTimer = Efl.ecore_timer_add(0.35, ScreensaverWakeReleaseCb, IntPtr.Zero);
+        }
+
+        private static byte OnScreensaverWakeRelease(IntPtr data)
+        {
+            _screensaverWakeReleaseTimer = IntPtr.Zero;
+            CompleteScreensaverTakeoverWake(true);
+            return 0;
+        }
+
+        private static TvSnapshot ReadTakeoverHomeSnapshot()
+        {
+            int pm = 1;
+            try { if (Efl.vconf_get_int("memory/pm/state", out pm) != 0) pm = 1; } catch (Exception) { pm = 1; }
+            bool displayOff = pm >= IdleBackdropModel.DisplayStateOff;
+            int src = -1;
+            try { if (Efl.vconf_get_int("memory/system/source_type", out src) != 0) src = -1; } catch (Exception) { src = -1; }
+            string fullApp = displayOff ? "" : (Efl.VconfGetString(FullscreenAppIdKey) ?? "");
+            string videoBanners = "";
+            bool hasSigKey = displayOff
+                ? HasLiveSignalKey()
+                : Efl.TryVconfGetString(VideoBannersKey, out videoBanners);
+            string viewerState = (!displayOff && hasSigKey) ? Efl.VconfGetString(ViewerStateKey) : "";
+            int effectiveSrc = src >= 0 ? src : _idleModel.LastKnownSource;
+            bool extPower;
+            InputCableState cableState = ReadCableAndPowerState(effectiveSrc, out extPower);
+            InputSignalState sigState = IdleBackdropModel.ClassifySignalState(hasSigKey, videoBanners, viewerState, fullApp, cableState);
+            bool wmObserved = _wmStack != null && _wmStack.HasObservedWindows;
+            bool wmGuardedHome = wmObserved && _wmStack.GuardedHomeWinPresent;
+            return new TvSnapshot
+            {
+                SourceType = src,
+                DisplayState = pm,
+                FullscreenAppId = fullApp,
+                SamsungHomeRequested = _samsungHomeRequested,
+                WmStackActive = _wmStack != null && _wmStack.IsActive,
+                WmStateObserved = wmObserved,
+                WmGuardedHomePresent = wmGuardedHome,
+                TunerActive = _lastTunerActive,
+                TvPlusActive = _tvPlusActive,
+                SignalState = sigState,
+                CableState = cableState,
+                SignalKeyAvailable = hasSigKey,
+                ExternalPowerPresent = extPower
+            };
+        }
+
+        private static void CompleteScreensaverTakeoverWake(bool resumeTuner, bool homePress = false)
+        {
+            CancelScreensaverWakeReleaseTimer();
+            ResetTakeoverPollingState();
+            _screensaverWakePendingRelease = false;
+            bool wasTakeover = (_idleModel != null && _idleModel.ScreensaverTakeoverActive) || _wasScreensaverTakeoverActive;
+            _wasScreensaverTakeoverActive = false;
+            if (_idleModel == null) return;
+            double now = Efl.ecore_time_get();
+            if (homePress
+                && _idleWin != null
+                && _idleWin.IsShown
+                && _idleModel.TryHandoffTakeoverToNoSignalOnHome(ReadTakeoverHomeSnapshot(), now))
+            {
+                Log("idle: screensaver takeover handed off to no-signal backdrop (home)");
+                CancelIdleTimers();
+                CancelPendingScreenOff();
+                _samsungHomeRequested = false;
+                _samsungHomeObserved = false;
+                _samsungHomeGoneSince = -1.0;
+                if (_wmStack != null)
+                {
+                    // Arm Layer-250 shield and clear AllowSamsungHome BEFORE clearing ScreensaverTakeover
+                    // so WmStackLogic.Step() never observes effectiveShield=false and drops vetro-idle to Layer 200.
+                    _wmStack.AllowSamsungHome = false;
+                    _wmStack.GuardedHomeActive = true;
+                    _wmStack.ActivateShield(4500);
+                    _wmStack.ScreensaverTakeover = false;
+                    _wmStack.IdleShown = true;
+                }
+                _idleWin.SetInteractiveFocus(false);
+                _idleWin.SetScreensaverOverlay(false);
+                _idleWin.SetDimmed(false);
+                _idleWin.SetDockOverlay(DockActive);
+                TriggerScreensaverActivityReset(now, 0.0, dismissActive: true);
+                SyncBackClaim();
+                _fastIdleWatchUntil = Math.Max(_fastIdleWatchUntil, now + 2.5);
+                UpdateIdleWatchTimer(0.10);
+                return;
+            }
+            IdleAction act = _idleModel.DismissScreensaverTakeover(now);
+            if (!wasTakeover && act == IdleAction.None) return;
+            Log("idle: screensaver takeover dismissed (resumeTuner=" + resumeTuner + ")");
+            CancelIdleTimers();
+            CancelPendingScreenOff();
+            if (_idleWin != null)
+            {
+                _idleWin.SetInteractiveFocus(false);
+                _idleWin.SetScreensaverOverlay(false);
+                _idleWin.Hide();
+            }
+            if (_wmStack != null)
+            {
+                _wmStack.ScreensaverTakeover = false;
+                _wmStack.IdleShown = false;
+                _wmStack.EnsureStack(false);
+            }
+            TriggerScreensaverActivityReset(now, 0.0, dismissActive: true);
+            SyncBackClaim();
+            _fastIdleWatchUntil = Math.Max(_fastIdleWatchUntil, now + 2.5);
+            UpdateIdleWatchTimer(0.10);
+            if (resumeTuner) ResumeTuner("screensaver takeover dismissed");
         }
 
         private static bool PreserveWarmCsfs()
@@ -2536,6 +3186,7 @@ namespace Launcher
         {
             if (_homeLaunch != null) return;   // custom launcher mode: nothing of ours is ever drawn
             if (userInitiated) _arrivalDockUntouched = false;
+            if (userInitiated && !DockActive) WakeOrResetScreensaverForUserAction(true);
             if (_idleModel != null && !_idleModel.Visible && !_idleModel.HoldOcclusionForScreensaver)
             {
                 string fg = Efl.VconfGetString(FullscreenAppIdKey);
@@ -3696,6 +4347,7 @@ namespace Launcher
                     _lastDockFlagMark = now;
                     OverlayFlag.Mark(OverlayFlag.DockPath, true, Log);   // throttled touch so rapid nav avoids filesystem overhead
                 }
+                if (userInitiated && !IsDisplayOff()) TriggerScreensaverActivityReset(now, 10.0);
             }
         }
 
@@ -3864,6 +4516,8 @@ namespace Launcher
                                 {
                                     bool padOpenNow = _pad != null && _pad.IsOnScreen;
                                     bool pillOpenNow = _pill != null && _pill.IsOnScreen;
+                                    _idleWin.SetScreensaverOverlay(false);
+                                    _idleWin.SetInteractiveFocus(false);
                                     _idleWin.SetLiveSignalAlpha(false);
                                     _idleWin.SetNoSignalLabel(srcLabel, triggerFade: false);
                                     _idleWin.Show(false, false, IdleBackdropModel.ShouldRaiseIdleWindow(false, padOpenNow, pillOpenNow), showSourceBadge: true);
@@ -4198,6 +4852,7 @@ namespace Launcher
                 });
             _pad.OnActivity = () =>
             {
+                if (!IsDisplayOff()) TriggerScreensaverActivityReset(Efl.ecore_time_get(), 10.0);
             };
         }
 
@@ -4234,6 +4889,7 @@ namespace Launcher
             bool opening = !_pad.IsShown;
             if (opening)
             {
+                WakeOrResetScreensaverForUserAction(true);
                 _padFirstOpen = false;
                 _padFromDock = _dockMapped;
             }
@@ -4536,6 +5192,7 @@ namespace Launcher
         private static void VolumeKey(Command key)
         {
             double keyAt = _perf ? Efl.ecore_time_get() : 0;
+            if (!IsDisplayOff()) WakeOrResetScreensaverForUserAction(false);
             // On a receiver on HDMI the level that counts is the receiver's: the key goes back to Samsung, which passes it on over HDMI-CEC
             // (the TV's own level would change and nothing would be heard). The same for an optical soundbar, which follows Samsung's universal
             // remote or Q-Symphony and not the TV's level (OutputPickerModel.VetroSetsLevel).
@@ -4607,15 +5264,15 @@ namespace Launcher
                         switch (c)
                         {
                             // As with the remote's Home (RawHome): an open osd 123 closes, or it stayed drawn under the Dock until its idle time.
-                            case Command.Show: CancelPendingScreenOff(); ClosePad(); _perfWhy = "fifo-show"; if (!DockActive) ProbeBegin("fifo show"); ShowDock(false); ProbeHandlerDone(); break;
+                            case Command.Show: CancelPendingScreenOff(); CompleteScreensaverTakeoverWake(false, homePress: true); ClosePad(); _perfWhy = "fifo-show"; if (!DockActive) ProbeBegin("fifo show"); ShowDock(false); ProbeHandlerDone(); break;
                             case Command.Hide: _perfWhy = "fifo-hide"; HideDock(); break;
-                            case Command.Toggle: CancelPendingScreenOff(); ClosePad(); _perfWhy = "fifo-toggle"; if (DockActive) HideDock(); else { ProbeBegin("fifo toggle"); ShowDock(); ProbeHandlerDone(); } break;
-                            case Command.VolUp: case Command.VolDown: case Command.VolMute: CancelPendingScreenOff(); VolumeKey(c); break;
-                            case Command.Pad: CancelPendingScreenOff(); TogglePad(); break;
+                            case Command.Toggle: CancelPendingScreenOff(); CompleteScreensaverTakeoverWake(false, homePress: !DockActive); ClosePad(); _perfWhy = "fifo-toggle"; if (DockActive) HideDock(); else { ProbeBegin("fifo toggle"); ShowDock(); ProbeHandlerDone(); } break;
+                            case Command.VolUp: case Command.VolDown: case Command.VolMute: CancelPendingScreenOff(); _lastFifoVolumeAt = Efl.ecore_time_get(); CompleteScreensaverTakeoverWake(true); VolumeKey(c); break;
+                            case Command.Pad: CancelPendingScreenOff(); CompleteScreensaverTakeoverWake(false); TogglePad(); break;
                             case Command.Rescan: if (_inputFds.Count > 0 || _homeCode > 0 || _learn) WatchNewNodes(); break;
                             case Command.Reload: ReloadLists(); break;
                             case Command.Idle: ApplyLiveIdleConfig(Commands.TakeIdleArgs()); break;
-                            case Command.Launch: HandleExternalLaunch(Commands.TakeLaunchArgs()); break;
+                            case Command.Launch: CompleteScreensaverTakeoverWake(false); HandleExternalLaunch(Commands.TakeLaunchArgs()); break;
                         }
                     }
                 }
@@ -4653,6 +5310,7 @@ namespace Launcher
                             CancelPendingScreenOff();
                             bool hideBg;
                             bool wasDimmed = _idleModel.Dimmed;
+                            bool wasTakeover = _idleModel.ScreensaverTakeoverActive || _wasScreensaverTakeoverActive;
                             double keyNow = Efl.ecore_time_get();
                             bool displayOff = IsDisplayOff();
                             bool consumed = _idleModel.OnRawKey(code, _homeCode, keyNow, displayOff, DockActive, out hideBg);
@@ -4661,11 +5319,35 @@ namespace Launcher
                             if (hideBg || consumed) Log("idle: key=" + code + " hideBg=" + hideBg + " consumed=" + consumed);
                             if (hideBg && _idleWin != null)
                             {
+                                if (wasTakeover || _screensaverWakePendingRelease)
+                                {
+                                    CompleteScreensaverTakeoverWake(true);
+                                    continue;
+                                }
                                 _idleWin.Hide();
+                            }
+                            if (!displayOff && (_idleModel.ScreensaverTakeoverActive || _screensaverWakePendingRelease))
+                            {
+                                if (code == _homeCode)
+                                {
+                                    CompleteScreensaverTakeoverWake(false, homePress: true);
+                                }
+                                else if (code == 174)
+                                {
+                                    HandleExitKey(keyNow);
+                                    continue;
+                                }
+                                else
+                                {
+                                    ArmScreensaverTakeoverWakeRelease(keyNow);
+                                    continue;
+                                }
                             }
                             if ((code == 116 || code == 112 || code == 142) && _idleWin != null)
                             {
                                 _idleModel.OnWake(keyNow, displayOff);
+                                if (!displayOff && _idleConfig != null && _idleConfig.ShouldOverrideScreensaverTimeout)
+                                    SyncScreensaverTimeout("wake-key", false);
                                 if (_wmStack != null && (_idleModel.Visible || _idleModel.HoldOcclusionForScreensaver)) _wmStack.EnsureStack(2500);
                                 _fastIdleWatchUntil = Math.Max(_fastIdleWatchUntil, keyNow + 2.5);
                                 PollIdleBackdrop();
@@ -4755,6 +5437,11 @@ namespace Launcher
                         }
                         if (rel == RawOkCode) { TaskOkUp(); RowOkUp(); }
                         else if (rel == RawBackCode) BackUp.KernelRelease(Efl.ecore_time_get());
+                        if (_idleWin != null && _idleModel != null && (_screensaverWakePendingRelease || _idleModel.ScreensaverTakeoverActive))
+                        {
+                            CompleteScreensaverTakeoverWake(rel != _homeCode, homePress: rel == _homeCode);
+                            continue;
+                        }
                         if (_idleWin != null && _idleModel != null && (rel == 1 || rel == 158 || rel == 174))
                         {
                             if (rel == 1 || rel == 158) CancelBackHoldTimer();
@@ -4805,6 +5492,8 @@ namespace Launcher
         /// <summary>One Home press. raw: read from the input device, so the window's copy that follows is its echo.</summary>
         private static void HomePress(bool raw)
         {
+            if (_idleModel != null && (_idleModel.ScreensaverTakeoverActive || _screensaverWakePendingRelease))
+                CompleteScreensaverTakeoverWake(false, homePress: true);
             ClosePad();
             double now = Efl.ecore_time_get();
             // The focused dock also gets XF86Home through evas and hides itself: count it once.
@@ -5379,7 +6068,7 @@ namespace Launcher
             _perf = Flag(args, "--perf");
             _probe = new OpenProbe();
             _volumeEdge = VolumePlacement.ParseEdge(Arg(args, "--volume-edge"));
-            _idleConfig = IdleConfig.Parse(Arg(args, "--idle-mode"), Flag(args, "--idle-autodock"), Arg(args, "--idle-potoff"), Arg(args, "--idle-level"));
+            _idleConfig = IdleConfig.Parse(Arg(args, "--idle-mode"), Flag(args, "--idle-autodock"), Arg(args, "--idle-potoff"), Arg(args, "--idle-level"), Flag(args, "--idle-no-screensaver"), Arg(args, "--idle-screensaver-min"));
             ShardLaunch.ServicePort = ShardLaunch.ParsePort(Arg(args, "--service-port"));
             // --no-motion (Reduce motion): show, hide, page changes and navigation are immediate; no icon zoom or lift.
             if (Flag(args, "--no-motion")) { Controller.Instant = true; DockLayout.Grow = false; DockLayout.GlowFromIcon = false; PadMotion.Instant = true; VolumeFade.Instant = true; }
@@ -5475,6 +6164,8 @@ namespace Launcher
                 }
                 if (_homeLaunch == null)
                 {
+                    SyncScreensaverTimeoutTimer();
+                    SyncScreensaverTimeout("startup", false);
                 }
 
                 _appsPath = Arg(args, "--apps") ?? Path.Combine(AppContext.BaseDirectory, "res", "apps.tsv");

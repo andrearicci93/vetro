@@ -64,6 +64,7 @@ namespace Launcher.Ui
         private int _scalePreset;
         private readonly AnimClock _animClock = new AnimClock(1.0 / 50.0, 0.05);
         private readonly Efl.TaskCb _orbitCb, _hintCb, _sourceBadgeCb, _clockCb, _animCb;
+        private readonly Efl.EvasCb _keyDownCb, _keyUpCb;
         private readonly LayerCache[] _cache = new LayerCache[TotalLayerCache];
         private readonly IntPtr[] _motes = new IntPtr[IdleBackdropModel.AuroraMoteCount];
 
@@ -73,7 +74,7 @@ namespace Launcher.Ui
         private IntPtr _primary, _dateDay, _dateSep, _dateNum, _meta, _hint, _sourceBadge;
         private IntPtr _orbitTimer, _hintTimer, _sourceBadgeTimer, _clockTimer, _animTimer, _animAnimator;
         private IdleBackdropModel.IdleAnimDriverKind _animDriver = IdleBackdropModel.IdleAnimDriverKind.None;
-        private bool _built, _failed, _shown, _mapped, _parkedForScreensaver, _dimmed, _dockOverlay, _liveSignalAlpha, _alphaEnabled, _displayOff, _softwareEngine;
+        private bool _built, _failed, _shown, _mapped, _parkedForScreensaver, _dimmed, _dockOverlay, _screensaverOverlay, _interactiveFocus, _liveSignalAlpha, _alphaEnabled, _displayOff, _softwareEngine;
         private bool _useSubpixelMap, _mapUnavailable, _threadsPromoted, _bgHidden;
         private bool _lakeLoaded, _auroraLoaded, _hintShown, _sourceBadgeShown, _textShown, _lastDimmed;
         private int _haltonStep = 1, _lastStep = -1, _animTimeMs = 9000, _vblankStrideCount;
@@ -102,6 +103,8 @@ namespace Launcher.Ui
             _sourceBadgeCb = OnSourceBadgeTick;
             _clockCb = OnClockTick;
             _animCb = OnAnimTick;
+            _keyDownCb = HandleKeyDown;
+            _keyUpCb = HandleKeyUp;
             for (int i = 0; i < _cache.Length; i++) _cache[i].Reset();
         }
 
@@ -109,9 +112,36 @@ namespace Launcher.Ui
         public bool IsParkedForScreensaver { get { return _parkedForScreensaver; } }
         public Action OnShown;
         public Action OnAnimatorStarted;
-        private bool ComputeDesiredAlpha()
+        public Action<string> OnKeyDown;
+        public Action<string> OnKeyUp;
+
+        private static string ReadEvasKeyName(IntPtr info)
+        {
+            if (info == IntPtr.Zero) return "";
+            try
+            {
+                IntPtr ptr = Marshal.ReadIntPtr(info);
+                return ptr == IntPtr.Zero ? "" : (Marshal.PtrToStringAnsi(ptr) ?? "");
+            }
+            catch (Exception) { return ""; }
+        }
+
+        private void HandleKeyDown(IntPtr data, IntPtr evas, IntPtr obj, IntPtr info)
+        {
+            if (OnKeyDown != null) OnKeyDown(ReadEvasKeyName(info));
+        }
+
+        private void HandleKeyUp(IntPtr data, IntPtr evas, IntPtr obj, IntPtr info)
+        {
+            if (OnKeyUp != null) OnKeyUp(ReadEvasKeyName(info));
+        }
+
+        private bool ComputeDesiredAlpha(bool interactiveFocus = false)
         {
             return IdleBackdropModel.ShouldUseNonOccludingAlpha()
+                || _screensaverOverlay
+                || _interactiveFocus
+                || interactiveFocus
                 || (_liveSignalAlpha && !_parkedForScreensaver);
         }
 
@@ -131,7 +161,7 @@ namespace Launcher.Ui
             if (_meta != IntPtr.Zero && changed)
             {
                 Efl.evas_object_text_text_set(_meta, next);
-                if (_shown && _cfg.Mode == IdleMode.Clock && _textShown)
+                if (_shown && _cfg.Mode == IdleMode.Clock && !_screensaverOverlay && _textShown)
                 {
                     _lastMinute = -1;
                     ApplyClockVisuals();
@@ -140,8 +170,24 @@ namespace Launcher.Ui
             if (_sourceBadge != IntPtr.Zero && changed)
                 Efl.evas_object_text_text_set(_sourceBadge, next);
             if (!triggerFade) return;
-            if (_shown && !_parkedForScreensaver && _cfg.ShowsClock)
+            if (_shown && !_parkedForScreensaver && !_screensaverOverlay && _cfg.ShowsClock)
                 StartSourceBadge(skipIfActiveSame: !changed);
+        }
+
+        public void SetScreensaverOverlay(bool active)
+        {
+            if (_screensaverOverlay == active) return;
+            _screensaverOverlay = active;
+            if (!_mapped || !_parkedForScreensaver) SetWindowAlpha(ComputeDesiredAlpha());
+            if (active && _hintShown)
+            {
+                _hintShown = false;
+                if (_hintTimer != IntPtr.Zero) { Efl.ecore_timer_del(_hintTimer); _hintTimer = IntPtr.Zero; }
+                if (_hint != IntPtr.Zero) Efl.evas_object_hide(_hint);
+            }
+            if (active) HideSourceBadge();
+            if (!_shown) return;
+            ApplyClockVisuals();
         }
 
         /// <summary>
@@ -155,6 +201,20 @@ namespace Launcher.Ui
             _liveSignalAlpha = active;
             if (!_mapped || !_parkedForScreensaver)
                 SetWindowAlpha(ComputeDesiredAlpha());
+        }
+
+        public void SetInteractiveFocus(bool active)
+        {
+            if (!_built || _win == IntPtr.Zero || _interactiveFocus == active) return;
+            _interactiveFocus = active;
+            try
+            {
+                Efl.elm_win_prop_focus_skip_set(_win, !active);
+                Efl.evas_object_pass_events_set(_win, !active);
+                if (active) Efl.elm_win_activate(_win);
+                Efl.evas_object_focus_set(_win, active);
+            }
+            catch (Exception) { }
         }
 
         /// <summary>
@@ -206,7 +266,7 @@ namespace Launcher.Ui
             SyncActiveThemeAssets();
         }
 
-        public void Show(bool dimmed, bool dockOverlay, bool allowRaise = true, bool showSourceBadge = false)
+        public void Show(bool dimmed, bool dockOverlay, bool allowRaise = true, bool interactiveFocus = false, bool showSourceBadge = false)
         {
             if (!Build()) return;
             bool wasParked = _parkedForScreensaver;
@@ -234,13 +294,33 @@ namespace Launcher.Ui
                 if (!_mapped)
                 {
                     Efl.efl_util_set_notification_window_level(_win, _cfg.NotificationLevel);
-                    SetWindowAlpha(ComputeDesiredAlpha());
+                    SetWindowAlpha(ComputeDesiredAlpha(interactiveFocus));
+                    if (interactiveFocus && !_interactiveFocus)
+                    {
+                        _interactiveFocus = true;
+                        try
+                        {
+                            Efl.elm_win_prop_focus_skip_set(_win, false);
+                            Efl.evas_object_pass_events_set(_win, false);
+                        }
+                        catch (Exception) { }
+                    }
                     _mapped = true;
                     Efl.evas_object_show(_win);
+                    if (interactiveFocus)
+                    {
+                        try
+                        {
+                            Efl.elm_win_activate(_win);
+                            Efl.evas_object_focus_set(_win, true);
+                        }
+                        catch (Exception) { }
+                    }
                 }
                 else
                 {
-                    if (wasParked) SetWindowAlpha(ComputeDesiredAlpha());
+                    if (wasParked) SetWindowAlpha(ComputeDesiredAlpha(interactiveFocus));
+                    if (interactiveFocus) SetInteractiveFocus(true);
                 }
                 if (allowRaise && !dockOverlay) Efl.elm_win_raise(_win);
                 Efl.HideCursor(_win, true);
@@ -251,6 +331,7 @@ namespace Launcher.Ui
             }
             else
             {
+                if (interactiveFocus) SetInteractiveFocus(true);
                 if (allowRaise && !dockOverlay) Efl.elm_win_raise(_win);
                 ApplyVisuals();
                 if (showSourceBadge) StartSourceBadge(skipIfActiveSame: true);
@@ -290,7 +371,7 @@ namespace Launcher.Ui
                 _parkedForScreensaver = false;
                 return;
             }
-            SetWindowAlpha(IdleBackdropModel.ShouldUseNonOccludingAlpha());
+            if (!_screensaverOverlay) SetWindowAlpha(IdleBackdropModel.ShouldUseNonOccludingAlpha());
             _shown = false;
             _parkedForScreensaver = true;
         }
@@ -375,7 +456,7 @@ namespace Launcher.Ui
             if (_cfg.Mode == IdleMode.Off)
             {
                 Hide(true);
-                _log("idle: reconfigured mode=Off autoDock=" + _cfg.AutoDock + " potOff=" + _cfg.PictureOffMinutes);
+                _log("idle: reconfigured mode=Off autoDock=" + _cfg.AutoDock + " potOff=" + _cfg.PictureOffMinutes + " noScreensaver=" + _cfg.SuppressScreensaver + " ssMin=" + _cfg.ScreensaverTimeoutMinutes);
                 return;
             }
             if (!_parkedForScreensaver)
@@ -394,7 +475,7 @@ namespace Launcher.Ui
             {
                 SyncActiveThemeAssets();
             }
-            _log("idle: reconfigured mode=" + _cfg.Mode + " autoDock=" + _cfg.AutoDock + " potOff=" + _cfg.PictureOffMinutes);
+            _log("idle: reconfigured mode=" + _cfg.Mode + " autoDock=" + _cfg.AutoDock + " potOff=" + _cfg.PictureOffMinutes + " noScreensaver=" + _cfg.SuppressScreensaver + " ssMin=" + _cfg.ScreensaverTimeoutMinutes);
         }
 
         private void SyncActiveThemeAssets()
@@ -772,6 +853,8 @@ namespace Launcher.Ui
                 Efl.evas_object_move(_win, 0, 0);
                 Efl.evas_object_resize(_win, _screenW, _screenH);
                 Efl.evas_object_pass_events_set(_win, true);
+                Efl.evas_object_event_callback_add(_win, Efl.EvasCallbackKeyDown, _keyDownCb, IntPtr.Zero);
+                Efl.evas_object_event_callback_add(_win, Efl.EvasCallbackKeyUp, _keyUpCb, IntPtr.Zero);
                 Efl.HideCursor(_win, true);
 
                 IntPtr evas = Efl.evas_object_evas_get(_win);
@@ -843,7 +926,7 @@ namespace Launcher.Ui
                 Efl.evas_object_move(_sourceBadge, 96, 72);
 
                 _built = true;
-                _log("idle: built mode=" + _cfg.Mode + " scale=" + AmbientLakeEngine.ScalePresetName(_scalePreset) + " shm=" + _softwareEngine + " subpixel=" + _useSubpixelMap + " level=" + _cfg.NotificationLevel + " rc=" + lvlRc);
+                _log("idle: built mode=" + _cfg.Mode + " scale=" + AmbientLakeEngine.ScalePresetName(_scalePreset) + " shm=" + _softwareEngine + " subpixel=" + _useSubpixelMap + " level=" + _cfg.NotificationLevel + " rc=" + lvlRc + " noScreensaver=" + _cfg.SuppressScreensaver + " ssMin=" + _cfg.ScreensaverTimeoutMinutes);
                 return true;
             }
             catch (Exception ex) { _failed = true; _log("idle: " + ex.Message); return false; }
@@ -1240,7 +1323,7 @@ namespace Launcher.Ui
             Efl.evas_object_show(_dateSep);
             Efl.evas_object_show(_dateNum);
 
-            if (isClock)
+            if (isClock && !_screensaverOverlay)
             {
                 int metaW = Efl.evas_object_text_horiz_advance_get(_meta);
                 if (metaW <= 0) metaW = 140;
@@ -1337,7 +1420,7 @@ namespace Launcher.Ui
         private void StartHint()
         {
             if (_hintTimer != IntPtr.Zero) { Efl.ecore_timer_del(_hintTimer); _hintTimer = IntPtr.Zero; }
-            if (!_dockOverlay && _hint != IntPtr.Zero)
+            if (!_dockOverlay && !_screensaverOverlay && _hint != IntPtr.Zero)
             {
                 _hintShown = true;
                 Efl.evas_object_show(_hint);
@@ -1361,7 +1444,7 @@ namespace Launcher.Ui
                 && (Efl.ecore_time_get() - _sourceBadgeStartMono) < (IdleBackdropModel.SourceBadgeFadeInSeconds + IdleBackdropModel.SourceBadgeHoldSeconds))
                 return;
             if (_sourceBadgeTimer != IntPtr.Zero) { Efl.ecore_timer_del(_sourceBadgeTimer); _sourceBadgeTimer = IntPtr.Zero; }
-            if (_cfg.ShowsClock && !_displayOff && _sourceBadge != IntPtr.Zero && !string.IsNullOrEmpty(_sourceBadgeText))
+            if (_cfg.ShowsClock && !_screensaverOverlay && !_displayOff && _sourceBadge != IntPtr.Zero && !string.IsNullOrEmpty(_sourceBadgeText))
             {
                 _sourceBadgeStartMono = Efl.ecore_time_get();
                 _sourceBadgeLastAlpha = 0;
@@ -1549,7 +1632,7 @@ namespace Launcher.Ui
         {
             try
             {
-                if (!_shown || _parkedForScreensaver || _displayOff || !_cfg.ShowsClock || _sourceBadge == IntPtr.Zero)
+                if (!_shown || _parkedForScreensaver || _screensaverOverlay || _displayOff || !_cfg.ShowsClock || _sourceBadge == IntPtr.Zero)
                 {
                     _sourceBadgeTimer = IntPtr.Zero;
                     _sourceBadgeShown = false;
