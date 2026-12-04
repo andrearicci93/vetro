@@ -447,7 +447,7 @@ function downloadDiagnostics(res, withComponents) {
         // "name|value", every value cut down to a number, a yes/no or a fixed word by the report (diagnostic-report.js FIRMWARE). No paths, names
         // or text of the user's: the app in front is reported as a kind (Samsung's Home, live TV, Vetro, another app).
         firmware: later(function () {
-            var tvStateFile = path.join(__dirname, '..', 'native', 'TvState.dll').replace(/'/g, "'\\''");
+            var tvStateFile = path.join(__dirname, '..', 'native', 'TvState.dll').split("'").join("'\\''");
             var v = function (k) { return '$(vconftool get ' + k + ' 2>/dev/null | sed -n "s/.*value = \\(.*\\) (.*)$/\\1/p" | head -n 1)'; };
             var has = function (p) { return '$([ -e ' + p + ' ] && echo 1 || echo 0)'; };
             var lines = [
