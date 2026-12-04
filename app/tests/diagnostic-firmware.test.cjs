@@ -43,6 +43,7 @@ service.context.agentExecute = function (command) {
     if (!m) return Promise.reject(Error('not in this test'));
     const script = Buffer.from(m[1], 'base64').toString();
     if (script.indexOf('rootApp|') < 0) return Promise.reject(Error('not in this test'));
+    assert.match(script, /DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 \/usr\/bin\/dotnet '[^']*TvState\.dll' --otn-support/);
     return Promise.resolve({exit_code: 0, stdout: execFileSync('/bin/sh', ['-c', script.replace('/usr/bin/dotnet ', 'dotnet ')], {env: {PATH: bin + ':/usr/bin:/bin'}}).toString()});
 };
 function request() {
