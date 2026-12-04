@@ -10,8 +10,7 @@ const qw = require('../service/quick-wins.js');
 
 function tv(start) {
     const s = Object.assign({units: {}, apps: {}, calls: [], hook: false}, start);
-    const units = ['remote-management.service', 'samsung-easy-support.service', 'remote-shop-care-hub.service', 'was-background-update.path',
-        'was-background-update.service', 'wifi-presence.path', 'wifi-presence.service'].concat(qw.FWUNITS, qw.TELEMETRY_MASK);
+    const units = qw.MASK_IDS.reduce((all, id) => all.concat(qw.MASK_WINS[id].units), []).concat(qw.FWUNITS, qw.TELEMETRY_MASK);
     units.forEach(u => { if (!s.units[u]) s.units[u] = s.absent && s.absent.includes(u) ? 'not-found' : 'loaded'; });
     const execute = async cmd => {
         const sh = Buffer.from(cmd.split(' ')[1], 'base64').toString(); s.calls.push(sh);
@@ -123,6 +122,43 @@ const noWait = () => Promise.resolve();
     assert.ok(!fs.existsSync(path.join(root, qw.FW_GUARD + '.path')), 'no guard without the lock');
     lines = boot({remotesupport: true}, true);
     assert.equal(lines.filter(l => /^mask --runtime remote-management\.service samsung-easy-support\.service remote-shop-care-hub\.service$/.test(l.split(' >')[0])).length, 1);
+
+    // Optional hardware and profiler mask wins: awk-safe IDs, tagpro (ps_agent untouched, reset-failed), wirelesscam (no oneshot in start), displayrotator (socket+service)
+    assert.ok(qw.MASK_IDS.every(id => /^[a-z][a-z0-9_]*$/.test(id)), 'every MASK_IDS key is a valid awk variable name');
+    assert.ok(!qw.MASK_WINS.tagpro.units.some(u => /ps_agent/.test(u)), 'ps_agent.service is never touched');
+    assert.ok(!qw.MASK_WINS.wirelesscam.start.includes('camera-conf-mgr-abm-tv.service'), 'oneshot camera-conf-mgr-abm-tv.service is omitted from start');
+    assert.ok(qw.MASK_WINS.displayrotator.units.includes('display-rotator.socket') && qw.MASK_WINS.displayrotator.units.includes('display-rotator.service'));
+    t = tv(); io = store(); w = new qw.Wins(t.execute, {fs: io, sleep: noWait});
+    r = await w.apply('tagpro', true);
+    assert.equal(r.status, 'on');
+    assert.ok(t.s.calls.some(c => /systemctl reset-failed org\.tizen\.tv\.tagpro-service-tv\.service/.test(c)), 'tagpro clears failed state after SIGABRT ExecStop');
+    r = await w.apply('tagpro', false);
+    assert.equal(r.status, 'off');
+    assert.ok(t.s.calls.some(c => /for u in org\.tizen\.tv\.tagpro-service-tv\.service; do systemctl start --no-block \$u/.test(c)), 'tagpro restarts on off');
+    lines = boot({tagpro: true, cidaemon: true, sddp: true}, true);
+    const pr5Masks = lines.filter(l => /^mask --runtime/.test(l));
+    assert.equal(pr5Masks.length, 1);
+    ['org.tizen.tv.tagpro-service-tv.service', 'ci-daemon.service', 'sddp.service'].forEach(u => assert.ok(pr5Masks[0].includes(u), u));
+    // browserpreload: start is empty so turning off unmasks without launching Samsung Internet mid-session
+    assert.equal(qw.MASK_WINS.browserpreload.start.length, 0);
+    t = tv(); io = store(); w = new qw.Wins(t.execute, {fs: io, sleep: noWait});
+    r = await w.apply('browserpreload', true);
+    assert.equal(r.status, 'on');
+    r = await w.apply('browserpreload', false);
+    assert.equal(r.status, 'off');
+    assert.ok(!t.s.calls.some(c => /systemctl start.*org\.tizen\.browser\.service/.test(c)), 'browserpreload off does not start browser mid-session');
+    lines = boot({browserpreload: true}, true);
+    assert.ok(lines.some(l => /^mask --runtime org\.tizen\.browser\.service/.test(l)), 'browserpreload included in AT-HUB mask');
+    // quicklaunch: start is empty so turning off unmasks without preloading mid-session
+    assert.equal(qw.MASK_WINS.quicklaunch.start.length, 0);
+    t = tv(); io = store(); w = new qw.Wins(t.execute, {fs: io, sleep: noWait});
+    r = await w.apply('quicklaunch', true);
+    assert.equal(r.status, 'on');
+    r = await w.apply('quicklaunch', false);
+    assert.equal(r.status, 'off');
+    assert.ok(!t.s.calls.some(c => /systemctl start.*com\.samsung\.tv\.quicklaunch\.service/.test(c)), 'quicklaunch off does not start preload mid-session');
+    lines = boot({quicklaunch: true}, true);
+    assert.ok(lines.some(l => /^mask --runtime com\.samsung\.tv\.quicklaunch\.service/.test(l)), 'quicklaunch included in AT-HUB mask');
     fs.rmSync(root, {recursive: true, force: true});
     console.log('PASS mask switches: unavailable without their units, on/off with readback, units the lock shares kept masked, delivery apps put back only if Vetro disabled them, ' +
         'boot pass, and the AT-HUB hook run for real with one mask call');
