@@ -852,10 +852,12 @@ function fixture(options) {
             }
         });
         assert.deepEqual(
-            {m: d.readState().idleMode, a: d.readState().idleAutoDock, p: d.readState().idlePictureOffMin},
-            {m: 'off', a: false, p: 0},
-            'idleScreen defaults to off / false / 0'
+            {m: d.readState().idleMode, a: d.readState().idleAutoDock, p: d.readState().idlePictureOffMin, bh: d.readState().idleBackHoldMode, bhd: d.readState().idleBackHoldDock},
+            {m: 'off', a: false, p: 0, bh: 'off', bhd: false},
+            'idleScreen defaults to off / false / 0 / off / false'
         );
+        assert.equal((await d.status()).idleBackHoldMode, 'off', 'status exposes idleBackHoldMode default');
+        assert.equal((await d.status()).idleBackHoldDock, false, 'status exposes idleBackHoldDock default');
         assert.ok(!d.startScript().includes('--idle-mode'), 'off mode omits --idle-mode from startScript');
 
         await assert.rejects(() => d.setIdleScreen({mode: 'invalid'}), /Invalid idle mode/);
@@ -863,6 +865,8 @@ function fixture(options) {
         await assert.rejects(() => d.setIdleScreen({autoDock: 'yes'}), /Invalid auto-dock/);
         await assert.rejects(() => d.setIdleScreen({pictureOffMin: 30}), /Invalid idle picture-off/);
         await assert.rejects(() => d.setIdleScreen({pictureOffMin: -2}), /Invalid idle picture-off/);
+        await assert.rejects(() => d.setIdleScreen({backHoldMode: 'kill'}), /Invalid back-hold mode/);
+        await assert.rejects(() => d.setIdleScreen({backHoldDock: 'yes'}), /Invalid back-hold dock setting/);
 
         await d.setIdleScreen({mode: 'aurora'});
         assert.equal(d.readState().idleMode, 'aurora');
@@ -906,12 +910,18 @@ function fixture(options) {
         d.refreshOr = undo => { refreshed++; return origRefreshOr(undo); };
         await d.setIdleScreen({mode: 'wallpaper', autoDock: true, pictureOffMin: 5});
         assert.equal(refreshed, 0, 'live FIFO update avoids launcher restart');
-        assert.ok(execLog.some(cmd => cmd.includes('echo "idle wallpaper 1 5" >&3')), 'FIFO command carries 3 tokens: mode, autoDock, potOff');
+        assert.ok(execLog.some(cmd => cmd.includes('echo "idle wallpaper 1 5 off 0" >&3')), 'FIFO command carries 5 tokens: mode, autoDock, potOff, backHoldMode, backHoldDock');
         assert.ok(!execLog.some(cmd => cmd.includes('kill -9')), 'live FIFO update does not kill or restart launcher');
 
         execLog = [];
         await d.setIdleScreen({pictureOffMin: -1});
-        assert.ok(execLog.some(cmd => cmd.includes('echo "idle wallpaper 1 -1" >&3')), 'FIFO command carries -1 for no-dim');
+        assert.ok(execLog.some(cmd => cmd.includes('echo "idle wallpaper 1 -1 off 0" >&3')), 'FIFO command carries -1 for no-dim and backHold=off/0');
+
+        execLog = [];
+        await d.setIdleScreen({backHoldMode: 'minimize', backHoldDock: true});
+        assert.ok(execLog.some(cmd => cmd.includes('echo "idle wallpaper 1 -1 minimize 1" >&3')), 'FIFO command carries minimize and backHoldDock=1');
+        assert.ok(d.startScript().includes('--idle-back-hold minimize --idle-back-hold-dock'), 'startScript carries --idle-back-hold and --idle-back-hold-dock');
+        await d.setIdleScreen({backHoldMode: 'off', backHoldDock: false});
 
         execLog = [];
         await d.notifyAppLaunch(true, 'com.samsung.tv.cobalt-yt');
