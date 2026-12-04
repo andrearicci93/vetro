@@ -29,10 +29,13 @@ Vetro runs on your Samsung TV and gives you a dashboard, open from any computer 
 - **Optional names under the icons** of the launcher (Launcher → Customization, off by default).
 - **Home Assistant gets the programme on air and what is playing**, and the telemetry sensors have units. Optional: remote key presses as events.
 - **Updating from inside Vetro now shows the new version** in the TV and in TV-Store.
+- **A remote key can be switched off** with the Remapper's new Do nothing action (the Netflix or Prime Video button, say).
 - **Fixes:** a hidden Samsung Home is closed on more TVs, the colour keys work with the tuner on (a real remote), the TizenTube tile opens TizenTube on Tizen 8, Disable HbbTV works on Tizen 9 and 10 (HbbTV-link apps cannot open while it is on), and the TV's own browser can change settings while pairing is on. The dashboard and sign-in page can no longer be framed by another web page.
-- **The diagnostic report says more** about boot, Quick boot and the self-update. Most of this is not yet tried on a TV: the changelog says which.
+- **The diagnostic report says more** about boot, Quick boot and the self-update.
 
-See the full [0.7.4 changelog](CHANGELOG.md#074--2026-12-01). Earlier: [0.7.3](CHANGELOG.md#073--2026-11-28), [0.7.2](CHANGELOG.md#072--2026-11-27).
+Most of it was tried on a Q80A before the release; the changelog says what was checked and on which TV.
+
+See the full [0.7.4 changelog](CHANGELOG.md#074--2026-12-04). Earlier: [0.7.3](CHANGELOG.md#073--2026-11-28), [0.7.2](CHANGELOG.md#072--2026-11-27).
 
 ## What's new in 0.7.3
 
