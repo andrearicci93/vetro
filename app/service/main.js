@@ -1286,6 +1286,15 @@ var vetroUi=require('./vetro-ui.js'),vetroUiInputProblem=null;
 // that draws them comes on), never by the 5 s restore loop: a user who turns the interception off keeps it off. The remote is
 // chosen as restoreInput does (the one remote that reports keys); with more than one candidate nothing is guessed. When the
 // parts go off again, an interception Vetro UI started itself is turned off, unless shortcuts of the user's own still need it.
+var vetroCpuDockChanges = dock.changes, vetroCpuTunerChanges = tuner.changes;
+function syncVetroCpu(force) {
+    if (!serviceOwner || !platform.status().agent.connected) return;
+    var moved = dock.changes !== vetroCpuDockChanges || tuner.changes !== vetroCpuTunerChanges;
+    vetroCpuDockChanges = dock.changes;
+    vetroCpuTunerChanges = tuner.changes;
+    if (!force && !moved) return;
+    try { if (wins && typeof wins.ensureVetroCpu === 'function') Promise.resolve(wins.ensureVetroCpu()).catch(function () {}); } catch (e) {}
+}
 function vetroUiInput(){
     inputRetryReset();
     var flags=keyFlags(),wants=flags.volume||flags.pad,pref=remapStore.input||{};
@@ -1308,7 +1317,7 @@ function vetroUiInput(){
     }).then(function(status){
         if(!status)return false;
         saveInputPreference({enabled:true,device:status.policy.device,node:status.policy.node,auto:true});
-        inputPaused=false;vetroUiInputProblem=null;return true;
+        inputPaused=false;vetroUiInputProblem=null;syncVetroCpu(true);return true;
     }).catch(function(e){vetroUiInputProblem=e.message;return false;});
 }
 function restoreInput(){
@@ -1325,7 +1334,7 @@ function restoreInput(){
         var device=candidates.length===1?candidates[0]:keyed.length===1?keyed[0]:keyed.find(function(d){return d.node===preference.node;})||null;
         if(!device)throw new Error('Saved physical remote is unavailable');
         return physical.start(device.node,'filter',inputTokens(),list);
-    }).then(function(){if(generation===inputGeneration){inputError=null;inputRetryReset();}}).catch(function(e){inputNote('failed',e.message);if(generation===inputGeneration){inputError=e.message;inputRetryFailed();}}).finally(function(){if(generation===inputGeneration)inputRestoring=false;});
+    }).then(function(){if(generation===inputGeneration){inputError=null;inputRetryReset();syncVetroCpu(true);}}).catch(function(e){inputNote('failed',e.message);if(generation===inputGeneration){inputError=e.message;inputRetryFailed();}}).finally(function(){if(generation===inputGeneration)inputRestoring=false;});
 }
 function stopInput(why){inputNote('stop',why||'other');volumeRepeat.stop();++inputGeneration;inputRestoring=false;inputObservers.forEach(function(b){b.stop();});inputObservers=[];physical.stop();}
 // MQTT key events (mqtt-bridge.js publishKey) without the interception: a listen-only helper that never grabs the remote, so keys keep
@@ -1385,6 +1394,7 @@ function handleInput(req,res){
             if(!inputLifecycleActive)throw new Error('Input request cancelled');
             if(requestGeneration!==inputGeneration)throw superseded();
             if(p.mode==='filter'){saveInputPreference({enabled:true,device:status.policy.device,node:status.policy.node});inputPaused=false;}
+            syncVetroCpu(true);
             serveJson(res,{ok:true,persisted:p.mode==='filter',status:inputSnapshot()});
         }).catch(function(e){
             // physical.start fails with its own "cancelled" error when a newer request stopped it: that is the same case.
@@ -1475,8 +1485,14 @@ var server = http.createServer(function (req, res) {
         if (url === '/restore') return handleRestore(req,res);
         if (url === '/factory-test') return handleFactoryTest(req,res);
         if (url === '/hbbtv') return readJsonBody(req,res,function(p){hbbtv.change(p.off,p.expected).then(function(d){privacy.cached=null;try{wins.remember('hbbtv',d.off);}catch(e){}serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},409);});});
-        if (url === '/dock') return plugins.dispatch('launcher', req, res, 'action', serveJson);
-        if (url === '/tuner') return plugins.dispatch('tuner', req, res, 'action', serveJson);
+        if (url === '/dock') {
+            if (typeof res.on === 'function') res.on('finish', function () { syncVetroCpu(false); });
+            return plugins.dispatch('launcher', req, res, 'action', serveJson);
+        }
+        if (url === '/tuner') {
+            if (typeof res.on === 'function') res.on('finish', function () { syncVetroCpu(false); });
+            return plugins.dispatch('tuner', req, res, 'action', serveJson);
+        }
         if (url === '/home-order') return readJsonBody(req,res,function(p){var t=p.action==='restore'?homeOrder.restore():p.action==='clean'?homeCleanup.sweep(agentExecute):homeOrder.write(p.entries);t.then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},409)});});
         if (url === '/tv-menu') return readJsonBody(req,res,function(p){menuSettings.write(p.id,p.value).then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{ok:false,error:e.message},409)});});
         if (url === '/tv-settings') return readJsonBody(req,res,function(p){tvSettings.write(p).then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{ok:false,error:e.message},409)});});
@@ -1606,15 +1622,16 @@ startListening();
 if(typeof platform.onAgent==='function')platform.onAgent(function(up){
     inputNote('agent',up?'up':'down');
     try{if(plugins&&typeof plugins.notifyAgent==='function')plugins.notifyAgent(!!up);}catch(e){/* plugin hook never blocks bridge restore */}
-    if(!up){bridgeWait=null;return;}
+    if(!up){bridgeWait=null;try{if(wins&&typeof wins.onAgent==='function')wins.onAgent(false);}catch(e){}return;}
     bridgeWait={agentAt:Date.now(),bridgeMs:null};
     inputRetryReset();
     try{restoreInput();}catch(e){/* the 5 s round tries again */}
+    try{if(wins&&typeof wins.onAgent==='function')Promise.resolve(wins.onAgent(true)).catch(function(){});}catch(e){/* protection never blocks bridge restore */}
 });
 // platform.start() and plugins.start() run in becomeOwner(), once this copy owns the port.
 // The launcher is started again after a boot or a crash while its switch is on: that supervision is the launcher plugin's (plugin-launcher.js).
 // Retry after boot and helper disconnects, including late adapter availability.
-var inputRestoreTimer=setInterval(function(){restoreInput();restoreKeyEvents();},5000);if(inputRestoreTimer.unref)inputRestoreTimer.unref();
+var inputRestoreTimer=setInterval(function(){restoreInput();restoreKeyEvents();syncVetroCpu(false);},5000);if(inputRestoreTimer.unref)inputRestoreTimer.unref();
 
 // MQTT bridge: publishes telemetry + Home Assistant discovery when a broker
 // is configured (persistent owner config, /tmp fallback). No-op without config.
@@ -1666,7 +1683,10 @@ function restartNativeAfterUpdate() {
     var launcher = dock.readState(), parts = [];
     if (launcher.enabled || launcher.customApp) parts.push(retry(dock, function () { return dock.restartAfterUpdate(); }));
     if (tuner.readState().enabled) parts.push(retry(tuner, function () { return tuner.restartAfterUpdate(); }));
-    return Promise.all(parts).then(function (how) { return how.length ? 'restarted' : 'off'; });
+    return Promise.all(parts).then(function (how) {
+        if (how.length) syncVetroCpu(true);
+        return how.length ? 'restarted' : 'off';
+    });
 }
 var updateConfirmAttempts = 0;
 var updateConfirmTimer = setInterval(function () {
