@@ -266,7 +266,7 @@ var projectors = {
         tizenTubeTile:Array.isArray(d.entries)?d.entries.some(function(e){return LAUNCHER_RE.test(String(e.appId));}):null},
         flags(d,['installed','enabled','running','samsungHome','busy','fixTizenTube','noMotion','nameLabels','sourcesPage','controlCenterHint','autorunSwitchedOff','customHomeDisabled']),
         {mode:['off','vetro','custom'].indexOf(d.mode)>=0?d.mode:null,clock:choice(d.clock,['off','12','24']),customApp:boolean(!!d.customApp),volumeBar:boolean(d.volumePill),numberPad:boolean(d.numberPad),
-         idleMode:['off','clock','wallpaper','clean','aurora','aurora-clean'].indexOf(d.idleMode)>=0?d.idleMode:null,idleAutoDock:boolean(d.idleAutoDock),idlePictureOffMin:numeric(d.idlePictureOffMin),
+         idleMode:['off','clock','wallpaper','clean','aurora','aurora-clean'].indexOf(d.idleMode)>=0?d.idleMode:null,idleAutoDock:boolean(d.idleAutoDock),idlePictureOffMin:numeric(d.idlePictureOffMin),idleBackHoldMode:['off','minimize','force-close'].indexOf(d.idleBackHoldMode)>=0?d.idleBackHoldMode:null,idleBackHoldDock:boolean(d.idleBackHoldDock),
          cardCount:Array.isArray(d.cards)?d.cards.length:null,
          // Custom tiles and the names and pictures given to tiles (#290): counts only, never a name, an action or a picture.
          tileCount:Array.isArray(d.tiles)?d.tiles.length:null,tileNames:looksCount(d.looks,'name'),tilePictures:looksCount(d.looks,'picture'),lastTilePressFailed:d.lastTilePress&&typeof d.lastTilePress==='object'?!!d.lastTilePress.error:null,homePictureClears:numeric(d.homePictureClears),homePictureAgoSeconds:numeric(d.homePictureAgoSeconds),
@@ -328,7 +328,7 @@ var projectors = {
     // unheldBluetoothNodes / unheldPointerNodes: the input nodes that report keys and are not held (not remotes: one can have two), how
     // many are Bluetooth and how many are left to the TV because they move a pointer. A node not held still shows Samsung's volume bar
     // and opens Samsung's guide over Vetro's.
-    input:function(d){return Object.assign(flags(d,['enabled','auto','connected','savedPresent','savedNodePresent','volumeKeys','padKey','problem']),numbers(d,['sameNameCount','keyedSameNameCount','selectableCount']),
+    input:function(d){return Object.assign(flags(d,['enabled','auto','connected','savedPresent','savedNodePresent','volumeKeys','padKey','backHoldKey','problem']),numbers(d,['sameNameCount','keyedSameNameCount','selectableCount']),
         {heldNodes:intIn(d.heldNodes,0,99),heldBus:choice(d.heldBus,['bluetooth','usb','virtual','host','other','mixed']),unheldKeyNodes:intIn(d.unheldKeyNodes,0,99),
             unheldBluetoothNodes:intIn(d.unheldBluetoothNodes,0,99),unheldPointerNodes:intIn(d.unheldPointerNodes,0,99)},
         {failure:inputErrorCode(d.failure),helperError:helperError(d.helperLog),prevHelperError:helperError(d.prevHelperLog),
