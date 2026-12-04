@@ -343,3 +343,9 @@ console.log('PASS dock catalog: YouTube wrapper and Cobalt app share Shard claim
     assert.equal(liveOnly.count, 1, 'live-only row with empty registry stays allowed when package DB is not needed');
     console.log('PASS dock catalog: sqlite busy timeout and empty-registry guard');
 })().catch(e => { console.error(e); process.exitCode = 1; });
+
+// A custom tile uses Samsung Home as the fallback on every firmware.
+{
+ const built = catalog.build(catalog.parse('H|com.samsung.tv.coba.newhome'), {homeShortcut:{appId:'GlassHome1.Home',label:'Glass'}});
+ assert.match(catalog.tsv(built), /customhome\tGlass\tsys:GlassHome1.Home\tcom.samsung.tv.csfs/);
+}
