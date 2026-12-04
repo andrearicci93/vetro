@@ -450,8 +450,12 @@ namespace Launcher.Tests
                 var dimFirst = new IdleBackdropModel(IdleConfig.Parse("wallpaper", false, "0", "10"));
                 T.True(dimFirst.Evaluate(onTv, 10.0, false, false, false) == IdleAction.Show, "dimFirst shows initially");
                 T.True(dimFirst.Evaluate(onTv, 10.0 + IdleBackdropModel.DimAfterSeconds + 1.0, false, false, false) == IdleAction.Dim && dimFirst.Dimmed, "dimFirst dims after DimAfterSeconds");
-                dimFirst.Reconfigure(IdleConfig.ParseLiveArgs("wallpaper 0 -1", 10), 700.0);
+                dimFirst.Reconfigure(IdleConfig.ParseLiveArgs("wallpaper 0 -1 1", 10), 700.0);
                 T.True(!dimFirst.Dimmed && dimFirst.Evaluate(onTv, 700.0 + IdleBackdropModel.DimAfterSeconds + 60.0, false, false, false) == IdleAction.None && !dimFirst.Dimmed, "live reconfigure to potOff=-1 undims and stays full brightness");
+                var ssNoDim = new IdleBackdropModel(IdleConfig.Parse("aurora", false, "-1", "40", true));
+                var ssSnap = new TvSnapshot { SourceType = 13, DisplayState = 1, WmStackActive = true, ScreensaverActive = true };
+                T.Eq(ssNoDim.Evaluate(ssSnap, 100.0, false, false, false), IdleAction.Show, "screensaver takeover starts with no-dim");
+                T.True(ssNoDim.Evaluate(new TvSnapshot { SourceType = 13, DisplayState = 1, WmStackActive = true }, 100.0 + IdleBackdropModel.DimAfterSeconds + 60.0, false, false, false) == IdleAction.None && !ssNoDim.Dimmed, "screensaver takeover with potOff=-1 stays full brightness");
 
                 IdleConfig wallCfg = IdleConfig.Parse("wallpaper", false, "0", "10");
                 T.True(wallCfg.Mode == IdleMode.Wallpaper && wallCfg.UsesWallpaper && wallCfg.UsesLake && !wallCfg.UsesAurora && wallCfg.ShowsClock, "parses wallpaper (Midnight Lake + Clock)");
@@ -2097,6 +2101,16 @@ namespace Launcher.Tests
                 T.True(IdleBackdropModel.ShouldRaiseBackdrop(false, false, false, "com.samsung.tv.home.sidebar", false, false), "raises backdrop over unrequested guarded home.sidebar partial app");
                 T.True(!IdleBackdropModel.ShouldRaiseBackdrop(false, false, false, "com.samsung.tv.home.sidebar", true, false), "does not raise backdrop over intentionally requested Samsung Home partial app");
 
+                // 5g. BuildScreensaverActivityCommand wakes/resets Enlightenment scrsaver without XF86Back injection and includes cross-process lock + crash recovery
+                string actCmd = IdleBackdropModel.BuildScreensaverActivityCommand();
+                T.True(!actCmd.Contains("input_keyevent") && !actCmd.Contains("XF86Back"), "never injects XF86Back or key events");
+                T.True(actCmd.Contains("org.enlightenment.wm.info.scrsaver")
+                    && actCmd.Contains("/tmp/vetro-scrsaver.lock")
+                    && actCmd.Contains("int32:1 double:0")
+                    && actCmd.Contains("State: Enabled")
+                    && actCmd.Contains("int32:3 double:0")
+                    && actCmd.Contains("int32:2 double:0"), "uses locked Enlightenment scrsaver query -> disable -> enable reset");
+
                 // 6. ShouldPollFastIdle avoids 10 Hz vconf polling in streaming apps, during screensaver, and when steady Visible over stubborn csfs
                 T.True(!IdleBackdropModel.ShouldPollFastIdle(50.0, 10.0, -1, "com.samsung.tv.cobalt-yt", false, false, false, false), "does not fast-poll during YouTube");
                 T.True(!IdleBackdropModel.ShouldPollFastIdle(50.0, 10.0, -1, "com.samsung.tv.spotlight-ss", false, true, true, false), "does not fast-poll during spotlight-ss");
@@ -2106,6 +2120,66 @@ namespace Launcher.Tests
                 T.True(IdleBackdropModel.ShouldPollFastIdle(50.0, 10.0, -1, "com.samsung.tv.csfs", false, false, false, true), "fast-polls when !Visible and guardedHomeActive=true");
                 T.True(IdleBackdropModel.ShouldPollFastIdle(50.0, 52.0, -1, "com.samsung.tv.spotlight-ss", false, true, true, false), "fast-polls immediately after remote wake key press");
                 T.True(IdleBackdropModel.ShouldPollFastIdle(50.0, 10.0, 0, IdleBackdropModel.TvViewerAppId, false, false, false, false), "fast-polls on unshown Empty TV arrival");
+            });
+
+            T.Run("idle: BuildScreensaverActivityCommand shell execution handles enabled, retry, disabled, concurrent lock, and SIGKILL recovery", () =>
+            {
+                string ssDir = Path.Combine(Path.GetTempPath(), "vetro-scrsaver-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(ssDir);
+                try
+                {
+                    string lockDir = Path.Combine(ssDir, "lock").Replace('\\', '/');
+                    string actCmd = IdleBackdropModel.BuildScreensaverActivityCommand(lockDir);
+                    string dbusMock = Path.Combine(ssDir, "dbus-send").Replace('\\', '/');
+                    string callLog = Path.Combine(ssDir, "calls").Replace('\\', '/');
+                    string stateFile = Path.Combine(ssDir, "state").Replace('\\', '/');
+                    string failOnce = Path.Combine(ssDir, "fail2").Replace('\\', '/');
+                    File.WriteAllText(dbusMock,
+                        "#!/bin/sh\n"
+                        + "for a in \"$@\"; do case \"$a\" in int32:*) cmd=\"$a\" ;; esac; done\n"
+                        + "echo \"$cmd\" >> " + Q(callLog) + "\n"
+                        + "if [ \"$cmd\" = \"int32:1\" ]; then cat " + Q(stateFile) + "; exit 0; fi\n"
+                        + "if [ \"$cmd\" = \"int32:2\" ] && [ -f " + Q(failOnce) + " ]; then rm -f " + Q(failOnce) + "; exit 1; fi\n"
+                        + "exit 0\n");
+                    Shell("chmod +x " + Q(dbusMock));
+                    string testCmd = actCmd.Replace("dbus-send ", Q(dbusMock) + " ");
+
+                    // Enabled: runs 1 -> 3 -> 2 and cleans lock
+                    File.WriteAllText(stateFile, "   [Server] screen saver\n\tState: Enabled\n\tTimeout period: 120.000000\n");
+                    Shell(testCmd);
+                    T.Eq(string.Join(",", File.ReadAllLines(callLog)), "int32:1,int32:3,int32:2", "enabled scrsaver runs query, disable, enable");
+                    T.True(!Directory.Exists(lockDir), "cleans lock directory after normal run");
+
+                    // Enabled with transient D-Bus failure on first re-enable: retries int32:2 so screensaver is never left disabled
+                    File.Delete(callLog);
+                    File.WriteAllText(failOnce, "1");
+                    Shell(testCmd);
+                    T.Eq(string.Join(",", File.ReadAllLines(callLog)), "int32:1,int32:3,int32:2,int32:2", "retries enable on transient failure");
+
+                    // Disabled: queries int32:1 and never touches 3 or 2
+                    File.Delete(callLog);
+                    File.WriteAllText(stateFile, "   [Server] screen saver\n\tState: Disabled\n\tTimeout period: 120.000000\n");
+                    Shell(testCmd);
+                    T.Eq(string.Join(",", File.ReadAllLines(callLog)), "int32:1", "disabled scrsaver is left untouched");
+
+                    // Concurrent live lock holder (e.g. SamsungTvRemoteInputAgent + dock firing simultaneously): skips duplicate D-Bus calls
+                    File.Delete(callLog);
+                    Directory.CreateDirectory(lockDir);
+                    File.WriteAllText(Path.Combine(lockDir, "p"), Process.GetCurrentProcess().Id.ToString());
+                    Shell("mkdir -p " + Q(lockDir) + "; echo $$ > " + Q(lockDir + "/p") + "; (" + testCmd + ")");
+                    T.True(!File.Exists(callLog), "concurrent live lock holder skips duplicate dbus-send calls");
+                    Directory.Delete(lockDir, true);
+
+                    // Simulated SIGKILL after int32:3 left stale lock + /d marker and State: Disabled -> next call self-heals via int32:2!
+                    Directory.CreateDirectory(lockDir);
+                    File.WriteAllText(Path.Combine(lockDir, "p"), "999999");
+                    File.WriteAllText(Path.Combine(lockDir, "d"), "");
+                    File.WriteAllText(stateFile, "   [Server] screen saver\n\tState: Disabled\n\tTimeout period: 120.000000\n");
+                    Shell(testCmd);
+                    T.Eq(string.Join(",", File.ReadAllLines(callLog)), "int32:2,int32:1", "self-heals SIGKILLed int32:3 via int32:2 before querying");
+                    T.True(!Directory.Exists(lockDir), "cleans stale lock after crash recovery");
+                }
+                finally { Directory.Delete(ssDir, true); }
             });
 
             T.Run("Fix A/B/C & IEnlightenmentWmBackend: warm csfs bury, hidden pre-stage Layer 250, Step-1 fall-through & LaunchTargetReady curtain", () =>
@@ -2740,6 +2814,473 @@ namespace Launcher.Tests
                 T.True(!anyPlateau, "SwellQuad and RippleQuad advance continuously at every 20ms tick without plateaus");
             });
 
+            T.Run("Empty TV screensaver suppression: IdleConfig, live args, and keepalive policy", () =>
+            {
+                T.True(IdleBackdropModel.SuppressScreensaverKeepaliveSeconds >= 30.0 && IdleBackdropModel.SuppressScreensaverKeepaliveSeconds < 120.0,
+                    "keepalive interval stays safely below Samsung Tizen 9 120s minimum screensaver timeout");
+
+                var defCfg = IdleConfig.Parse("wallpaper", true, "5", "40");
+                T.True(!defCfg.SuppressScreensaver, "SuppressScreensaver defaults to false");
+
+                var supCfg = IdleConfig.Parse("wallpaper", true, "5", "40", true);
+                T.True(supCfg.SuppressScreensaver, "SuppressScreensaver=true sets property");
+
+                var liveOn = IdleConfig.ParseLiveArgs("wallpaper 1 5 1", 40, false);
+                T.True(liveOn != null, "live 4-token args parse");
+                T.Eq(liveOn.Mode, IdleMode.Wallpaper, "live mode");
+                T.True(liveOn.AutoDock, "live autoDock");
+                T.Eq(liveOn.PictureOffMinutes, 5, "live potOff");
+                T.True(liveOn.SuppressScreensaver, "live 4th token 1 enables SuppressScreensaver");
+
+                var liveOff = IdleConfig.ParseLiveArgs("clock 0 0 0", 40, true);
+                T.True(liveOff != null && !liveOff.SuppressScreensaver, "live 4th token 0 disables SuppressScreensaver");
+
+                var liveLegacy = IdleConfig.ParseLiveArgs("aurora 1 10", 40, true);
+                T.True(liveLegacy != null && liveLegacy.SuppressScreensaver, "3-token live command preserves fallback SuppressScreensaver");
+
+                T.True(!IdleBackdropModel.ShouldKeepScreensaverSuppressed(null, true, false, false, false), "null config never suppresses screensaver");
+                T.True(!IdleBackdropModel.ShouldKeepScreensaverSuppressed(IdleConfig.Parse("off", false, "0", "40", true), true, false, false, false), "Off mode never suppresses screensaver");
+                T.True(!IdleBackdropModel.ShouldKeepScreensaverSuppressed(defCfg, true, false, false, false), "SuppressScreensaver=false never suppresses screensaver");
+                T.True(!IdleBackdropModel.ShouldKeepScreensaverSuppressed(supCfg, false, false, false, false), "hidden window (other apps/HDMI) never suppresses screensaver");
+                T.True(!IdleBackdropModel.ShouldKeepScreensaverSuppressed(supCfg, true, true, false, false), "parked-for-screensaver never suppresses screensaver");
+                T.True(!IdleBackdropModel.ShouldKeepScreensaverSuppressed(supCfg, true, false, true, false), "display off (standby/Picture Off) stops keepalive");
+                T.True(!IdleBackdropModel.ShouldKeepScreensaverSuppressed(supCfg, true, false, false, true), "active real screensaver stops keepalive");
+                T.True(IdleBackdropModel.ShouldKeepScreensaverSuppressed(supCfg, true, false, false, false), "visible active backdrop with SuppressScreensaver=true enables keepalive");
+
+                // 1. Does nothing outside Empty TV when realScreensaver=false (e.g. disabled in TV settings or video playback)
+                var ytSnap = new TvSnapshot { SourceType = -1, FullscreenAppId = IdleBackdropModel.CobaltYouTubeAppId, DisplayState = 1, WmStackActive = true };
+                var mApp = new IdleBackdropModel(supCfg);
+                T.Eq(mApp.Evaluate(ytSnap, 10.0, false, false, false), IdleAction.None, "does not take over during active YouTube playback");
+                T.True(!mApp.ScreensaverTakeoverActive && !mApp.Visible, "remains hidden when Samsung screensaver has not triggered");
+                T.True(!IdleBackdropModel.ShouldKeepScreensaverSuppressed(supCfg, mApp.Visible, mApp.HoldOcclusionForScreensaver, false, false), "keepalive stays off while hidden in 3rd-party app");
+
+                // 2. Takes over when realScreensaver=true in 3rd-party app (even with AutoDock=true -> Show, never ShowWithDock), and stays visible after Samsung screensaver is dismissed
+                var ytSsSnap = new TvSnapshot { SourceType = -1, FullscreenAppId = IdleBackdropModel.CobaltYouTubeAppId, PartialAppId = "com.samsung.tv.spotlight-ss", DisplayState = 1, WmStackActive = true, ScreensaverActive = true, ScreensaverProcessActive = true };
+                T.Eq(mApp.Evaluate(ytSsSnap, 120.0, false, false, false), IdleAction.Show, "latches takeover with Show (never ShowWithDock) over YouTube");
+                T.True(mApp.ScreensaverTakeoverActive && mApp.Visible && !mApp.HoldOcclusionForScreensaver, "ScreensaverTakeoverActive & Visible set");
+                T.True(IdleBackdropModel.ShouldKeepScreensaverSuppressed(supCfg, mApp.Visible, mApp.HoldOcclusionForScreensaver, false, false), "keepalive turns on once takeover is visible");
+                T.Eq(mApp.Evaluate(ytSnap, 121.0, false, false, false), IdleAction.None, "stays visible after DbusBus dismisses Samsung screensaver");
+                T.True(mApp.ScreensaverTakeoverActive && mApp.Visible, "takeover stays latched after realScreensaver drops");
+                T.True(!mApp.CanClaimBackKey(true, false, "", false, false, false, false), "CanClaimBackKey=false during takeover (_idleWin owns focus)");
+                T.True(IdleBackdropModel.CanClaimExitKey(true, true, 13, true, false, false, false, true), "CanClaimExitKey=true during takeover even over HDMI/Live TV/Samsung Home");
+
+                // 3. Key-release dismissal
+                T.Eq(mApp.DismissScreensaverTakeover(130.0), IdleAction.Hide, "DismissScreensaverTakeover returns Hide when active");
+                T.True(!mApp.ScreensaverTakeoverActive && !mApp.Visible, "DismissScreensaverTakeover clears takeover and Visible");
+                T.True(mApp.WakeSuppressUntil >= 130.30, "WakeSuppressUntil set on dismissal");
+                T.Eq(mApp.DismissScreensaverTakeover(131.0), IdleAction.None, "DismissScreensaverTakeover returns None when inactive");
+
+                // 4. HDMI, Samsung Home, and Live TV takeover + ShouldDismissGuardedHome guard
+                var hdmiSs = new TvSnapshot { SourceType = 13, DisplayState = 1, WmStackActive = true, WmScreensaverWinPresent = true, ScreensaverActive = true, ScreensaverProcessActive = true };
+                var mHdmi = new IdleBackdropModel(supCfg);
+                T.Eq(mHdmi.Evaluate(hdmiSs, 200.0, false, false, false), IdleAction.Show, "takes over screensaver on HDMI input");
+                T.True(mHdmi.ScreensaverTakeoverActive && mHdmi.Visible, "HDMI takeover active");
+
+                var homeSs = new TvSnapshot { SourceType = -1, FullscreenAppId = "com.samsung.tv.csfs", SamsungHomeRequested = true, DisplayState = 1, WmStackActive = true, WmScreensaverWinPresent = true, ScreensaverActive = true };
+                var mHome = new IdleBackdropModel(supCfg);
+                T.Eq(mHome.Evaluate(homeSs, 210.0, false, false, false), IdleAction.Show, "takes over screensaver on Samsung Home");
+                T.True(!mHome.ShouldDismissGuardedHome(new TvSnapshot { SourceType = -1, FullscreenAppId = "com.samsung.tv.csfs", DisplayState = 1, WmStackActive = true }, 211.0), "does not kill underlying Samsung Home during takeover");
+
+                var liveSs = new TvSnapshot { SourceType = 0, FullscreenAppId = IdleBackdropModel.TvViewerAppId, TunerActive = true, DisplayState = 1, WmStackActive = true, WmScreensaverWinPresent = true, ScreensaverActive = true };
+                var mLive = new IdleBackdropModel(supCfg);
+                T.Eq(mLive.Evaluate(liveSs, 220.0, false, false, false), IdleAction.Show, "takes over screensaver over Live TV");
+
+                // 5. After idle Dim (when PictureOff=0) & Picture Off during takeover + Picture Off wake + Standby reset + Reconfigure + transition to Empty TV
+                var dimSupCfg = IdleConfig.Parse("wallpaper", true, "0", "40", true);
+                var mDim = new IdleBackdropModel(dimSupCfg);
+                T.Eq(mDim.Evaluate(hdmiSs, 200.0, false, false, false), IdleAction.Show, "Dim takeover starts");
+                T.Eq(mDim.Evaluate(new TvSnapshot { SourceType = 13, DisplayState = 1, WmStackActive = true }, 200.0 + IdleBackdropModel.DimAfterSeconds + 1.0, false, false, false), IdleAction.Dim, "DimAfterSeconds dims takeover backdrop");
+                var potSupCfg = IdleConfig.Parse("wallpaper", false, "5", "40", true);
+                var mPot = new IdleBackdropModel(potSupCfg);
+                T.Eq(mPot.Evaluate(hdmiSs, 300.0, false, false, false), IdleAction.Show, "Picture-Off takeover starts");
+                T.Eq(mPot.Evaluate(new TvSnapshot { SourceType = 13, DisplayState = 1, WmStackActive = true }, 600.0, false, false, false), IdleAction.TriggerLcdOff, "Picture-Off triggers after 5 min during takeover");
+                T.Eq(mPot.Evaluate(new TvSnapshot { SourceType = 13, DisplayState = 3, WmStackActive = true }, 601.0, false, false, false), IdleAction.None, "keeps takeover latched while panel is in After-idle Picture Off");
+                T.True(mPot.ScreensaverTakeoverActive && mPot.Visible, "Picture-Off keeps takeover active until user wakes");
+                T.Eq(mPot.Evaluate(new TvSnapshot { SourceType = 13, DisplayState = 1, WmStackActive = true }, 610.0, false, false, false), IdleAction.Hide, "waking from After-idle Picture Off hides takeover back to HDMI");
+                T.True(!mPot.ScreensaverTakeoverActive && !mPot.Visible, "Picture-Off wake clears takeover");
+
+                // OnRawKey while displayOff during takeover clears takeover and sets hideBackdrop
+                var mKeyWake2 = new IdleBackdropModel(potSupCfg);
+                mKeyWake2.Evaluate(hdmiSs, 700.0, false, false, false);
+                mKeyWake2.Evaluate(new TvSnapshot { SourceType = 13, DisplayState = 1, WmStackActive = true }, 1001.0, false, false, false);
+                mKeyWake2.Evaluate(new TvSnapshot { SourceType = 13, DisplayState = 3, WmStackActive = true }, 1002.0, false, false, false);
+                bool keyWakeHide;
+                T.True(mKeyWake2.OnRawKey(116, 63, 1005.0, true, false, out keyWakeHide) && keyWakeHide && !mKeyWake2.ScreensaverTakeoverActive && !mKeyWake2.Visible, "power wake during Picture-Off takeover clears takeover and requests hideBackdrop");
+
+                // Real TV standby (without PictureOff) clears takeover
+                var mStandby = new IdleBackdropModel(supCfg);
+                mStandby.Evaluate(hdmiSs, 800.0, false, false, false);
+                T.Eq(mStandby.Evaluate(new TvSnapshot { SourceType = 13, DisplayState = 3, WmStackActive = true }, 805.0, false, false, false), IdleAction.Hide, "real standby hides takeover");
+                T.True(!mStandby.ScreensaverTakeoverActive && !mStandby.Visible, "real standby clears takeover");
+
+                // Underlying app exits to Empty TV during takeover -> clears takeover, keeps Visible=true
+                var mToEmpty = new IdleBackdropModel(supCfg);
+                mToEmpty.Evaluate(ytSsSnap, 900.0, false, false, false);
+                var emptySnap = new TvSnapshot { SourceType = 0, FullscreenAppId = IdleBackdropModel.TvViewerAppId, DisplayState = 1, WmStackActive = true };
+                mToEmpty.Evaluate(emptySnap, 902.0, false, false, false);
+                T.True(!mToEmpty.ScreensaverTakeoverActive && mToEmpty.Visible, "exiting app to Empty TV clears ScreensaverTakeoverActive while keeping Visible");
+
+                // Live Reconfigure with SuppressScreensaver=false clears ScreensaverTakeoverActive
+                var mReconf = new IdleBackdropModel(supCfg);
+                mReconf.Evaluate(hdmiSs, 950.0, false, false, false);
+                mReconf.Reconfigure(defCfg, 951.0);
+                T.True(!mReconf.ScreensaverTakeoverActive, "Reconfigure with SuppressScreensaver=false clears takeover");
+
+                // 6. WM Layer-250 stacking during takeover (even when allowSamsungHome=true, partialActive=true, screensaverActive=true)
+                var mockWm = new FakeWmBackend(new List<WmStackLogic.WinInfo>
+                {
+                    new WmStackLogic.WinInfo { WinId = 10, Title = "tvlauncher", Layer = 250, Width = 1920, Height = 1080, Visible = true },
+                    new WmStackLogic.WinInfo { WinId = 20, Title = "/opt/usr/apps/com.samsung.tv.csfs/bin/csfs.dll", Layer = 250, Width = 1920, Height = 1080, Visible = true },
+                    new WmStackLogic.WinInfo { WinId = 2422, Title = "vetro-idle", Layer = 200, Width = 1920, Height = 1080, Visible = true }
+                }, WmStackLogic.LayerNormal);
+                bool wmAct = false, wmProbed = false;
+                uint wmIdleId = 0;
+                WmStackObservation wmObs;
+                WmStackLogic.Step(mockWm, true, false, true, false, true, ref wmAct, ref wmProbed, ref wmIdleId, out wmObs, null, false, null, 0, null, true);
+                T.Eq(mockWm.IdleLayer, WmStackLogic.LayerShield, "takeover forces vetro-idle to LayerShield (250) despite allowSamsungHome/partialActive/screensaverActive");
+                T.True(mockWm.StackCalls.Contains("2422:20:1"), "takeover stacks vetro-idle above homeWin regardless of allowSamsungHome");
+                T.True(mockWm.StackCalls.Contains("2422:10:0"), "takeover keeps vetro-idle below bottomOverlayWin (tvlauncher)");
+
+                // 7. System overlay (Settings / org.tizen.menu) exclusion and idleWin == 0 overlay promotion
+                T.True(WmStackLogic.IsSystemBackgroundWindow("org.tizen.menu.dll"), "org.tizen.menu.dll is excluded as system overlay");
+                T.True(!WmStackLogic.IsLayer200UserAppWindow(new WmStackLogic.WinInfo { WinId = 55, Title = "org.tizen.menu.dll", Layer = 200, Width = 1920, Height = 1080, Visible = true }), "org.tizen.menu.dll is never classified as Layer-200 user app");
+                T.Eq(WmStackLogic.ResolveLaunchSyncAppId("org.tizen.menu.dll", "org.tizen.menu", ""), "", "ResolveLaunchSyncAppId never returns org.tizen.menu");
+                T.True(WmStackLogic.IsSystemOverlayAppId("org.tizen.menu"), "IsSystemOverlayAppId flags org.tizen.menu");
+
+                var menuLaunchBackend = new FakeWmBackend(new List<WmStackLogic.WinInfo>
+                {
+                    new WmStackLogic.WinInfo { WinId = 1, Title = "vetro-idle", Layer = 200, Width = 1920, Height = 1080, Visible = true },
+                    new WmStackLogic.WinInfo { WinId = 2, Title = "tv-viewer", Layer = 200, Width = 1920, Height = 1080, Visible = true }
+                }, WmStackLogic.LayerNormal);
+                var menuState = new WmLaunchState { TargetAppId = "org.tizen.menu", TargetLabel = "Settings", StartedAtMs = 1000 };
+                bool mAct = false, mProbed = false;
+                uint mIdleId = 0;
+                WmStackObservation mObs;
+                WmStackLogic.Step(menuLaunchBackend, false, false, false, false, false, ref mAct, ref mProbed, ref mIdleId, out mObs, null, true, menuState, 1000, () => "org.tizen.tv-viewer");
+                menuLaunchBackend.Windows = new List<WmStackLogic.WinInfo>
+                {
+                    new WmStackLogic.WinInfo { WinId = 55, Title = "org.tizen.menu.dll", Layer = 200, Width = 1920, Height = 1080, Visible = true },
+                    new WmStackLogic.WinInfo { WinId = 1, Title = "vetro-idle", Layer = 200, Width = 1920, Height = 1080, Visible = true },
+                    new WmStackLogic.WinInfo { WinId = 2, Title = "tv-viewer", Layer = 200, Width = 1920, Height = 1080, Visible = true }
+                };
+                WmStackLogic.Step(menuLaunchBackend, false, false, false, false, false, ref mAct, ref mProbed, ref mIdleId, out mObs, null, true, menuState, 1400, () => "org.tizen.tv-viewer");
+                T.Eq(menuLaunchBackend.SyncedFullscreenAppId, null, "launching org.tizen.menu never poisons current_fullscreen_appid");
+
+                var noIdleBackend = new FakeWmBackend(new List<WmStackLogic.WinInfo>
+                {
+                    new WmStackLogic.WinInfo { WinId = 77, Title = "vetro-numpad", Layer = 40, Width = 1100, Height = 200, Visible = true },
+                    new WmStackLogic.WinInfo { WinId = 88, Title = "Nuvio TV", Layer = 200, Width = 1920, Height = 1080, Visible = true }
+                }, WmStackLogic.LayerNormal);
+                bool niAct = false, niProbed = false;
+                uint niIdleId = 0;
+                WmStackObservation niObs;
+                WmStackLogic.Step(noIdleBackend, false, false, false, false, false, ref niAct, ref niProbed, ref niIdleId, out niObs, null);
+                T.True(noIdleBackend.PromotedOverlayCalls.Contains("77->500"), "vetro-numpad promotes to Layer 500 even when idleWin == 0");
+            });
+
+            T.Run("configurable screensaver delay: IdleConfig, TryParseScreensaverInfo, ShouldReapplyScreensaverTimeout, BuildScreensaverTimeoutShellCommand", () =>
+            {
+                int[] validMins = { 0, 1, 2, 5, 10, 15, 30 };
+                T.Eq(IdleConfig.ValidScreensaverTimeoutMinutes.Length, validMins.Length, "ValidScreensaverTimeoutMinutes length");
+                foreach (int m in validMins)
+                {
+                    IdleConfig c = IdleConfig.Parse("wallpaper", false, "0", "40", true, m.ToString());
+                    T.Eq(c.ScreensaverTimeoutMinutes, m, "IdleConfig.Parse accepts " + m + " min");
+                    T.Eq(c.ShouldOverrideScreensaverTimeout, m > 0, "ShouldOverrideScreensaverTimeout for " + m + " min");
+                }
+                foreach (string bad in new[] { null, "", "  ", "-1", "3", "7", "45", "60", "abc", "5m" })
+                {
+                    IdleConfig c = IdleConfig.Parse("aurora", true, "5", "40", true, bad);
+                    T.Eq(c.ScreensaverTimeoutMinutes, 0, "IdleConfig.Parse rejects invalid screensaverMin '" + (bad ?? "null") + "' -> 0");
+                    T.True(!c.ShouldOverrideScreensaverTimeout, "ShouldOverrideScreensaverTimeout false for invalid screensaverMin");
+                }
+                T.Eq(IdleConfig.ParseScreensaverTimeoutMinutes("15", 5), 15, "ParseScreensaverTimeoutMinutes valid");
+                T.Eq(IdleConfig.ParseScreensaverTimeoutMinutes("99", 5), 5, "ParseScreensaverTimeoutMinutes invalid returns fallback");
+
+                T.True(!IdleConfig.Parse("off", false, "0", "40", true, "10").ShouldOverrideScreensaverTimeout, "Mode Off disables override");
+                T.True(!IdleConfig.Parse("wallpaper", false, "0", "40", false, "10").ShouldOverrideScreensaverTimeout, "SuppressScreensaver=false disables override");
+                T.True(!IdleConfig.Parse("wallpaper", false, "0", "40", true, "0").ShouldOverrideScreensaverTimeout, "ScreensaverTimeoutMinutes=0 disables override");
+                T.True(IdleConfig.Parse("clock", false, "0", "40", true, "10").ShouldOverrideScreensaverTimeout, "active + SuppressScreensaver + >0 enables override");
+                T.Eq(new IdleConfig(IdleMode.Clean, false, 0, 40, true, 15).ScreensaverTimeoutMinutes, 15, "constructor sets ScreensaverTimeoutMinutes");
+
+                IdleConfig l3 = IdleConfig.ParseLiveArgs("wallpaper 1 5", 40, true, 10);
+                T.Eq(l3.ScreensaverTimeoutMinutes, 10, "3-token live args preserves fallbackScreensaverMin");
+                IdleConfig l4 = IdleConfig.ParseLiveArgs("wallpaper 1 5 1", 40, false, 15);
+                T.Eq(l4.ScreensaverTimeoutMinutes, 15, "4-token live args preserves fallbackScreensaverMin");
+                IdleConfig l5 = IdleConfig.ParseLiveArgs("aurora 0 -1 1 15", 40, false, 5);
+                T.Eq(l5.ScreensaverTimeoutMinutes, 15, "5-token live args overrides fallbackScreensaverMin");
+                IdleConfig l5Invalid = IdleConfig.ParseLiveArgs("aurora 0 -1 1 99", 40, false, 5);
+                T.Eq(l5Invalid.ScreensaverTimeoutMinutes, 0, "5-token live args with invalid value resets to 0");
+
+                bool ssEnabled;
+                double ssTimeout;
+                T.True(IdleBackdropModel.TryParseScreensaverInfo("State: Enabled\nTimeout: 120.00 sec\nInterval: 0.00 sec\n", out ssEnabled, out ssTimeout), "standard multi-line info parses");
+                T.True(ssEnabled && Math.Abs(ssTimeout - 120.0) < 1e-6, "Enabled + 120.00 sec");
+
+                T.True(IdleBackdropModel.TryParseScreensaverInfo("[Server] screen saver\n\tState: Enabled\n\tTimeout period: 120.000000\n", out ssEnabled, out ssTimeout), "S90C multi-line tab-indented Timeout period parses");
+                T.True(ssEnabled && Math.Abs(ssTimeout - 120.0) < 1e-6, "S90C Enabled + Timeout period 120.000000");
+
+                T.True(IdleBackdropModel.TryParseScreensaverInfo("Timeout period: 60.000000", out ssEnabled, out ssTimeout), "Timeout period-only reply parses");
+                T.True(!ssEnabled && Math.Abs(ssTimeout - 60.0) < 1e-6, "Timeout period-only 60.000000");
+
+                T.True(IdleBackdropModel.TryParseScreensaverInfo("  state:   disabled   timeout:   300s ", out ssEnabled, out ssTimeout), "case-insensitive single-line s suffix parses");
+                T.True(!ssEnabled && Math.Abs(ssTimeout - 300.0) < 1e-6, "Disabled + 300s");
+
+                T.True(IdleBackdropModel.TryParseScreensaverInfo("Timeout: 900.5", out ssEnabled, out ssTimeout), "timeout-only reply parses");
+                T.True(!ssEnabled && Math.Abs(ssTimeout - 900.5) < 1e-6, "timeout-only value");
+
+                T.True(IdleBackdropModel.TryParseScreensaverInfo("State: Enabled", out ssEnabled, out ssTimeout), "state-only reply parses");
+                T.True(ssEnabled && ssTimeout == 0.0, "state-only sets enabled=true timeout=0");
+
+                T.True(IdleBackdropModel.TryParseScreensaverInfo("State: Enabled\nTimeout: bogus", out ssEnabled, out ssTimeout), "partial valid State + malformed Timeout still parses State");
+                T.True(ssEnabled && ssTimeout == 0.0, "partial valid State keeps timeout=0");
+
+                foreach (string badReply in new[] { null, "", "   ", "garbage output", "State: Maybe", "Timeout: NaN", "Timeout: Infinity", "Timeout: -10", "Timeout: 120..0", "Timeout: 120px" })
+                {
+                    T.True(!IdleBackdropModel.TryParseScreensaverInfo(badReply, out ssEnabled, out ssTimeout), "malformed info rejected: " + (badReply ?? "null"));
+                }
+
+                IdleConfig ovCfg = IdleConfig.Parse("wallpaper", false, "0", "40", true, "5");
+                T.True(!IdleBackdropModel.ShouldReapplyScreensaverTimeout(null, 120.0), "null config never reapplies");
+                T.True(!IdleBackdropModel.ShouldReapplyScreensaverTimeout(IdleConfig.Parse("wallpaper", false, "0", "40", false, "5"), 120.0), "override off never reapplies");
+                T.True(IdleBackdropModel.ShouldReapplyScreensaverTimeout(ovCfg, 0.0), "unknown/zero timeout reapplies");
+                T.True(IdleBackdropModel.ShouldReapplyScreensaverTimeout(ovCfg, -1.0), "negative timeout reapplies");
+                T.True(IdleBackdropModel.ShouldReapplyScreensaverTimeout(ovCfg, double.NaN), "NaN timeout reapplies");
+                T.True(IdleBackdropModel.ShouldReapplyScreensaverTimeout(ovCfg, 120.0), "drifted 120s vs 300s reapplies");
+                T.True(IdleBackdropModel.ShouldReapplyScreensaverTimeout(ovCfg, 301.0), "drifted by 1.0s reapplies");
+                T.True(!IdleBackdropModel.ShouldReapplyScreensaverTimeout(ovCfg, 300.0), "exact match does not reapply");
+                T.True(!IdleBackdropModel.ShouldReapplyScreensaverTimeout(ovCfg, 300.5), "within <1s tolerance does not reapply");
+
+                T.Eq(IdleBackdropModel.BuildScreensaverTimeoutShellCommand(300.0), "/usr/bin/enlightenment_info -scrsaver timeout 300", "normal 300s command");
+                T.Eq(IdleBackdropModel.BuildScreensaverTimeoutShellCommand(1.0), "/usr/bin/enlightenment_info -scrsaver timeout 10", "clamps low to 10s");
+                T.Eq(IdleBackdropModel.BuildScreensaverTimeoutShellCommand(99999.0), "/usr/bin/enlightenment_info -scrsaver timeout 7200", "clamps high to 7200s");
+                T.Eq(IdleBackdropModel.BuildScreensaverTimeoutShellCommand(double.NaN), "/usr/bin/enlightenment_info -scrsaver timeout 10", "clamps NaN to 10s");
+                T.Eq(IdleBackdropModel.BuildScreensaverTimeoutShellCommand(59.6), "/usr/bin/enlightenment_info -scrsaver timeout 60", "rounds fractional seconds");
+            });
+
+            T.Run("zero-latency screensaver takeover: vconf flag triggers inside apps while Empty TV phantom pulse stays ignored", () =>
+            {
+                IdleConfig ssCfg = IdleConfig.Parse("wallpaper", true, "-1", "40", true, "1");
+
+                var nuvioSnapIdle = new TvSnapshot { SourceType = -1, FullscreenAppId = "NuvioTV001.NuvioTV", DisplayState = 1, WmStackActive = true };
+                var nuvioSnapFlag = new TvSnapshot
+                {
+                    SourceType = -1,
+                    FullscreenAppId = "NuvioTV001.NuvioTV",
+                    DisplayState = 1,
+                    WmStackActive = true,
+                    ScreensaverActive = true,
+                    ScreensaverProcessActive = false,
+                    WmScreensaverWinPresent = false
+                };
+                var mNuvio = new IdleBackdropModel(ssCfg);
+                T.Eq(mNuvio.Evaluate(nuvioSnapIdle, 10.0, false, false, false), IdleAction.None, "app running normally without screensaver flag");
+                T.Eq(mNuvio.Evaluate(nuvioSnapFlag, 60.0, false, false, false), IdleAction.Show, "ScreensaverActive=true inside app immediately triggers Show");
+                T.True(mNuvio.ScreensaverTakeoverActive && mNuvio.Visible, "takeover latched on zero-latency vconf flag");
+
+                var ytSnapFlag = new TvSnapshot
+                {
+                    SourceType = -1,
+                    FullscreenAppId = IdleBackdropModel.CobaltYouTubeAppId,
+                    DisplayState = 1,
+                    WmStackActive = true,
+                    ScreensaverActive = true,
+                    ScreensaverProcessActive = false,
+                    WmScreensaverWinPresent = false
+                };
+                var mYt = new IdleBackdropModel(ssCfg);
+                T.Eq(mYt.Evaluate(ytSnapFlag, 60.0, false, false, false), IdleAction.Show, "ScreensaverActive=true in YouTube immediately triggers Show");
+                T.True(mYt.ScreensaverTakeoverActive && mYt.Visible, "YouTube takeover latched without waiting for /proc");
+
+                var emptyNormal = new TvSnapshot { SourceType = 0, FullscreenAppId = IdleBackdropModel.TvViewerAppId, DisplayState = 1, WmStackActive = true };
+                var emptyPhantom = new TvSnapshot
+                {
+                    SourceType = 0,
+                    FullscreenAppId = IdleBackdropModel.TvViewerAppId,
+                    DisplayState = 1,
+                    WmStackActive = true,
+                    ScreensaverActive = true,
+                    ScreensaverProcessActive = false,
+                    WmScreensaverWinPresent = false
+                };
+                var mEmpty = new IdleBackdropModel(ssCfg);
+                T.Eq(mEmpty.Evaluate(emptyNormal, 10.0, false, false, false), IdleAction.ShowWithDock, "Empty TV initially shown");
+                T.Eq(mEmpty.Evaluate(emptyPhantom, 126.7, false, false, false), IdleAction.None, "Empty TV phantom ScreensaverActive=true produces no Hide/Show flicker");
+                T.True(mEmpty.Visible && !mEmpty.HoldOcclusionForScreensaver && !mEmpty.ScreensaverTakeoverActive, "Empty TV stays visible without parking or takeover");
+
+                var mLaunch = new IdleBackdropModel(ssCfg);
+                mLaunch.OnLaunchApp(100.0, 6.0, "NuvioTV001.NuvioTV");
+                T.Eq(mLaunch.Evaluate(nuvioSnapFlag, 101.0, false, false, false), IdleAction.None, "launchSuppressed blocks ScreensaverActive takeover");
+                T.True(!mLaunch.ScreensaverTakeoverActive, "ScreensaverTakeoverActive remains false during launchSuppressed");
+
+                var mWake = new IdleBackdropModel(ssCfg);
+                mWake.Evaluate(nuvioSnapFlag, 200.0, false, false, false);
+                T.Eq(mWake.DismissScreensaverTakeover(210.0), IdleAction.Hide, "dismisses takeover and sets WakeSuppressUntil");
+                T.Eq(mWake.Evaluate(nuvioSnapFlag, 210.1, false, false, false), IdleAction.None, "WakeSuppressUntil blocks immediate re-trigger on ScreensaverActive");
+                T.True(!mWake.ScreensaverTakeoverActive, "ScreensaverTakeoverActive stays false while now < WakeSuppressUntil");
+            });
+
+            T.Run("Bixby, voice assistant, media-key forwarding, and external wake in screensaver takeover", () =>
+            {
+                foreach (string voiceTitle in new[]
+                {
+                    "BixbyIndicator",
+                    "com.samsung.tv.bixbycapsuleviewer",
+                    "com.samsung.tv.mybixby",
+                    "org.tizen.voice-app",
+                    "com.amazon.alexa.tv",
+                    "com.google.assistant.google-assistant"
+                })
+                {
+                    T.True(WmStackLogic.IsVoiceAssistantWindow(voiceTitle), "IsVoiceAssistantWindow matches: " + voiceTitle);
+                }
+                foreach (string nonVoiceTitle in new[] { "", null, "NuvioTV001.NuvioTV", "tv-viewer", "vetro-idle", "com.samsung.tv.cobalt-yt" })
+                {
+                    T.True(!WmStackLogic.IsVoiceAssistantWindow(nonVoiceTitle), "IsVoiceAssistantWindow rejects: " + (nonVoiceTitle ?? "null"));
+                }
+
+                // WmStackLogic.Step sets VoiceOverlayWinPresent for visible, non-hidden, non-iconic voice windows
+                var voiceVisibleBackend = new FakeWmBackend(new List<WmStackLogic.WinInfo>
+                {
+                    new WmStackLogic.WinInfo { WinId = 2422, Title = "vetro-idle", Layer = 250, Width = 1920, Height = 1080, Visible = true, IsHidden = false },
+                    new WmStackLogic.WinInfo { WinId = 301, Title = "BixbyIndicator", Layer = 250, Width = 600, Height = 120, Visible = true, IsHidden = false, Iconic = 0, BoolCount = 1, IsFrameVisible = true },
+                    new WmStackLogic.WinInfo { WinId = 302, Title = "Nuvio TV", Layer = 200, Width = 1920, Height = 1080, Visible = true, IsHidden = false }
+                }, WmStackLogic.LayerShield);
+                bool vAct = true, vProbed = true;
+                uint vIdleId = 2422;
+                WmStackObservation vObs;
+                WmStackLogic.Step(voiceVisibleBackend, false, false, false, false, false, ref vAct, ref vProbed, ref vIdleId, out vObs, null, false, null, 1000, null, true);
+                T.True(vObs.Observed && vObs.VoiceOverlayWinPresent, "WmStackLogic.Step sets VoiceOverlayWinPresent=true for visible BixbyIndicator");
+
+                var voiceHiddenOrDummyBackend = new FakeWmBackend(new List<WmStackLogic.WinInfo>
+                {
+                    new WmStackLogic.WinInfo { WinId = 2422, Title = "vetro-idle", Layer = 250, Width = 1920, Height = 1080, Visible = true, IsHidden = false },
+                    new WmStackLogic.WinInfo { WinId = 303, Title = "BixbyIndicator", Layer = 250, Width = 600, Height = 120, Visible = true, IsHidden = true, Iconic = 0 },
+                    new WmStackLogic.WinInfo { WinId = 304, Title = "com.samsung.tv.bixbycapsuleviewer", Layer = 200, Width = 1920, Height = 1080, Visible = true, IsHidden = false, Iconic = 1 },
+                    new WmStackLogic.WinInfo { WinId = 305, Title = "org.tizen.voice-app", Layer = 200, Width = 1, Height = 1, Visible = true, IsHidden = false }
+                }, WmStackLogic.LayerShield);
+                WmStackLogic.Step(voiceHiddenOrDummyBackend, false, false, false, false, false, ref vAct, ref vProbed, ref vIdleId, out vObs, null, false, null, 1100, null, true);
+                T.True(vObs.Observed && !vObs.VoiceOverlayWinPresent, "WmStackLogic.Step ignores hidden, iconic, and 1x1 dummy voice windows");
+
+                // Key allowlist & shell-injection safety
+                foreach (string okKey in new[] { "XF86AudioPlay", "XF86PlayBack", "XF86AudioPause" })
+                {
+                    T.True(IdleBackdropModel.IsForwardableTakeoverKey(okKey), "IsForwardableTakeoverKey allows " + okKey);
+                    T.Eq(IdleBackdropModel.BuildForwardTakeoverKeyCommand(okKey), "/usr/bin/input_keyevent " + okKey + " >/dev/null 2>&1", "BuildForwardTakeoverKeyCommand emits safe command for " + okKey);
+                }
+                foreach (string noKey in new[] { "Return", "Left", "XF86Back", "XF86Home", "XF86AudioRaiseVolume", "XF86VoiceWakeUp", "XF86Voice", "XF86Bixby", "XF86Assistant", "XF86Search", "XF86AudioPlay; id", "", null })
+                {
+                    T.True(!IdleBackdropModel.IsForwardableTakeoverKey(noKey), "IsForwardableTakeoverKey rejects " + (noKey ?? "null"));
+                }
+                foreach (string voiceKey in new[] { "XF86VoiceWakeUp", "XF86Search", "XF86Voice", "XF86Bixby", "XF86Assistant" })
+                {
+                    T.True(IdleBackdropModel.IsImmediateDismissTakeoverKey(voiceKey), "IsImmediateDismissTakeoverKey allows " + voiceKey);
+                    T.Eq(IdleBackdropModel.BuildForwardTakeoverKeyCommand(voiceKey), "", "BuildForwardTakeoverKeyCommand never forwards voice key " + voiceKey);
+                }
+                foreach (string nonVoiceKey in new[] { "XF86AudioPlay", "Return", "", null })
+                {
+                    T.True(!IdleBackdropModel.IsImmediateDismissTakeoverKey(nonVoiceKey), "IsImmediateDismissTakeoverKey rejects " + (nonVoiceKey ?? "null"));
+                }
+                T.True(IdleBackdropModel.IsForwardableVolumeKey("XF86AudioRaiseVolume"), "IsForwardableVolumeKey allows volume keys");
+                T.Eq(IdleBackdropModel.BuildForwardTakeoverKeyCommand("XF86AudioPlay; id"), "", "BuildForwardTakeoverKeyCommand rejects injection string");
+                T.Eq(IdleBackdropModel.BuildForwardTakeoverKeyCommand(""), "", "BuildForwardTakeoverKeyCommand rejects empty key");
+                T.Eq(IdleBackdropModel.BuildForwardTakeoverKeyCommand(null), "", "BuildForwardTakeoverKeyCommand rejects null key");
+
+                // TryParseScreensaverStateExplicit distinguishes explicit State: Disabled vs omitted State:
+                bool exEnabled, hasExplicit;
+                double exTimeout;
+                T.True(IdleBackdropModel.TryParseScreensaverStateExplicit("State: Disabled\nTimeout period: 60 seconds", out exEnabled, out hasExplicit, out exTimeout), "parses explicit Disabled");
+                T.True(hasExplicit && !exEnabled && Math.Abs(exTimeout - 60.0) < 0.01, "explicit Disabled sets hasExplicitState=true, enabled=false");
+                T.True(IdleBackdropModel.TryParseScreensaverStateExplicit("Timeout period: 60 seconds", out exEnabled, out hasExplicit, out exTimeout), "parses timeout-only reply");
+                T.True(!hasExplicit && !exEnabled && Math.Abs(exTimeout - 60.0) < 0.01, "omitted State keeps hasExplicitState=false");
+                T.True(IdleBackdropModel.TryParseScreensaverStateExplicit("State: Enabled\nTimeout period: 60 seconds", out exEnabled, out hasExplicit, out exTimeout), "parses explicit Enabled");
+                T.True(hasExplicit && exEnabled, "explicit Enabled sets hasExplicitState=true, enabled=true");
+
+                // Evaluate takeover auto-dismiss scenarios
+                IdleConfig ssCfg = IdleConfig.Parse("wallpaper", true, "-1", "40", true, "1");
+                TvSnapshot nuvioSs = new TvSnapshot
+                {
+                    SourceType = -1,
+                    FullscreenAppId = "NuvioTV001.NuvioTV",
+                    PartialAppId = "",
+                    DisplayState = 1,
+                    WmStackActive = true,
+                    ScreensaverActive = true
+                };
+
+                // 1. Bixby / partial overlay dismisses takeover
+                var mPartial = new IdleBackdropModel(ssCfg);
+                T.Eq(mPartial.Evaluate(nuvioSs, 10.0, false, false, false), IdleAction.Show, "enters takeover over Nuvio");
+                T.True(mPartial.ScreensaverTakeoverActive, "takeover active");
+                var nuvioBixbyPartial = nuvioSs;
+                nuvioBixbyPartial.PartialAppId = "com.samsung.tv.bixbycapsuleviewer";
+                T.Eq(mPartial.Evaluate(nuvioBixbyPartial, 12.0, false, false, false), IdleAction.Hide, "partial Bixby app dismisses takeover");
+                T.True(!mPartial.ScreensaverTakeoverActive && !mPartial.Visible, "takeover cleared after partial dismiss");
+                T.Eq(mPartial.LastTakeoverDismissReason, "partial:com.samsung.tv.bixbycapsuleviewer", "records partial dismiss reason");
+                T.True(mPartial.WakeSuppressUntil > 12.0, "sets WakeSuppressUntil");
+
+                // 2. VoiceOverlayWinPresent rising edge dismisses takeover
+                var mVoice = new IdleBackdropModel(ssCfg);
+                T.Eq(mVoice.Evaluate(nuvioSs, 10.0, false, false, false), IdleAction.Show, "enters takeover before voice window");
+                var nuvioVoice = nuvioSs;
+                nuvioVoice.VoiceOverlayWinPresent = true;
+                T.Eq(mVoice.Evaluate(nuvioVoice, 12.0, false, false, false), IdleAction.Hide, "VoiceOverlayWinPresent rising edge dismisses takeover");
+                T.True(!mVoice.ScreensaverTakeoverActive, "takeover cleared on voice overlay");
+                T.Eq(mVoice.LastTakeoverDismissReason, "voice-overlay", "records voice-overlay dismiss reason");
+
+                // 3. Pre-existing VoiceOverlayWinPresent at entry does not immediate-dismiss, but drop->rise does
+                var mVoiceExisting = new IdleBackdropModel(ssCfg);
+                var startVoice = nuvioSs;
+                startVoice.VoiceOverlayWinPresent = true;
+                T.Eq(mVoiceExisting.Evaluate(startVoice, 10.0, false, false, false), IdleAction.Show, "enters takeover with pre-existing voice window");
+                T.Eq(mVoiceExisting.Evaluate(startVoice, 11.0, false, false, false), IdleAction.None, "does not immediate-dismiss when VoiceOverlayWinPresent stayed true since entry");
+                T.True(mVoiceExisting.ScreensaverTakeoverActive, "stays in takeover while pre-existing voice flag unchanged");
+                T.Eq(mVoiceExisting.Evaluate(nuvioSs, 12.0, false, false, false), IdleAction.None, "dropping VoiceOverlayWinPresent to false resets latch without dismissing");
+                T.Eq(mVoiceExisting.Evaluate(startVoice, 13.0, false, false, false), IdleAction.Hide, "subsequent rise of VoiceOverlayWinPresent dismisses takeover");
+                T.Eq(mVoiceExisting.LastTakeoverDismissReason, "voice-overlay", "records voice-overlay after drop->rise");
+
+                // 4. Foreground app switch during takeover dismisses
+                var mAppSwitch = new IdleBackdropModel(ssCfg);
+                T.Eq(mAppSwitch.Evaluate(nuvioSs, 10.0, false, false, false), IdleAction.Show, "enters takeover in Nuvio");
+                var cobaltSwitch = nuvioSs;
+                cobaltSwitch.FullscreenAppId = IdleBackdropModel.CobaltYouTubeAppId;
+                T.Eq(mAppSwitch.Evaluate(cobaltSwitch, 15.0, false, false, false), IdleAction.Hide, "foreground app switch dismisses takeover");
+                T.Eq(mAppSwitch.LastTakeoverDismissReason, "app-change:" + IdleBackdropModel.CobaltYouTubeAppId, "records app-change dismiss reason");
+
+                // 5. SourceType change during takeover dismisses
+                var mSourceSwitch = new IdleBackdropModel(ssCfg);
+                var hdmi1Ss = new TvSnapshot { SourceType = 13, FullscreenAppId = "", DisplayState = 1, WmStackActive = true, ScreensaverActive = true };
+                T.Eq(mSourceSwitch.Evaluate(hdmi1Ss, 10.0, false, false, false), IdleAction.Show, "enters takeover on HDMI1");
+                var hdmi2Ss = hdmi1Ss;
+                hdmi2Ss.SourceType = 14;
+                T.Eq(mSourceSwitch.Evaluate(hdmi2Ss, 15.0, false, false, false), IdleAction.Hide, "HDMI source change dismisses takeover");
+                T.Eq(mSourceSwitch.LastTakeoverDismissReason, "source-change:14", "records source-change dismiss reason");
+
+                // 6. ExternalScreensaverDisabled dismisses takeover
+                var mExtOff = new IdleBackdropModel(ssCfg);
+                T.Eq(mExtOff.Evaluate(nuvioSs, 10.0, false, false, false), IdleAction.Show, "enters takeover");
+                var extOffSs = nuvioSs;
+                extOffSs.ExternalScreensaverDisabled = true;
+                T.Eq(mExtOff.Evaluate(extOffSs, 15.0, false, false, false), IdleAction.Hide, "ExternalScreensaverDisabled dismisses takeover");
+                T.Eq(mExtOff.LastTakeoverDismissReason, "external-scrsaver-off", "records external-scrsaver-off dismiss reason");
+
+                // 7. Entry blocked when non-screensaver partial app already active
+                var mBlocked = new IdleBackdropModel(ssCfg);
+                T.Eq(mBlocked.Evaluate(nuvioBixbyPartial, 10.0, false, false, false), IdleAction.None, "blocks takeover entry while Bixby partial app is active");
+                T.True(!mBlocked.ScreensaverTakeoverActive, "takeover stays false while partial app active");
+
+                // 8. Ordinary empty / screensaver / guarded-home partial does not prematurely dismiss
+                var mSteady = new IdleBackdropModel(ssCfg);
+                T.Eq(mSteady.Evaluate(nuvioSs, 10.0, false, false, false), IdleAction.Show, "enters takeover");
+                var ssPartial = nuvioSs;
+                ssPartial.PartialAppId = "com.samsung.tv.spotlight-ss";
+                T.Eq(mSteady.Evaluate(ssPartial, 11.0, false, false, false), IdleAction.None, "screensaver partial does not dismiss takeover");
+                var homePartial = nuvioSs;
+                homePartial.PartialAppId = "com.samsung.tv.csfs";
+                T.Eq(mSteady.Evaluate(homePartial, 12.0, false, false, false), IdleAction.None, "guarded-home partial does not dismiss takeover");
+                T.True(mSteady.ScreensaverTakeoverActive, "takeover remains active across non-wake partials");
+            });
+
             T.Run("No-signal unified multi-input screen & Tizen collision guards", () =>
             {
                 // 1) ClassifySignalState
@@ -2915,21 +3456,49 @@ namespace Launcher.Tests
                 T.Eq(mTvDisc.Evaluate(tvDiscNoSig, 10.0, false, false, false), IdleAction.ShowWithDock, "TV with unplugged antenna shows at 0 ms immediately");
                 T.True(mTvDisc.Visible && !mTvDisc.IsPendingNoSignalDebounce, "TV unplugged antenna is immediately Visible");
 
-                // 7) HDMI-CEC key safety: CanClaimBackKey & CanClaimExitKey false on external inputs, true on TV
-                T.True(mHdmiConn.Visible && mHdmiConn.LastKnownSource == 13,
-                    "precondition: HDMI no-signal screen visible");
+                // 7) HDMI-CEC key safety: CanClaimBackKey & CanClaimExitKey false on external inputs (Visible=true outside takeover), true on TV
+                T.True(mHdmiConn.Visible && !mHdmiConn.ScreensaverTakeoverActive && mHdmiConn.LastKnownSource == 13,
+                    "precondition: HDMI no-signal screen visible outside takeover");
                 T.True(!mHdmiConn.CanClaimBackKey(true, false, "", false, false),
                     "CanClaimBackKey returns false on external input (SourceType=13) when Visible=true");
                 T.True(!IdleBackdropModel.CanClaimExitKey(true, false, 13),
-                    "CanClaimExitKey returns false on external input (SourceType=13)");
-                T.True(mTvDisc.Visible && mTvDisc.LastKnownSource == 0,
+                    "CanClaimExitKey returns false on external input (SourceType=13) outside takeover");
+                T.True(mTvDisc.Visible && !mTvDisc.ScreensaverTakeoverActive && mTvDisc.LastKnownSource == 0,
                     "precondition: TV no-signal screen visible");
                 T.True(mTvDisc.CanClaimBackKey(true, false, "", false, false),
                     "CanClaimBackKey returns true on TV (SourceType=0)");
                 T.True(IdleBackdropModel.CanClaimExitKey(true, false, 0),
                     "CanClaimExitKey returns true on TV (SourceType=0)");
 
-                // 8) ShouldDismissGuardedHome & OnProactiveForceClose over no-signal HDMI (true / ShowWithDock) vs active-signal HDMI (false / None)
+                // 8) ScreensaverTakeoverActive isolation: takeover on active HDMI followed by dismissal into NoSignal on connected HDMI still enforces full 3.0 s debounce
+                IdleConfig ssTakeoverCfg = IdleConfig.Parse("wallpaper", true, "-1", "40", true);
+                var mIso = new IdleBackdropModel(ssTakeoverCfg);
+                var hdmiActiveSs = hdmiActive;
+                hdmiActiveSs.ScreensaverActive = true;
+                T.Eq(mIso.Evaluate(hdmiActive, 10.0, false, false, false), IdleAction.None, "active HDMI before screensaver stays hidden");
+                T.Eq(mIso.Evaluate(hdmiActiveSs, 70.0, false, false, false), IdleAction.Show, "enters screensaver takeover on active HDMI");
+                T.True(mIso.Visible && mIso.ScreensaverTakeoverActive, "Visible=true and ScreensaverTakeoverActive=true during takeover");
+
+                var hdmiConnDismissNoSig = hdmiConnNoSig;
+                hdmiConnDismissNoSig.ExternalScreensaverDisabled = true;
+                T.Eq(mIso.Evaluate(hdmiConnDismissNoSig, 80.0, false, false, false), IdleAction.Hide,
+                    "dismisses takeover on ExternalScreensaverDisabled even when NoSignal arrives simultaneously");
+                T.True(!mIso.Visible && !mIso.ScreensaverTakeoverActive && mIso.IsPendingNoSignalDebounce,
+                    "takeover cleared and connected HDMI still enters 3.0 s debounce (noSignalVisible was false)");
+                T.Eq(mIso.Evaluate(hdmiConnNoSig, 82.0, false, false, false), IdleAction.None,
+                    "connected HDMI NoSignal stays None at +2.0 s after takeover dismissal");
+                T.True(mIso.IsPendingNoSignalDebounce && !mIso.Visible, "debounce still pending at +2.0 s");
+                T.Eq(mIso.Evaluate(hdmiConnNoSig, 83.05, false, false, false), IdleAction.ShowWithDock,
+                    "connected HDMI shows with Dock after full >= 3.0 s debounce");
+
+                var mIsoWake = new IdleBackdropModel(ssTakeoverCfg);
+                T.Eq(mIsoWake.Evaluate(hdmiActiveSs, 10.0, false, false, false), IdleAction.Show, "enters takeover before user wake");
+                T.Eq(mIsoWake.DismissScreensaverTakeover(20.0), IdleAction.Hide, "DismissScreensaverTakeover hides takeover");
+                T.Eq(mIsoWake.Evaluate(hdmiConnNoSig, 20.5, false, false, false), IdleAction.None, "NoSignal after user wake starts 3.0 s debounce");
+                T.Eq(mIsoWake.Evaluate(hdmiConnNoSig, 23.0, false, false, false), IdleAction.None, "still None at +2.5 s after user wake");
+                T.Eq(mIsoWake.Evaluate(hdmiConnNoSig, 23.55, false, false, false), IdleAction.ShowWithDock, "shows with Dock at >= 3.0 s after user wake");
+
+                // 9) ShouldDismissGuardedHome & OnProactiveForceClose over no-signal HDMI (true / ShowWithDock) vs active-signal HDMI (false / None)
                 var ytOverHdmi = new TvSnapshot
                 {
                     SourceType = -1,
@@ -3019,7 +3588,7 @@ namespace Launcher.Tests
                 bool bAct = true, bProbed = true;
                 uint bIdleId = 2422;
                 WmStackObservation bObs;
-                WmStackLogic.Step(bixbyStayBackend, false, true, false, true, false, ref bAct, ref bProbed, ref bIdleId, out bObs, null, false, null, 2000, null);
+                WmStackLogic.Step(bixbyStayBackend, false, true, false, true, false, ref bAct, ref bProbed, ref bIdleId, out bObs, null, false, null, 2000, null, false);
                 T.True(bObs.Observed && bObs.VoiceOverlayWinPresent, "WmStackLogic.Step detects BixbyIndicator VoiceOverlayWinPresent=true");
                 T.Eq(bixbyStayBackend.IdleLayer, WmStackLogic.LayerNormal, "does not promote vetro-idle to LayerShield while Bixby voice overlay is present");
                 T.True(!bixbyStayBackend.StackCalls.Exists(c => c.StartsWith("2422:", StringComparison.Ordinal)) && !bixbyStayBackend.StackCalls.Exists(c => c.Contains(":301:")),
@@ -3031,7 +3600,7 @@ namespace Launcher.Tests
                     new WmStackLogic.WinInfo { WinId = 301, Title = "BixbyIndicator", Layer = WmStackLogic.LayerNormal, Width = 600, Height = 120, Visible = true, IsHidden = false, Iconic = 0, BoolCount = 1, IsFrameVisible = true },
                     new WmStackLogic.WinInfo { WinId = 118, Title = "tv-viewer", Layer = WmStackLogic.LayerNormal, Width = 1920, Height = 1080, Visible = true, IsHidden = false }
                 }, WmStackLogic.LayerShield);
-                WmStackLogic.Step(bixbyDropBackend, false, false, false, true, false, ref bAct, ref bProbed, ref bIdleId, out bObs, null, false, null, 2100, null);
+                WmStackLogic.Step(bixbyDropBackend, false, false, false, true, false, ref bAct, ref bProbed, ref bIdleId, out bObs, null, false, null, 2100, null, false);
                 T.True(bObs.Observed && bObs.VoiceOverlayWinPresent, "WmStackLogic.Step detects BixbyIndicator on LayerShield drop pass");
                 T.Eq(bixbyDropBackend.IdleLayer, WmStackLogic.LayerNormal, "drops vetro-idle from LayerShield (250) to LayerNormal (200) when Bixby voice overlay is present");
                 T.True(!bixbyDropBackend.StackCalls.Exists(c => c.Contains(":301:1")), "never stacks vetro-idle above BixbyIndicator (win 301)");
@@ -3888,6 +4457,160 @@ namespace Launcher.Tests
                 T.True(!req && !obs && goneSince < 0.0, "clears cleanly after 2.5 s of continuous absence");
             });
 
+            T.Run("idle: Home press during screensaver takeover over Samsung Home hands off to No-signal backdrop without hiding", () =>
+            {
+                var supCfg = IdleConfig.Parse("wallpaper", true, "0", "40", true);
+
+                // 1. TV (src=0, No antenna) -> Samsung Home requested -> screensaver takeover -> Home press (with src=-1 snapshot as on Tizen 9)
+                var mTv = new IdleBackdropModel(supCfg);
+                var tvNoAnt = new TvSnapshot
+                {
+                    SourceType = 0,
+                    CableState = InputCableState.Disconnected,
+                    SignalState = InputSignalState.NoSignal,
+                    SignalKeyAvailable = true,
+                    FullscreenAppId = IdleBackdropModel.TvViewerAppId,
+                    DisplayState = 1,
+                    WmStackActive = true
+                };
+                T.Eq(mTv.Evaluate(tvNoAnt, 10.0, false, false, false), IdleAction.ShowWithDock, "shows normal TV no-antenna backdrop");
+
+                var csfsOpen = new TvSnapshot
+                {
+                    SourceType = 0,
+                    CableState = InputCableState.Disconnected,
+                    SignalState = InputSignalState.Unknown,
+                    SignalKeyAvailable = true,
+                    FullscreenAppId = "com.samsung.tv.csfs",
+                    SamsungHomeRequested = true,
+                    DisplayState = 1,
+                    WmStackActive = true,
+                    WmStateObserved = true,
+                    WmGuardedHomePresent = true
+                };
+                T.Eq(mTv.Evaluate(csfsOpen, 12.0, false, false, false), IdleAction.Hide, "hides backdrop when user opens Samsung Home");
+
+                var csfsSs = csfsOpen;
+                csfsSs.ScreensaverActive = true;
+                T.Eq(mTv.Evaluate(csfsSs, 132.0, false, false, false), IdleAction.Show, "enters global screensaver takeover over Samsung Home");
+                T.True(mTv.ScreensaverTakeoverActive && mTv.Visible, "takeover active and visible");
+
+                var homePressSnap = new TvSnapshot
+                {
+                    SourceType = -1,
+                    CableState = InputCableState.Disconnected,
+                    SignalState = InputSignalState.Unknown,
+                    SignalKeyAvailable = true,
+                    FullscreenAppId = "com.samsung.tv.csfs",
+                    SamsungHomeRequested = true,
+                    DisplayState = 1,
+                    WmStackActive = true,
+                    WmStateObserved = true,
+                    WmGuardedHomePresent = true
+                };
+                T.True(mTv.TryHandoffTakeoverToNoSignalOnHome(homePressSnap, 155.0), "hands off takeover over Samsung Home on no-antenna TV without hiding");
+                T.True(!mTv.ScreensaverTakeoverActive && mTv.Visible, "clears takeover while keeping Visible=true");
+                T.Eq(mTv.LastTakeoverDismissReason, "home-handoff", "records home-handoff reason");
+                T.True(mTv.WakeSuppressUntil <= 155.0, "does not suppress immediate Dock navigation keys after handoff");
+
+                var postHomeSnap = homePressSnap;
+                postHomeSnap.SamsungHomeRequested = false;
+                T.Eq(mTv.Evaluate(postHomeSnap, 155.1, true, false, false), IdleAction.None, "stays mapped with zero Hide/Show blink while Dock is open");
+                T.True(mTv.ShouldDismissGuardedHome(postHomeSnap, 155.1), "immediately allows background guarded-home dismissal behind Layer-250 shield");
+
+                // 2. External HDMI 2 disconnected (src=14) where Tizen 9 keeps fullApp=tv-viewer while WM reports GuardedHomeWinPresent=true
+                var mHdmi = new IdleBackdropModel(supCfg);
+                var hdmiDisc = new TvSnapshot
+                {
+                    SourceType = 14,
+                    CableState = InputCableState.Disconnected,
+                    SignalState = InputSignalState.NoSignal,
+                    SignalKeyAvailable = true,
+                    FullscreenAppId = IdleBackdropModel.TvViewerAppId,
+                    DisplayState = 1,
+                    WmStackActive = true
+                };
+                T.Eq(mHdmi.Evaluate(hdmiDisc, 10.0, false, false, false), IdleAction.ShowWithDock, "shows on disconnected HDMI 2");
+                var hdmiHomeSs = new TvSnapshot
+                {
+                    SourceType = 14,
+                    CableState = InputCableState.Disconnected,
+                    SignalState = InputSignalState.Unknown,
+                    SignalKeyAvailable = true,
+                    FullscreenAppId = IdleBackdropModel.TvViewerAppId,
+                    SamsungHomeRequested = true,
+                    DisplayState = 1,
+                    WmStackActive = true,
+                    WmStateObserved = true,
+                    WmGuardedHomePresent = true,
+                    ScreensaverActive = true
+                };
+                T.Eq(mHdmi.Evaluate(hdmiHomeSs, 130.0, false, false, false), IdleAction.Show, "enters takeover over Samsung Home on disconnected HDMI 2");
+                T.True(mHdmi.TryHandoffTakeoverToNoSignalOnHome(hdmiHomeSs, 140.0), "hands off on disconnected HDMI 2 via WmGuardedHomePresent");
+                T.True(!mHdmi.ScreensaverTakeoverActive && mHdmi.Visible, "stays visible on disconnected HDMI 2");
+
+                // 3. Connected active HDMI (src=13) -> must NOT hand off (must hide takeover so HDMI + Dock appear)
+                var mActiveHdmi = new IdleBackdropModel(supCfg);
+                var hdmiActive = new TvSnapshot
+                {
+                    SourceType = 13,
+                    CableState = InputCableState.Connected,
+                    SignalState = InputSignalState.Active,
+                    SignalKeyAvailable = true,
+                    FullscreenAppId = IdleBackdropModel.TvViewerAppId,
+                    DisplayState = 1,
+                    WmStackActive = true
+                };
+                mActiveHdmi.Evaluate(hdmiActive, 10.0, false, false, false);
+                var hdmiActiveHomeSs = new TvSnapshot
+                {
+                    SourceType = 13,
+                    CableState = InputCableState.Connected,
+                    SignalState = InputSignalState.Unknown,
+                    SignalKeyAvailable = true,
+                    FullscreenAppId = "com.samsung.tv.csfs",
+                    SamsungHomeRequested = true,
+                    DisplayState = 1,
+                    WmStackActive = true,
+                    WmStateObserved = true,
+                    WmGuardedHomePresent = true,
+                    ScreensaverActive = true
+                };
+                T.Eq(mActiveHdmi.Evaluate(hdmiActiveHomeSs, 130.0, false, false, false), IdleAction.Show, "enters takeover over Samsung Home on active HDMI");
+                T.True(!mActiveHdmi.TryHandoffTakeoverToNoSignalOnHome(hdmiActiveHomeSs, 140.0), "refuses handoff on previously active HDMI input");
+                T.True(mActiveHdmi.ScreensaverTakeoverActive, "leaves takeover active so caller runs normal DismissScreensaverTakeover");
+
+                // 4. Real user app (Nuvio) -> must NOT hand off even when cable is disconnected or WM home flag appears
+                var mApp = new IdleBackdropModel(supCfg);
+                var nuvioSs = new TvSnapshot
+                {
+                    SourceType = -1,
+                    CableState = InputCableState.Disconnected,
+                    SignalState = InputSignalState.Unknown,
+                    SignalKeyAvailable = true,
+                    FullscreenAppId = "NuvioTV001.NuvioTV",
+                    DisplayState = 1,
+                    WmStackActive = true,
+                    WmStateObserved = true,
+                    WmActiveAppPresent = true,
+                    WmGuardedHomePresent = false,
+                    ScreensaverActive = true
+                };
+                T.Eq(mApp.Evaluate(nuvioSs, 130.0, false, false, false), IdleAction.Show, "enters takeover over Nuvio");
+                var nuvioHomeProbe = nuvioSs;
+                nuvioHomeProbe.WmGuardedHomePresent = true;
+                T.True(!mApp.TryHandoffTakeoverToNoSignalOnHome(nuvioHomeProbe, 140.0), "refuses handoff over real user app");
+                T.True(mApp.ScreensaverTakeoverActive, "leaves Nuvio takeover for normal hide dismissal");
+
+                // 5. Display off or inactive takeover -> returns false
+                T.True(!mTv.TryHandoffTakeoverToNoSignalOnHome(homePressSnap, 156.0), "returns false once takeover already handed off");
+                var mOff = new IdleBackdropModel(supCfg);
+                mOff.Evaluate(csfsSs, 10.0, false, false, false);
+                var offSnap = homePressSnap;
+                offSnap.DisplayState = IdleBackdropModel.DisplayStateOff;
+                T.True(!mOff.TryHandoffTakeoverToNoSignalOnHome(offSnap, 20.0), "refuses handoff when display is off");
+            });
+
             T.Run("idle: non-occluding alpha, system alert popups, user-presence UI, and power-off banners yield cleanly", () =>
             {
                 // 1. Non-occluding 32-bit ARGB invariant (keeps tv-viewer Vsbt=0 so Samsung No-Signal timers stay armed)
@@ -3904,7 +4627,7 @@ namespace Launcher.Tests
                     T.True(!WmStackLogic.IsSystemAlertPopupWindow(badTitle), "IsSystemAlertPopupWindow rejects " + (badTitle ?? "null"));
                 }
 
-                // 3. WmStackLogic.Step alert popup detection, LayerShield drop, and below-popup stacking
+                // 3. WmStackLogic.Step alert popup detection, LayerShield drop (both normal shield and screensaverTakeover), and below-popup stacking
                 var alertHiddenDummyBackend = new FakeWmBackend(new List<WmStackLogic.WinInfo>
                 {
                     new WmStackLogic.WinInfo { WinId = 2422, Title = "vetro-idle", Layer = WmStackLogic.LayerNormal, Width = 1920, Height = 1080, Visible = true, IsHidden = false },
@@ -3915,7 +4638,7 @@ namespace Launcher.Tests
                 bool aAct = true, aProbed = true;
                 uint aIdleId = 2422;
                 WmStackObservation aObs;
-                WmStackLogic.Step(alertHiddenDummyBackend, false, false, false, false, false, ref aAct, ref aProbed, ref aIdleId, out aObs, null, false, null, 1000, null);
+                WmStackLogic.Step(alertHiddenDummyBackend, false, false, false, false, false, ref aAct, ref aProbed, ref aIdleId, out aObs, null, false, null, 1000, null, false);
                 T.True(aObs.Observed && !aObs.AlertPopupWinPresent, "WmStackLogic.Step ignores hidden, iconic, and 1x1 alert popup windows");
 
                 // Visible alert popup during active shield drops vetro-idle from LayerShield (250) -> LayerNormal (200) and stacks below popup
@@ -3925,10 +4648,22 @@ namespace Launcher.Tests
                     new WmStackLogic.WinInfo { WinId = 410, Title = "userpresenceUI", Layer = WmStackLogic.LayerNormal, Width = 900, Height = 450, Visible = true, IsHidden = false, Iconic = 0, BoolCount = 1, IsFrameVisible = true },
                     new WmStackLogic.WinInfo { WinId = 118, Title = "tv-viewer", Layer = WmStackLogic.LayerNormal, Width = 1920, Height = 1080, Visible = true, IsHidden = false }
                 }, WmStackLogic.LayerShield);
-                WmStackLogic.Step(alertDropShieldBackend, false, true, false, true, false, ref aAct, ref aProbed, ref aIdleId, out aObs, null, false, null, 1100, null);
+                WmStackLogic.Step(alertDropShieldBackend, false, true, false, true, false, ref aAct, ref aProbed, ref aIdleId, out aObs, null, false, null, 1100, null, false);
                 T.True(aObs.Observed && aObs.AlertPopupWinPresent, "WmStackLogic.Step detects visible userpresenceUI AlertPopupWinPresent=true");
                 T.Eq(alertDropShieldBackend.IdleLayer, WmStackLogic.LayerNormal, "drops vetro-idle from LayerShield (250) to LayerNormal (200) during shield when alert popup is present");
                 T.True(alertDropShieldBackend.StackCalls.Contains("2422:410:0"), "stacks vetro-idle below Layer-200 userpresenceUI popup");
+
+                // Visible alert popup during screensaverTakeover drops vetro-idle from LayerShield (250) -> LayerNormal (200) and stacks below popup
+                var alertTakeoverDropBackend = new FakeWmBackend(new List<WmStackLogic.WinInfo>
+                {
+                    new WmStackLogic.WinInfo { WinId = 2422, Title = "vetro-idle", Layer = WmStackLogic.LayerShield, Width = 1920, Height = 1080, Visible = true, IsHidden = false },
+                    new WmStackLogic.WinInfo { WinId = 411, Title = "org.tizen.alert-syspopup", Layer = WmStackLogic.LayerNormal, Width = 900, Height = 450, Visible = true, IsHidden = false, Iconic = 0, BoolCount = 1, IsFrameVisible = true },
+                    new WmStackLogic.WinInfo { WinId = 302, Title = "Nuvio TV", Layer = WmStackLogic.LayerNormal, Width = 1920, Height = 1080, Visible = true, IsHidden = false }
+                }, WmStackLogic.LayerShield);
+                WmStackLogic.Step(alertTakeoverDropBackend, false, false, false, false, false, ref aAct, ref aProbed, ref aIdleId, out aObs, null, false, null, 1200, null, true);
+                T.True(aObs.Observed && aObs.AlertPopupWinPresent, "WmStackLogic.Step detects visible org.tizen.alert-syspopup during screensaver takeover");
+                T.Eq(alertTakeoverDropBackend.IdleLayer, WmStackLogic.LayerNormal, "drops vetro-idle from LayerShield (250) to LayerNormal (200) during screensaver takeover when alert popup is present");
+                T.True(alertTakeoverDropBackend.StackCalls.Contains("2422:411:0"), "stacks vetro-idle below Layer-200 org.tizen.alert-syspopup");
 
                 // Already on LayerNormal above alert popup -> still stacks strictly below it
                 var alertAboveBackend = new FakeWmBackend(new List<WmStackLogic.WinInfo>
@@ -3937,11 +4672,11 @@ namespace Launcher.Tests
                     new WmStackLogic.WinInfo { WinId = 412, Title = "org.tizen.dpm-syspopup", Layer = WmStackLogic.LayerNormal, Width = 900, Height = 450, Visible = true, IsHidden = false, Iconic = 0, BoolCount = 1, IsFrameVisible = true },
                     new WmStackLogic.WinInfo { WinId = 118, Title = "tv-viewer", Layer = WmStackLogic.LayerNormal, Width = 1920, Height = 1080, Visible = true, IsHidden = false }
                 }, WmStackLogic.LayerNormal);
-                WmStackLogic.Step(alertAboveBackend, false, false, false, false, false, ref aAct, ref aProbed, ref aIdleId, out aObs, null, false, null, 1300, null);
+                WmStackLogic.Step(alertAboveBackend, false, false, false, false, false, ref aAct, ref aProbed, ref aIdleId, out aObs, null, false, null, 1300, null, false);
                 T.True(alertAboveBackend.StackCalls.Contains("2422:412:0"), "re-stacks vetro-idle below Layer-200 alert popup even when already on LayerNormal");
 
                 // 4. Key claiming & raise suppression while alertPopupWinPresent == true
-                IdleConfig supCfg2 = IdleConfig.Parse("clock", false, "0", "40");
+                IdleConfig supCfg2 = IdleConfig.Parse("clock", false, "0", "40", true, "2");
                 var mAlertClaim = new IdleBackdropModel(supCfg2);
                 var tvEmptySnap = new TvSnapshot
                 {
@@ -3956,10 +4691,41 @@ namespace Launcher.Tests
                 T.Eq(mAlertClaim.Evaluate(tvEmptySnap, 10.0, false, false, false), IdleAction.Show, "shows No-signal backdrop on Empty TV");
                 T.True(mAlertClaim.CanClaimBackKey(true, false, "", false, false, false, false, false), "claims Back without alert popup");
                 T.True(!mAlertClaim.CanClaimBackKey(true, false, "", false, false, false, false, true), "releases Back when alertPopupWinPresent=true");
-                T.True(IdleBackdropModel.CanClaimExitKey(true, false, 0, false, false, false, false, false), "claims Exit without alert popup");
-                T.True(!IdleBackdropModel.CanClaimExitKey(true, false, 0, false, false, false, false, true), "releases Exit when alertPopupWinPresent=true");
+                T.True(IdleBackdropModel.CanClaimExitKey(true, false, 0, false, false, false, false, false, false), "claims Exit without alert popup");
+                T.True(!IdleBackdropModel.CanClaimExitKey(true, false, 0, false, false, false, false, false, true), "releases Exit when alertPopupWinPresent=true");
                 T.True(IdleBackdropModel.ShouldRaiseBackdrop(false, false, false, "", false, false, false), "ShouldRaiseBackdrop allows without alert popup");
                 T.True(!IdleBackdropModel.ShouldRaiseBackdrop(false, false, false, "", false, false, true), "ShouldRaiseBackdrop returns false when alertPopupWinPresent=true");
+
+                // 5. AlertPopupWinPresent takeover entry / rising-edge dismissal / pre-existing drop->rise
+                var nuvioSsBase = new TvSnapshot
+                {
+                    SourceType = -1,
+                    CableState = InputCableState.Disconnected,
+                    SignalState = InputSignalState.Unknown,
+                    SignalKeyAvailable = true,
+                    FullscreenAppId = "NuvioTV001.NuvioTV",
+                    DisplayState = 1,
+                    WmStackActive = true,
+                    WmStateObserved = true,
+                    WmActiveAppPresent = true,
+                    ScreensaverActive = true
+                };
+                var mAlertPre = new IdleBackdropModel(supCfg2);
+                var preAlertSnap = nuvioSsBase;
+                preAlertSnap.AlertPopupWinPresent = true;
+                T.Eq(mAlertPre.Evaluate(preAlertSnap, 10.0, false, false, false), IdleAction.None, "does not enter takeover while alertPopupWinPresent=true");
+                T.True(!mAlertPre.ScreensaverTakeoverActive, "ScreensaverTakeoverActive remains false when alert popup is already shown");
+                // After popup closes, takeover can enter; if another alert rises later, takeover dismisses
+                T.Eq(mAlertPre.Evaluate(nuvioSsBase, 11.0, false, false, false), IdleAction.Show, "enters takeover once alert popup clears");
+                T.True(mAlertPre.ScreensaverTakeoverActive, "takeover active after alert clears");
+                T.Eq(mAlertPre.Evaluate(preAlertSnap, 12.0, false, false, false), IdleAction.Hide, "AlertPopupWinPresent rising edge dismisses active takeover");
+                T.Eq(mAlertPre.LastTakeoverDismissReason, "alert-popup", "records alert-popup dismiss reason");
+
+                // Drop->rise after forced takeover while AlertPopupWinPresent was latched true at entry
+                var mAlertLatch = new IdleBackdropModel(supCfg2);
+                T.Eq(mAlertLatch.Evaluate(nuvioSsBase, 20.0, false, false, false), IdleAction.Show, "enters takeover before alert");
+                // Alert rises -> dismisses immediately
+                T.Eq(mAlertLatch.Evaluate(preAlertSnap, 21.0, false, false, false), IdleAction.Hide, "dismisses on alert rise");
 
                 // 6. HasPowerOffBanner matching & No-Signal/Takeover behavior
                 foreach (string okBanner in new[] { "no_signal_power_off", "auto_power_off", "auto_picture_off", "sleep_timer", "off_by_auto_poweroff", "source_info|no_signal_power_off", "AUTO_POWER_OFF" })
@@ -3980,6 +4746,14 @@ namespace Launcher.Tests
                 T.True(!mBannerNoSig.Visible, "Visible becomes false during power-off banner");
                 T.Eq(mBannerNoSig.Evaluate(tvEmptySnap, 25.0, false, false, false), IdleAction.Show, "re-shows No-signal backdrop once power-off banner is cancelled/cleared");
 
+                // Screensaver takeover also blocks entry & dismisses on PowerOffBannerVisible with "power-off-banner"
+                var mBannerTakeover = new IdleBackdropModel(supCfg2);
+                var prePowerSnap = nuvioSsBase;
+                prePowerSnap.PowerOffBannerVisible = true;
+                T.Eq(mBannerTakeover.Evaluate(prePowerSnap, 10.0, false, false, false), IdleAction.None, "does not enter takeover while power-off banner is visible");
+                T.Eq(mBannerTakeover.Evaluate(nuvioSsBase, 11.0, false, false, false), IdleAction.Show, "enters takeover once power-off banner clears");
+                T.Eq(mBannerTakeover.Evaluate(prePowerSnap, 12.0, false, false, false), IdleAction.Hide, "PowerOffBannerVisible dismisses active takeover");
+                T.Eq(mBannerTakeover.LastTakeoverDismissReason, "power-off-banner", "records power-off-banner dismiss reason");
             });
         }
     }

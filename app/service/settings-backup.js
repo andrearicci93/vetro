@@ -17,6 +17,7 @@ var DOCK_ROOT = {showHomeSources: true, useSourceImages: true, connectedSourcesO
 var EDGES = ['left', 'right', 'top', 'bottom', 'hidden'], STORES = ['tvstore', 'samsung'];
 var IDLE_MODES = ['off', 'clock', 'wallpaper', 'clean', 'aurora', 'aurora-clean'];
 var IDLE_POTOFF_MINS = [-1, 0, 5, 10, 15];
+var IDLE_SCREENSAVER_MINS = [0, 1, 2, 5, 10, 15, 30];
 var ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/, CARD_RE = /^(?:tasks|audio|picture|sleep|shard:[A-Za-z0-9._-]{1,64})$/;
 var SECTIONS = ['launcher', 'tuner', 'remapper', 'essentials', 'performance', 'keepRemoved', 'quickSettings', 'dns', 'mqtt', 'shards'];
 var LABELS = {launcher: 'Launcher', tuner: 'Vetro TV Tuner', remapper: 'Remapper', essentials: 'Essential settings', performance: 'Extra performance mode',
@@ -51,6 +52,8 @@ function build(src) {
         idleMode: IDLE_MODES.indexOf(d.idleMode) >= 0 ? d.idleMode : 'off',
         idleAutoDock: bool(d.idleAutoDock),
         idlePictureOffMin: IDLE_POTOFF_MINS.indexOf(d.idlePictureOffMin) >= 0 ? d.idlePictureOffMin : 0,
+        idleSuppressScreensaver: bool(d.idleSuppressScreensaver),
+        idleScreensaverMin: IDLE_SCREENSAVER_MINS.indexOf(d.idleScreensaverMin) >= 0 ? d.idleScreensaverMin : 0,
         cards: ids(d.cards, CARD_RE, 3)};
     else notRead.launcher = 'unreadable';
     if (src.tuner) s.tuner = {enabled: bool(src.tuner.enabled)}; else notRead.tuner = 'unreadable';
@@ -102,6 +105,8 @@ function parse(file) {
             (v.idleMode === undefined || IDLE_MODES.indexOf(v.idleMode) >= 0) &&
             (v.idleAutoDock === undefined || isBool(v.idleAutoDock)) &&
             (v.idlePictureOffMin === undefined || IDLE_POTOFF_MINS.indexOf(v.idlePictureOffMin) >= 0) &&
+            (v.idleSuppressScreensaver === undefined || isBool(v.idleSuppressScreensaver)) &&
+            (v.idleScreensaverMin === undefined || IDLE_SCREENSAVER_MINS.indexOf(v.idleScreensaverMin) >= 0) &&
             (v.cards === undefined || (Array.isArray(v.cards) && v.cards.length <= 3 && v.cards.every(function (c) { return typeof c === 'string' && CARD_RE.test(c); })));
     });
     take('tuner', function (v) { return obj(v) && isBool(v.enabled); });
@@ -172,7 +177,7 @@ function plan(want, cur) {
         });
         if (f.volumeEdge && f.volumeEdge !== now.volumeEdge) step('launcher', 'Volume bar position: ' + f.volumeEdge, '/dock', {action: 'volumeEdge', edge: f.volumeEdge}, running);
         if (f.appStore && f.appStore !== now.appStore) step('launcher', 'Store in All apps: ' + (f.appStore === 'samsung' ? 'Samsung' : 'TV-Store'), '/dock', {action: 'appStore', store: f.appStore}, false);
-        var IDLE_FIELDS = [['idleMode', 'mode'], ['idleAutoDock', 'autoDock'], ['idlePictureOffMin', 'pictureOffMin']];
+        var IDLE_FIELDS = [['idleMode', 'mode'], ['idleAutoDock', 'autoDock'], ['idlePictureOffMin', 'pictureOffMin'], ['idleSuppressScreensaver', 'suppressScreensaver'], ['idleScreensaverMin', 'screensaverMin']];
         var idleBody = {action: 'idleScreen'}, idleDiff = false;
         IDLE_FIELDS.forEach(function (pair) {
             if (f[pair[0]] !== undefined) {
