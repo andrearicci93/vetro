@@ -2669,6 +2669,12 @@ namespace Launcher
         {
             try
             {
+                if (e.Tile != null)
+                {
+                    string tileCmd = ShardLaunch.TileCommand(e, ShardLaunch.ServicePort);
+                    Log("tile " + e.Tile + (tileCmd != null ? " handed to Vetro rc=" + Libc.system(tileCmd) : ": bad id"));
+                    return;
+                }
                 if (e.UsbPath != null)
                 {
                     int urc = UsbSources.Send(e, UsbMounted, new SourceControl());
