@@ -180,11 +180,12 @@ Restore.prototype.plan = function () {
             ['airplay', 'AirPlay receiver', w && w.airplay && w.airplay.status !== 'off', 'Removes the do-not-start files, so the AirPlay receiver can start again.'],
             ['remotesupport', 'Samsung remote support', w && w.remotesupport && w.remotesupport.status !== 'off', 'Unmasks the remote management, Easy Support and remote shop care services.'],
             ['delivery', 'Background app delivery', w && w.delivery && w.delivery.status !== 'off', 'Unmasks the background app update service and enables the delivery apps Vetro switched off.'],
-            ['wifipresence', 'Wi-Fi presence', w && w.wifipresence && w.wifipresence.status !== 'off', 'Unmasks and starts Samsung’s Wi-Fi presence service again.']
+            ['wifipresence', 'Wi-Fi presence', w && w.wifipresence && w.wifipresence.status !== 'off', 'Unmasks and starts Samsung’s Wi-Fi presence service again.'],
+            ['reclaimd', 'Launcher memory protection (reclaimd)', w && w.reclaimd && w.reclaimd.status !== 'off', 'Unmounts Vetro’s reclaimd block list override and restarts reclaimd with Samsung’s original list.']
         ].filter(function (c) {
             // A TV without the AirPlay receiver, or without a mask switch's services, has nothing to put back, so it gets no row.
             if (c[0] === 'airplay') return wins.error || (w && w.airplay && w.airplay.status !== 'unknown');
-            if (['remotesupport', 'delivery', 'wifipresence'].indexOf(c[0]) >= 0) return wins.error || (w && w[c[0]] && w[c[0]].status !== 'unavailable');
+            if (['remotesupport', 'delivery', 'wifipresence', 'reclaimd'].indexOf(c[0]) >= 0) return wins.error || (w && w[c[0]] && w[c[0]].status !== 'unavailable');
             return true;
         }).forEach(function (c) {
             var item = add('win-' + c[0], c[1], c[3], wins);
@@ -283,6 +284,7 @@ Restore.prototype.run = function () {
             ['win-remotesupport', function () { return self.runWin('remotesupport', 'Samsung’s remote support services can start again.'); }],
             ['win-delivery', function () { return self.runWin('delivery', 'Background app delivery can run again.'); }],
             ['win-wifipresence', function () { return self.runWin('wifipresence', 'Wi-Fi presence is back.'); }],
+            ['win-reclaimd', function () { return self.runWin('reclaimd', 'Samsung’s original reclaimd block list is back.'); }],
             ['keep-removed', function () { return self.runKeepRemoved(); }],
             ['hbbtv', function () { return self.runHbbtv(); }],
             ['dns', function () {

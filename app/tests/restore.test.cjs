@@ -224,5 +224,18 @@ function tv(start) {
   assert.ok(t.s.order.indexOf('tuner')>t.s.order.indexOf('launcher')&&t.s.order.indexOf('tuner')<t.s.order.indexOf('plugin:hello'),'the tuner goes off right after the launcher');
   t = tv();t.deps.tuner={readState:()=>({enabled:false}),disable:async()=>{throw new Error('must not run');}};
   r = new Restore(t.deps);plan=await r.publicPlan();assert.equal(plan.items.find(i=>i.id==='tuner').state,'clean');
+  // reclaimd: omitted when unavailable, restored when on or leftover-mounted
+  t = tv();
+  t.deps.wins.read = () => Promise.resolve({wins: {firmware: {status: 'off'}, quickboot: {status: 'off'}, multiscreen: {status: 'off'}, ambient: {status: 'off'}, telemetry: {status: 'off'}, reclaimd: {status: 'unavailable'}}});
+  r = new Restore(t.deps); plan = await r.publicPlan();
+  assert.equal(plan.items.find(i => i.id === 'win-reclaimd'), undefined, 'unavailable reclaimd gets no row');
+  t = tv();
+  t.deps.wins.read = () => Promise.resolve({wins: {firmware: {status: 'off'}, quickboot: {status: 'off'}, multiscreen: {status: 'off'}, ambient: {status: 'off'}, telemetry: {status: 'off'}, reclaimd: {status: t.s.wins.reclaimd || 'on'}}});
+  r = new Restore(t.deps); plan = await r.publicPlan();
+  assert.equal(plan.items.find(i => i.id === 'win-reclaimd').state, 'changed');
+  await assert.rejects(r.eraseData(), /Launcher memory protection/);
+  res = await r.run();
+  assert.ok(t.s.order.includes('win:reclaimd'));
+  assert.equal(res.steps.find(s => s.id === 'win-reclaimd').status, 'done');
   console.log('restore: ok');
 })().catch(e => { console.error(e); process.exit(1); });
