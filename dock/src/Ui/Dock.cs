@@ -142,7 +142,8 @@ namespace Launcher.Ui
                 {
                     _label[k] = Efl.evas_object_text_add(_evas);
                     Efl.evas_object_text_font_set(_label[k], FontBold, 26);
-                    Efl.evas_object_text_ellipsis_set(_label[k], 1.0);   // a name wider than the bar ends in "…": the box stays as wide as the bar allows (see ApplyLabels)
+                    // 0.0 keeps the start of a name wider than the bar and ends it in "…" (1.0 keeps the end: "…uTube" on the Q80A, 2026-12-04).
+                    Efl.evas_object_text_ellipsis_set(_label[k], 0.0);
                     Efl.evas_object_resize(_label[k], _layout.LabelMaxW, DockLayout.LabelH);
                     SoftShadow(_label[k]);
                     TintText(_label[k], 0);
@@ -796,8 +797,10 @@ namespace Launcher.Ui
                     // A pill carries its own name; nothing is written under it.
                     string text = _layout.IsPinned(idx) ? "" : idx == _moving ? "\u2039  " + _items[idx].Label + "  \u203a" : idx == _current ? _items[idx].Label + "  \u00b7  current" : _marked != null && _marked.Contains(idx) ? _items[idx].Label + "  \u00b7  in the row" : _items[idx].Label;
                     Efl.evas_object_text_text_set(_label[k], text);
-                    // The box keeps the bar's inner width (set when the label was made, like the cards' rows: an ellipsised text is cut at its box,
-                    // so a box as wide as the last name would cut the next, longer one). _labelW is where the letters end, for centring.
+                    // The box keeps the bar's inner width: an ellipsised text is cut at its box, and Evas sizes a text object to its text on every
+                    // set, so without this the next, longer name was cut to the last one's width (Q80A, 2026-12-04). Set again after each text, like
+                    // the cards' rows. _labelW is where the letters end, for centring.
+                    Efl.evas_object_resize(_label[k], _layout.LabelMaxW, DockLayout.LabelH);
                     _labelW[k] = Math.Min(Efl.evas_object_text_horiz_advance_get(_label[k]), _layout.LabelMaxW);
                     _labelX[k] = int.MinValue;   // placed again below
                 }
