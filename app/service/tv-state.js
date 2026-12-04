@@ -182,7 +182,7 @@ Store.prototype.read = function () {
     if (this.pending) return this.pending;
     var self = this;
     var file = path.join(__dirname, '..', 'native', 'TvState.dll');
-    var native = '/usr/bin/dotnet ' + "'" + file.replace(QUOTE_RE, "'\\''") + "'";
+    var native = 'DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 /usr/bin/dotnet ' + "'" + file.replace(QUOTE_RE, "'\\''") + "'";
     function viaDll() {
         return self.execute(native, 8000).then(function (r) {
             if (r.exit_code || r.timed_out) throw Error('TV audio/source state unavailable');

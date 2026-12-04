@@ -14,7 +14,9 @@ try {
     context.pkg = 'fixture';
     fs.mkdirSync(path.join(tmp, context.pkg));
     fs.writeFileSync(fixture, "require('fs').writeFileSync(process.env.VETRO_TEST_CHILD_PID, String(process.pid)); setInterval(() => {}, 1000);\n");
-    const script = context.buildLaunchScript(12345).replace('/usr/bin/dotnet', process.execPath + ' ' + fixture);
+    const rawScript = context.buildLaunchScript(12345);
+    assert.ok(rawScript.includes('DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 /usr/bin/dotnet '), 'archive launch script disables .NET diagnostics sockets');
+    const script = rawScript.replace('/usr/bin/dotnet', process.execPath + ' ' + fixture);
     const result = spawnSync('/bin/sh', ['-c', script], {
         timeout: 1000, encoding: 'utf8',
         env: {...process.env, VETRO_TEST_CHILD_PID: pidFile}

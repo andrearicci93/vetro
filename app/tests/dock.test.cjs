@@ -431,6 +431,7 @@ function fixture(options) {
         assert.equal(g.tv.csfs, false, 'closed at the next round once it is in the background');
         assert.equal(g.dock.homeClosed, true);
         assert.match(g.dock.startScript(), /DOTNET_EnableDiagnostics=0/);
+        assert.match(g.dock.startScript(), /COMPlus_EnableDiagnostics=0/);
         const all = g.tv.scripts.map(c => /^echo \S+ \| base64 -d \| sh$/.test(c) ? Buffer.from(c.split(' ')[1], 'base64').toString() : c).join('\n');
         assert.ok(all.includes('app_launcher -k com.samsung.tv.home.media') && all.includes('app_launcher -k com.samsung.tv.home.sidebar'), 'Home\'s media hub and sidebar too (the Home of 2022 and later TVs)');
         assert.match(all, /grep -qE "\(\^\|\[\._\]\)\(csfs\|home\\\.media\|home\\\.sidebar\)\$"/, 'the probe counts the media hub and the sidebar as Samsung Home');
