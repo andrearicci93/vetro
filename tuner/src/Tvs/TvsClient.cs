@@ -463,8 +463,7 @@ namespace Tuner.Tvs
                     int ri = -1;
                     try { ri = aux.GetHybridSBT(serviceId, (uint)i, ref lc, sbt); }
                     catch (Exception ex) { log.Append(" [" + i + " " + ex.GetType().Name + "]"); tracks.Add(new SubtitleTrack("", false)); continue; }
-                    string lang = ri == 1 && lc != LanguageCode.Unknown ? Subtitles.Unpack((int)lc) : "";
-                    if (ri == 1 && lang.Length == 0) lang = Subtitles.Unpack((int)sbt.language);
+                    string lang = ri == 1 ? Subtitles.TrackLanguage(lc != LanguageCode.Unknown ? (int)lc : 0, (int)sbt.language) : "";
                     bool hoh = ri == 1 && sbt.sbtMode == SBTType.HardOfHearing;
                     tracks.Add(new SubtitleTrack(lang, hoh));
                     log.Append(" [" + i + " r=" + ri + " lang=0x" + ((int)lc).ToString("x") + " obj.lang=0x" + ((int)sbt.language).ToString("x") +

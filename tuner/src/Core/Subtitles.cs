@@ -40,6 +40,21 @@ namespace Tuner.Core
         }
 
         /// <summary>
+        /// The language of a track: the one in the service's list, or the one the track itself carries when the list gives none or a
+        /// placeholder. Rai's teletext subtitles come with "yyy" in the list and "ita" in the track (Q80A, 2026-12-04), so the menu said "YYY".
+        /// </summary>
+        public static string TrackLanguage(int listed, int carried)
+        {
+            string lang = Unpack(listed);
+            if (lang.Length > 0 && !Placeholder(lang)) return lang;
+            string own = Unpack(carried);
+            return own.Length > 0 && !Placeholder(own) ? own : "";
+        }
+
+        /// <summary>Codes that name no language: "yyy" (Samsung's list for some teletext tracks), "und" (undetermined), "zxx", "mis".</summary>
+        private static bool Placeholder(string lang) { return lang == "yyy" || lang == "und" || lang == "zxx" || lang == "mis"; }
+
+        /// <summary>
         /// What is on now, from the two settings: -1 when subtitles are off (or there is no track), else the track's index. An index out of the
         /// list while subtitles are on counts as the first track: the TV puts the first one on in that case.
         /// </summary>
