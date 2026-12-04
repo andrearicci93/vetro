@@ -139,6 +139,12 @@ function withExtraWins(d) {
 }
 // Apps removed through Vetro stay removed (keep-removed.js; idea and mechanism by zabique, github.com/zabique/vetro).
 var keepRemoved = new (require('./keep-removed.js').KeepRemoved)(agentExecute);
+var appReinstall = new (require('./app-reinstall.js').AppReinstall)({
+    execute: agentExecute,
+    agentConnected: function () { return platform.status().agent.connected; },
+    appDir: path.resolve(__dirname, '..'),
+    keepRemoved: keepRemoved
+});
 var presence = new (require('./presence.js').Presence)(agentExecute);
 var tvStateModule = require('./tv-state.js');
 var tvState = new tvStateModule.Store(agentExecute);
@@ -475,6 +481,7 @@ function downloadDiagnostics(res, withComponents) {
                 'quicklaunch|$([ -d /usr/apps/com.samsung.tv.quicklaunch ] || [ -d /opt/usr/apps/com.samsung.tv.quicklaunch ] && echo 1 || echo 0)',
                 'hbbtvApp|$([ -d /usr/apps/org.tizen.hbbtv ] || [ -d /opt/usr/apps/org.tizen.hbbtv ] && echo 1 || echo 0)',
                 'inputHelpers|$(ps -eo args 2>/dev/null | grep -c "[S]amsungTvRemoteInputAgent.dll")',
+                'wasLib|' + has('/usr/lib/libwas_manager_api.so'),
                 'uptime|$(cut -d. -f1 /proc/uptime 2>/dev/null)',
                 // Samsung's boot gate (1 = the delayed target was reported done, 3 = its 30 s wait ran out); Quick boot's own facts follow below.
                 'bootingStatus|' + v('memory/sysman/booting_status')
@@ -484,6 +491,8 @@ function downloadDiagnostics(res, withComponents) {
             return agentExecute('echo ' + Buffer.from(script).toString('base64') + ' | base64 -d | sh', 15000).then(function (r) {
                 var out = {};
                 String(r && r.stdout || '').split('\n').forEach(function (l) { var i = l.indexOf('|'); if (i > 0) out[l.slice(0, i)] = l.slice(i + 1).trim(); });
+                var cachedWas = appReinstall.cachedProbe();
+                if (cachedWas && typeof cachedWas.structSize === 'number') out.wasAppIdSize = String(cachedWas.structSize);
                 return out;
             });
         }),
@@ -855,9 +864,10 @@ function componentAction(p) {
             var factoryResult, cleanup;
             // Keep removed: Samsung's row, and with it the store id, can be gone once the package is. Read it first.
             var learned=p.action==='uninstall'?keepRemoved.learn(a.packageId):Promise.resolve(false);
+            var reinstallMeta=null, learnReinstall=p.action==='uninstall'?appReinstall.learn(a.packageId,a):Promise.resolve(null);
             // The registry ids of the package, read before it is gone: they tell which Home line, registry row and icon folder to clean after.
             var widgetIds=[], idsRead=p.action==='uninstall'?homeCleanup.learn(agentExecute,a.packageId):Promise.resolve([]);
-            return Promise.all([learned,idsRead]).then(function(x){widgetIds=x[1];return agentExecute(ComponentActions.command(p,a),30000);}).then(function(r) {
+            return Promise.all([learned,idsRead,learnReinstall]).then(function(x){widgetIds=x[1];reinstallMeta=x[2];return agentExecute(ComponentActions.command(p,a),30000);}).then(function(r) {
                 // #135: AgingApp stopped this way leaves db/FactoryApp/Aging at 1, and the TV starts the test again at every boot.
                 // Put it back to 0 (only if it reads exactly 1), right after the stop command and whatever it answered:
                 // the process check below can fail on its own, and a stuck AgingApp is when the key matters most.
@@ -871,6 +881,11 @@ function componentAction(p) {
                     var verified=p.action==='flags'?!!row&&row[p.flag]===p.enabled:
                         p.action==='uninstall'?!after.registryError&&!after.apps.some(function(x){return x.packageId===a.packageId}):
                         !results[1].processes.some(function(x){return x.appId===p.appId});
+                    // Record uninstall with resolved Store ID only after verification succeeds (independent of Keep removed toggle).
+                    if(verified&&p.action==='uninstall'){
+                        appReinstall.invalidateCatalog();
+                        if(reinstallMeta){try{appReinstall.recordRemoved(reinstallMeta);}catch(e){/* disk full never breaks uninstall */}}
+                    }
                     // Removed on purpose and gone: put it on the list so Samsung's sync does not bring it back (switch on only).
                     if(verified&&p.action==='uninstall'&&keepRemoved.enabled()){try{keepRemoved.change('add',[a.packageId]);keepRemoved.check().catch(function(){});}catch(e){/* Vetro's own packages are refused */}}
                     // `pkgcmd -u` leaves the Home line, the registry row and the icon folder (Samsung's own uninstaller removes them and tells the Home).
@@ -978,6 +993,42 @@ function handleKeepRemoved(req,res) {readJsonBody(req,res,function(p){
     task.then(function(last){debloatBusy=false;serveJson(res,Object.assign({ok:!last.error&&!(last.source&&last.source.error)},keepRemoved.summary()));})
         .catch(function(e){debloatBusy=false;serveJson(res,{ok:false,error:e.message},503);});
 });}
+// 1-click store package reinstall (app-reinstall.js): GET reads feature detection + removed list + missing catalog entries;
+// POST starts an asynchronous background download/install under debloatBusy (returns 202) and /reinstall/status polls progress.
+function handleReinstall(req, res) {
+    if (req.method === 'GET') {
+        if (!platform.status().agent.connected || platform.status().mode === 'app-only') {
+            return serveJson(res, {supported: false, reason: 'no-root', structSize: 0, removed: [], catalogMissing: [], knownStorePackages: {}, job: appReinstall.status().job});
+        }
+        return inventory(false).then(function (inv) {
+            return appReinstall.summary(inv && inv.apps || []);
+        }).then(function (d) {
+            serveJson(res, d);
+        }).catch(function (e) {
+            serveJson(res, {supported: false, reason: 'error', error: e.message, removed: [], catalogMissing: [], knownStorePackages: {}, job: appReinstall.status().job}, 503);
+        });
+    }
+    readJsonBody(req, res, function (p) {
+        if (!platform.status().agent.connected || platform.status().mode === 'app-only') {
+            return serveJson(res, {ok: false, code: 'no-root', error: 'Root agent unavailable'}, 503);
+        }
+        appReinstall.start(p && p.packageId, {
+            acquireBusy: function () { if (debloatBusy) return false; debloatBusy = true; return true; },
+            releaseBusy: function () { debloatBusy = false; },
+            inventory: inventory,
+            onInstalled: function () {
+                invalidateInventory();
+                return inventory(true).then(function () {
+                    launcherFollow();
+                }).catch(function () {});
+            }
+        }).then(function (result) {
+            serveJson(res, result, result && result.alreadyInstalled ? 200 : 202);
+        }).catch(function (e) {
+            serveJson(res, {ok: false, code: (e && e.code) || 'reinstall-failed', error: e.message}, (e && e.statusCode) || 503);
+        });
+    });
+}
 // Restore the TV: puts back what Vetro changed, then (separately) removes Vetro's data. See restore.js.
 // Built on first use (Restore the TV is a rare request).
 var restoreTvObject = null;
@@ -1472,6 +1523,7 @@ var server = http.createServer(function (req, res) {
             task.then(function(d){serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},/already/.test(e.message)?409:400);});
         });
         if (url === '/keep-removed') return handleKeepRemoved(req,res);
+        if (url === '/reinstall') return handleReinstall(req,res);
         if (url === '/restore') return handleRestore(req,res);
         if (url === '/factory-test') return handleFactoryTest(req,res);
         if (url === '/hbbtv') return readJsonBody(req,res,function(p){hbbtv.change(p.off,p.expected).then(function(d){privacy.cached=null;try{wins.remember('hbbtv',d.off);}catch(e){}serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},409);});});
@@ -1504,6 +1556,8 @@ var server = http.createServer(function (req, res) {
     if (url === '/pairing-mode') return handlePairingMode(req,res);
     if (url === '/sdb-access') return handleSdbAccess(req,res);
     if (url === '/keep-removed') return serveJson(res, keepRemoved.summary());
+    if (url === '/reinstall') return handleReinstall(req,res);
+    if (url === '/reinstall/status') return serveJson(res, appReinstall.status());
     // The Disable tab's groups also need Samsung's own "do not start" files of their background services (quick-settings.js MARKERS).
     if (url === '/performance') return perfMode.read().then(function(d){serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},503);});
     if (url === '/wins') return wins.read().then(withExtraWins).then(function(d){return quickSettings.readMarkers(agentExecute).then(function(m){d.markers=m;return d;},function(){d.markers=null;return d;});}).then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});
@@ -1605,6 +1659,7 @@ startListening();
 // its next 5 s round. The app-only adapter has no onAgent.
 if(typeof platform.onAgent==='function')platform.onAgent(function(up){
     inputNote('agent',up?'up':'down');
+    try{appReinstall.onAgent(!!up);}catch(e){/* reinstall hook never blocks bridge restore */}
     try{if(plugins&&typeof plugins.notifyAgent==='function')plugins.notifyAgent(!!up);}catch(e){/* plugin hook never blocks bridge restore */}
     if(!up){bridgeWait=null;return;}
     bridgeWait={agentAt:Date.now(),bridgeMs:null};
@@ -1766,7 +1821,7 @@ var tvStoreBootTimer=setInterval(function(){if(platform.status().agent.connected
 // while the switch is on. It also runs once when the adapter is up, and once more to take Vetro's ids out if the
 // switch was left off with ids still in Samsung's list.
 var keepRemovedTimer=setInterval(function(){if(platform.status().agent.connected&&!debloatBusy&&keepRemoved.enabled())keepRemoved.check().catch(function(){});},10*60000);if(keepRemovedTimer.unref)keepRemovedTimer.unref();
-var keepRemovedBootAttempts=0;var keepRemovedBootTimer=setInterval(function(){if(++keepRemovedBootAttempts>BOOT_RETRIES){clearInterval(keepRemovedBootTimer);return}if(platform.status().agent.connected&&dock.bootSettled()){clearInterval(keepRemovedBootTimer);keepRemoved.check().catch(function(){});}},5000);if(keepRemovedBootTimer.unref)keepRemovedBootTimer.unref();
+var keepRemovedBootAttempts=0;var keepRemovedBootTimer=setInterval(function(){if(++keepRemovedBootAttempts>BOOT_RETRIES){clearInterval(keepRemovedBootTimer);return}if(platform.status().agent.connected&&dock.bootSettled()&&!debloatBusy){clearInterval(keepRemovedBootTimer);keepRemoved.check().catch(function(){});}},5000);if(keepRemovedBootTimer.unref)keepRemovedBootTimer.unref();
 
 // Warm the boot-state cache of the Startup tab (a 12-17 s read on a Q80A, run as a detached job so the root agent is never held up) once
 // the TV has settled, so the first visit to the tab already has it. Not in the first five minutes after a boot (the job is a

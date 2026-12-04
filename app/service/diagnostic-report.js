@@ -175,7 +175,8 @@ function firmwareSection(d){
             settingsMenuGuide:bit(d.settingsMenuGuide),oobStatus:intIn(d.oobStatus,-9,99)},
         dotnetRuntime:nc?nc[1]:null,inputKeyevent:bit(d.inputKeyevent),volumeApp:bit(d.volumeApp),functionOsd:bit(d.functionOsd),quicklaunch:bit(d.quicklaunch),
         hbbtvApp:bit(d.hbbtvApp),inputHelpers:intIn(d.inputHelpers,0,99),uptimeMinutes:intIn(d.uptime,0,99999999)!==null?Math.round(+d.uptime/60):null,
-        boot:bootFacts(d)};
+        boot:bootFacts(d),
+        wasLib:bit(d.wasLib),wasAppIdSize:intIn(d.wasAppIdSize,0,4096)};
 }
 var KEY_NAME_RE=/^[A-Z][A-Z0-9_]{1,31}$/, SCAN_RE=/^0x[0-9A-F]{8}$/;
 // Linux key codes that type something: the digits (KEY_1..KEY_0, the keypad's, KEY_NUMERIC_0..9) and the letters.

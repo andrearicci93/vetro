@@ -269,6 +269,8 @@ pre.small-mono{white-space:pre-wrap;overflow-wrap:anywhere;margin:var(--s2) 0 0}
 .member-list li>span,.rule>div,.rule>span{min-width:0;overflow-wrap:anywhere}
 .member-list li{display:flex;align-items:center;justify-content:space-between;gap:var(--s3)}
 .member-list button{font:var(--fs-s) var(--font-mono);color:var(--text);overflow-wrap:anywhere}
+.member-list button[data-reinstall-pkg]{height:32px;padding:0 var(--s3);border:1px solid var(--vetro-control-border);border-radius:var(--r);background:var(--raised);font-family:inherit;font-size:var(--fs-s);color:var(--text);white-space:nowrap;flex-shrink:0;text-align:center}
+.member-list button[data-reinstall-pkg]:hover:not(:disabled){background:var(--surface);border-color:var(--accent);color:var(--text)}
 .quick-callout,.inline-confirm,.component-confirmation{background:var(--warn-soft);border:1px solid var(--warn-line);border-radius:var(--r);padding:var(--s3) var(--s4);font-size:var(--fs-s);line-height:1.6}
 .quick-callout{color:var(--warn)}
 .file-pick{display:flex;flex-wrap:wrap;max-width:100%;align-items:center;gap:var(--s2);color:var(--muted);font-size:var(--fs-s)}
@@ -687,7 +689,7 @@ function render(){var q=$('search').value.toLowerCase(),area=$('category').value
 $('appGrid').onclick=function(e){var g=e.target.closest('[data-group]'),a=e.target.closest('[data-app]');if(g){expandedApps[g.dataset.group]=!expandedApps[g.dataset.group];render()}else if(a)detail(a.dataset.app)};
 
 $('roleFilters').onclick=function(e){var b=e.target.closest('[data-role]');if(!b)return;roleFilter=b.dataset.role;render();};$('appStatus').onchange=render;
-function switchPanel(name){if(name==='dock'||name==='tuner'||name==='osd'){var sub=name==='dock'?'launcher':name;switchPanel('vetroui');return showUiTab(sub)}var previousFocus=document.activeElement;if(currentPanel==='remote'&&name!=='remote'&&inputListening&&!uiOperationBusy.rules)$('observe').onclick();if(currentPanel==='plugins'&&name!=='plugins'&&pluginView)showPluginTab(null);currentPanel=name;document.querySelectorAll('[data-tab]').forEach(function(b){b.setAttribute('aria-current',b.dataset.tab===(['apps','processes','startup'].indexOf(name)>=0?'apps':name)?'page':'false')});Object.keys(titles).forEach(function(k){$(k).hidden=k!==name});var debloatPanel=['apps','processes','startup'].indexOf(name)>=0;$('debloatModes').hidden=!debloatPanel;document.querySelectorAll('[data-mode]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.mode===name?'true':'false')});$('pageTitle').textContent=debloatPanel?'Apps and processes':titles[name][0];$('pageSubtitle').textContent=titles[name][1];$('pageTag').hidden=name!=='vetroui';$('shardLinks').hidden=name!=='plugins';$('shardNotice').hidden=name!=='plugins'||!!pluginView;$('liveToggle').hidden=name!=='dashboard'&&name!=='processes'&&name!=='apps';$('sampleStatus').hidden=name!=='dashboard'&&name!=='processes'&&name!=='apps';if(name==='startup')loadStartup();if(name==='dns')loadDns();if(name==='remote'){pollInput();loadRules();loadInputChoices();}if(name==='quick')loadQuick();if(name==='vetroui')loadVetroUi();if(name==='plugins')loadPlugins().then(function(){if(!registryChecked){registryChecked=true;loadRegistry()}});if(name==='tvsettings')loadTVSettings();if(name==='mqtt'){loadMqtt();loadRules();loadInputChoices();$('mqttTarget').innerHTML=$('targetApp').innerHTML;}if(name==='dashboard'||name==='processes'||name==='apps')pollMonitor();if(name==='plugins'&&pluginView){var pp=pluginPages().filter(function(q){return q.id===pluginView})[0];if(pp)$('pageSubtitle').textContent=pp.name+' · Shard (plugin)'}if(previousFocus&&previousFocus.closest('section[hidden]'))$('pageHeading').focus()}
+function switchPanel(name){if(name==='dock'||name==='tuner'||name==='osd'){var sub=name==='dock'?'launcher':name;switchPanel('vetroui');return showUiTab(sub)}var previousFocus=document.activeElement;if(currentPanel==='remote'&&name!=='remote'&&inputListening&&!uiOperationBusy.rules)$('observe').onclick();if(currentPanel==='plugins'&&name!=='plugins'&&pluginView)showPluginTab(null);currentPanel=name;document.querySelectorAll('[data-tab]').forEach(function(b){b.setAttribute('aria-current',b.dataset.tab===(['apps','processes','startup'].indexOf(name)>=0?'apps':name)?'page':'false')});Object.keys(titles).forEach(function(k){$(k).hidden=k!==name});var debloatPanel=['apps','processes','startup'].indexOf(name)>=0;$('debloatModes').hidden=!debloatPanel;document.querySelectorAll('[data-mode]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.mode===name?'true':'false')});$('pageTitle').textContent=debloatPanel?'Apps and processes':titles[name][0];$('pageSubtitle').textContent=titles[name][1];$('pageTag').hidden=name!=='vetroui';$('shardLinks').hidden=name!=='plugins';$('shardNotice').hidden=name!=='plugins'||!!pluginView;$('liveToggle').hidden=name!=='dashboard'&&name!=='processes'&&name!=='apps';$('sampleStatus').hidden=name!=='dashboard'&&name!=='processes'&&name!=='apps';if(name==='startup')loadStartup();if(name==='dns')loadDns();if(name==='remote'){pollInput();loadRules();loadInputChoices();}if(name==='quick')loadQuick();if(name==='vetroui')loadVetroUi();if(name==='plugins')loadPlugins().then(function(){if(!registryChecked){registryChecked=true;loadRegistry()}});if(name==='tvsettings')loadTVSettings();if(name==='mqtt'){loadMqtt();loadRules();loadInputChoices();$('mqttTarget').innerHTML=$('targetApp').innerHTML;}if(name==='dashboard'||name==='processes'||name==='apps')pollMonitor();if(name==='apps')ensureReinstallLoaded();if(name==='plugins'&&pluginView){var pp=pluginPages().filter(function(q){return q.id===pluginView})[0];if(pp)$('pageSubtitle').textContent=pp.name+' · Shard (plugin)'}if(previousFocus&&previousFocus.closest('section[hidden]'))$('pageHeading').focus()}
 $('downloadDiagnostics').onclick=function(){var button=this;button.disabled=true;var more=$('diagComponents').checked;$('diagnosticStatus').textContent=more?'Collecting report and component details (up to a minute)…':'Collecting report data (up to 20 seconds)…';fetch('/diagnostics/download'+(more?'?components=1':''),{cache:'no-store',credentials:'same-origin'}).then(function(r){if(!r.ok)throw Error('Download failed. Try again when the TV is connected.');return r.json();}).then(function(d){if(d.format!=='vetro-diagnostics'||d.schemaVersion!==1||!d.sections)throw Error('Unexpected diagnostic response.');var content=JSON.stringify(d,null,2)+'\\n',url=URL.createObjectURL(new Blob([content],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='vetro-diagnostics.json';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},60000);var names=Object.keys(d.sections).filter(function(k){return d.sections[k].reason!=='not-requested'}),ok=names.filter(function(k){return d.sections[k].status==='ok'}).length;$('diagnosticStatus').textContent='Report ready: '+ok+' / '+names.length+' sections.'+(ok<names.length?' Missing sections are marked in the file.':'')+' Nothing was uploaded.';}).catch(function(e){$('diagnosticStatus').textContent=e.message;}).finally(function(){button.disabled=false;});};
 function compactNavigation(){return typeof matchMedia==='function'?matchMedia('(max-width:620px), (max-width:1000px) and (max-height:500px) and (pointer:coarse)').matches:innerWidth<=620}
 function navOpen(){return document.body.classList.contains('nav-open')}
@@ -797,7 +799,7 @@ function runComponentAction(a,p){
   inventoryNeedsRefresh=true;if(p.action==='stop'&&String(a.appId).slice(-8)==='AgingApp')loadFactoryTest();
   operationUpdate(entry,'warning',verified?outcome+' State confirmed, but the view could not refresh: '+e.message+'. Refresh the view; do not repeat the command.':'Result not confirmed: '+e.message+'. The command may have taken effect. Refresh the state before trying again.');
   return false;
- }).finally(function(){componentBusy=false;unlock();if(p.action==='uninstall'){delete quickReadAt.keep;delete quickReadAt.uninstall;}   // Quick settings reads its Keep removed count and Uninstall list again
+ }).finally(function(){componentBusy=false;unlock();if(p.action==='uninstall'){delete quickReadAt.keep;delete quickReadAt.uninstall;delete quickReadAt.reinstall;}   // Quick settings reads its Keep removed count, Uninstall and Reinstall lists again
   if(selected&&!$('detail').hidden){var fresh=inventory.find(function(r){return r.appId===a.appId});if(fresh)detail(fresh.appId);}operationUpdate(entry,entry.state,entry.message)});
 }
 function confirmComponentAction(a,p,label,message,trigger){
@@ -824,7 +826,7 @@ function bindComponentControls(a){
  $('bootFlag').onchange=function(){return act({action:'flags',appId:a.appId,flag:'onboot',enabled:this.checked})};
  $('restartFlag').onchange=function(){return act({action:'flags',appId:a.appId,flag:'autorestart',enabled:this.checked})};
  $('stopComponent').onclick=function(){if(this.disabled)return;return confirmComponentAction(a,{action:'stop',appId:a.appId},'Confirm stop','Stop '+(a.name||a.appId)+'? Auto restart may start it again.',this)};
- $('uninstallComponent').onclick=function(){if(this.disabled)return;var siblings=inventory.filter(function(r){return r.packageId===a.packageId});return confirmComponentAction(a,{action:'uninstall',appId:a.appId},'Confirm uninstall','Uninstall package '+a.packageId+' and all '+siblings.length+' of its components? This removes '+siblings.map(function(r){return r.name||r.appId}).join(', ')+'. Reinstall the package to restore it.',this)};
+ $('uninstallComponent').onclick=function(){if(this.disabled)return;var siblings=inventory.filter(function(r){return r.packageId===a.packageId}),isUserOnly=(a.origin==='installed'||(a.system===false&&a.preload===false))&&!(quickData.reinstall&&quickData.reinstall.knownStorePackages&&quickData.reinstall.knownStorePackages[a.packageId]),hint=isUserOnly?'':packageReinstallHint([a.packageId]);return confirmComponentAction(a,{action:'uninstall',appId:a.appId},'Confirm uninstall','Uninstall package '+a.packageId+' and all '+siblings.length+' of its components? This removes '+siblings.map(function(r){return r.name||r.appId}).join(', ')+'.'+(hint||' Reinstall the package to restore it.'),this)};
  $('launchApp').onclick=function(){if(this.disabled)return;if(a.launchRisk==='confirm')return confirmLaunch(a,this);return launchComponent(a,false,this)};
  $('refreshDetail').onclick=function(){var button=this;button.disabled=true;return refreshAppsAndMonitor().then(function(){var row=inventory.find(function(r){return r.appId===a.appId});if(row)detail(a.appId);else{closeDetail();say('Component is no longer installed.')}}).catch(function(e){var progress=$('componentProgress');if(progress)progress.textContent='Refresh failed: '+e.message}).finally(function(){button.disabled=false})};
 }
@@ -1067,6 +1069,43 @@ var quickTab='general';
 function showQuickTab(id){quickTab=id;quickTabReads(id);document.querySelectorAll('[data-quick-tab]').forEach(function(b){var on=b.dataset.quickTab===id;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;var p=$('quickPanel-'+b.dataset.quickTab);if(p)p.hidden=!on})}
 $('quickTabs').onclick=function(e){var b=e.target.closest&&e.target.closest('[data-quick-tab]');if(b)showQuickTab(b.dataset.quickTab)};
 // Keep removed apps removed (keep-removed.js): a global switch, in the General tab. The idea and the mechanism are zabique’s.
+var reinstallBusy=false,reinstallPollTimer=null,reinstallMissingOpen=false,reinstallFilter='';
+function packageReinstallHint(pkgIds){
+ var r=quickData.reinstall;
+ if(!r||quickData.reinstallError||r.supported!==true||!Array.isArray(pkgIds)||!pkgIds.length)return '';
+ var map=r.knownStorePackages||{};
+ return pkgIds.every(function(id){return !!map[id]})?' You can reinstall it later from Removed apps.':' No Store ID — cannot be restored in one click.';
+}
+function reinstallPhaseLabel(job){
+ if(!job)return '';
+ return job.phase==='unlocking'||job.phase==='downloading'?'Downloading…':'Installing…';
+}
+function stopReinstallPoll(){if(reinstallPollTimer){clearInterval(reinstallPollTimer);reinstallPollTimer=null;}}
+function reinstallRowMarkup(item,lock){
+ var r=quickData.reinstall,job=r&&r.job,forMe=job&&job.packageId===item.packageId;
+ var active=forMe&&!job.finishedAt,failed=forMe&&job.finishedAt&&job.ok===false;
+ var title=item.title&&item.title!==item.packageId?'<strong>'+esc(item.title)+'</strong> <span class="small-mono">'+esc(item.packageId)+'</span>':'<span class="small-mono">'+esc(item.packageId)+'</span>';
+ var err=failed?'<p class="row-error" role="status">'+esc(job.error||'Reinstall failed')+'</p>':'';
+ var act=active?'<span class="uninstall-busy" role="status">'+esc(reinstallPhaseLabel(job))+'</span>':item.storeId?'<button type="button" data-reinstall-pkg="'+esc(item.packageId)+'"'+(lock?' disabled':'')+'>'+(failed?'Retry':'Reinstall')+'</button>':'<span class="muted">No Store ID</span>';
+ return '<li><span>'+title+err+'</span>'+act+'</li>';
+}
+function reinstallCardMarkup(){
+ var r=quickData.reinstall;
+ if(!r||r.supported!==true)return '';
+ var lock=reinstallBusy||quickBusy||winsBusy||keepBusy||!!uiOperationBusy.restore;
+ var removed=Array.isArray(r.removed)?r.removed:[],missing=Array.isArray(r.catalogMissing)?r.catalogMissing:[];
+ var q=reinstallFilter.trim().toLowerCase();
+ var filtered=q?missing.filter(function(it){return ((it.title||'')+' '+it.packageId).toLowerCase().indexOf(q)>=0}):missing;
+ var remHtml=removed.length?'<ul class="member-list">'+removed.map(function(it){return reinstallRowMarkup(it,lock)}).join('')+'</ul>':(missing.length?'<p class="section-note">No recently uninstalled apps recorded.</p>':'<p class="section-note">No uninstalled Store apps to restore.</p>');
+ var missHtml='';
+ if(missing.length){
+  var filterBox=missing.length>10?'<input type="search" data-reinstall-filter aria-label="Filter missing Samsung apps" placeholder="Filter apps…" value="'+esc(reinstallFilter)+'">':'';
+  var missList=filtered.length?'<ul class="member-list">'+filtered.map(function(it){return reinstallRowMarkup(it,lock)}).join('')+'</ul>':'<p class="section-note">No matching missing apps.</p>';
+  missHtml='<details data-reinstall-missing'+(reinstallMissingOpen?' open':'')+'><summary>Other missing Samsung apps ('+missing.length+')</summary>'+filterBox+missList+'</details>';
+ }
+ var job=r.job,state=job&&!job.finishedAt?chip(reinstallPhaseLabel(job),'partial'):job&&job.finishedAt&&job.ok===false?chip(job.error||'Reinstall failed','partial'):chip(removed.length+' removed'+(missing.length?' · '+missing.length+' missing from TV':''));
+ return quickItem('reinstall-removed','Reinstall removed apps','Download and install removed Samsung apps on this TV.',state,'',remHtml+missHtml);
+}
 function keepItem(){
  var k=quickData.keep,title='Keep removed apps removed',n=k?k.packages.length:0,state='',control='',extra='';
  if(!k)state=chip(quickData.keepError||'Reading…',quickData.keepError?'partial':'');
@@ -1075,15 +1114,63 @@ function keepItem(){
   state=k.enabled?chip('On · '+n+' app'+(n===1?'':'s')+' on the list','on'):chip(n?'Off · '+n+' app'+(n===1?'':'s')+' saved, not kept off':'Off');
   if(k.enabled&&src)state+=chip('Samsung’s list could not be updated · '+src,'partial');
   if(k.history&&k.history.length)state+=chip('Samsung installed an app again · Vetro removed it again','partial');
-  control=switchMarkup('data-keep-switch',k.enabled,quickBusy||winsBusy||keepBusy,title);
-  extra=n?'<details><summary>'+n+' app'+(n===1?'':'s')+' on the list</summary><ul class="member-list">'+k.packages.map(function(id){return '<li><span class="small-mono">'+esc(id)+'</span><button data-keep-allow="'+esc(id)+'"'+(keepBusy?' disabled':'')+'>Allow again</button></li>'}).join('')+'</ul></details>':'';
+  control=switchMarkup('data-keep-switch',k.enabled,quickBusy||winsBusy||keepBusy||reinstallBusy,title);
+  extra=n?'<details><summary>'+n+' app'+(n===1?'':'s')+' on the list</summary><ul class="member-list">'+k.packages.map(function(id){return '<li><span class="small-mono">'+esc(id)+'</span><button data-keep-allow="'+esc(id)+'"'+(keepBusy||reinstallBusy?' disabled':'')+'>Allow again</button></li>'}).join('')+'</ul></details>':'';
  }
  return quickItem('keep-removed',title,'Apps you uninstall here or in Apps and processes stay off the TV. Select Allow again before installing one again.',state,control,
-  extra+'<details><summary>What this changes</summary><p>'+esc('Vetro adds listed apps to Samsung’s removal list and removes any it finds reinstalled every 10 minutes. Select Allow again before reinstalling. Only apps removed after you turn the switch on are added. Turning it off removes Vetro’s entries from Samsung’s list.')+'</p></details>');
+  extra+'<details><summary>What this changes</summary><p>'+esc('Vetro adds listed apps to Samsung’s removal list and removes any it finds reinstalled every 10 minutes. Select Allow again before reinstalling. Only apps removed after you turn the switch on are added. Turning it off removes Vetro’s entries from Samsung’s list.')+'</p></details>')+reinstallCardMarkup();
 }
 var keepBusy=false;
+function loadReinstall(){
+ if(quickData.root===false){quickData.reinstall=null;quickData.reinstallError=null;renderQuick();return Promise.resolve();}
+ quickData.reinstallError=null;
+ return api('/reinstall').then(function(d){
+  quickData.reinstall=d;quickReadAt.reinstall=Date.now();
+  if(d&&d.job&&!d.job.finishedAt&&!reinstallBusy){
+   reinstallBusy=true;stopReinstallPoll();
+   reinstallPollTimer=setInterval(function(){
+    api('/reinstall/status').then(function(s){
+     var j=s&&s.job;if(quickData.reinstall)quickData.reinstall.job=j||null;renderQuick();
+     if(j&&j.finishedAt){stopReinstallPoll();reinstallBusy=false;delete quickReadAt.reinstall;delete quickReadAt.keep;delete quickReadAt.uninstall;loadReinstall();loadKeep();loadUninstall();Promise.resolve(loadApps(true)).catch(function(){});}
+    }).catch(function(){});
+   },1500);
+  }
+ }).catch(function(e){quickData.reinstallError=e.message;}).finally(renderQuick);
+}
+function ensureReinstallLoaded(){if(quickData.root===false||quickData.reinstall||quickReading.reinstall)return;quickRead('reinstall');}
+function startReinstall(pkgId){
+ if(!pkgId||quickBusy||winsBusy||keepBusy||reinstallBusy||uiOperationBusy.restore)return;
+ reinstallBusy=true;renderQuick();
+ return runUiOperation('reinstall','Reinstall '+pkgId,'Removed apps',null,function(mark){
+  return api('/reinstall',{packageId:pkgId}).then(function(res){
+   if(res&&res.alreadyInstalled){var m0=pkgId+' is already installed.';mark(m0,'Installed');return {resultLabel:'Installed',message:m0};}
+   if(quickData.reinstall)quickData.reinstall.job=res.job||null;
+   renderQuick();
+   return new Promise(function(resolve,reject){
+    stopReinstallPoll();
+    reinstallPollTimer=setInterval(function(){
+     api('/reinstall/status').then(function(s){
+      var j=s&&s.job;
+      if(quickData.reinstall)quickData.reinstall.job=j||null;
+      renderQuick();
+      if(!j||!j.finishedAt)return;
+      stopReinstallPoll();
+      if(j.ok){var msg=(j.title||pkgId)+' reinstalled.';mark(msg,'Installed');resolve({resultLabel:'Installed',message:msg});}
+      else reject(Error(j.error||'Reinstall failed.'));
+     }).catch(function(){});
+    },1500);
+   });
+  });
+ }).finally(function(){
+  stopReinstallPoll();reinstallBusy=false;
+  delete quickReadAt.reinstall;delete quickReadAt.keep;delete quickReadAt.uninstall;
+  loadReinstall();loadKeep();loadUninstall();
+  Promise.resolve(loadApps(true)).catch(function(){});
+  Promise.resolve(loadDock()).catch(function(){});
+ });
+}
 function setKeep(action,packages){
- if(quickBusy||winsBusy||keepBusy)return;keepBusy=true;renderQuick();
+ if(quickBusy||winsBusy||keepBusy||reinstallBusy)return;keepBusy=true;renderQuick();
  var label=action==='enable'?'Keep removed apps removed':action==='disable'?'Undo · Keep removed apps removed':'Allow removed app again';
  // The service answers {ok:false, enabled, packages} when the switch was saved but Samsung's list was not updated: api() throws on it, the state is in e.data.
  return runUiOperation('keep',label,'Quick settings',null,function(mark){return api('/keep-removed',{action:action,packages:packages}).then(null,function(e){var d=e&&e.data;if(!d||typeof d.enabled!=='boolean')throw e;if(!Array.isArray(d.packages))d.packages=quickData.keep&&quickData.keep.packages||[];d.ok=false;return d}).then(function(d){
@@ -1192,8 +1279,8 @@ function setSdbAccess(on){
 // Quick settings reads only what the tab on screen shows (each read runs commands on the TV), and not again within 30 s
 // of a good answer. Refresh buttons and the switches read again at once; force (after Restore) forgets every answer.
 var QUICK_FRESH_MS=30000,quickReadAt={},quickReading={};
-var QUICK_TAB_READS={general:['leftovers','wins','sdb'],privacy:['wins','dns'],voice:[],memory:['hbbtv','wins'],uninstall:['uninstall','keep'],experimental:['wins','perf'],developer:['pairing']};
-var QUICK_READERS={factory:loadFactoryTest,leftovers:loadLeftovers,wins:loadWins,dns:loadQuickDns,hbbtv:loadQuickHbbtv,uninstall:loadUninstall,keep:loadKeep,pairing:loadPairingMode,sdb:loadSdbAccess,perf:loadPerf};
+var QUICK_TAB_READS={general:['leftovers','wins','sdb'],privacy:['wins','dns'],voice:[],memory:['hbbtv','wins'],uninstall:['uninstall','keep','reinstall'],experimental:['wins','perf'],developer:['pairing']};
+var QUICK_READERS={factory:loadFactoryTest,leftovers:loadLeftovers,wins:loadWins,dns:loadQuickDns,hbbtv:loadQuickHbbtv,uninstall:loadUninstall,keep:loadKeep,reinstall:loadReinstall,pairing:loadPairingMode,sdb:loadSdbAccess,perf:loadPerf};
 function quickRead(k){
  if(quickReading[k]||quickReadAt[k]&&Date.now()-quickReadAt[k]<QUICK_FRESH_MS)return;
  quickReading[k]=true;Promise.resolve(QUICK_READERS[k]()).catch(function(){}).then(function(){quickReading[k]=false});
@@ -1288,7 +1375,9 @@ $('quick').onchange=function(e){var x=e.target,ds=x.dataset||{};
  if(ds.keepSwitch!=null)return setKeep(x.checked?'enable':'disable');
  if(ds.dnsSwitch!=null)return setDns(x.checked);
 };
+$('quick').oninput=function(e){var x=e.target,ds=x&&x.dataset||{};if(ds.reinstallFilter!=null){reinstallFilter=x.value||'';renderQuick();}};
 $('quick').onclick=function(e){
+ var sum=e.target.closest?e.target.closest('details[data-reinstall-missing]>summary'):null;if(sum&&sum.parentNode){reinstallMissingOpen=!sum.parentNode.open;return}
  if(e.target.dataset&&e.target.dataset.pairingRefresh!=null)return loadPairingMode();
  if(e.target.dataset&&e.target.dataset.pairingCancel!=null){pairingConfirm=false;pairingStep=null;pairingMsg='';renderPairingMode();return}
  if(e.target.dataset&&e.target.dataset.pairingConfirm!=null)return setPairingMode(pairingConfirm==='on');
@@ -1306,6 +1395,7 @@ $('quick').onclick=function(e){
  if(ds.uninstallCancel!=null){var ui=uninstallView.confirm;uninstallView.confirm=null;renderUninstall();var ub=document.querySelector('[data-uninstall-ask="'+ui+'"]');if(ub)ub.focus();return}
  if(ds.uninstallConfirm!=null)return uninstallApp(ds.uninstallConfirm);
  if(ds.keepAllow!=null)return setKeep('allow',[ds.keepAllow]);
+ if(ds.reinstallPkg!=null)return startReinstall(ds.reinstallPkg);
  if(ds.quickOpen!=null)return switchPanel(ds.quickOpen);
  if(ds.leftoversClear!=null){leftoverConfirm=true;renderQuick();var c=document.querySelector('[data-leftovers-confirm]');if(c)c.focus();return}
  if(ds.leftoversCancel!=null){leftoverConfirm=false;renderQuick();return}
@@ -1343,10 +1433,11 @@ function renderUninstall(){
   else if(r&&!here)html+='<div class="alert-row" role="status"><p>'+esc(r.label+': '+r.error+(r.part?' '+r.part:''))+'</p></div>';
   if(!items.length)html+='<p class="section-note">No apps available to uninstall here. <button type="button" class="link-button" data-quick-open="apps">Apps and processes</button> lists every app.</p>';
   else html+='<div class="uninstall-list">'+items.map(function(it){
-   var size=uninstallSize(it.size),busy=v.busy===it.id,lock=!!v.busy||quickBusy||winsBusy||keepBusy||!!uiOperationBusy.restore;
+   var size=uninstallSize(it.size),busy=v.busy===it.id,lock=!!v.busy||quickBusy||winsBusy||keepBusy||reinstallBusy||!!uiOperationBusy.restore;
    var err=r&&!r.ok&&r.id===it.id?'<p class="row-error" role="status">'+esc(r.error)+(r.part?' '+esc(r.part):'')+'</p>':'';
    var control=busy?'<span class="uninstall-busy" role="status">Uninstalling…</span>':'<button type="button" data-uninstall-ask="'+esc(it.id)+'"'+(lock?' disabled':'')+'>Uninstall</button>';
-   var confirm=v.confirm===it.id&&!busy?'<div class="inline-confirm" role="group" aria-label="Confirm uninstalling '+esc(it.label)+'"><p><strong>Uninstall '+esc(it.label)+'?</strong> It is deleted from the TV'+(size?', freeing '+size:'')+'. To have it again, install it from Samsung’s Apps.</p><div class="row"><button type="button" data-uninstall-cancel>Cancel</button><button type="button" class="primary" data-uninstall-confirm="'+esc(it.id)+'">Uninstall '+esc(it.label)+'</button></div></div>':'';
+   var hint=packageReinstallHint((it.packages||[]).map(function(p){return p.packageId}));
+   var confirm=v.confirm===it.id&&!busy?'<div class="inline-confirm" role="group" aria-label="Confirm uninstalling '+esc(it.label)+'"><p><strong>Uninstall '+esc(it.label)+'?</strong> It is deleted from the TV'+(size?', freeing '+size:'')+'.'+(hint||' To have it again, install it from Samsung’s Apps.')+'</p><div class="row"><button type="button" data-uninstall-cancel>Cancel</button><button type="button" class="primary" data-uninstall-confirm="'+esc(it.id)+'">Uninstall '+esc(it.label)+'</button></div></div>':'';
    return '<div class="quick-item" data-quick-item="uninstall-'+esc(it.id)+'"><div class="uninstall-app">'+icon({name:it.label,appId:it.appId,iconPath:!!it.appId,show:true})+'<div><h3>'+esc(it.label)+(size?' <small>'+size+'</small>':'')+'</h3>'+(it.disabled?'<div class="quick-state"><span class="chip">Disabled</span></div>':'')+(it.note?'<p>'+esc(it.note)+'</p>':'')+err+'</div></div>'+control+confirm+'</div>';
   }).join('')+'</div>';
  }
@@ -1354,7 +1445,7 @@ function renderUninstall(){
 }
 function uninstallApp(id){
  var it=(uninstallView.items||[]).filter(function(x){return x.id===id})[0];if(!it||uninstallView.busy)return;
- if(quickBusy||winsBusy||keepBusy||uiOperationBusy.restore||uiOperationBusy.uninstall){say('Wait for the current action to finish.');return}
+ if(quickBusy||winsBusy||keepBusy||reinstallBusy||uiOperationBusy.restore||uiOperationBusy.uninstall){say('Wait for the current action to finish.');return}
  var label=it.label,total=(it.packages||[]).length||1,answered=false;
  uninstallView.confirm=null;uninstallView.result=null;uninstallView.busy=id;quickBusy=true;renderQuick();
  // A minute per package can pass on a slow TV: never less time than the page gives its longest call.
@@ -1371,7 +1462,7 @@ function uninstallApp(id){
    uninstallView.result={id:id,label:label,ok:false,error:error,part:''};throw Error(error);
   });
  // The answer carries the list as it is afterwards; without it the list is read again. The Keep removed count can change too.
- }).finally(function(){if(timer)clearTimeout(timer);uninstallView.busy=null;quickBusy=false;renderQuick();if(!answered)loadUninstall();loadKeep();
+ }).finally(function(){if(timer)clearTimeout(timer);uninstallView.busy=null;quickBusy=false;renderQuick();delete quickReadAt.reinstall;if(!answered)loadUninstall();loadKeep();loadReinstall();
   Promise.resolve(loadApps(true)).catch(function(){});Promise.resolve(loadDock()).catch(function(){});});
 }
 // Holding Enter on Uninstall must not go on to confirm: a repeated key never presses the confirmation.

@@ -35,6 +35,7 @@ const sandbox = {document: doc, console, setTimeout() { return 1; }, clearTimeou
     else if (url === '/hbbtv') data = {value: 19, off: true, canRestore: true};
     else if (url === '/dns') data = {enabled: false, applied: false, domains: [], resolvers: []};
     else if (url === '/keep-removed') data = {enabled: false, packages: [], last: null, history: []};
+    else if (url === '/reinstall') data = {supported: false, reason: 'helper-missing', structSize: 0, removed: [], catalogMissing: [], knownStorePackages: {}, job: null};
     else if (url === '/pairing-mode') data = {enabled: true, mode: 'manual'};
     else if (url === '/sdb-access') data = {available: true, enabled: false, active: false};
     else if (url === '/quick/uninstall') data = {items: []};
@@ -53,11 +54,11 @@ const since = n => calls.slice(n).filter(u => u !== '/status');
 (async () => {
   await settle();
   // At start (Quick settings, General): the factory banner and General's three reads (SDB access sits in Essential settings), nothing of the other tabs, no shortcut list
-  const QUICK = ['/factory-test', '/leftovers', '/wins', '/hbbtv', '/dns', '/keep-removed', '/pairing-mode', '/sdb-access', '/quick/uninstall'];
+  const QUICK = ['/factory-test', '/leftovers', '/wins', '/hbbtv', '/dns', '/keep-removed', '/reinstall', '/pairing-mode', '/sdb-access', '/quick/uninstall'];
   assert.deepEqual(calls.filter(u => QUICK.includes(u)).sort(), ['/factory-test', '/leftovers', '/sdb-access', '/wins'], 'the first page reads only what General shows');
   assert.ok(!calls.includes('/remap'), 'the shortcut list is read by the Remapper and Home Assistant pages, not at start');
   // Each tab reads its own, once: what another tab read in the last 30 s is not asked again
-  const tabs = [['privacy', ['/dns']], ['voice', []], ['memory', ['/hbbtv']], ['uninstall', ['/quick/uninstall', '/keep-removed']], ['developer', ['/pairing-mode']], ['general', []]];
+  const tabs = [['privacy', ['/dns']], ['voice', []], ['memory', ['/hbbtv']], ['uninstall', ['/quick/uninstall', '/keep-removed', '/reinstall']], ['developer', ['/pairing-mode']], ['general', []]];
   for (const [t, want] of tabs) { const n = calls.length; sandbox.showQuickTab(t); await settle(); assert.deepEqual(since(n).sort(), want.slice().sort(), 'the ' + t + ' tab reads ' + (want.join(' ') || 'nothing')); }
   let n = calls.length; sandbox.switchPanel('vetroui'); await settle(); n = calls.length; sandbox.switchPanel('quick'); await settle();
   assert.deepEqual(since(n), [], 'Quick settings opened again within 30 s asks the TV nothing');
