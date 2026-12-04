@@ -24,6 +24,7 @@ assert.equal(file.format, 'vetro-settings'); assert.equal(file.schemaVersion, 1)
     .forEach(s => assert.ok(!text.includes(s), 'not in the file: ' + s));
 assert.equal(file.sections.mqtt.hadPassword, true, 'only whether a password has to be typed again');
 assert.deepEqual(file.sections.launcher.cards, ['tasks', 'shard:clock']); assert.equal(file.sections.launcher.mode, 'vetro');
+assert.equal(file.sections.launcher.idleMode, 'off'); assert.equal(file.sections.launcher.idleScreensaverMin, 0);
 assert.deepEqual(file.sections.essentials, {wins: {firmware: true, quickboot: false, multiscreen: false, ambient: true, telemetry: false, airplay: false, remotesupport: false, delivery: false, wifipresence: false}, keyGuides: true, hbbtvOff: true});
 assert.deepEqual(file.sections.shards.list.map(p => p.id), ['clock'], 'bundled Shards are part of Vetro, not of the file');
 // A shortcut for an input of the Odyssey OLED G8 (#314) is an ordinary Remapper rule: it is saved, read again, and the service accepts it.
@@ -47,6 +48,8 @@ assert.throws(() => b.parse(Object.assign({}, file, {schemaVersion: 2})), /newer
 assert.throws(() => b.parse(Object.assign({}, file, {schemaVersion: '1'})), /no valid version/);
 const odd = b.parse(Object.assign({}, file, {sections: Object.assign({}, file.sections, {tuner: {enabled: 'yes'}, launcher: Object.assign({}, file.sections.launcher, {cards: ['rm -rf']}), future: {x: 1}})}));
 assert.deepEqual(odd.dropped.sort(), ['launcher', 'tuner']); assert.ok(!('future' in odd.sections), 'an unknown section is ignored');
+assert.deepEqual(b.parse(Object.assign({}, file, {sections: {launcher: Object.assign({}, file.sections.launcher, {idleScreensaverMin: 3})}})).dropped, ['launcher'], 'invalid idleScreensaverMin dropped');
+assert.deepEqual(b.parse(Object.assign({}, file, {sections: {launcher: Object.assign({}, file.sections.launcher, {idleScreensaverMin: '10'})}})).dropped, ['launcher'], 'non-numeric idleScreensaverMin dropped');
 
 // 3. The same TV: nothing to change
 const curOf = (s, extra) => Object.assign({sections: b.build(s).sections, root: s.root, shards: {clock: {enabled: true}},
@@ -83,6 +86,18 @@ const swap = b.plan(b.parse(toCustom), curOf(src)).steps.filter(s => s.path === 
 assert.deepEqual(swap, ['disable', 'enableCustom']);
 const backToVetro = b.plan(b.parse(text), curOf(Object.assign({}, src, {dock: Object.assign({}, dock, {customApp: 'org.example.home'})}))).steps.filter(s => s.path === '/dock' && /able/.test(s.body.action)).map(s => s.body.action);
 assert.deepEqual(backToVetro, ['disableCustom', 'enable']);
+
+// Empty TV screen settings round-trip and backwards compatibility with pre-Empty-TV backups
+const withIdle = JSON.parse(text);
+Object.assign(withIdle.sections.launcher, {idleMode: 'wallpaper', idleAutoDock: true, idlePictureOffMin: 10, idleSuppressScreensaver: true, idleScreensaverMin: 15});
+const idlePlan = b.plan(b.parse(withIdle), curOf(src));
+const idleStep = idlePlan.steps.find(s => s.path === '/dock' && s.body.action === 'idleScreen');
+assert.deepEqual(idleStep.body, {action: 'idleScreen', mode: 'wallpaper', autoDock: true, pictureOffMin: 10, suppressScreensaver: true, screensaverMin: 15});
+assert.equal(idleStep.root, true);
+const legacyBackup = JSON.parse(text);
+['idleMode', 'idleAutoDock', 'idlePictureOffMin', 'idleSuppressScreensaver', 'idleScreensaverMin'].forEach(k => delete legacyBackup.sections.launcher[k]);
+const legacyPlan = b.plan(b.parse(legacyBackup), curOf(src));
+assert.ok(!legacyPlan.steps.some(s => s.body && s.body.action === 'idleScreen'), 'pre-Empty-TV backup does not emit idleScreen');
 
 // 5. Without root: what needs it is blocked, the rest still loads
 const q = b.plan(b.parse(text), Object.assign(curOf(Object.assign({}, fresh, {root: false, quickOff: undefined, dns: undefined, multiscreen: undefined})), {root: false, hbbtvValue: null}));
