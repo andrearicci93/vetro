@@ -15,6 +15,7 @@ const dock = {
     status: o => Promise.resolve({ enabled, preview: !!(o && o.preview) }),
     enable: () => { log.push('enable'); enabled = true; return Promise.resolve({ enabled }); },
     disable: () => { log.push('disable'); enabled = false; return Promise.resolve({ enabled }); },
+    setDoubleHome: value => Promise.resolve({doubleHome:value}),
     refresh: () => { log.push('refresh'); return Promise.resolve({ ok: true }); },
     setNoMotion: on => { log.push('motion:' + on); return Promise.resolve({ noMotion: on }); },
     setNameLabels: on => { log.push('names:' + on); return Promise.resolve({ nameLabels: on }); },
@@ -47,6 +48,9 @@ const post = (body) => { const r = res(); host.dispatch('launcher', { method: 'P
         post(body); await nextTick(1);
         assert.equal(log[before], entry);
     }
+    const doubleHome={enabled:true,mode:'app',appId:'Example.Home'};
+    const doubleReply=post(JSON.stringify({action:'doubleHome',value:doubleHome})); await nextTick(1);
+    assert.deepEqual(doubleReply.body.doubleHome,doubleHome);
     let r = post('{"action":"format"}'); await nextTick(1);
     assert.equal(r.code, 409); assert.deepEqual(r.body, { ok: false, error: 'Invalid dock action' });
     assert.equal(post('null').code, 400);
