@@ -224,5 +224,31 @@ function tv(start) {
   assert.ok(t.s.order.indexOf('tuner')>t.s.order.indexOf('launcher')&&t.s.order.indexOf('tuner')<t.s.order.indexOf('plugin:hello'),'the tuner goes off right after the launcher');
   t = tv();t.deps.tuner={readState:()=>({enabled:false}),disable:async()=>{throw new Error('must not run');}};
   r = new Restore(t.deps);plan=await r.publicPlan();assert.equal(plan.items.find(i=>i.id==='tuner').state,'clean');
+  // vetrocpu: omitted when unavailable, restored when on
+  t = tv();
+  t.deps.wins.read = () => Promise.resolve({wins: {firmware: {status: 'off'}, quickboot: {status: 'off'}, multiscreen: {status: 'off'}, ambient: {status: 'off'}, telemetry: {status: 'off'}, vetrocpu: {status: 'unavailable'}}});
+  r = new Restore(t.deps); plan = await r.publicPlan();
+  assert.equal(plan.items.find(i => i.id === 'win-vetrocpu'), undefined, 'unavailable vetrocpu gets no row');
+  t = tv();
+  t.deps.wins.read = () => Promise.resolve({wins: {firmware: {status: 'off'}, quickboot: {status: 'off'}, multiscreen: {status: 'off'}, ambient: {status: 'off'}, telemetry: {status: 'off'}, vetrocpu: {status: t.s.wins.vetrocpu || 'on'}}});
+  r = new Restore(t.deps); plan = await r.publicPlan();
+  assert.equal(plan.items.find(i => i.id === 'win-vetrocpu').state, 'changed');
+  await assert.rejects(r.eraseData(), /Vetro CPU priority/);
+  res = await r.run();
+  assert.ok(t.s.order.includes('win:vetrocpu'));
+  assert.equal(res.steps.find(s => s.id === 'win-vetrocpu').status, 'done');
+  // vetrooom: omitted when unavailable, restored when on
+  t = tv();
+  t.deps.wins.read = () => Promise.resolve({wins: {firmware: {status: 'off'}, quickboot: {status: 'off'}, multiscreen: {status: 'off'}, ambient: {status: 'off'}, telemetry: {status: 'off'}, vetrooom: {status: 'unavailable'}}});
+  r = new Restore(t.deps); plan = await r.publicPlan();
+  assert.equal(plan.items.find(i => i.id === 'win-vetrooom'), undefined, 'unavailable vetrooom gets no row');
+  t = tv();
+  t.deps.wins.read = () => Promise.resolve({wins: {firmware: {status: 'off'}, quickboot: {status: 'off'}, multiscreen: {status: 'off'}, ambient: {status: 'off'}, telemetry: {status: 'off'}, vetrooom: {status: t.s.wins.vetrooom || 'on'}}});
+  r = new Restore(t.deps); plan = await r.publicPlan();
+  assert.equal(plan.items.find(i => i.id === 'win-vetrooom').state, 'changed');
+  await assert.rejects(r.eraseData(), /Vetro OOM protection/);
+  res = await r.run();
+  assert.ok(t.s.order.includes('win:vetrooom'));
+  assert.equal(res.steps.find(s => s.id === 'win-vetrooom').status, 'done');
   console.log('restore: ok');
 })().catch(e => { console.error(e); process.exit(1); });
