@@ -59,6 +59,11 @@ function buildBundle(privatePem) {
 
 function build(folder) {
     if (!folder) throw new Error('Usage: node release.cjs build <folder>');
+    const wasSrc = path.resolve(__dirname, '../app/native/WasStore.cs');
+    const wasDll = path.resolve(__dirname, '../app/native/WasStore.dll');
+    if (fs.existsSync(wasSrc) && !fs.existsSync(wasDll)) {
+        throw new Error('Build app/native/WasStore.dll (node/python app/scripts/build-was.py) before publishing a release');
+    }
     if (!process.env.VETRO_UPDATE_KEY) throw new Error('Set VETRO_UPDATE_KEY to the path of update-private.pem');
     const privatePem = fs.readFileSync(path.resolve(process.env.VETRO_UPDATE_KEY), 'utf8');
     const publicPem = crypto.createPublicKey(privatePem).export({ type: 'spki', format: 'pem' });
