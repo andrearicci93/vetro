@@ -16,6 +16,7 @@ const dock = {
     enable: () => { log.push('enable'); enabled = true; return Promise.resolve({ enabled }); },
     disable: () => { log.push('disable'); enabled = false; return Promise.resolve({ enabled }); },
     refresh: () => { log.push('refresh'); return Promise.resolve({ ok: true }); },
+    setCloseHomeOnPress: on => { log.push('home-close:' + on); return Promise.resolve({closeHomeOnPress:on}); },
     setNoMotion: on => { log.push('motion:' + on); return Promise.resolve({ noMotion: on }); },
     setNameLabels: on => { log.push('names:' + on); return Promise.resolve({ nameLabels: on }); },
     setFixTizenTube: on => { log.push('fix:' + on); return Promise.resolve({ fix: on }); },
@@ -38,6 +39,10 @@ const post = (body) => { const r = res(); host.dispatch('launcher', { method: 'P
 (async () => {
     assert.equal(host.status('launcher').state, 'running');
     assert.deepEqual(host.status('launcher').detail, { enabled: false, installed: true });
+
+    const close = post(JSON.stringify({action:'closeHomeOnPress',on:false})); await nextTick(1);
+    assert.deepEqual(close.body, {closeHomeOnPress:false});
+    assert.ok(log.includes('home-close:false'));
 
     // status, actions, icon: the answers the old routes gave
     const st = get('status'); await nextTick(1);
