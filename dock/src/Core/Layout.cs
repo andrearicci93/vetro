@@ -198,6 +198,8 @@ namespace Launcher.Core
         public int Top { get { return Margin + (Raised ? 0 : HintH); } }
 
         public int RowCenterY { get { return Top + PadTop + FocusIcon / 2; } }
+        /// <summary>Middle of the sheet: the icon row without a name row, lower with one (the pinned pills and the divider sit here).</summary>
+        public int SheetCenterY { get { return Top + PillH / 2; } }
 
         /// <summary>False (--no-motion): the selected icon neither grows nor rises; the glow and the ring alone mark it.</summary>
         public static bool Grow = true;
@@ -251,11 +253,11 @@ namespace Launcher.Core
             weightSecond = second == first ? 0f : p - first;
         }
 
-        /// <summary>Window-relative y of the top of pinned item <paramref name="i"/>: the pills are stacked and the stack is centred on the icon row.</summary>
+        /// <summary>Window-relative y of the top of pinned item <paramref name="i"/>: the pills are stacked and the stack is centred on the sheet.</summary>
         public int PillTop(int i)
         {
             int stackH = PinnedCount * PillItemH + (PinnedCount - 1) * PillItemGap;
-            return RowCenterY - stackH / 2 + (i - GroupStart) * (PillItemH + PillItemGap);
+            return SheetCenterY - stackH / 2 + (i - GroupStart) * (PillItemH + PillItemGap);
         }
 
         /// <summary>True for the pinned system entries after the divider (the oval pills).</summary>
@@ -299,15 +301,17 @@ namespace Launcher.Core
         public int LabelLeft(int item, float scroll, int labelW)
         {
             int x = LabelCenterX(item, scroll) - labelW / 2;
-            int min = Left + PadX, max = Left + PillW - PadX - labelW;
-            if (max < min) return Left + (PillW - labelW) / 2;   // label wider than the pill interior: centre it
+            int min = Left + PadX, max = Left + PadX + LabelAreaW - labelW;
+            if (max < min) return min + (LabelAreaW - labelW) / 2;   // label wider than its area: centre it
             return x < min ? min : (x > max ? max : x);
         }
 
         public int LabelTop(int slide) { return Top + PadTop + FocusIcon + LabelGap + slide; }
 
         /// <summary>The widest a name may be: the icon area of the pill. A longer one ends in an ellipsis instead of leaving the bar.</summary>
-        public int LabelMaxW { get { return Math.Max(1, PillW - 2 * PadX); } }
+        public int LabelMaxW { get { return Math.Max(1, LabelAreaW); } }
+        /// <summary>Where names may go: the apps only when there are pinned pills, which reach down into the name row.</summary>
+        private int LabelAreaW { get { return PinnedCount > 0 ? ViewportW : PillW - 2 * PadX; } }
 
         /// <summary>
         /// Window-relative y of the hint capsule: above the pill on the apps page (which points up to the
@@ -334,7 +338,7 @@ namespace Launcher.Core
             Box b;
             b.W = DividerW; b.H = DividerH;
             b.X = Left + PadX + ViewportW + (GroupGap - DividerW) / 2;
-            b.Y = RowCenterY - DividerH / 2 + slide;
+            b.Y = SheetCenterY - DividerH / 2 + slide;
             return b;
         }
 
