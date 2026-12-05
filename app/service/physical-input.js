@@ -135,9 +135,12 @@ Bridge.prototype.start = function (device, mode, tokens, list) {
                 var args=['127.0.0.1',String(address.port),token,selected.name+'@'+selected.node,'evdev','TV',mode,mode==='filter'?tokens.join(','):''];
                 // A filter helper still running from an earlier start (another service run, a bridge that was never told to stop) keeps the
                 // remote grabbed: every new helper then fails EVIOCGRAB with EBUSY and the interception never connects (S95B on 1720.7,
-                // static analysis 2026-11-19). Before a filter start any other filter helper is ended; observers (listen) are left alone.
-                // The pattern does not rely on the argument separators: the Q80A's tr leaves the NULs and the shell drops them.
-                var stale=mode==='filter'?'for d in /proc/[0-9]*; do [ "$(head -c 15 $d/cmdline 2>/dev/null)" = /usr/bin/dotnet ] || continue; case "$(tr \'\\0\' \' \' < $d/cmdline 2>/dev/null)" in *SamsungTvRemoteInputAgent.dll*filter*) kill -9 "${d#/proc/}" 2>/dev/null;; esac; done; ':'';
+                // static analysis 2026-11-19). Before a filter start any other filter helper on the same node is ended; helpers holding
+                // other remotes (one per remote, main.js fillFilter) and observers (listen) are left alone.
+                // The pattern does not rely on the argument separators: the Q80A's tr leaves the NULs and the shell drops them, so the
+                // node is followed by "evdev" with or without a space. The node is /dev/input/eventN, so it needs no quoting in the pattern.
+                var at='*SamsungTvRemoteInputAgent.dll*@'+selected.node;
+                var stale=mode==='filter'?'for d in /proc/[0-9]*; do [ "$(head -c 15 $d/cmdline 2>/dev/null)" = /usr/bin/dotnet ] || continue; case "$(tr \'\\0\' \' \' < $d/cmdline 2>/dev/null)" in '+at+'evdev*filter*|'+at+'\\ evdev*filter*) kill -9 "${d#/proc/}" 2>/dev/null;; esac; done; ':'';
                 // The last helper's words are kept one start longer (vetro-input.prev.log): a helper that ended on its own (the remote went
                 // away, an exception) is followed within seconds by a new start, whose log would otherwise replace them.
                 var command=stale+'umask 077; mv -f /tmp/vetro-input.log /tmp/vetro-input.prev.log 2>/dev/null; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; nohup /usr/bin/dotnet '+quote(helper)+' '+args.map(quote).join(' ')+' </dev/null >/tmp/vetro-input.log 2>&1 &';

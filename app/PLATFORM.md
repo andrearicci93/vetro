@@ -31,7 +31,7 @@ node; panel keys, keyboards, mice and forwarded devices are excluded.
 `{device: "auto", mode: "observe"}` observes the eligible nodes in parallel;
 filter mode intercepts every eligible node, one helper each, and skips an IR
 receiver whose key map is `rc-empty`. The same key from a different node within
-300 ms runs once. Observe never grabs
+300 ms counts as one press (shortcuts, volume keys and MQTT key events). Observe never grabs
 input. Filter requires saved enabled `physical` rules, with numeric evdev codes
 0..767. The helper forwards unconfigured key and synchronization events via
 uinput and withholds configured down/up/repeat events; actions execute on down.

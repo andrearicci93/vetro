@@ -75,6 +75,16 @@ const tracked=c=>[c.physical].concat(c.extraInputs);
     assert.equal(launches(),2,'a fast double press on one remote runs twice');
     clock+=400;press(c.extraInputs[0],devices[1].node);await c.actionQueue;
     assert.equal(launches(),3,'the second remote runs the same shortcut');
+    // The echo's repeats and release are dropped with it (volume repeat, MQTT); the first remote's own events still pass.
+    clock+=400;
+    const ev=(node,action)=>({action,code:68,node,decision:'blocked'});
+    assert.equal(c.duplicatePress(ev(devices[0].node,'down')),false);
+    clock+=50;assert.equal(c.duplicatePress(ev(devices[1].node,'down')),true,'the echo down');
+    assert.equal(c.duplicatePress(ev(devices[1].node,'repeat')),true,'its repeat');
+    assert.equal(c.duplicatePress(ev(devices[0].node,'repeat')),false,'the real press repeats');
+    assert.equal(c.duplicatePress(ev(devices[1].node,'up')),true,'its release');
+    assert.equal(c.duplicatePress(ev(devices[1].node,'up')),false,'only once');
+    assert.equal(c.duplicatePress(ev(devices[0].node,'up')),false,'the real release');
 
     // One helper crashes while the other stays connected: only the missing remote restarts.
     let count=starts.length;const healthy=c.physical.generation;
