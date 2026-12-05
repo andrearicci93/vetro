@@ -47,6 +47,7 @@ var LEGACY_INPUT_ACTION_RE = /^(?:KEY_TV|KEY_HDMI[1-4]|KEY_DISPLAYPORT)$/;
 var WHITESPACE_CHAR_RE = /\s/g;
 var FORMAT_QUERY_RE = /(?:^|&)format=(hosts|domains)(?:&|$)/;
 var KEY_CAPABILITY_RE = /[1-9a-f]/i;
+var RC_EMPTY_RE = /^NAME=rc-empty$/m;
 var PLUGIN_SESSION_API_RE = /^\/plugins\/[^\/]+\/s\/[0-9a-f]{32}\/api(?:\/|$)/;
 var COMPONENTS_QUERY_RE = /(?:\?|&)components=1(?:&|$)/;
 var MENU_ID_QUERY_RE = /[?&]id=([^&]+)/;
@@ -425,7 +426,8 @@ function downloadDiagnostics(res, withComponents) {
                 var parts = diagnosticParts(r && r.stdout); helperLog = parts[0] || ''; prevHelperLog = parts[1] || ''; subtype = parts[2] || ''; remoconNode = parts[3] || ''; }, function () {}).then(function () {
                 return physical.inventory();
             }).then(function (all) {
-                var named = pref.device ? all.filter(function (d) { return d.name === pref.device; }) : null;
+                // 'all' (every remote intercepted) has no one saved remote to look up, so the same-name counts stay null.
+                var named = pref.device && pref.device !== 'all' ? all.filter(function (d) { return d.name === pref.device; }) : null;
                 // Which of the same-name nodes advertise keys (what restoreInput chooses among), and whether the node saved with the choice is
                 // still one of them: a remote whose nodes were renumbered after a reboot, with several keyed ones, cannot be picked again.
                 var keyed = named ? named.filter(function (d) { try { return d.selectable && KEY_CAPABILITY_RE.test(require('fs').readFileSync('/sys/class/input/' + d.node.split('/').pop() + '/device/capabilities/key', 'utf8')); } catch (e) { return false; } }) : null;
@@ -1237,21 +1239,39 @@ var physicalHooks={onStop:function(lost){volumeRepeat.stop();if(lost)inputNote(l
         inputNote('connected',status&&status.policy&&status.policy.mode);
         if(bridgeWait&&status&&status.policy&&status.policy.mode==='filter'){bridgeWait.bridgeMs=Date.now()-bridgeWait.agentAt;bridgeTiming[bridgeTiming.first?'last':'first']=bridgeWait;bridgeWait=null;}
         if(status&&status.policy&&status.policy.mode==='filter')agentExecute(keyRouting.rescanCommand(),5000).catch(function(){});}};
-var physical=new PhysicalInput(agentExecute,function(event){
+// One remote can reach the TV on two interfaces (IR and Bluetooth), so the same press can arrive from a second node. A down
+// with the same code from a different node within 300 ms is that echo: it is dropped before MQTT, the volume repeat and the
+// shortcuts, and so are its repeats and its release. A second down from the same node is a real double press and still counts.
+var lastPress={code:null,node:null,at:0}, pressEchoes={};
+function duplicatePress(event){
+    var key=event.node+':'+event.code;
+    if(event.action!=='down'){if(!pressEchoes[key])return false;if(event.action==='up')delete pressEchoes[key];return true;}
+    delete pressEchoes[key];
+    var now=Date.now();
+    if(lastPress.code===event.code&&lastPress.node!==event.node&&now-lastPress.at<300){pressEchoes[key]=true;return true;}
+    lastPress={code:event.code,node:event.node,at:now};return false;
+}
+function handlePhysicalEvent(source,event){
+    if(!inputLifecycleActive||duplicatePress(event))return;
     // MQTT key events: while the interception holds the remote, its own events (every key, blocked or not) are the ones sent.
-    if(inputLifecycleActive&&physical.status().policy.mode==='filter'){try{bridge.publishKey(event);}catch(e){}}
-    if(inputLifecycleActive&&volumeKeys.wants(event,keyFlags())){
+    if(source.status().policy.mode==='filter'){try{bridge.publishKey(event);}catch(e){}}
+    if(volumeKeys.wants(event,keyFlags())){
         volumeRepeat.event(event);
         return;
     }
-    if(!inputLifecycleActive||event.action!=='down'||event.decision!=='blocked')return;
+    if(event.action!=='down'||event.decision!=='blocked')return;
     var matched=remap.matches(remapStore.rules,'physical',String(event.code));
     if(pendingActions>=8){pauseInputFault('input action queue exceeded');return;}
     pendingActions++;
     var generation=inputGeneration;
     function current(){return inputLifecycleActive&&generation===inputGeneration;}
     actionQueue=actionQueue.then(function(){return current()?guardedActions(matched).then(function(actions){return current()?runActions(actions,false,current):null;}):null;}).catch(function(e){if(current())pauseInputFault(e.message);}).finally(function(){pendingActions--;});
-},physicalHooks);
+}
+function newHelper(){var b=new PhysicalInput(agentExecute,function(event){handlePhysicalEvent(b,event);},physicalHooks);return b;}
+// One helper per physical remote. `physical` is the first and also serves single-device listening and the device inventory;
+// extraInputs hold every other remote while the interception is on.
+var physical=newHelper(), extraInputs=[];
+function filterHelpers(){return [physical].concat(extraInputs);}
 var inputObservers=[], inputPaused=false, inputRestoring=false;
 // inputPaused is the user's own pause (listening mode) and lasts until they act. A fault is different: a rule's action failed
 // (broker down, TV busy, agent reconnecting), so the keys are given back to the TV at once, but only for a while. Without
@@ -1267,7 +1287,8 @@ var INPUT_LISTEN_IDLE_MS=300000, inputSeenAt=Date.now();
 var INPUT_RETRY_FAST=12, INPUT_RETRY_SLOW_MS=30000, inputFailures=0, inputRetryAt=0;
 function inputRetryReset(){inputFailures=0;inputRetryAt=0;}
 function inputRetryFailed(){if(++inputFailures>=INPUT_RETRY_FAST)inputRetryAt=Date.now()+INPUT_RETRY_SLOW_MS;}
-function pauseInputFault(message){inputError=message;inputFaultUntil=Date.now()+INPUT_FAULT_PAUSE_MS;physical.stop();}
+function stopHelpers(){extraInputs.forEach(function(b){b.stop();});extraInputs=[];physical.stop();}
+function pauseInputFault(message){inputError=message;inputFaultUntil=Date.now()+INPUT_FAULT_PAUSE_MS;stopHelpers();}
 var inputLifecycleActive=true, inputGeneration=0;
 function startInputLifecycle(){inputLifecycleActive=true;}
 function stopInputLifecycle(){inputLifecycleActive=false;stopInput('lifecycle');if(keyObserver)keyObserver.stop();}
@@ -1281,11 +1302,38 @@ function saveInputPreference(preference){
     if(!saveRemap()){remapStore.input=previous;throw new Error('Remote setting could not be saved to disk');}
 }
 function inputTokens(){return volumeKeys.withTokens(remapStore.rules.filter(function(r){return r.enabled&&r.trigger.type==='physical';}).map(function(r){return r.trigger.value;}),keyFlags());}
+// Every selectable remote node. Several interfaces can share a name; duplicatePress keeps one press from running twice.
+// An IR receiver whose key map is empty (sdp-mcirb as rc-empty) never reports a key, so it gets no helper.
+function emptyKeymap(d){
+    try{return RC_EMPTY_RE.test(fs.readFileSync('/sys/class/input/'+d.node.split('/').pop()+'/device/device/uevent','utf8'));}
+    catch(e){return false;}
+}
+function selectableRemotes(list){return (list||[]).filter(function(d){return d.selectable&&!emptyKeymap(d);});}
+// Starts a filter helper for each listed remote, reusing helpers that are not connected. Every start begins synchronously, so a
+// later stopInput() cancels it through the bridge generation; a start issued after a stop would launch a helper nobody tracks.
+// Connected helpers keep running, and a failed remote does not stop the others. Helpers left idle belong to remotes that are
+// gone, so they are retired with their last error.
+function fillFilter(devices,tokens,list){
+    var idle=filterHelpers().filter(function(b){return !b.status().policy.connected;});
+    var started=devices.map(function(d){
+        var b=idle.shift();
+        if(!b){b=newHelper();extraInputs.push(b);}
+        return b.start(d.node,'filter',tokens,list).catch(function(e){return {error:e.message};});
+    });
+    idle.forEach(function(b){b.retire();});
+    extraInputs=extraInputs.filter(function(b){return idle.indexOf(b)<0;});
+    // A start can fail before its helper runs (the remote vanished from the list): that reason is not in the bridge's status.
+    return Promise.all(started).then(function(results){
+        var s=inputSnapshot(),errors=s.error?s.error.split('; '):[];
+        results.forEach(function(r){if(r&&r.error&&!r.policy&&errors.indexOf(r.error)<0)errors.push(r.error);});
+        s.error=errors.join('; ')||null;return s;
+    });
+}
 var vetroUi=require('./vetro-ui.js'),vetroUiInputProblem=null;
 // Vetro UI's keys need the remote interception. It is switched on here only when one of its parts is switched on (or the launcher
-// that draws them comes on), never by the 5 s restore loop: a user who turns the interception off keeps it off. The remote is
-// chosen as restoreInput does (the one remote that reports keys); with more than one candidate nothing is guessed. When the
-// parts go off again, an interception Vetro UI started itself is turned off, unless shortcuts of the user's own still need it.
+// that draws them comes on), never by the 5 s restore loop: a user who turns the interception off keeps it off. Like the
+// Remapper's switch it holds every remote (fillFilter). When the parts go off again, an interception Vetro UI started itself
+// is turned off, unless shortcuts of the user's own still need it.
 function vetroUiInput(){
     inputRetryReset();
     var flags=keyFlags(),wants=flags.volume||flags.pad,pref=remapStore.input||{};
@@ -1297,37 +1345,45 @@ function vetroUiInput(){
     }
     if(inputPreference().enabled)return Promise.resolve(true);
     if(!inputLifecycleActive||inputPaused||!platform.status().agent.connected){vetroUiInputProblem='The remote interception could not be turned on now (the TV is not connected, or the Remapper is listening). Turn it on in the Remapper.';return Promise.resolve(false);}
+    var generation;
     return physical.inventory().then(function(list){
-        var candidates=list.filter(function(d){return d.selectable;});
-        var keyed=candidates.filter(function(d){try{return KEY_CAPABILITY_RE.test(require('fs').readFileSync('/sys/class/input/'+d.node.split('/').pop()+'/device/capabilities/key','utf8'));}catch(e){return false;}});
-        var device=candidates.length===1?candidates[0]:keyed.length===1?keyed[0]:null;
-        if(!device)throw new Error(candidates.length?'More than one remote was found: choose yours in the Remapper and turn the interception on there.':'No remote was found to listen to.');
+        var devices=selectableRemotes(list);
+        if(!devices.length)throw new Error('No remote was found to listen to.');
         var still=keyFlags();if(!still.volume&&!still.pad)return null;   // switched off again while the remotes were being listed
-        stopInput('vetro-ui');
-        return physical.start(device.node,'filter',inputTokens(),list);
-    }).then(function(status){
-        if(!status)return false;
-        saveInputPreference({enabled:true,device:status.policy.device,node:status.policy.node,auto:true});
-        inputPaused=false;vetroUiInputProblem=null;return true;
+        stopInput('vetro-ui');generation=inputGeneration;
+        return fillFilter(devices,inputTokens(),list);
+    }).then(function(s){
+        if(!s)return false;
+        if(generation!==inputGeneration)throw new Error('Replaced by a newer input request');
+        if(!s.policy.connected)throw new Error(s.error||'Input helpers unavailable');
+        saveInputPreference({enabled:true,device:'all',auto:true});
+        inputPaused=false;vetroUiInputProblem=null;inputError=s.error;return true;
     }).catch(function(e){vetroUiInputProblem=e.message;return false;});
 }
 function restoreInput(){
     if(!serviceOwner)return;    // a second copy of the service never touches the remote (see becomeOwner)
     if(inputPaused&&Date.now()-inputSeenAt>INPUT_LISTEN_IDLE_MS){stopInput('listen-idle');inputPaused=false;}
     var preference=inputPreference(),generation=inputGeneration;
-    if(!inputLifecycleActive||!preference.enabled||inputPaused||Date.now()<inputFaultUntil||Date.now()<inputRetryAt||inputRestoring||physical.status().policy.connected||!platform.status().agent.connected||!inputTokens().length)return;
-    inputRestoring=true;inputNote('restore');
+    // No check for a connected helper here: with every helper up, the inventory read still finds a remote added after boot and
+    // retires helpers whose remote has gone. A choice of one remote saved by an earlier version is restored as every remote.
+    if(!inputLifecycleActive||!preference.enabled||inputPaused||Date.now()<inputFaultUntil||Date.now()<inputRetryAt||inputRestoring||!platform.status().agent.connected||!inputTokens().length)return;
+    var live=filterHelpers().map(function(b){var p=b.status().policy;return p.connected&&p.node;}).filter(Boolean);
+    inputRestoring=true;
     physical.inventory().then(function(list){
         if(!inputLifecycleActive||generation!==inputGeneration||inputPaused||Date.now()<inputFaultUntil||inputPreference()!==preference)return;
-        var candidates=list.filter(function(d){return d.selectable&&d.name===preference.device;});
-        var keyed=candidates.filter(function(d){try{return KEY_CAPABILITY_RE.test(require('fs').readFileSync('/sys/class/input/'+d.node.split('/').pop()+'/device/capabilities/key','utf8'));}catch(e){return false;}});
-        // Several interfaces share the name: the one that advertises keys, and if more than one does, the saved node among them.
-        var device=candidates.length===1?candidates[0]:keyed.length===1?keyed[0]:keyed.find(function(d){return d.node===preference.node;})||null;
-        if(!device)throw new Error('Saved physical remote is unavailable');
-        return physical.start(device.node,'filter',inputTokens(),list);
-    }).then(function(){if(generation===inputGeneration){inputError=null;inputRetryReset();}}).catch(function(e){inputNote('failed',e.message);if(generation===inputGeneration){inputError=e.message;inputRetryFailed();}}).finally(function(){if(generation===inputGeneration)inputRestoring=false;});
+        var devices=selectableRemotes(list);
+        if(!devices.length)throw new Error('No physical remote devices found');
+        var missing=devices.filter(function(d){return live.indexOf(d.node)<0;});
+        if(missing.length)inputNote('restore');
+        return fillFilter(missing,inputTokens(),list);
+    }).then(function(s){
+        if(!s||generation!==inputGeneration)return;
+        if(!s.policy.connected)throw new Error(s.error||'Input helpers unavailable');
+        // A remote that failed while others connected is tried again on the same backoff as a full failure.
+        inputError=s.error;if(s.error)inputRetryFailed();else inputRetryReset();
+    }).catch(function(e){inputNote('failed',e.message);if(generation===inputGeneration){inputError=e.message;inputRetryFailed();}}).finally(function(){if(generation===inputGeneration)inputRestoring=false;});
 }
-function stopInput(why){inputNote('stop',why||'other');volumeRepeat.stop();++inputGeneration;inputRestoring=false;inputObservers.forEach(function(b){b.stop();});inputObservers=[];physical.stop();}
+function stopInput(why){inputNote('stop',why||'other');volumeRepeat.stop();++inputGeneration;inputRestoring=false;pressEchoes={};inputObservers.forEach(function(b){b.stop();});inputObservers=[];stopHelpers();}
 // MQTT key events (mqtt-bridge.js publishKey) without the interception: a listen-only helper that never grabs the remote, so keys keep
 // working as before. While the interception holds the remote (EVIOCGRAB) this reader gets nothing and the interception's events are
 // published instead (above), so a press is sent once. The remote: the Remapper's saved one, else the only remote found.
@@ -1343,17 +1399,28 @@ function restoreKeyEvents(){
     keyObserver.inventory().then(function(list){
         var pref=inputPreference(),candidates=list.filter(function(d){return d.selectable;});
         var device=candidates.find(function(d){return pref.enabled&&d.node===pref.node;})||(candidates.length===1?candidates[0]:null);
+        // Every remote intercepted: the helpers publish the keys themselves (handlePhysicalEvent), and there is no one remote to watch.
+        if(!device&&pref.enabled&&pref.device==='all'){keyObserverRetryAt=Date.now()+30000;return null;}
         if(!device)throw new Error(candidates.length?'more than one remote found: choose yours in the Remapper and turn the interception on':'no remote found');
         return keyObserver.start(device.node,'observe',[],list);
     // ponytail: fixed 30 s wait after a failed start; restoreInput's fast/slow backoff if helpers that never connect show up in reports.
-    }).then(function(){keyObserverRetryAt=0;},function(e){keyObserverRetryAt=Date.now()+30000;bridge.event('error','Key events: '+e.message);}).finally(function(){keyObserverBusy=false;});
+    }).then(function(s){if(s)keyObserverRetryAt=0;},function(e){keyObserverRetryAt=Date.now()+30000;bridge.event('error','Key events: '+e.message);}).finally(function(){keyObserverBusy=false;});
 }
 function inputSnapshot(){
-    if(!inputObservers.length)return Object.assign({},physical.status(),{preference:inputPreference()});
-    var events=[],connected=false,errors=[];
-    inputObservers.forEach(function(b){var s=b.status();events=events.concat(s.events);connected=connected||s.policy.connected;if(s.error)errors.push(s.error);});
+    // A single helper (listening to one remote, or interception with one remote) reports as before, device and node included.
+    if(!inputObservers.length&&!extraInputs.length)return Object.assign({},physical.status(),{preference:inputPreference()});
+    var events=[],connected=false,errors=[],mode='off',blocked=[];
+    (inputObservers.length?inputObservers:filterHelpers()).forEach(function(b){
+        var s=b.status();
+        events=events.concat(s.events);
+        connected=connected||s.policy.connected;
+        if(s.policy.connected&&s.policy.mode)mode=s.policy.mode;
+        if(s.policy.blocked&&s.policy.blocked.length)blocked=s.policy.blocked;
+        if(s.error)errors.push(s.error);
+    });
     events.sort(function(a,b){return a.time_seconds-b.time_seconds||a.time_microseconds-b.time_microseconds;});
-    return {policy:{mode:'observe',device:'auto',connected:connected},preference:inputPreference(),events:events.slice(-30),error:errors.join('; ')||null};
+    return {policy:{mode:inputObservers.length?'observe':connected?mode:'off',device:inputObservers.length?'auto':'all',connected:connected,blocked:blocked},
+        preference:inputPreference(),events:events.slice(-30),error:errors.join('; ')||null};
 }
 // A newer request (or a remap save, or switching interception off) has taken over since this one began.
 function superseded(){var e=new Error('Replaced by a newer input request');e.superseded=true;return e;}
@@ -1366,32 +1433,52 @@ function handleInput(req,res){
         inputError=null;inputFaultUntil=0;
         if(p.mode==='off'){try{saveInputPreference({enabled:false});}catch(e){return serveJson(res,{ok:false,error:e.message},503);}inputPaused=false;stopInput('request');return serveJson(res,{ok:true,persisted:true,status:inputSnapshot()});}
         if(p.mode!=='observe'&&p.mode!=='filter')return serveJson(res,{error:'invalid input mode'},400);
-        if(p.mode==='filter'&&p.device==='auto')return serveJson(res,{error:'select the detected node before intercepting'},400);
         inputPaused=true;inputNote('request',p.mode);
+        // Interception holds every remote, whichever device the page had selected.
+        if(p.mode==='filter'){
+            stopInput('request');var filterGeneration=inputGeneration;
+            return physical.inventory().then(function(list){
+                if(!inputLifecycleActive)throw new Error('Input request cancelled');
+                if(filterGeneration!==inputGeneration)throw superseded();
+                var devices=selectableRemotes(list);
+                if(!devices.length)throw new Error('no physical remote devices found');
+                return fillFilter(devices,tokens,list);
+            }).then(function(s){
+                if(!inputLifecycleActive)throw new Error('Input request cancelled');
+                if(filterGeneration!==inputGeneration)throw superseded();
+                if(!s.policy.connected)throw new Error(s.error||'input helpers unavailable');
+                saveInputPreference({enabled:true,device:'all'});
+                inputPaused=false;inputError=s.error;
+                serveJson(res,{ok:true,persisted:true,status:inputSnapshot()});
+            }).catch(function(e){
+                if(inputLifecycleActive&&filterGeneration!==inputGeneration)e=superseded();else stopInput('request');
+                if(!e.superseded){inputNote('failed',e.message);inputPaused=false;inputError=e.message;}
+                serveJson(res,{ok:false,error:e.message},e.superseded?409:503);
+            });
+        }
         if(p.mode==='observe'&&p.device==='auto'){
             stopInput('request');var observerGeneration=inputGeneration;return physical.inventory().then(function(list){
                 if(!inputLifecycleActive)throw new Error('Input request cancelled');
                 if(observerGeneration!==inputGeneration)throw superseded();
-                var candidates=list.filter(function(d){return d.selectable;});
+                var candidates=selectableRemotes(list);
                 if(!candidates.length)throw new Error('no physical remote devices found');
                 inputObservers=candidates.map(function(){return new PhysicalInput(agentExecute,function(){});});
                 return Promise.all(candidates.map(function(d,i){return inputObservers[i].start(d.node,'observe',[]).catch(function(e){return {error:e.message};});}));
             }).then(function(){if(observerGeneration!==inputGeneration)throw superseded();var s=inputSnapshot();if(!s.policy.connected)throw new Error(s.error||'input helpers unavailable');serveJson(res,{ok:true,status:s});})
             .catch(function(e){if(inputLifecycleActive&&observerGeneration!==inputGeneration)e=superseded();else stopInput('request');serveJson(res,{ok:false,error:e.message},e.superseded?409:503);});
         }
-        if(p.device==='auto')return serveJson(res,{error:'select the detected node before intercepting'},400);
+        if(p.device==='auto')return serveJson(res,{error:'select the detected node before listening'},400);
         stopInput('request');var requestGeneration=inputGeneration;
-        physical.start(p.device,p.mode,tokens).then(function(status){
+        physical.start(p.device,p.mode,tokens).then(function(){
             if(!inputLifecycleActive)throw new Error('Input request cancelled');
             if(requestGeneration!==inputGeneration)throw superseded();
-            if(p.mode==='filter'){saveInputPreference({enabled:true,device:status.policy.device,node:status.policy.node});inputPaused=false;}
-            serveJson(res,{ok:true,persisted:p.mode==='filter',status:inputSnapshot()});
+            serveJson(res,{ok:true,persisted:false,status:inputSnapshot()});
         }).catch(function(e){
             // physical.start fails with its own "cancelled" error when a newer request stopped it: that is the same case.
             if(inputLifecycleActive&&requestGeneration!==inputGeneration)e=superseded();else physical.stop();
             // A failed "Intercept" or listen left the restore loop paused (no error, nothing tried) until the Remapper had been closed for 5
             // minutes: the saved choice, if there is one, is tried again by the 5 s loop, and the reason is kept for the diagnostics.
-            if(!e.superseded){inputNote('failed',e.message);inputPaused=false;if(p.mode==='filter')inputError=e.message;}
+            if(!e.superseded){inputNote('failed',e.message);inputPaused=false;}
             serveJson(res,{ok:false,error:e.message},e.superseded?409:503);
         });
     });

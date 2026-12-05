@@ -109,8 +109,8 @@ How it works: while the setting is on, Vetro runs a listen-only copy of its remo
 Limitations:
 
 - **Root is required.** The remote helper reads `/dev/input` through the root agent. Without root, nothing is sent.
-- **The physical remote only.** Keys sent from the dashboard, the phone, Home Assistant (`/control`) or SmartThings do not go through the remote's input device and are not sent. Neither is a second remote or a Bluetooth keyboard.
-- **One remote.** Vetro uses the remote saved in the Remapper. If none is saved and the TV reports more than one remote, nothing is sent until you choose yours in the Remapper and turn the interception on. The MQTT log says why.
+- **The physical remote only.** Keys sent from the dashboard, the phone, Home Assistant (`/control`) or SmartThings do not go through the remote's input device and are not sent. Neither is a Bluetooth keyboard.
+- **Which remote.** With the interception on, every remote the TV reports is held and sent; a press that reaches the TV over two of them (IR and Bluetooth) within 300 ms is sent once. With the interception off, the listen-only helper watches one remote: the only one found. If the TV reports more than one, nothing is sent until you turn the interception on in the Remapper. The MQTT log says why.
 - **Presses only.** Releases and auto-repeat while a key is held are not sent: holding a key sends one message. Long presses cannot be told from short ones.
 - **Not instant, not guaranteed.** QoS 0: a press made while the broker is unreachable is lost, not queued. The helper starts up to 5 seconds after the setting is saved, the agent connects or the remote comes back. After a failed start it waits 30 seconds before trying again.
 - **Picture Off.** With the interception on, the key that turns the screen back on is sent with `decision: "wake"`. With only the listen-only helper, it is sent as `native`.
