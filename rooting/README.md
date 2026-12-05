@@ -5,6 +5,9 @@ tests. The application package in `../app` can be built independently and contai
 none of this implementation.
 
 - `service/`: adapter, transport, authenticated root-agent protocol and staging.
+- `TIZEN10-ROOT.md`: the Tizen 10 `vddebugmenu` backend — how the backend and the payload are chosen from the OS
+  version, the bootstrap sequence, failure codes and the boundaries. Read it before changing anything in `service/`
+  that touches the root path.
 - `payload/`: active runtime components used by the integration builder.
 - `tools/samsung-tv-root-master/`: only the C# payload sources Vetro builds from (`payloads/common`) and the upstream Unlicense, trimmed from [chris-ritsen/samsung-tv-root](https://github.com/chris-ritsen/samsung-tv-root).
 - `tests/`: isolated lifecycle, authentication, injection validation and detached-launch tests.
@@ -57,8 +60,8 @@ in the [release audit](../app/docs/RELEASE-AUDIT.md), not a universal guarantee.
 
 The integration multiplexes its SDB connection through port 26201. Network access
 is off by default: only loopback clients are admitted. Enable **Quick settings →
-Developer settings → Developer access → Allow SDB from the local network** to connect from
-Apps2Samsung or Samsung's SDK. The choice persists across restarts in
+General → Essential settings → Allow SDB from the local network** to connect from
+Apps2Samsung, TV-Store or Samsung's SDK. The choice persists across restarts in
 `/opt/usr/home/owner/share/vetro-sdb-access.json`. Turning it off drops network
 clients immediately; Vetro's internal connection remains alive. Restore the TV
 also turns it off before data removal.

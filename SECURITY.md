@@ -5,7 +5,9 @@ switches on by itself once the Vetro app on the TV has been seen, because that p
 can show the code. Until then, and on a TV whose app is never recognised, the service is open like
 0.3.5: any device on the local network can use the browser management interface and API,
 including root commands, and the dashboard warns about it. With pairing on, every
-browser or script needs a code shown on the TV (see `app/docs/SIGN-IN.md`). Traffic is plain HTTP and keys could be copied
+browser or script needs a code shown on the TV (see `app/docs/SIGN-IN.md`). The TV itself needs no code:
+programs on the TV that send no Origin, and the TV browser on the dashboard address. An opaque Origin
+counts as the TV only on the Vetro app's routes, so a web page open in the TV browser cannot use root routes. Traffic is plain HTTP and keys could be copied
 by anyone watching the LAN. Deploy only on a
 trusted isolated LAN. Do not
 forward its ports, expose it publicly or enable unrestricted access from other
@@ -19,7 +21,7 @@ that browser, so nobody is locked out; existing paired keys remain valid either 
 Restore the TV does not change it. This switch does not control SDB access.
 
 The experimental SDB tunnel accepts only loopback clients by default. A paired
-user can enable **Quick settings → Developer settings → Developer access → Allow SDB
+user can enable **Quick settings → General → Essential settings → Allow SDB
 from the local network**. The choice persists across service restarts. SDB itself
 has no Vetro pairing: any reachable client then gets developer access to the TV.
 Turning the switch off disconnects existing network SDB clients while retaining
@@ -35,6 +37,12 @@ permissions it declares (permissions are labels, not limits). They are off until
 by a paired device. The public list is signed with its own key and spot-checked, not audited: a signature shows that a
 file is the one the list published, not that its code is safe. Plugins outside the list need Developer mode. Switch on only
 plugins you trust.
+
+The dashboard and the sign-in page are sent with `X-Frame-Options: DENY` and `frame-ancestors 'none'`, so another page
+cannot frame them. The session cookie is `HttpOnly; SameSite=Strict` and lasts a year; it has no `Secure` flag because
+the service speaks plain HTTP only (a browser would drop a `Secure` cookie). `POST /exec` is the root command channel
+behind the dashboard's tools: it is intentional, it is reachable only by a paired device or by the TV's own apps, and while pairing is not
+on it is open like the rest of the API.
 
 Self-update (`app/docs/UPDATING.md`) replaces Vetro's files with the root helper. An update is accepted only if its manifest
 is signed with the Vetro release key, whose public half is part of the package; the private key is kept offline and is not

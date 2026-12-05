@@ -24,7 +24,8 @@ SIGNATURES = {
 }
 
 
-SECTIONS = ('platform', 'device', 'inventory', 'settings', 'catalog', 'monitor', 'startup', 'network', 'dns', 'mqtt', 'privacy', 'hbbtv', 'launcher', 'quickWins', 'components', 'probe', 'serviceApis')
+SERVICE_METADATA = {'unsupported': 'Not needed: this firmware does not know the key', 'unregistered': 'Vetro\'s service is not in the TV registry', 'present': 'Already there', 'added': 'Added by Vetro', 'failed': 'The write did not stick'}
+SECTIONS = ('platform', 'device', 'inventory', 'settings', 'catalog', 'monitor', 'startup', 'network', 'dns', 'mqtt', 'privacy', 'hbbtv', 'launcher', 'tuner', 'input', 'selfUpdate', 'quickWins', 'firmware', 'factoryTest', 'components', 'probe', 'serviceApis')
 STATUSES = ('unavailable', 'timeout')
 REASONS = {
     'no-root-agent': 'no root agent connected',
@@ -76,7 +77,8 @@ def analyze(text):
     try:
         report = json.loads(text)
     except json.JSONDecodeError:
-        if text.lstrip().startswith(('{', '[')):
+        # A JSON report is an object; a text log may start with a [timestamp] (#240).
+        if text.lstrip().startswith('{'):
             raise ValueError('Invalid JSON report') from None
         report = None
     if report is None:
@@ -125,6 +127,14 @@ def analyze(text):
         running = p.get('running')
         findings.append(('Vetro service', 'Reported running at capture time' if running is True else 'Reported stopped' if running is False else 'Unknown'))
         findings.append(('Persistence / background execution', 'Unknown; requires a new cold boot without manually opening Vetro'))
+        meta = p.get('serviceMetadata')
+        if meta in SERVICE_METADATA:
+            findings.append(('Boot-start key in the TV registry', SERVICE_METADATA[meta]))
+        upd = data('selfUpdate')
+        reg = upd.get('registry') if isinstance(upd.get('registry'), dict) else None
+        if reg is not None:
+            version = safe_token(reg.get('version')) if reg.get('version') else 'unknown version'
+            findings.append(('Version in the TV registry', ('Written (' + version + ')' if reg.get('ok') is True else 'Write failed') + (', changed' if reg.get('changed') is True else '')))
         net = data('network')
         services = net.get('services', [])
         active = any(isinstance(x, dict) and x.get('state') in ('ready', 'online') for x in services) if isinstance(services, list) else False
@@ -252,7 +262,8 @@ def issue_matches(issue):
 
 
 def report_text(body):
-    links = re.findall(r'https://github\.com/[^\s<>)\]]+', body)
+    # A link at the end of a sentence keeps its full stop out of the URL (#240).
+    links = [url.rstrip('.,;:!?') for url in re.findall(r'https://github\.com/[^\s<>)\]]+', body)]
     attachments = list(dict.fromkeys(url for url in links if attachment_url(url)))
     if len(attachments) == 1:
         return download(attachments[0])
@@ -279,7 +290,7 @@ def post_comment(issue, body):
     for page in range(1, 6):
         comments = api(base + f'?per_page=100&page={page}', token)
         for comment in comments:
-            if comment.get('user', {}).get('login') == 'github-actions[bot]' and comment.get('body', '').startswith(MARKER):
+            if (comment.get('user') or {}).get('login') == 'github-actions[bot]' and (comment.get('body') or '').startswith(MARKER):
                 api(f'/repos/{repo}/issues/comments/{int(comment["id"])}', token, 'PATCH', {'body': body})
                 return
         if len(comments) < 100:

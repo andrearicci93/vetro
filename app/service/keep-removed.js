@@ -38,6 +38,13 @@ var OWNER_UID = 5001;   // owner on the Q80A (/etc/passwd of the firmware); the 
 function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base64 -d | sh'; }
 function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }); }
 function splitIds(s) { return uniq(String(s || '').split(',').map(function (x) { return x.trim(); }).filter(function (x) { return ID.test(x); })); }
+function sameList(a, b) {
+    return a.length === b.length && a.every(function (x, i) { return x === b[i]; });
+}
+function sameMap(a, b) {
+    var ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every(function (k) { return Object.prototype.hasOwnProperty.call(b, k) && a[k] === b[k]; });
+}
 
 function clean(list) {
     var out = [];
@@ -195,7 +202,15 @@ KeepRemoved.prototype.sync = function () {
         var listedIds = uniq(listed.map(function (p) { return storeIds[p]; }).filter(Boolean));
         var pl = plan(src.current, listedIds, s.owned);
         // Merge into the state as it is now: the switch or the list may have changed while the TV was being read.
-        var save = function () { var cur = self.read(); cur.storeIds = Object.assign({}, cur.storeIds, storeIds); cur.owned = pl.owned; self.write(cur); };
+        // Skip writing when neither storeIds nor owned changed so periodic idle checks do not rewrite flash.
+        var save = function () {
+            var cur = self.read();
+            var nextStoreIds = Object.assign({}, cur.storeIds, storeIds);
+            if (sameMap(cur.storeIds, nextStoreIds) && sameList(cur.owned, pl.owned)) return;
+            cur.storeIds = nextStoreIds;
+            cur.owned = pl.owned;
+            self.write(cur);
+        };
         if (pl.want.join(',') === src.current.join(',')) { save(); return { ids: pl.want, changed: false }; }
         return self.execute(wrap(sourceWriteScript(pl.want)), 15000).then(function (w) {
             var got = parseSource(w.stdout).current;

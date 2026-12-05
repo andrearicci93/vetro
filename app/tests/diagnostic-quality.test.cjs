@@ -12,7 +12,10 @@ const execError = require('../service/exec-error');
     privacy: () => Promise.reject(Object.assign(new Error(secret), {code: secret})),
     hbbtv: () => Promise.reject(coded('no-root-agent')),
     catalog: () => Promise.reject(Object.assign(new Error(secret), {exitCode: 99999})),
-    dns: () => new Promise(() => {})
+    dns: () => new Promise(() => {}),
+    // The root agent's own refusals (agent gone after a timed-out command, its queue full) come out as codes, not 'error'.
+    firmware: () => Promise.reject(coded('no-root-agent')),
+    quickWins: () => Promise.reject(coded('agent-busy'))
   }, 50);
   assert(!JSON.stringify(d).includes(secret));
   assert.deepStrictEqual(d.sections.startup, {status: 'unavailable', reason: 'command-timeout'});
@@ -22,6 +25,8 @@ const execError = require('../service/exec-error');
   assert.deepStrictEqual(d.sections.catalog, {status: 'unavailable', reason: 'error'});
   assert.deepStrictEqual(d.sections.dns, {status: 'timeout', reason: 'report-deadline'});
   assert.equal(d.sections.mqtt.reason, 'no-reader');
+  assert.equal(d.sections.firmware.reason, 'no-root-agent');
+  assert.equal(d.sections.quickWins.reason, 'agent-busy');
 
   // Projections: kernel threads counted, idle networks and dead fields dropped, provenance labelled.
   const now = Math.floor(Date.now() / 1000);
@@ -52,6 +57,9 @@ const execError = require('../service/exec-error');
     failure: {stage: 'sdb-handshake', code: 'sdbClosed', message: secret}, secret}});
   assert.deepStrictEqual(root.rooting, {backend: 'sdb-archive', phase: 'retrying', failure: {stage: 'sdb-handshake', code: 'sdbClosed'}});
   assert(!JSON.stringify(root).includes(secret));
+  const fallback = report.projectors.platform({rooting: {backend: 'vddebugmenu', phase: 'preparing'}, secret});
+  assert.deepStrictEqual(fallback.rooting, {backend: 'vddebugmenu', phase: 'preparing', failure: null});
+  assert(!JSON.stringify(fallback).includes(secret));
   const poisoned = report.projectors.platform({rooting: {backend: secret, phase: secret, failure: {stage: secret, code: secret}}});
   assert.deepStrictEqual(poisoned.rooting, {backend: null, phase: null, failure: {stage: null, code: null}});
   assert.deepStrictEqual(report.projectors.platform({}).rooting, {backend: null, phase: null, failure: null});
@@ -62,6 +70,12 @@ const execError = require('../service/exec-error');
   assert.deepStrictEqual(preflight.rooting.failure, {stage: 'preflight', code: 'runtime-unsupported'});
   assert(!JSON.stringify(preflight).includes(secret));
   assert.equal(report.projectors.platform({preflight: {runtime: secret}}).rootRuntime, null);
+  // The root channel: why each agent was lost, late answers and busy refusals; numbers and fixed words only.
+  const channel = report.projectors.platform({timing: {losses: 2}, channel: {lateAnswers: 3, lateMaxMs: 12400, busyRefusals: 1,
+    drops: [{at: Date.now() - 61000, reason: 'command-timeout', timeoutMs: 15000, command: secret}, {at: Date.now(), reason: secret}, {at: Date.now(), reason: 'frame-too-large'}]}}).rootChannel;
+  assert.deepStrictEqual(channel, {losses: 2, lateAnswers: 3, lateMaxSeconds: 12, busyRefusals: 1,
+    drops: [{reason: 'command-timeout', agoSeconds: 61, timeoutSeconds: 15}, {reason: null, agoSeconds: 0, timeoutSeconds: null}, {reason: 'frame-too-large', agoSeconds: 0, timeoutSeconds: null}]});
+  assert.deepStrictEqual(report.projectors.platform({}).rootChannel, {losses: null, lateAnswers: null, lateMaxSeconds: null, busyRefusals: null, drops: []});
   const olderInventory = report.projectors.inventory({dependenciesAvailable: false, apps: [{appId: 'old.app', dependencies: null, dependents: null}]});
   assert.equal(olderInventory.registryAvailable, true);
   assert.equal(olderInventory.dependenciesAvailable, false);

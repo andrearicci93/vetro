@@ -20,7 +20,8 @@ function load(overrides) {
         writeFileSync: function (p, d) { files[p] = String(d); },
         appendFileSync: function (p, d) { files[p] = (files[p] || '') + String(d); },
         statSync: function (p) { if (files[p] == null) throw new Error('ENOENT'); return {size: Buffer.byteLength(files[p])}; },
-        mkdirSync: function () {}, readdirSync: function () { return []; }, existsSync: function () { return false; }
+        mkdirSync: function () {}, readdirSync: function () { return []; }, existsSync: function () { return false; },
+        unlinkSync: function () {}, symlinkSync: function () {}
     };
     let opts = null;
     const dependencies = Object.assign({
@@ -122,6 +123,35 @@ function settle() { return new Promise(r => setImmediate(r)); }
         console.log('PASS repeated launch failures back off (' + delays.join(' ms, ') + ' ms)');
     }
 
+    // --- the TV screen cuts a backoff wait short --------------------------------------------------------------
+    // After a few failures the next attempt can be minutes away; opening Vetro on the TV starts it at once, at most every 20 s,
+    // never while a launch is running, and without forgetting the failures.
+    {
+        const t = load();
+        let connects = 0, hang = false;
+        Object.assign(t.sdb, {connect: () => { connects++; if (hang) return new Promise(() => {}); const e = new Error('refused'); e.code = 'sdbRefused'; return Promise.reject(e); }});
+        t.provider.start();
+        for (let i = 0; i < 3; i++) {
+            await settle(); await settle();
+            const timer = t.timers.filter(x => !x.cleared && !x.fired && x.ms >= 8000).pop();
+            timer.fired = true; timer.cleared = true; timer.fn();
+        }
+        await settle(); await settle();
+        const waiting = t.timers.filter(x => !x.cleared && !x.fired && x.ms >= 8000).pop();
+        assert(waiting && waiting.ms > 8000, 'a backed-off relaunch is waiting');
+        const failures = t.context.launchFailures, before = connects;
+        hang = true;
+        assert.equal(t.provider.retryNow(), true, 'a waiting relaunch starts now');
+        await settle();
+        assert.equal(connects, before + 1, 'one attempt, at once');
+        assert.equal(waiting.cleared, true, 'the backoff timer is dropped');
+        assert.equal(t.context.launchFailures, failures, 'the failure count is kept');
+        assert.equal(t.provider.retryNow(), false, 'not while that launch runs');
+        hang = false;
+        assert.equal(t.provider.retryNow(), false, 'and not twice within 20 s');
+        console.log('PASS the TV screen starts a waiting root launch at once, without resetting the backoff');
+    }
+
     // --- a TV where the agent can never start: the files written by persist() stay bounded -------------------
     {
         const t = load();
@@ -168,6 +198,56 @@ function settle() { return new Promise(r => setImmediate(r)); }
         console.log('PASS the agent is relaunched after a disconnect that followed a failing handshake');
     }
 
+    // --- wake: the loss of an agent that had been up for a while --------------------------------------------
+    // The TV stops sdbd at standby (the agent ends with it) and starts it again at wake. While the handshake is refused it is
+    // tried every 2 s, without growing the backoff and without writing the same failure to the log again; the first connect
+    // after it records how long the recovery took (awake time, attempts, stages), in memory only.
+    {
+        const t = load();
+        let refuse = false, connects = 0;
+        let answer = false;
+        Object.assign(t.sdb, {connect: () => { connects++; if (refuse) { const e = new Error('refused'); e.code = 'sdbRefused'; return Promise.reject(e); } return answer ? Promise.resolve({}) : new Promise(() => {}); }});
+        const events = [];
+        t.provider.onAgent(up => events.push(up));
+        t.provider.start();
+        await settle();
+        const identity = {identity: {pid: 1, uid: 0, gid: 0, cap_eff: '0', smack: ''}, _socket: {destroy() {}}};
+        t.agentOptions().onConnect(identity);
+        assert.ok(t.provider.status().timing.firstConnect, 'the first connect of the run is timed');
+        t.context.state.agent.at = Date.now() - 60000;          // connected a minute ago
+        refuse = true;
+        t.agentOptions().onClose();
+        const log = () => (t.files['/tmp/vetro.jsonl'] || '').split('\n').filter(Boolean).length;
+        const delays = [];
+        let lines = null;
+        for (let i = 0; i < 6; i++) {
+            const timer = t.timers.filter(x => !x.cleared && !x.fired && x.ms < 30000).pop();
+            assert(timer, 'a relaunch is armed');
+            delays.push(timer.ms);
+            timer.fired = true; timer.cleared = true; timer.fn();
+            await settle(); await settle();
+            if (i === 1) lines = log();
+        }
+        assert.deepEqual(delays, [2000, 2000, 2000, 2000, 2000, 2000], 'refused handshakes after a stable loss are retried every 2 s: ' + delays);
+        assert.equal(t.context.launchFailures, 0, 'and do not grow the backoff');
+        assert.equal(log(), lines, 'the same refusal is not written again and again');
+        refuse = false; answer = true;
+        const timer = t.timers.filter(x => !x.cleared && !x.fired && x.ms === 2000).pop();
+        timer.fired = true; timer.cleared = true; timer.fn();
+        for (let i = 0; i < 6; i++) await settle();
+        t.agentOptions().onConnect(identity);
+        const reconnect = t.provider.status().timing.reconnect;
+        assert.equal(typeof reconnect.awakeMs, 'number'); assert.ok(reconnect.attempts >= 7, 'attempts counted: ' + reconnect.attempts);
+        assert.ok(reconnect.connectedFor >= 60000, 'how long the lost agent had been up: ' + reconnect.connectedFor); assert.equal(typeof reconnect.stages.handshakeMs, 'number', 'stages of the attempt that connected: ' + JSON.stringify(reconnect.stages));
+        assert.deepEqual(events, [true, false, true], 'the service is told when the agent comes and goes');
+        assert.equal(JSON.parse(t.files['/tmp/vetro.jsonl'].trim().split('\n').pop()).timing, undefined, 'the timing never goes to the log files');
+        // An agent that dies right after connecting keeps the normal backoff (no fast loop).
+        t.context.state.agent.at = Date.now();
+        t.agentOptions().onClose();
+        assert(t.timers.filter(x => !x.cleared && !x.fired).some(x => x.ms === 8000), 'a short-lived agent is relaunched after the usual 8 s');
+        console.log('PASS wake: after a stable agent is lost, refused handshakes are retried every 2 s, uncounted and logged once; the recovery is timed in memory');
+    }
+
     // --- callback timeouts back off, and the counter resets on connect and on stop ------------------------
     {
         const t = load();
@@ -192,4 +272,77 @@ function settle() { return new Promise(r => setImmediate(r)); }
         assert.equal(t.context.launchFailures, 0, 'stop() resets the failure count');
         console.log('PASS callback timeouts back off (' + waits.join(' ms, ') + ' ms); the counter resets on connect and stop');
     }
+
+    // --- the tunnel's port still held by an older Vetro --------------------------------------------------------
+    {
+        let busy = true, made = 0, closed = 0;
+        const t = load({'./sdb-tunnel.js': {TunnelServer: function () {
+            made++;
+            this.start = function (cb) { if (busy) { const e = new Error('listen EADDRINUSE'); e.code = 'EADDRINUSE'; cb(e); } else cb(null, 26201); };
+            this.close = function () { closed++; };
+        }}});
+        t.provider.start();
+        await settle();
+        assert.equal(t.provider.status().sdbTunnel.listening, false, 'the port is held: no tunnel yet');
+        const retry = () => t.timers.filter(x => !x.cleared && x.ms === 5000).pop();
+        assert.ok(retry(), 'another try is armed');
+        const first = retry(); first.cleared = true; first.fn();
+        assert.equal(t.provider.status().sdbTunnel.listening, false);
+        assert.equal(made, 2, 'a new listener for each try');
+        busy = false;
+        const second = retry(); second.cleared = true; second.fn();
+        assert.equal(t.provider.status().sdbTunnel.listening, true, 'the tunnel is up once the older Vetro let the port go');
+        assert.equal(retry(), undefined, 'and nothing is armed any more');
+        t.provider.stop();
+        // An error that is not "in use" is not tried again.
+        const u = load({'./sdb-tunnel.js': {TunnelServer: function () { this.start = function (cb) { cb(new Error('invalid tunnel port')); }; this.close = function () {}; }}});
+        u.provider.start();
+        await settle();
+        assert.equal(u.timers.filter(x => !x.cleared && x.ms === 5000).length, 0);
+        u.provider.stop();
+        console.log('PASS the SDB tunnel tries its port again while an older Vetro still holds it');
+    }
+    // --- the 1722 archive preflight failure falls back to vddebugmenu once --------------------------------
+    {
+        const t = load({
+            './root-preflight.js': {checkTarget: () => { const e = new Error('preflight capture failed'); e.code = 'preflight-failed'; return Promise.reject(e); }},
+            './sdb.js': {connect: () => Promise.resolve({}), close: () => {}, exec: () => Promise.resolve('')},
+            './vddebugmenu.js': {run: () => new Promise(() => {})}
+        });
+        t.context.state.rootBackendDetection = {backend: 'sdb-archive', source: 'stored-probe', platformVersion: '6.5'};
+        t.provider.start();
+        await settle(); await settle();
+        const status = t.provider.status();
+        assert.equal(status.rooting.backend, 'vddebugmenu', 'the archive preflight failure switches to the vddebugmenu backend');
+        assert.equal(status.rootBackendDetection.source, 'archive-fallback', 'the switch is recorded as the fallback');
+        assert.equal(status.rootBackendDetection.platformVersion, '6.5');
+        assert.equal(t.context.state.preparedRuntime, '3.1', 'the 6.5 agent is the netcoreapp3.1 payload, not net6');
+        assert(status.bootstrapLog.some(x => x.event === 'step-preflight' && /fallback/.test(x.detail)), 'the fallback is in the bootstrap log');
+        t.provider.stop();
+        console.log('PASS the 1722 archive preflight failure falls back to vddebugmenu once with the 3.1 payload');
+    }
+
+    // Package installation rejects parent-directory segments before opening SDB and closes a dispatched session.
+    {
+        const client = {};
+        let connected = 0, closed = 0;
+        const failed = new Error('install failed');
+        const t = load({'./sdb.js': {
+            connect: () => { connected++; return Promise.resolve(client); },
+            exec: (_client, command) => {
+                assert.equal(_client, client);
+                if (command.endsWith('/failed.wgt')) return Promise.reject(failed);
+                assert.ok(command.endsWith('/Vetro..test.wgt'));
+                return Promise.resolve('installed');
+            },
+            close: connection => { assert.equal(connection, client); closed++; }
+        }});
+        await assert.rejects(t.provider.install('vetrotvapp', '/tmp/../Vetro.wgt'), /invalid package ID or WGT path/);
+        assert.equal(connected, 0, 'invalid paths never reach SDB');
+        assert.equal(await t.provider.install('vetrotvapp', '/tmp/Vetro..test.wgt'), 'installed');
+        await assert.rejects(t.provider.install('vetrotvapp', '/tmp/failed.wgt'), error => error === failed && error.submitted === null);
+        assert.equal(closed, 2);
+        console.log('PASS package install rejects path traversal and closes SDB after success or failure');
+    }
+
 })().catch(e => { console.error(e); process.exit(1); });

@@ -19,6 +19,17 @@ class ParserTests(unittest.TestCase):
         self.assertIn('Unknown; requires a new cold boot',s)
         self.assertIn('single tested TV',s)
 
+    def test_boot_start_key_and_registry_version_rows(self):
+        s = p.markdown(p.analyze(self.report(platform={'running':True,'serviceMetadata':'added','rootAgent':{'connected':True,'uid':0}},
+            selfUpdate={'registry':{'ok':True,'changed':True,'version':'0.7.4'}})))
+        self.assertIn('Boot-start key in the TV registry | Added by Vetro',s)
+        self.assertIn('Version in the TV registry | Written (0.7.4), changed',s)
+        old = p.markdown(p.analyze(self.report(platform={'running':True,'rootAgent':{'connected':True,'uid':0}})))
+        self.assertNotIn('Boot-start key',old,'reports from before 0.7.4 have no such row')
+        self.assertNotIn('selfUpdate',old,'and a missing selfUpdate section is not a problem')
+        bad = p.markdown(p.analyze(self.report(platform={'serviceMetadata':'<script>'},selfUpdate={'registry':{'ok':False,'version':'<b>'}})))
+        self.assertNotIn('<script>',bad);self.assertNotIn('<b>',bad)
+
     def test_service_read_firmware_and_component_details(self):
         s = p.markdown(p.analyze(self.report(
             device={'realModel':'GU75CU7179','firmware':'T-KSU2EBDEUC-1720.7','firmwareSource':'service-read','tizenVersion':'6.5.0'},
@@ -144,9 +155,19 @@ class ParserTests(unittest.TestCase):
         calls=[]
         def api(path, token, method='GET', data=None):
             calls.append((path,method,data))
-            return [{'id':12,'user':{'login':'human'},'body':p.MARKER},{'id':13,'user':{'login':'github-actions[bot]'},'body':p.MARKER}] if method=='GET' else {}
+            return [{'id':11,'user':None,'body':None},{'id':12,'user':{'login':'human'},'body':p.MARKER},{'id':13,'user':{'login':'github-actions[bot]'},'body':p.MARKER}] if method=='GET' else {}
         with patch.dict('os.environ', {'GITHUB_REPOSITORY':'owner/repo','GITHUB_TOKEN':'fixture'}),patch.object(p,'api',api):p.post_comment({'number':1},p.MARKER+' report')
         self.assertEqual(calls[-1][1],'PATCH')
         self.assertTrue(calls[-1][0].endswith('/13'))
+
+    def test_factory_test_section_bracketed_logs_and_url_punctuation(self):
+        s = p.markdown(p.analyze(self.report(factoryTest={'ok': True})))
+        self.assertNotIn('unrecognised', s)
+        r = p.analyze('[2026-11-19] uid=0 ECONNREFUSED')
+        self.assertEqual(r['findings'][0][1], 'Legacy text; no structured compatibility evidence')
+        seen = []
+        with patch.object(p, 'download', side_effect=lambda u: seen.append(u) or 'ok'):
+            self.assertEqual(p.report_text('See https://github.com/user-attachments/files/123/report.json.'), 'ok')
+        self.assertEqual(seen, ['https://github.com/user-attachments/files/123/report.json'])
 
 if __name__ == '__main__':unittest.main()

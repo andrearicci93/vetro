@@ -39,6 +39,8 @@ var NON_DIGIT_RE = /\D/g;
 
 var STORE_PATH = process.env.VETRO_AUTH_PATH || '/opt/usr/home/owner/share/vetro-auth.json';
 var COOKIE = 'vetro_session';
+var BODY_MS = 10000;
+function bodyTimeout(ms) { BODY_MS = ms; }
 var PAIR_COOKIE = 'vetro_pair';   // the pairing id, kept by the browser that asked for the code so a reload does not lose it
 var SESSION_COOKIE_RE = new RegExp('(?:^|;\\s*)' + COOKIE + '=([0-9a-f]{64})');
 var PAIR_COOKIE_RE = new RegExp('(?:^|;\\s*)' + PAIR_COOKIE + '=([0-9a-f]{32})');
@@ -174,6 +176,16 @@ function tvApp(req) {
     var o = (req.headers || {}).origin;
     return isLoopback(req) && (o === undefined || o === 'null');
 }
+// This TV itself, for the no-key bypass (#161). The TV browser with the dashboard open sends its own Origin (it matches
+// Host) on every POST, so it counts as the TV like a TV app with no Origin. An opaque Origin ("null": a sandboxed frame,
+// such as a web page's iframe or a Shard page opened in the TV browser) counts only on the routes the Vetro app calls, so
+// a web site open in the TV browser cannot post to the root routes. The Host must be an IP address or localhost
+// (no DNS rebinding); another site's Origin never matches.
+function selfTv(req, url) {
+    if (!isLoopback(req) || !hostOk(req)) return false;
+    var o = (req.headers || {}).origin;
+    return o === undefined || o === 'http://' + (req.headers || {}).host || (o === 'null' && !!SELF_OPAQUE_ROUTES[url]);
+}
 function hostOk(req) {
     var host = String((req.headers || {}).host || '').replace(HOST_PORT_RE, '').replace(HOST_BRACKETS_RE, '');
     return host === '' || host === 'localhost' || IPV4_HOST_RE.test(host) || IPV6_HOST_RE.test(host);
@@ -199,7 +211,12 @@ function refuse(req, res, url, code, body) {
     return true;
 }
 // The routes the TV page uses for its check; with pairing off they answer it from any address (as in 0.3.5).
-var PAGE_ROUTES = {'/status': true, '/probe': true, '/screen': true};
+// /screen/controls is a read: it only says what the quick controls show and whether this page may change them. The route that
+// changes things (POST /screen/control) is deliberately not here: only the TV itself or a paired browser may use it.
+// What the Vetro app on the TV (opaque Origin) may call without a key: its own routes and the quick controls of the TV page, whose
+// tiles it presses (POST /screen/control) and reads (GET /screen/controls).
+var SELF_OPAQUE_ROUTES = {'/status': true, '/probe': true, '/screen': true, '/auth/pending': true, '/screen/controls': true, '/screen/control': true};
+var PAGE_ROUTES = {'/status': true, '/probe': true, '/screen': true, '/screen/controls': true};
 // The Origin a packaged TV page sends: opaque ("null") on the TVs we know. A TV runtime may instead send its own scheme
 // (file:, app:...); 0.3.5 never looked at it, so it is accepted too. A web site's origin is always http(s), and a
 // sandboxed frame's is "null", so this lets no web page in that "null" did not already.
@@ -232,9 +249,17 @@ function sessionOf(req) {
 }
 
 function body(req, cb) {
-    var data = '';
+    var data = '', done = false;
+    // A client that never finishes its body is dropped after 10 s (the pairing slot is not held by it).
+    var timer = setTimeout(function () { if (!done) { done = true; req.destroy(); } }, BODY_MS);
     req.on('data', function (c) { data += c; if (data.length > 2048) req.destroy(); });
-    req.on('end', function () { var p; try { p = JSON.parse(data || '{}'); } catch (e) { p = {}; } cb(p && typeof p === 'object' ? p : {}); });
+    req.on('close', function () { clearTimeout(timer); });
+    req.on('end', function () {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        var p; try { p = JSON.parse(data || '{}'); } catch (e) { p = {}; }
+        cb(p && typeof p === 'object' ? p : {});
+    });
 }
 
 function startPair(req, res, onPair) {
@@ -295,12 +320,14 @@ function gate(req, res, url, options) {
     // App-only mode has no TV adapter and no TV to show a code; it keeps the host check.
     if (options.open) return hostOk(req) ? false : (json(res, 403, {error: 'Use an IP address or localhost'}), true);
     // The TV-app bypass needs an IP or localhost Host: a rebound hostname on loopback must still pair.
-    var local = tvApp(req) && hostOk(req);
+    var local = tvApp(req) && hostOk(req), self = selfTv(req, url);
     // Only the TV app sends the opaque Origin from the TV's own address; a program on the TV with no Origin does not count.
     if (local && WIDGET_ROUTES[url] && (req.headers || {}).origin === 'null') markTvSeen();
 
     if ((url === '/auth/pair' || url === '/auth/confirm') && req.method === 'POST') {
-        if (!originOk(req)) return json(res, 403, {error: 'Cross-site request refused'}), true;
+        // Both pages that pair (sign-in, dashboard) send their own origin and scripts send none: an opaque "null" is a
+        // sandboxed frame of some other page, which must not be able to put a code on the TV (#230).
+        if (!originOk(req) || (req.headers || {}).origin === 'null') return json(res, 403, {error: 'Cross-site request refused'}), true;
         return (url === '/auth/pair' ? startPair(req, res, onPair) : confirmPair(req, res)), true;
     }
     // What the sign-in page needs after a reload: is a code waiting, and was it asked for by this browser?
@@ -316,7 +343,7 @@ function gate(req, res, url, options) {
             {'Access-Control-Allow-Origin': 'null'}), true;
     }
 
-    if (local) {
+    if (self) {
         if (url === '/auth/signout-all' && req.method === 'POST') return signOut(res, true), true;
         return false;
     }
@@ -339,7 +366,7 @@ function gate(req, res, url, options) {
         // The sign-in page shows the Vetro logo: the icon is public.
         if (url === '/icon.png' && req.method === 'GET') return false;
         if ((url === '/' || url === '/index.html') && req.method === 'GET') {
-            res.writeHead(200, {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store'});
+            res.writeHead(200, {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'"});
             return res.end(LOGIN), true;
         }
         return refuse(req, res, url, 401, {error: 'Pair this device first: open the dashboard and enter the code shown on the TV'});
@@ -412,9 +439,9 @@ var LOGIN = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta na
 '</script></body></html>';
 
 // True for the TV itself and for a paired device: who may turn pairing on without locking themselves out.
-function trusted(req) { return (tvApp(req) && hostOk(req)) || !!sessionOf(req); }
+function trusted(req) { return selfTv(req, '') || !!sessionOf(req); }
 
-module.exports = {pendingLive: function () { return !!(pending && pending.expires > Date.now()); }, pairingMode: pairingMode, setPairingEnabled: setPairingEnabled, trusted: trusted, pageOrigin: pageOrigin, MODE_PATH: MODE_PATH, TV_PATH: TV_PATH, gate: gate, decorate: decorate, tvApp: tvApp, fromThisTv: fromThisTv, hostOk: hostOk, originOk: originOk, STORE_PATH: STORE_PATH,
+module.exports = {_bodyTimeout: bodyTimeout, pendingLive: function () { return !!(pending && pending.expires > Date.now()); }, pairingMode: pairingMode, setPairingEnabled: setPairingEnabled, trusted: trusted, pageOrigin: pageOrigin, MODE_PATH: MODE_PATH, TV_PATH: TV_PATH, gate: gate, decorate: decorate, tvApp: tvApp, selfTv: selfTv, fromThisTv: fromThisTv, hostOk: hostOk, originOk: originOk, STORE_PATH: STORE_PATH,
     _reset: function () { sessions = []; pending = null; lastPairAt = 0; },
     _forgetTv: function () { tvSeen = false; },
     _ownAddresses: function (fn) { interfaces = fn || function () { return os.networkInterfaces(); }; ownCache = {at: 0, list: []}; },
