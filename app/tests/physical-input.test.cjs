@@ -62,7 +62,12 @@ assert.equal(bleParsed[3].selectable,false);
    const secret=Buffer.from(/printf %s '([^']+)'/.exec(cmd)[1],'base64');
    const port=Number(/'127\.0\.0\.1' '(\d+)'/.exec(cmd)[1]);
    assert.ok(cmd.includes("'*'")||cmd.includes("'*!"),'all-remotes mode passes * target to agent');
-   if(cmd.includes("'filter'")||cmd.includes("'capture'"))assert.ok(cmd.includes('systemd-run --unit=vetro-input --collect'),'filter and capture use persistent systemd unit with fallback');
+   if(cmd.includes("'filter'")||cmd.includes("'capture'")){
+    assert.ok(cmd.includes('systemd-run --unit=vetro-input --collect'),'filter and capture use persistent systemd unit with fallback');
+    assert.ok(cmd.includes('*SamsungTvRemoteInputAgent.dll*filter*|*SamsungTvRemoteInputAgent.dll*capture*'),'stale cleanup only targets filter/capture grabbing helpers, leaving observe helpers untouched');
+    assert.ok(!cmd.includes('*SamsungTvRemoteInputAgent.dll*)'),'stale cleanup must not blindly kill all input helpers');
+    assert.ok(!cmd.includes('rm -f /tmp/vetro-input-*.token'),'must not wipe active observe helper tokens');
+   }
    const s=net.connect(port,'127.0.0.1');s.on('error',()=>{});
    s.once('data',chunk=>{
     const nonce=Buffer.from(chunk.toString().trim().split('\t')[1],'hex');

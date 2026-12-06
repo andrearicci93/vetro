@@ -161,13 +161,13 @@ Bridge.prototype.start = function (device, mode, tokens, list, options) {
                 // remote grabbed: every new helper then fails EVIOCGRAB with EBUSY and the interception never connects (S95B on 1720.7,
                 // static analysis 2026-11-19). Before a filter/capture/multi-remote start any previous unit/helper is stopped; legacy single observers are left alone.
                 var unitStop=isolated?'systemctl stop --no-block '+INPUT_UNIT+'.service >/dev/null 2>&1; i=0; while [ $i -lt 30 ]; do case "$(systemctl is-active '+INPUT_UNIT+'.service 2>/dev/null)" in active|activating|deactivating|reloading) sleep 0.1; i=$((i+1)) ;; *) break ;; esac; done; systemctl reset-failed '+INPUT_UNIT+'.service >/dev/null 2>&1; ':'';
-                var stale=isolated?'for d in /proc/[0-9]*; do c=; read -r c < "$d/cmdline" 2>/dev/null; case "$c" in /usr/bin/dotnet*) case "$(tr \'\\0\' \' \' < "$d/cmdline" 2>/dev/null)" in *SamsungTvRemoteInputAgent.dll*) kill -9 "${d#/proc/}" 2>/dev/null;; esac;; esac; done; ':'';
+                var stale=isolated?'for d in /proc/[0-9]*; do c=; read -r c < "$d/cmdline" 2>/dev/null; case "$c" in /usr/bin/dotnet*) case "$(tr \'\\0\' \' \' < "$d/cmdline" 2>/dev/null)" in *SamsungTvRemoteInputAgent.dll*filter*|*SamsungTvRemoteInputAgent.dll*capture*) kill -9 "${d#/proc/}" 2>/dev/null;; esac;; esac; done; ':'';
                 // Running in its own transient systemd unit (like dock and tuner) keeps the bridge alive across standby instead of dying with sdbd.
                 var runArgs=quote(helper)+' '+args.map(quote).join(' ');
                 var launch=isolated?('systemd-run --unit='+INPUT_UNIT+' --collect -p KillSignal=SIGKILL -p StandardOutput=null -p StandardError=null /bin/sh -c '+quote('exec /usr/bin/dotnet "$@" </dev/null >/tmp/vetro-input.log 2>&1')+' '+INPUT_UNIT+' '+runArgs+' >/dev/null 2>&1 || { nohup /usr/bin/dotnet '+runArgs+' </dev/null >/tmp/vetro-input.log 2>&1 & }'):('nohup /usr/bin/dotnet '+runArgs+' </dev/null >/tmp/vetro-input.log 2>&1 &');
                 // The last helper's words are kept one start longer (vetro-input.prev.log): a helper that ended on its own (the remote went
                 // away, an exception) is followed within seconds by a new start, whose log would otherwise replace them.
-                var command=unitStop+stale+'umask 077; rm -f /tmp/vetro-input-*.token; mv -f /tmp/vetro-input.log /tmp/vetro-input.prev.log 2>/dev/null; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; '+launch;
+                var command=unitStop+stale+'umask 077; mv -f /tmp/vetro-input.log /tmp/vetro-input.prev.log 2>/dev/null; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; '+launch;
                 self.execute(command,8000,active).then(function(r){if(!r||r.exit_code||r.timed_out)fail(new Error('input helper launch failed'));}).catch(fail);
             });
         });
