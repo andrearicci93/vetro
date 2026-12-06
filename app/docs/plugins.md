@@ -170,7 +170,7 @@ module.exports = function (ctx) {
   (up to 80 characters); the launcher never waits for you, and the next opening asks again. **These errors do not count towards the 3 that switch a Shard off**: a Shard whose home server is
   down keeps running, its card just says so. If a read is still under way when the Control center opens again, both share the one call.
 - **Only while it is on.** The card exists while the Shard is running. Switching it off or removing it makes the card disappear (the launcher is restarted a moment after, like for `intercepts`); the card the user chose stays saved
-  and comes back with the Shard. Nothing is on by default: **Vetro UI → Launcher → Control center** lists the card with its own switch, off until chosen. The three places of the Control center are shared with the four cards of Vetro.
+  and comes back with the Shard. Nothing is on by default: **Vetro UI → Launcher → Control center** lists the card with its own switch, off until chosen. Up to four cards can be enabled at once (with 4 cards, the Control center scrolls horizontally showing 3 at a time).
 - **The dashboard says it.** The Shard's card in Installed Shards and in the catalog shows **Adds a card to the Control center ("Home Assistant")**, with the last error of the card when there is one; the catalog entry
   carries the same key (`vetro-plugin.cjs index` writes it) and an install is refused when the downloaded file's `controlCenter` differs from the entry's. A saved card whose Shard is off is listed
   in the Control center tab as **Paused**, with why.

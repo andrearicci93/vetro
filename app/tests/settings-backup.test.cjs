@@ -91,6 +91,21 @@ assert.ok(q.steps.length && q.steps.every(s => !s.root));
     .forEach(l => assert.ok(q.blocked.some(x => x.label === l), 'blocked without root: ' + l));
 assert.ok(q.steps.some(s => s.path === '/remap') && q.steps.some(s => s.path === '/mqtt') && q.steps.some(s => s.label === 'Fix TizenTube on'));
 
+// 4-card Control center round-trip + plan emission, and 5-card rejection
+{
+    const card4Src = Object.assign({}, src, {dock: Object.assign({}, dock, {cards: ['picture', 'shard:clock', 'sleep', 'tasks']})});
+    const card4File = b.build(card4Src);
+    assert.deepEqual(card4File.sections.launcher.cards, ['picture', 'shard:clock', 'sleep', 'tasks']);
+    const card4Parsed = b.parse(JSON.stringify(card4File));
+    assert.deepEqual(card4Parsed.dropped, [], '4 Control center cards must not drop launcher section');
+    const card4Plan = b.plan(card4Parsed, curOf(src));
+    assert.ok(card4Plan.steps.some(s => s.path === '/dock' && s.body.action === 'cards' && s.body.cards.length === 4));
+
+    const tooManyCards = JSON.parse(JSON.stringify(card4File));
+    tooManyCards.sections.launcher.cards.push('audio');
+    assert.deepEqual(b.parse(JSON.stringify(tooManyCards)).dropped, ['launcher'], '5 cards must drop launcher section');
+}
+
 // 6. The routes (service harness: no root agent, empty files)
 const {router} = require('./service-harness.cjs')(path.resolve(__dirname, '..'));
 function call(method, url, body) {
