@@ -938,7 +938,11 @@ var winCopy={
  firmware:{title:'Block firmware and software updates',desc:'Samsung is actively trying to block root with remote firmware updates. This stops and masks every update service; turn it on if you do not want to lose root access.',
   detail:'Samsung is actively trying to block root with remote firmware updates; this blocks the whole update stack while it is on, not just the menu toggle: OTA firmware (SWU/OTN: auto-upgrade, verifier, downloader and installer), Web App Service background app/package updates, EMP/app-binary downloads, VD system components, the preview updater and the boot-time apply of an already staged image. The units are stopped and masked at runtime (the firmware image is read-only) and the lock is applied again after every restart, through the AT-HUB boot step built into the firmware where it exists (before the update services can start) and with the Vetro root agent everywhere else; the auto-update and EMP switches are turned off and the download markers removed. Samsung can also ask the TV to restart into its own update mode, which starts before Vetro and installs from Samsung’s servers: while this is on, that request is removed as soon as it is written, and at every restart, and Samsung’s own setting that lets a large update be downloaded in that mode is kept off.Two update servers one owner reported are added to Vetro’s DNS blocking list; they are blocked only while Enable DNS blocking is on, and only while Vetro runs, so for the update mode block them on your router too. A USB update from the TV menu needs this off. Turning it off unmasks the units, ends the guard, takes out the servers Vetro added and restores the previous auto-update value. A firmware update that lands anyway replaces everything this does.'},
  quickboot:{title:'Quick boot',desc:'Starts Vetro and the launcher earlier after power-on. Measured on a 2021 TV (Tizen 6.0); on a 2024 The Frame (Tizen 9) it saved no time, as Vetro starts there with Samsung’s web services.',
-  detail:'Creates the four boot-completion markers the TV waits for at about 10 s, through the same AT-HUB boot step the update lock uses. The vendor update services are left alone and keep failing as before, so the boot targets are not delayed. Measured on a Q80A: Vetro from about 97 s to 28-31 s, the launcher from about 103 s to 42-45 s. It replaces /opt/etc/parseinfo.sh and keeps the vendor copy; a TV without the AT-HUB step cannot use it. On Tizen 6.5 and 9 it also sets the system-default event the user boot waits for; those models are untested. Turning it off restores the vendor script if the update lock is off too. Experimental: tested on a Q80A only; the boot order or another model may differ.'}
+  detail:'Creates the four boot-completion markers the TV waits for at about 10 s, through the same AT-HUB boot step the update lock uses. The vendor update services are left alone and keep failing as before, so the boot targets are not delayed. Measured on a Q80A: Vetro from about 97 s to 28-31 s, the launcher from about 103 s to 42-45 s. It replaces /opt/etc/parseinfo.sh and keeps the vendor copy; a TV without the AT-HUB step cannot use it. On Tizen 6.5 and 9 it also sets the system-default event the user boot waits for; those models are untested. Turning it off restores the vendor script if the update lock is off too. Experimental: tested on a Q80A only; the boot order or another model may differ.'},
+ vetrocpu:{title:'Prioritise Vetro CPU',desc:'Gives Vetro’s processes higher CPU priority so the launcher and dashboard stay responsive under heavy load.',
+  detail:'Moves Vetro’s running processes (wrt-service, tvlauncher-dotnet, SamsungTvRemoteInputAgent, SamsungTvRootAgent and vetro-tuner when enabled) into /sys/fs/cgroup/cpu/service (16384 shares instead of 110–2048), with zero idle overhead. Measured on a 2023 S90C (Tizen 9) under full 4-core CPU saturation: /status dropped from 578 ms to 15 ms and Control center cards from 2.8–5.0 s to 0.3–0.5 s. Re-applied automatically when the root agent reconnects or a Vetro process restarts. Turning this off returns each process to its previous CPU group.'},
+ vetrooom:{title:'Protect Vetro from OOM kills',desc:'Excludes Vetro’s service and wrt-service from Samsung’s memory killer and lowers their OOM score (off by default).',
+  detail:'Experimental: excludes wrt-service and vetrotvapp.svc via resourced ProcExclude, moves them out of /sys/fs/cgroup/resourced/Apps and memory cgroups, and sets oom_score_adj to -500 where permitted. Re-applied when the root agent connects. Turning this off or running Restore the TV restores each process’s previous cgroups, OOM score, and resourced exclusion state.'}
 };
 function fileSize(n){return n==null?'—':n<1048576?number(n/1024,0)+' KiB':number(n/1048576,1)+' MiB'}
 function chip(text,kind){return '<span class="state-chip '+(kind||'')+'">'+esc(text)+'</span>'}
@@ -973,6 +977,8 @@ function winPartial(id,w){
  if(id==='keyguides')return 'a guide can still show';
  if(id==='tvstoreboot')return w.installed===false?'TV-Store is not installed':'the flag is off again, tried again soon';
  if(id==='quickboot')return 'the early boot step is not installed';
+ if(id==='vetrocpu')return w.total?w.inService+' of '+w.total+' Vetro processes in the service CPU group':'not every Vetro process is in the service CPU group';
+ if(id==='vetrooom')return w.total?w.protected+' of '+w.total+' Vetro processes protected from OOM kills':'not every Vetro process is protected from OOM kills';
  if(id==='telemetry')return w.running+' service'+(w.running===1?'':'s')+' started again';
  if(id==='remotesupport'||id==='delivery'||id==='wifipresence')return w.running?'a service is running again':w.masked<w.units?w.masked+' of '+w.units+' services blocked':w.appsOff<w.apps?(w.apps-w.appsOff)+' app'+(w.apps-w.appsOff===1?' is':'s are')+' still on':'not every service is blocked';
  if(id!=='firmware')return 'Samsung started it again';
@@ -1040,10 +1046,11 @@ function winItem(id){
  var mask=['remotesupport','delivery','wifipresence'].indexOf(id)>=0;
  // A mask switch shows only where the TV has its services (and with root: without it there is nothing to tell).
  if(mask&&(quickData.root===false||winState(id)==='unavailable'||!quickData.wins))return '';
+ if((id==='vetrocpu'||id==='vetrooom')&&(quickData.root===false||!quickData.wins||!winState(id)||winState(id)==='unavailable'))return '';
  if(quickData.root===false)return winNoRoot(id);
  var c=winCopy[id],st=winState(id),w=quickData.wins&&quickData.wins.wins[id]||{},busy=quickBusy||winsBusy;
  var state=!quickData.wins?chip(quickData.winsError||'Reading…',quickData.winsError?'partial':''):st==='unknown'?chip(id==='tvstoreboot'?'TV-Store is not installed':'Not available on this TV','partial'):'';
- if(quickData.wins&&st==='on')state=chip(id==='ambient'?'Done · Ambient is stopped':id==='telemetry'?'Done · data-service may still run':id==='airplay'?'Done · AirPlay is stopped':id==='firmware'?'Done · updates are blocked':id==='quickboot'?'Done · boot starts earlier':id==='keyguides'?'Done · the guides count as seen':id==='tvstoreboot'?'Done · TV-Store starts with the TV':id==='remotesupport'?'Done · remote support cannot start':id==='delivery'?'Done · background delivery is blocked':id==='wifipresence'?'Done · Wi-Fi presence is stopped':'Done · Multi View starts when you open it','on');
+ if(quickData.wins&&st==='on')state=chip(id==='ambient'?'Done · Ambient is stopped':id==='telemetry'?'Done · data-service may still run':id==='airplay'?'Done · AirPlay is stopped':id==='firmware'?'Done · updates are blocked':id==='quickboot'?'Done · boot starts earlier':id==='keyguides'?'Done · the guides count as seen':id==='tvstoreboot'?'Done · TV-Store starts with the TV':id==='remotesupport'?'Done · remote support cannot start':id==='delivery'?'Done · background delivery is blocked':id==='wifipresence'?'Done · Wi-Fi presence is stopped':id==='vetrocpu'?'Done · Vetro runs in the service CPU group':id==='vetrooom'?'Done · Vetro is excluded from OOM kills':'Done · Multi View starts when you open it','on');
  if(id==='telemetry'&&st==='on'&&w.dnsBlocked===false)state+=chip('Uploads can resume · turn on Enable DNS blocking','partial');
  if(id==='firmware'&&st==='on'&&w.standalone===true)state+=chip('Samsung asked for its update mode · removed again','partial');
  else if(id==='firmware'&&st==='on'&&w.dnsBlocked===false)state+=chip('Update servers reachable · turn on Enable DNS blocking','partial');
@@ -1114,7 +1121,7 @@ function renderQuick(){
  paint($('quickKeep'),keepItem());
  renderUninstall();
  paint($('quickControl'),winItem('firmware')+winItem('delivery'));
- paint($('quickExperimental'),perfItem()+winItem('quickboot')+winItem('keyguides')+winItem('tvstoreboot'));
+ paint($('quickExperimental'),perfItem()+winItem('quickboot')+winItem('keyguides')+winItem('tvstoreboot')+winItem('vetrocpu')+winItem('vetrooom'));
  paint($('quickTracking'),winItem('telemetry')+winItem('remotesupport')+winItem('wifipresence')+quickGroups.filter(function(g){return g.section==='tracking'}).map(function(g){return groupItem(g)}).join('')+dns);
  paint($('quickVoice'),quickGroups.filter(function(g){return g.section==='voice'}).map(function(g){return groupItem(g)}).join(''));
  renderCustom();
@@ -1242,6 +1249,8 @@ function winMessage(id,on,d){
  if(id==='tvstoreboot')return on?'TV-Store\u2019s service starts with the TV from the next restart'+(d.wrote?': the flag was off and is on now.':': the flag was on already.'):'Keep TV-Store running with the TV is off'+(d.wrote?': the flag is back the way the firmware had it.':'.');
  if(id==='airplay')return 'AirPlay '+(on?'disabled: the receiver stays off after a restart.':'back on: the receiver has restarted.');
  if(id==='multiscreen')return 'Multi View autostart '+(on?'disabled: Multi View is stopped':'back on')+' (read back). '+(on?'Multi View still opens on demand.':'It loads again at the next restart.');
+ if(id==='vetrocpu')return on?'Vetro CPU priority on: Vetro processes moved to the service CPU group.':'Vetro CPU priority off: processes returned to their previous CPU groups.';
+ if(id==='vetrooom')return on?'Vetro OOM protection on: Vetro processes excluded from OOM kills.':'Vetro OOM protection off: previous OOM and cgroup settings restored.';
  return 'Ambient autostart '+(on?'disabled: the app is stopped and will be stopped after each restart':'back on: Ambient has started')+'.';
 }
 function setWin(id,on){
