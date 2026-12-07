@@ -172,8 +172,8 @@ Dock.prototype.installed = function () {
 };
 
 var VOLUME_EDGES = ['left', 'right', 'top', 'bottom', 'hidden'];   // where the volume bar sits (the dock's --volume-edge); hidden: the level changes, no bar
-// The Control center's cards (Down on the apps row), in the order they stand on screen; at most three (the dock's --cards).
-var CARDS = ['tasks', 'audio', 'picture', 'sleep'], MAX_CARDS = 3;
+// The Control center's cards (Down on the apps row), in the order they stand on screen; at most four (3 visible at once, scrollable).
+var CARDS = ['tasks', 'audio', 'picture', 'sleep'], MAX_CARDS = 4;
 // A Shard (plugin) can add one card (manifest "controlCenter"): it is named "shard:<plugin id>". A saved list keeps such a name even while
 // its Shard is off or gone, so the choice comes back with the Shard; what the launcher is started with (cardsArg) only has the running ones.
 var SHARD_CARD_RE = /^shard:([a-z][a-z0-9-]{1,31})$/;
@@ -241,7 +241,7 @@ Dock.prototype.readState = function () {
             buildPid: s && typeof s.buildPid === 'number' ? s.buildPid : null,
             dllStamp: s && typeof s.dllStamp === 'string' ? s.dllStamp : null,
             // The --cards the running launcher was started with (null: started by a Vetro that did not note it).
-            shownCards: s && typeof s.shownCards === 'string' ? s.shownCards.slice(0, 400) : null,
+            shownCards: s && typeof s.shownCards === 'string' ? s.shownCards.slice(0, 512) : null,
             // The cards the Control center had when it was last on: switching it off and on again (the TV screen's Vetro UI tile) brings them back.
             lastCards: s && Array.isArray(s.lastCards) ? cleanCards(s.lastCards) : [],
             showHomeSources: s && typeof s.showHomeSources === 'boolean' ? s.showHomeSources : this.legacy('home'),
@@ -446,7 +446,7 @@ Dock.prototype.bootSettled = function () {
 Dock.prototype.statusNow = function () {
     var self = this, state = this.readState();
     var base = {installed: this.installed(), enabled: state.enabled, since: state.since, busy: this.busy,
-        error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, volumePill: state.volumePill, volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, autorunSwitchedOff: state.autorunWas === 1,
+        error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, volumePill: state.volumePill, volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, visibleCards: 3, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, autorunSwitchedOff: state.autorunWas === 1,
         mode: state.customApp ? 'custom' : state.enabled ? 'vetro' : 'off', customApp: state.customApp, customSince: state.customSince,
         customHomeDisabled: state.customHomeDisabled,
         entries: this.entries(), inputs: this.inputEntries(), lastShardLaunch: this.lastShardLaunch, bootTimeline: this.timeline,
@@ -1072,7 +1072,7 @@ Dock.prototype.setCloseIdleHome = function (on) {
     return this.status();
 };
 
-// The Control center: Down from the apps row shows up to three cards side by side (the Task manager, the Audio output). A start
+// The Control center: Down from the apps row shows up to four cards (3 visible at once, scrollable). A start
 // argument (--cards, or --no-tasks when there is none), so a running Vetro launcher is restarted.
 Dock.prototype.setCards = function (list) {
     var self = this;

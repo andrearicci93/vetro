@@ -1937,8 +1937,26 @@ namespace Launcher.Tests
                     T.Eq(cards[0].Rows(9), TaskLayout.MaxRows, "never more than the most rows, n=" + n);
                     T.True(cards[0].NameRight > cards[0].NameX + 180 && cards[0].NameRight < cards[0].MemRight - 100, "a narrow row has room for the name before the CPU and memory figures, n=" + n);
                 }
-                var three = new TaskLayout(1920, 1080, apps.WinW, DockLayout.HintH, 5, 9);
-                T.Eq(three.PanelX, new TaskLayout(1920, 1080, apps.WinW, DockLayout.HintH, 3, 2).PanelX, "more than three cards or an index past the end are clamped");
+                var four = new TaskLayout(1920, 1080, apps.WinW, DockLayout.HintH, 5, 9);
+                T.Eq(four.PanelX, new TaskLayout(1920, 1080, apps.WinW, DockLayout.HintH, 4, 3).PanelX, "more than four cards or an index past the end are clamped");
+                // 4-card carousel: window width stays identical to 3 cards (1704 px), viewport shows 3 cards, ShiftX pans by CardPitch (552).
+                var three0 = new TaskLayout(1920, 1080, 0, DockLayout.HintH, 3, 0);
+                var fourCards = new TaskLayout[4];
+                for (int i = 0; i < 4; i++) fourCards[i] = new TaskLayout(1920, 1080, 0, DockLayout.HintH, 4, i);
+                T.Eq(three0.WinW, 1704, "3-card window is 1704 px");
+                T.Eq(fourCards[0].WinW, 1704, "4-card window stays 1704 px");
+                T.Eq(fourCards[0].ViewportLeft, 40, "viewport starts at Margin (40 px)");
+                T.Eq(fourCards[0].ViewportW, 1624, "viewport width holds 3 narrow cards + 2 gaps");
+                T.Eq(TaskLayout.CardPitch, 552, "card pitch = NarrowW + CardGap");
+                T.Eq(fourCards[3].PanelX, 40 + 3 * 552, "4th card starts off the right edge at scroll 0");
+                fourCards[3].ShiftX = TaskLayout.CardPitch;
+                T.Eq(fourCards[3].PanelX, 40 + 2 * 552, "at scroll 1, 4th card aligns with slot 2");
+                T.Eq(TaskLayout.CardScrollFor(0, 0, 4), 0, "scroll stays 0 for focus 0");
+                T.Eq(TaskLayout.CardScrollFor(2, 0, 4), 0, "scroll stays 0 for focus 2");
+                T.Eq(TaskLayout.CardScrollFor(3, 0, 4), 1, "moving to 4th card scrolls to 1");
+                T.Eq(TaskLayout.CardScrollFor(1, 1, 4), 1, "staying inside [1..3] keeps scroll 1");
+                T.Eq(TaskLayout.CardScrollFor(0, 1, 4), 0, "returning to slot 0 scrolls back to 0");
+                T.Eq(TaskLayout.CardScrollFor(2, 0, 3), 0, "3 cards never scroll");
             });
 
             T.Run("row: keys read from the list, moving, taking out and adding tiles, what is sent to Vetro", () =>
@@ -2025,7 +2043,7 @@ namespace Launcher.Tests
 
             T.Run("picture mode and sleep timer cards: what is read, what is offered, what is sent", () =>
             {
-                T.Eq(string.Join(",", Array.ConvertAll(ControlCenter.Parse("sleep,picture,tasks,audio", false), k => k.ToString())), "Sleep,Picture,Tasks", "the two new cards, at most three");
+                T.Eq(string.Join(",", Array.ConvertAll(ControlCenter.Parse("sleep,picture,tasks,audio,shard:aa", false), k => k.ToString())), "Sleep,Picture,Tasks,Audio", "at most four cards");
                 T.Eq(ControlCenter.HintText(new[] { CardKind.Picture }), "Picture mode", "one card: its name");
                 // The answers as the Q80A gave them (read only, 2026-11-16): Movie now, five modes offered on that source.
                 Func<int[], string> offer = ids => { var b = new System.Text.StringBuilder(); foreach (int id in PictureModes.Candidates) b.Append(Array.IndexOf(ids, id) >= 0 ? "i 1\n" : "i 2\n"); return b.ToString(); };
@@ -2087,8 +2105,8 @@ namespace Launcher.Tests
                 T.Eq(ControlCenter.HintText(ControlCenter.Parse("tasks,shard:demo-lights", false)), "Control center", "two cards: Control center");
                 T.Eq(names(ControlCenter.Parse("shard:aa,shard:bb,shard:cc", false)), "Shard:aa,Shard:bb,Shard:cc", "three Shards at once");
                 T.Eq(names(ControlCenter.Parse("shard:aa,shard:aa:Other,shard:bb", false)), "Shard:aa,Shard:bb", "each Shard once (the first token wins)");
-                T.Eq(names(ControlCenter.Parse("tasks,audio,picture,shard:aa", false)), "Tasks,Audio,Picture", "at most three cards");
-                T.Eq(names(ControlCenter.Parse("shard:aa,tasks,sleep,audio", false)), "Shard:aa,Tasks,Sleep", "a Shard counts as one of the three");
+                T.Eq(names(ControlCenter.Parse("tasks,audio,picture,sleep,shard:aa", false)), "Tasks,Audio,Picture,Sleep", "at most four cards");
+                T.Eq(names(ControlCenter.Parse("shard:aa,tasks,sleep,audio,picture", false)), "Shard:aa,Tasks,Sleep,Audio", "a Shard counts as one of the four");
                 T.Eq(names(ControlCenter.Parse("shard:,shard:a,shard:Aa,shard:1a,shard:a_b,shard:a;b,shard:" + new string('a', 33) + ",shard,tasks", false)), "Tasks", "bad ids skipped");
                 T.Eq(names(ControlCenter.Parse("shard:" + new string('a', 32), false)), "Shard:" + new string('a', 32), "32 characters is the longest id");
                 T.Eq(ControlCenter.Parse("shard:aa:Caf=C3=A9", false)[0].Label, "Café", "UTF-8 bytes decoded");

@@ -46,7 +46,7 @@ function build(src) {
         fixTizenTube: bool(d.fixTizenTube), closeIdleHome: d.closeIdleHome !== false, volumePill: bool(d.volumePill), numberPad: bool(d.numberPad),
         noMotion: bool(d.noMotion), nameLabels: bool(d.nameLabels), showHomeSources: bool(d.showHomeSources), useSourceImages: bool(d.useSourceImages), connectedSourcesOnly: bool(d.connectedSourcesOnly), hideTvSource: bool(d.hideTvSource),
         volumeEdge: EDGES.indexOf(d.volumeEdge) >= 0 ? d.volumeEdge : 'left', appStore: d.appStore === 'samsung' ? 'samsung' : 'tvstore',
-        cards: ids(d.cards, CARD_RE, 3)};
+        cards: ids(d.cards, CARD_RE, 4)};
     else notRead.launcher = 'unreadable';
     if (src.tuner) s.tuner = {enabled: bool(src.tuner.enabled)}; else notRead.tuner = 'unreadable';
     if (Array.isArray(src.rules)) s.remapper = {rules: src.rules}; else notRead.remapper = 'unreadable';
@@ -94,7 +94,7 @@ function parse(file) {
         return obj(v) && ['vetro', 'custom', 'off'].indexOf(v.mode) >= 0 && (v.mode !== 'custom' || (typeof v.customApp === 'string' && ID_RE.test(v.customApp))) &&
             DOCK_SWITCHES.every(function (k) { return v[k] === undefined || isBool(v[k]); }) &&
             (v.volumeEdge === undefined || EDGES.indexOf(v.volumeEdge) >= 0) && (v.appStore === undefined || STORES.indexOf(v.appStore) >= 0) &&
-            (v.cards === undefined || (Array.isArray(v.cards) && v.cards.length <= 3 && v.cards.every(function (c) { return typeof c === 'string' && CARD_RE.test(c); })));
+            (v.cards === undefined || (Array.isArray(v.cards) && v.cards.length <= 4 && v.cards.every(function (c) { return typeof c === 'string' && CARD_RE.test(c); })));
     });
     take('tuner', function (v) { return obj(v) && isBool(v.enabled); });
     take('remapper', function (v) { return obj(v) && Array.isArray(v.rules) && v.rules.length <= 50; });

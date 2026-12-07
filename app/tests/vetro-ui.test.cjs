@@ -81,7 +81,7 @@ new Function(ui.pageSource());
     d.refresh = async () => { refreshed++; return {}; };
     await d.setCards(['audio']);
     await assert.rejects(d.setCards(['audio', 'radio']), /Unknown card/);
-    await assert.rejects(d.setCards(['audio', 'audio']), /At most 3 cards, each once/);
+    await assert.rejects(d.setCards(['audio', 'audio']), /At most 4 cards, each once/);
     await assert.rejects(d.setCards('audio'), /Unknown card/);
     assert.deepEqual(d.readState().cards, ['audio'], 'a refused list changes nothing');
 })().catch(e => { console.error(e); process.exit(1); });
