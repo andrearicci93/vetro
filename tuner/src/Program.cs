@@ -35,6 +35,12 @@ namespace Tuner
         // The info panel opens on the Info key of remotes that have one (KEY_INFO 358; Samsung's own Info is 188 in the TV's key layout,
         // /usr/share/X11/xkb/tizen_key_layout.txt.tv) and on `info` from the control pipe: the dock's 123 pad sends that.
         private const int KeyInfo = 358, KeyInfoSamsung = 188;
+        // The subtitle key on remotes that have one. The TV's key layout knows two names for it: XF86Subtitle 207 and XF86Caption 213 — the
+        // Frame's AD.SUBT button (audio description and subtitles on one key) reads 213, confirmed on the Frame for #369 (2026-12-07). The tuner
+        // does not draw subtitles: it only gets out of the way, because the window manager hands the key to Samsung's app as well, as for
+        // teletext (#392). Unlike a teletext page the subtitles own no channel key: CH+/- still zap and still wake the tuner.
+        private const int KeySubtitle = 207, KeyCaption = 213;
+        private static bool IsSubtitleKey(int code) { return code == KeySubtitle || code == KeyCaption; }
         // Play / pause on live TV shows the info panel too (the owner's choice: the Smart Control has no Info key). The Smart Control's play /
         // pause key reads 244 (XF86PlayBack in the TV's key layout; seen on the Q80A, 2026-11-17); the layout's other play codes, XF86AudioPlay 200,
         // XF86AudioPause 201 and XF86AudioPlayPause 520, are there for other remotes.
@@ -1071,7 +1077,16 @@ namespace Tuner
             if (!_active)
             {
                 if (!WakeOnKey(code)) return;                           // resident and hidden: keys are not ours, unless Samsung's app is up and this is a TV key
+                _subtitleHandoff = null;                                // a TV key woke the tuner: the subtitle handoff is over, the next poll must not step aside again
                 if (IsChannelKey(code)) { _noHold = code; ResyncSoon(); return; }   // Samsung's app has the same key and changes the channel itself: ours would be a second step from a stale channel (and no hold zap on it)
+            }
+            if (IsSubtitleKey(code))
+            {
+                // The TV's own subtitles open over live TV (Samsung's app gets the same press): step aside for them and stay away, as the
+                // tuner replaces the TV tuner, not its subtitle renderer. The subtitles own no channel key, so CH+/- still zap and wake, and
+                // the takeover poll keeps the screen clear while they are on (see PollTakeover).
+                if (_active) { Log("subtitles: stepping aside for the TV's own subtitles"); Deactivate(); _subtitleHandoff = new SubtitleHandoffSession(); }
+                return;
             }
             if (SystemKeys.Contains(code)) { Deactivate(code != KeyPower); return; }    // Home, Menu, Power...: step aside, the system does the rest
             if (code == Key123)
@@ -1224,6 +1239,32 @@ namespace Tuner
         }
 
         /// <summary>
+        /// Whether the TV's own subtitles are on screen and the tuner stepped aside for them (the subtitle handoff is running). A setting
+        /// that cannot be read answers false: the tuner keeps its old behaviour and may come back, as before this fix.
+        /// </summary>
+        private static bool SubtitleHandoffOn()
+        {
+            if (_subtitleHandoff == null) return false;
+            int? on = ReadSubtitleOn();
+            return on.HasValue && SubtitleHandoff.IsOn(on.Value);
+        }
+
+        /// <summary>
+        /// The subtitle on/off setting as an integer, or null when it cannot be read (then nothing is inferred). The key is the same one the
+        /// Audio toast writes and reads (Tvs.SubtitleSettings.OnKey); whether the remote's subtitle key drives it is to be confirmed on the TV (#369).
+        /// </summary>
+        private static int? ReadSubtitleOn()
+        {
+            try
+            {
+                int on;
+                return Efl.vconf_get_int(SubtitleHandoff.OnKey, out on) == 0 ? (int?)on : null;
+            }
+            catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException) { return null; }
+            catch (Exception ex) { Log("subtitles: " + ex.Message); return null; }
+        }
+
+        /// <summary>
         /// The launcher closed without opening anything, or switched to the TV input (it writes "resume" on the control pipe): the tuner that
         /// stepped aside for it comes back when live TV is what is on screen. Without this, Home then Back left Samsung's own app answering
         /// the remote (OK opened Samsung's channel list) until a CH key.
@@ -1231,6 +1272,7 @@ namespace Tuner
         private static void Resume()
         {
             if (_active || !_resident || _takeoverApp == null || _takeoverBroken) return;
+            if (SubtitleHandoffOn()) return; // Closing the launcher must not bring the tuner back over the subtitles it stepped aside for.
             if (LauncherOpen()) { Log("resume: a launcher window is still open"); return; }
             int status = ReadTargetStatus();
             FrontApp.Kind front = CurrentFront();
@@ -1843,6 +1885,11 @@ namespace Tuner
             return status;
         }
 
+        // The subtitle handoff, started when the tuner steps aside for the remote's subtitle key (#369): non-null only while the tuner is
+        // away for the TV's own subtitles, so the Audio toast's own writes to the same setting never trigger it (unlike a teletext page,
+        // which the tuner never writes). Null again once the subtitles are off, another app takes over, or a key wakes the tuner.
+        private static SubtitleHandoffSession _subtitleHandoff;
+
         private static void PollTakeover()
         {
             int status = ReadTargetStatus();
@@ -1851,6 +1898,29 @@ namespace Tuner
             if (_leftPlus && front == FrontApp.Kind.Other) { _leftPlus = false; Log("live: another app came in front, the TV input is read again"); }
             bool tv = TvInput();
             bool launcher = LauncherOpen();
+            if (_subtitleHandoff != null)
+            {
+                // The tuner stepped aside for the remote's subtitle key: keep the screen clear while the TV's own subtitles are on, and come
+                // back once they are off again. Unlike the teletext page (#392) this handoff is scoped to the key press, so the Audio toast's
+                // own writes to the same setting never step the tuner aside.
+                int? subOn = ReadSubtitleOn();
+                if (!(tv && front != FrontApp.Kind.Other)) _subtitleHandoff = null;   // another app or input took over: the handoff is over
+                else
+                {
+                    bool canResume = !launcher && Ready() && status >= 0 && Takeover.IsUp(status) && front == FrontApp.Kind.Tv;
+                    if (_subtitleHandoff.Observe(subOn, true, canResume))
+                    {
+                        Log("subtitles: off again, resuming live TV");
+                        _subtitleHandoff = null;
+                        Resume();
+                    }
+                    else if (subOn.HasValue && SubtitleHandoff.IsOn(subOn.Value))
+                    {
+                        if (_active) Deactivate();
+                        return;                                                 // neither automatic takeover nor focus reclaim may cover the subtitles
+                    }
+                }
+            }
             if (_liveAskedAt >= 0)
             {
                 if (_active || Efl.ecore_time_get() - _liveAskedAt > LiveWindowSeconds) _liveAskedAt = -1;
