@@ -44,7 +44,7 @@ const store=new Store(async c=>{calls++;commands.push(c);return {exit_code:0,std
  assert.equal(hdmi.source,'HDMI1');assert.equal((await new Store(async()=>({exit_code:0,stdout:vconf.replace('pm/state = Int32: 1','pm/state = Int32: 3')})).read()).power,'standby');assert.equal(hdmi.channel,null,'no channel when the input is not TV');
  // no buxton2ctl: the DLL reads the audio and the input; the channel still comes from the first read
  const seen=[];const old=await new Store(async c=>{seen.push(c);return /dotnet/.test(c)?{exit_code:0,stdout:'{"volume":3,"muted":false,"sourceType":0}'}:{exit_code:0,stdout:ch};}).read();
- assert.equal(old.power,null,'no power reading without buxton2ctl: the entity is unavailable');assert.equal(seen.length,2);assert.match(seen[1],/dotnet .*TvState\.dll/);assert.equal(old.volume,3);assert.equal(old.channel.number,21);
+ assert.equal(old.power,null,'no power reading without buxton2ctl: the entity is unavailable');assert.equal(seen.length,2);assert.match(seen[1],/DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 \/usr\/bin\/dotnet .*TvState\.dll/);assert.equal(old.volume,3);assert.equal(old.channel.number,21);
  await assert.rejects(new Store(async()=>({exit_code:1,stdout:''})).read(),/unavailable/);
  await assert.rejects(new Store(async()=>({exit_code:0,timed_out:true,stdout:''})).read(),/unavailable/);
  let sent=[];

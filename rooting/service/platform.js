@@ -181,7 +181,7 @@ function prepareHostBootstrap(agentPort) {
     var agentDir = STAGE + '/' + pkg;
     fs.writeFileSync(agentDir + '/root-agent.token', secretB64 + '\n', { mode: 384 /* 0o600 */ });
     var agentLaunch = '#!/bin/sh\n' +
-        '/usr/bin/dotnet ' + agentDir + '/SamsungTvRootAgent.dll ' +
+        'DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 /usr/bin/dotnet ' + agentDir + '/SamsungTvRootAgent.dll ' +
         '127.0.0.1 ' + agentPort + ' ' +
         agentDir + '/root-agent.token ' + agentDir +
         ' </dev/null >/dev/null 2>&1 &\n' +
@@ -197,7 +197,7 @@ function prepareHostBootstrap(agentPort) {
 function buildLaunchScript(agentPort) {
     var staging = STAGE + '/' + pkg;
     return '#!/bin/sh\n' +
-        '/usr/bin/dotnet ' + staging + '/SamsungTvRootAgent.dll ' +
+        'DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 /usr/bin/dotnet ' + staging + '/SamsungTvRootAgent.dll ' +
         '127.0.0.1 ' + agentPort + ' ' +
         staging + '/root-agent.token ' +
         staging + ' </dev/null >' + staging + '/root-agent.log 2>&1 &\n';
@@ -706,7 +706,7 @@ function relaunch() {
                 // this, the shell running l.sh can keep the vddebugmenu
                 // transaction open and the TV never emits END/DONE.
                 ? 'cat /tmp/vetro/l.sh|/bin/sh'
-                : '/usr/bin/dotnet ' + STAGE + '/' + pkg + '/SamsungTvArchiveRoot.dll ' + pkg;
+                : 'DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 /usr/bin/dotnet ' + STAGE + '/' + pkg + '/SamsungTvArchiveRoot.dll ' + pkg;
             var injection = buildInjection(launchCmd);
             entry.connect = 'ok';
             rootPhase('launch-command');
