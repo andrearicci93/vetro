@@ -56,6 +56,9 @@ const execError = require('../service/exec-error');
   const root = report.projectors.platform({rooting: {backend: 'sdb-archive', phase: 'retrying',
     failure: {stage: 'sdb-handshake', code: 'sdbClosed', message: secret}, secret}});
   assert.deepStrictEqual(root.rooting, {backend: 'sdb-archive', phase: 'retrying', failure: {stage: 'sdb-handshake', code: 'sdbClosed'}});
+  // The alternative root path after a failed archive preflight (#319) keeps its name in the report.
+  assert.deepStrictEqual(report.projectors.platform({rooting: {backend: 'vddebugmenu', phase: 'preparing', failure: null}}).rooting,
+    {backend: 'vddebugmenu', phase: 'preparing', failure: null});
   assert(!JSON.stringify(root).includes(secret));
   const fallback = report.projectors.platform({rooting: {backend: 'vddebugmenu', phase: 'preparing'}, secret});
   assert.deepStrictEqual(fallback.rooting, {backend: 'vddebugmenu', phase: 'preparing', failure: null});
