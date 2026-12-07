@@ -2173,6 +2173,21 @@ namespace Launcher.Tests
                 T.True(2 * Design.PanelRadius <= new DockLayout(5, 1920, 1080).PillH, "the bar's corners meet at most in the middle of its sides");
             });
 
+            T.Run("tasks: protected Tizen 9 ids and should_preload-gated browser close command", () =>
+            {
+                var ui = new AppInfo { Component = "uiapp", NoDisplay = false };
+                foreach (string id in new[] { "p2p-asm-UI", "org.tizen.rscm-screensaver", "com.samsung.tv.spotlight-ss", "com.samsung.tv.glscreensaver-launcher" })
+                    T.True(!Tasks.IsUserApp(id, ui), id + " stays protected in Task Manager");
+                string browserCmd = Tasks.CloseCommand("org.tizen.browser");
+                T.True(browserCmd.Contains("grep -q should_preload /etc/tvctx-manager/appctx-config.json")
+                    && browserCmd.Contains("/usr/bin/app_launcher -k org.tizen.browser")
+                    && browserCmd.Contains("/usr/bin/app_launcher -t org.tizen.browser"), "browser gates direct -k on should_preload rule with -t/-k fallback");
+                string netflixCmd = Tasks.CloseCommand("com.netflix.ninja");
+                T.True(!netflixCmd.Contains("should_preload")
+                    && netflixCmd.Contains("/usr/bin/app_launcher -t com.netflix.ninja")
+                    && netflixCmd.Contains("/usr/bin/app_launcher -k com.netflix.ninja"), "normal app uses -t then -k");
+            });
+
             Console.WriteLine();
             LauncherRegressionTests.Run();
             Console.WriteLine(T.Checks + " checks, " + T.Failures + " failures");
