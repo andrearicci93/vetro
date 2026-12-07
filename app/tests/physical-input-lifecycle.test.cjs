@@ -103,5 +103,22 @@ function fixture(options={}){
         current.socket.emit('data',Buffer.from(current.event(1)+current.event(2)));
         assert.equal(f.events.length,1);assert.equal(f.bridge.status().policy.mode,'off');
     }
+    // One helper per remote (main.js fillFilter): a filter start ends a stale filter helper on its own node only, with the argument
+    // separators as spaces or dropped (Q80A), and leaves the helpers of other remotes and listen-only helpers alone.
+    {
+        const f=fixture(),pending=f.bridge.start('Smart Control','filter',['63']);await flush();
+        f.servers[0].listening();await flush();
+        const command=f.commands.find(c=>c.includes('kill -9'));
+        assert.ok(command,'a filter start ends stale helpers');
+        const pattern=/case "[^"]*" in (.*?)\) kill -9/.exec(command)[1];
+        const hit=s=>require('child_process').execFileSync('sh',['-c','case "$1" in '+pattern+') echo kill;; *) echo keep;; esac','sh',s]).toString().trim();
+        const dll='/usr/bin/dotnet /opt/x/payload/SamsungTvRemoteInputAgent.dll 127.0.0.1 4000 /tmp/t ';
+        assert.equal(hit(dll+'Smart Control@/dev/input/event4 evdev TV filter 63'),'kill','same node');
+        assert.equal(hit(dll.replace(/ /g,'')+'SmartControl@/dev/input/event4evdevTVfilter63'),'kill','same node, separators dropped');
+        assert.equal(hit(dll+'wt61p807 rc device@/dev/input/event1 evdev TV filter 63'),'keep','another remote');
+        assert.equal(hit(dll+'Smart Control@/dev/input/event41 evdev TV filter 63'),'keep','a node that only starts the same');
+        assert.equal(hit(dll+'Smart Control@/dev/input/event4 evdev TV observe '),'keep','a listen-only helper');
+        f.bridge.stop();await pending.catch(()=>{});
+    }
     console.log('PASS physical input lifecycle: cancelled listeners and peers cannot launch, authenticate or dispatch into a replacement session');
 })().catch(error=>{console.error(error);process.exitCode=1;});
