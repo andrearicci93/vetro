@@ -141,7 +141,7 @@ namespace Launcher.Ui
                 for (int k = 0; k < 2; k++)
                 {
                     _label[k] = Efl.evas_object_text_add(_evas);
-                    Efl.evas_object_text_font_set(_label[k], FontBold, 26);
+                    Efl.evas_object_text_font_set(_label[k], FontBold, DockScale.Px(26));
                     // 0.0 keeps the start of a name wider than the bar and ends it in "…" (1.0 keeps the end: "…uTube" on the Q80A, 2026-12-04).
                     Efl.evas_object_text_ellipsis_set(_label[k], 0.0);
                     Efl.evas_object_resize(_label[k], _layout.LabelMaxW, DockLayout.LabelH);
@@ -153,7 +153,7 @@ namespace Launcher.Ui
             if (Design.ShowClock)
             {
                 _clock = Efl.evas_object_text_add(_evas);
-                Efl.evas_object_text_font_set(_clock, Font, 22);
+                Efl.evas_object_text_font_set(_clock, Font, DockScale.Px(22));
                 Efl.evas_object_text_text_set(_clock, "--:--");
                 _clockW = Efl.evas_object_text_horiz_advance_get(_clock);
                 SoftShadow(_clock);
