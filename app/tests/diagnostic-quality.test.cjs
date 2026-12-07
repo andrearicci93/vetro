@@ -73,6 +73,17 @@ const execError = require('../service/exec-error');
   assert.deepStrictEqual(preflight.rooting.failure, {stage: 'preflight', code: 'runtime-unsupported'});
   assert(!JSON.stringify(preflight).includes(secret));
   assert.equal(report.projectors.platform({preflight: {runtime: secret}}).rootRuntime, null);
+  const lastAttempt = report.projectors.platform({
+    bootstrap: {step: 'vddebugmenu', status: 'dispatching', detail: secret},
+    rootBackendDetection: {backend: 'vddebugmenu', source: 'archive-fallback', platformVersion: secret},
+    vdProfile: 'paced'
+  });
+  assert.deepStrictEqual(lastAttempt.bootstrap, {step: 'vddebugmenu', status: 'dispatching'});
+  assert.deepStrictEqual(lastAttempt.rootBackendDetection, {source: 'archive-fallback'});
+  assert.equal(lastAttempt.vdProfile, 'paced');
+  assert(!JSON.stringify(lastAttempt).includes(secret));
+  assert.deepStrictEqual(report.projectors.platform({rootBackendDetection: {source: secret}, vdProfile: secret}).rootBackendDetection, {source: null});
+  assert.equal(report.projectors.platform({vdProfile: secret}).vdProfile, null);
   // The root channel: why each agent was lost, late answers and busy refusals; numbers and fixed words only.
   const channel = report.projectors.platform({timing: {losses: 2}, channel: {lateAnswers: 3, lateMaxMs: 12400, busyRefusals: 1,
     drops: [{at: Date.now() - 61000, reason: 'command-timeout', timeoutMs: 15000, command: secret}, {at: Date.now(), reason: secret}, {at: Date.now(), reason: 'frame-too-large'}]}}).rootChannel;

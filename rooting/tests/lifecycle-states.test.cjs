@@ -347,6 +347,32 @@ function settle() { return new Promise(r => setImmediate(r)); }
         console.log('PASS the .NET dev gate falls back to vddebugmenu once');
     }
 
+    // --- the debug-menu fallback tries the one-shot profile after paced fails on Tizen 6-9 ---------------
+    {
+        const calls = [];
+        const t = load({
+            './root-preflight.js': {checkTarget: () => Promise.resolve({runtime: '3.1', source: 'detected'})},
+            './sdb.js': {connect: () => Promise.resolve({}), close: () => {}, exec: () => Promise.resolve('')},
+            './vddebugmenu.js': {run: (_client, _cmd, options) => {
+                calls.push(!!options.paced);
+                const e = new Error('menu desync'); e.code = 'vddebugDesync';
+                return Promise.reject(e);
+            }}
+        });
+        t.provider.setRootBackend('vddebugmenu', '6.5');
+        t.context.state.rootBackendDetection = {backend: 'vddebugmenu', source: 'archive-fallback', platformVersion: '6.5'};
+        t.provider.start();
+        for (let i = 0; i < 5; i++) await settle();
+        assert.deepEqual(calls, [true], 'the fallback starts with the paced profile');
+        const wait = t.timers.filter(x => !x.cleared && !x.fired && x.ms >= 30000).pop();
+        assert.ok(wait, 'a callback wait is armed after the menu failure');
+        wait.fired = true; wait.cleared = true; wait.fn();
+        for (let i = 0; i < 5; i++) await settle();
+        assert.deepEqual(calls.slice(0, 2), [true, false], 'after a vddebug failure the next attempt uses generic');
+        t.provider.stop();
+        console.log('PASS the debug-menu fallback tries the generic profile after a paced failure');
+    }
+
     // Package installation rejects parent-directory segments before opening SDB and closes a dispatched session.
     {
         const client = {};

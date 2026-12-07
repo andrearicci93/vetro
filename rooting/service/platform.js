@@ -115,6 +115,7 @@ var state = {
     prepared: false,
     running: false,
     unsupported: false,
+    vdProfile: null,
     rooting: { backend: ROOT_BACKEND, phase: 'stopped', failure: null },
     sdbTunnel: { listening: false },
     agent: { connected: false }
@@ -311,6 +312,8 @@ var agentConnected = false;
 var launchClient = null;   // temporary SDB connection during launch
 var launching = false;
 var backendFallback = false;   // the archive route failed once (preflight or .NET gate): the vddebugmenu fallback has been tried
+var vdProfileNext = null;      // use this profile for the next vddebugmenu attempt (archive fallback only)
+var vdGenericTried = false;    // the fallback already tried the one-shot profile after the paced one
 var relaunchTimer = null;
 var launchGen = 0;        // invalidates stale retry timers
 var launchFailures = 0;   // consecutive failed launches since the agent last connected: drives the retry delay
@@ -484,6 +487,9 @@ function startAgent(resetFallback) {
     // Regenerate launch.sh for the current listener port on each lifecycle.
     state.prepared = false;
     state.unsupported = false;
+    vdGenericTried = false;
+    vdProfileNext = null;
+    state.vdProfile = null;
     state.rooting = { backend: ROOT_BACKEND, phase: 'preparing', failure: null };
     bootstrapLog('service-start', 'backend=' + ROOT_BACKEND + ' agentPort=' + VDDEBUG_AGENT_PORT);
     bootstrapStep('service', 'started', 'pid=' + process.pid + ' node=' + process.version);
@@ -498,6 +504,9 @@ function startAgent(resetFallback) {
             // block every later relaunch), and the next outage starts again from the short retry delay.
             launching = false;
             launchFailures = 0;
+            vdGenericTried = false;
+            vdProfileNext = null;
+            state.vdProfile = null;
             var stages = attemptTimes ? Object.assign({}, attemptTimes.ms, attemptTimes.dispatchHr ? {callbackMs: hrMs(attemptTimes.dispatchHr)} : {}) : null;
             if (loss) timing.reconnect = {lostAt: loss.at, connectedFor: loss.connectedFor, awakeMs: hrMs(loss.hr), wallMs: Date.now() - loss.at, attempts: loss.attempts, stages: stages};
             else if (!timing.firstConnect && startHr) timing.firstConnect = {ms: hrMs(startHr), stages: stages};
@@ -722,9 +731,11 @@ function relaunch() {
                     // the batch and exiting, so there we send one line per prompt.
                     var fallback = state.rootBackendDetection.source === 'archive-fallback'
                         || state.rootBackendDetection.source === 'archive-gate';
-                    var vdProfile = fallback ? 'paced' : 'generic';
+                    var vdProfile = fallback ? (vdProfileNext || 'paced') : 'generic';
+                    if (fallback) vdProfileNext = null;
+                    state.vdProfile = vdProfile;
                     bootstrapStep('vddebugmenu', 'dispatching', 'profile=' + vdProfile + ' submitted over local SDB');
-                    return vddebugmenu.run(client, launchCmd, { timeout: 60000, profile: vdProfile, paced: fallback, log: function (event, detail) {
+                    return vddebugmenu.run(client, launchCmd, { timeout: 60000, profile: vdProfile, paced: vdProfile === 'paced', log: function (event, detail) {
                         bootstrapLog('vddebug-' + event, detail);
                     }});
                 }
@@ -742,6 +753,16 @@ function relaunch() {
             }).catch(function (e) {
                 entry.err = String(e.message || e);
                 bootstrapLog('launch-error', entry.err);
+                // The 1722.x/1740 archive fallback tries the paced menu first. If
+                // that fails, the next attempt uses the published one-shot profile
+                // once; a report then says which one the TV accepted.
+                if (ROOT_BACKEND === 'vddebugmenu' && state.vdProfile === 'paced' && !vdGenericTried
+                    && /^archive-/.test(state.rootBackendDetection.source || '')
+                    && /^vddebug/.test(e.code || '')) {
+                    vdGenericTried = true;
+                    vdProfileNext = 'generic';
+                    bootstrapLog('vddebug-profile', 'paced failed (' + (e.code || 'error') + '); next attempt uses generic');
+                }
                 if (state.running && gen === launchGen && !agentConnected) {
                     rootFailure('launch-command', transportCode(e));
                     rootPhase('agent-callback');
@@ -753,6 +774,12 @@ function relaunch() {
             // this launch is still the current one (no newer relaunch started)
             setTimeout(function () {
                 if (state.running && gen === launchGen && !agentConnected && !launching) {
+                    if (ROOT_BACKEND === 'vddebugmenu' && state.vdProfile === 'paced' && !vdGenericTried
+                        && /^archive-/.test(state.rootBackendDetection.source || '') && !entry.err) {
+                        vdGenericTried = true;
+                        vdProfileNext = 'generic';
+                        bootstrapLog('vddebug-profile', 'paced did not connect; next attempt uses generic');
+                    }
                     // Keep a more specific error from this launch when available.
                     if (!entry.err) rootFailure('agent-callback', 'agent-timeout');
                     launchFailures++;
@@ -827,6 +854,9 @@ function stop() {
     state.sdbTunnel = { listening: false };
     launching = false;
     launchFailures = 0;
+    vdGenericTried = false;
+    vdProfileNext = null;
+    state.vdProfile = null;
     lossHr = null; lastFailure = null; loss = null; attemptTimes = null;
     state.agent = {connected: false};
 }

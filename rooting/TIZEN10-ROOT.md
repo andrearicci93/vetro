@@ -80,7 +80,9 @@ Backend `vddebugmenu`, service running on the TV (`rooting/service/vddebugmenu.j
      twice, then the task line, then `99`×3). This exists because on firmware 1740 (#397) the top menu eats a
      line of the one-shot batch, echoes the last `99`, exits, and waits again for `20089999` until the 60 s
      timeout. A step that never sees its prompt fails fast with **`vddebugDesync`** and names the step
-     (`err.step`), instead of a blind `vddebugTimeout`.
+     (`err.step`), instead of a blind `vddebugTimeout`. When a paced attempt fails with a `vddebug*` error or
+     does not connect, the next attempt uses `generic` once; `/status` and the report say which profile ran
+     (`vdProfile`).
    On 2104.0 (S95H, `T-RSMFDEUC-0100-2104.0`) sending each answer as its own write fails: after the menu choice
    `1`, the task-name prompt reads the rest of the current input and answers `Invalid input` before the task line
    arrives. Keep the whole sequence in one write (what `generic` does), or at least each choice together with its
