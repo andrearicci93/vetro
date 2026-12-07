@@ -39,11 +39,13 @@ var GROUPS = [
     {id: 'voice', label: 'Voice services', section: 'voice', microphone: true,
         description: 'Stops speech-to-text, hands-free voice and other voice services.',
         ids: ['com.samsung.tv.vif', 'com.samsung.tv.farfieldvoice', 'com.samsung.tv.ondevice-voice',
+            'com.samsung.tv.wakeupless', 'com.samsung.tv.aov-service', 'com.samsung.tv.passthru-service',
+            'com.samsung.tv.utterance-recommender-app', 'com.samsung.tv.utterance-recommender-core',
             'com.samsung.tv.voiceassistant-music', 'com.samsung.tv.cnvoice', 'com.samsung.tv.cnvoice-assistant',
             'org.tizen.voice-app', 'org.tizen.voice-app-service', 'org.tizen.voice-client', 'org.tizen.stt-client'],
-        // The units that launch farfieldvoice, ondevice-voice, voice-app (and voice-client on Tizen 9) when a voice remote is ready.
-        markerUnits: ['com.samsung.tv.farfieldvoice.service', 'com.samsung.tv.ondevice-voice.service', 'org.tizen.voice-app.service',
-            'org.tizen.voice-client.service']},
+        // The units that launch farfieldvoice, ondevice-voice, wakeupless and passthru-service (Tizen 9), voice-app (and voice-client on Tizen 9) when voice services are ready.
+        markerUnits: ['com.samsung.tv.farfieldvoice.service', 'com.samsung.tv.ondevice-voice.service', 'com.samsung.tv.wakeupless.service',
+            'com.samsung.tv.passthru-service.service', 'org.tizen.voice-app.service', 'org.tizen.voice-client.service']},
     // Samsung TV Plus (free ad-supported channels): the app, its deep-link and OTA helpers, and the streaming player behind it.
     // bms-service is started by systemd with Restart=always, so a disabled flag is not enough: Samsung's own units skip the start
     // when a file exists in /opt/usr/share/systemd/system, which `services` lists.
@@ -91,6 +93,24 @@ var GROUPS = [
     {id: 'sound-sensor', label: 'Sound Sensor and Pet Care', section: 'memory', onlyInstalled: true,
         description: 'Sound Sensor, the sound detection the TV offers to SmartThings, and the Pet Care widget. The light sensor and the TV’s adaptive sound are not part of it.',
         ids: ['com.samsung.tv.ambient-sound', 'com.samsung.tv.iotwidget-petcare']},
+    // AI Sound / Adaptive Sound (Tizen 6 through Tizen 9): real-time audio analysis for Adaptive Sound and Active Voice Amplifier.
+    // Separate from Sound Sensor so SmartThings sound detection can be disabled without turning off Adaptive Sound.
+    {id: 'ai-sound', label: 'AI Sound', section: 'memory', onlyInstalled: true,
+        description: 'Stops Adaptive Sound, Active Voice Amplifier and their background audio analysis. Standard TV sound modes stay unchanged. Holds about 6–10 MB where it runs.',
+        ids: ['com.samsung.tv.aisound-app', 'com.samsung.tv.aisound-app-engine']},
+    // Smart View screen mirroring and DLNA media renderer (Tizen 6 through Tizen 9): package-backed receivers only.
+    // Native Restart=always daemons (screen_sharing.service, allshare-svc.service) have no ConditionPathExists=! marker
+    // and stay outside Quick settings groups; AirPlay has its own switch.
+    {id: 'smart-view', label: 'Smart View and DLNA', section: 'memory', onlyInstalled: true,
+        description: 'Stops Smart View screen mirroring and the DLNA media receiver. Casting from phones over Smart View or DLNA does not work while this is on; AirPlay stays unchanged.',
+        ids: ['org.tizen.ScreenMirroring-app-tv', 'dmr_service_app']},
+    // Multi-Device Experience framework (com.samsung.tv.mde-framework; mde-framework.service uses Restart=no).
+    // org.tizen.easysetup-daemon is excluded here because its systemd unit uses Restart=on-failure (RestartSec=5)
+    // without a native ConditionPathExists=! marker. Standard Bluetooth remote/audio pairing (bt-service) is unaffected.
+    {id: 'multi-device', label: 'Multi-Device Experience', section: 'memory', onlyInstalled: true, confirm: true,
+        confirmText: 'Phone-to-TV continuity, SmartThings multi-device links and companion triggers stop working until you turn this off again. Standard Bluetooth remotes and audio stay unchanged.',
+        description: 'Stops Samsung’s Multi-Device Experience framework for phone links and continuity features. Standard Bluetooth pairing stays unchanged.',
+        ids: ['com.samsung.tv.mde-framework']},
     // Apps that come with the TV and that Samsung's own Apps screen does not let you delete. One switch each (section
     // "apps", the second group of the Disable tab): the app is disabled like any member of a group, and the same switch,
     // or Restore the TV, enables it again. The ids are the Q80A's; a TV without the app does not show its switch. The row
