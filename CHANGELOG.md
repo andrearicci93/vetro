@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.5 — 2026-12-07
+
+### Root access
+
+- **A Smart Monitor that refuses the archive root falls back to the debug-menu route.** On a G95SC (`T-OSCSCWWC-0090` 2231.1, Tizen 9) the TV's own sdbd plugin answers `appinstall`/`sdkinstall` for a .NET app with `.NET Development is not supproted on the connected device model` and deletes the staged `on-demand/<pkg>.tar.gz` and `.signature`, so `SamsungTvArchiveRoot` and `SamsungTvRootAgent` never start. The cause is the monitor's factory Local Set 0, for which the firmware's `security.container.dev_isolation` setting is off; the same firmware has the `vddebugmenu` route, which does not use `appinstall`. Vetro now recognises that answer in the archive launch result, switches to `vddebugmenu` once (the same paced, prompt-synced profile used by the 1722 fallback) and does not retry the archive injection. The platform files are otherwise the working Tizen 9 ones, so this is a routing fix, not a new root method. Found by static analysis of the 2231.1 dump; the fallback is covered by the rooting tests and has not been tried on a G95SC yet.
+
 ## 0.7.4 — 2026-12-04
 
 ### Home Assistant (MQTT)

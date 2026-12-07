@@ -322,6 +322,31 @@ function settle() { return new Promise(r => setImmediate(r)); }
         console.log('PASS the 1722 archive preflight failure falls back to vddebugmenu once with the 3.1 payload');
     }
 
+    // --- the .NET dev gate (Smart Monitor, factory Local Set 0) falls back to vddebugmenu once ------------------
+    {
+        const gate = '###############.NET Development is not supproted on the connected device model#################\n';
+        let appinstalls = 0;
+        const t = load({
+            './root-preflight.js': {checkTarget: () => Promise.resolve({runtime: '6.0', source: 'detected'})},
+            './sdb.js': {connect: () => Promise.resolve({}), close: () => {}, exec: (_client, command) => {
+                if (/appinstall tpk/.test(command)) { appinstalls++; return Promise.resolve(gate); }
+                return Promise.resolve('');
+            }},
+            './vddebugmenu.js': {run: () => new Promise(() => {})}
+        });
+        t.context.state.rootBackendDetection = {backend: 'sdb-archive', source: 'stored-probe', platformVersion: '9.0'};
+        t.provider.start();
+        for (let i = 0; i < 10; i++) await settle();
+        const status = t.provider.status();
+        assert.equal(status.rooting.backend, 'vddebugmenu', 'the .NET dev gate switches to the vddebugmenu backend');
+        assert.equal(status.rootBackendDetection.source, 'archive-gate', 'the switch is recorded as the gate fallback');
+        assert.equal(status.rootBackendDetection.platformVersion, '9.0');
+        assert(status.bootstrapLog.some(x => x.event === 'step-archive-gate' && /fallback/.test(x.detail)), 'the gate fallback is in the bootstrap log');
+        assert.equal(appinstalls, 1, 'the archive injection is not retried after the gate');
+        t.provider.stop();
+        console.log('PASS the .NET dev gate falls back to vddebugmenu once');
+    }
+
     // Package installation rejects parent-directory segments before opening SDB and closes a dispatched session.
     {
         const client = {};

@@ -57,7 +57,11 @@ function createRunner(client, injection, options) {
                     fs.writeFileSync(script, body, {mode: 420 /* 0o644 */});
                     var request = 'shell:0 appinstall tpk ' + injection('. ' + script);
                     if (Buffer.byteLength(request) > 510) throw error();
-                    Promise.resolve(sdb.exec(client, request, {timeout: opts.timeout || 15000})).then(function () {
+                    Promise.resolve(sdb.exec(client, request, {timeout: opts.timeout || 15000})).then(function (out) {
+                        // The sdbd .NET dev gate refuses appinstall on some models
+                        // and never runs the script; fail fast instead of waiting
+                        // for the callback timeout so the caller can fall back.
+                        if (/\.NET Development is not supp/i.test(String(out || ''))) { finish(error()); return; }
                         dispatched = true;
                         complete();
                     }, function () { finish(error()); });

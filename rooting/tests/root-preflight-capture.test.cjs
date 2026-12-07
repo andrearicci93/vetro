@@ -35,6 +35,16 @@ sdb.exec = (client, request) => new Promise((resolve, reject) => {
       : file === 'getcap' ? run('/bin/echo', ['/usr/bin/dotnet cap_setgid,cap_sys_admin=ep\n/usr/sbin/sdbd-tarlauncher cap_setuid,cap_setgid=ep'])
       : run('/bin/echo', ['--to-command']);
     assert.deepEqual(await preflight.checkTarget({run: probe}), {runtime: '3.1', source: 'detected'});
+    // The sdbd .NET dev gate refuses appinstall on some models: the runner must
+    // fail fast (preflight-failed) so the caller can try vddebugmenu, not wait
+    // for the callback deadline.
+    const gateExec = sdb.exec;
+    sdb.exec = () => Promise.resolve('###############.NET Development is not supproted on the connected device model#################\n');
+    const gateRun = createRunner({}, command => command, {directory, timeout: 5000});
+    const gateStart = Date.now();
+    await assert.rejects(gateRun('/bin/echo', ['x']), {code: 'preflight-failed'});
+    assert(Date.now() - gateStart < 1000, 'the .NET dev gate fails fast, not after the callback timeout');
+    sdb.exec = gateExec;
     console.log('PASS Tizen preflight avoids native spawn; loopback capture preserves output/exit, quoting, deadlines and cleanup');
 })().catch(error => {console.error(error); process.exitCode = 1;}).finally(() => {
     active.forEach(child => child.kill());

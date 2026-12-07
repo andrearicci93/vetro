@@ -21,4 +21,10 @@ assert.equal(platform.payloadRuntimeForPlatform('5.5'), '3.1');
 assert.equal(platform.payloadRuntimeForPlatform(''), null);
 assert.equal(platform.payloadRuntimeForPlatform('Tizen10/TV'), null);
 
-console.log('PASS backend selection: Tizen 10 vddebugmenu, older versions legacy, payload net6 from Tizen 9');
+assert.equal(platform.archiveGateRefused('###############.NET Development is not supproted on the connected device model#################'), true);
+assert.equal(platform.archiveGateRefused('[SECURE_LOG] this model is not supported for .net dev'), true);
+assert.equal(platform.archiveGateRefused('ok'), false);
+assert.equal(platform.archiveGateRefused(''), false);
+assert.equal(platform.archiveGateRefused(null), false);
+
+console.log('PASS backend selection: Tizen 10 vddebugmenu, older versions legacy, payload net6 from Tizen 9, .NET gate detector');

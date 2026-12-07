@@ -55,6 +55,17 @@ function payloadRuntimeForPlatform(value) {
     return major >= 9 ? '6.0' : '3.1';
 }
 
+// Some models (seen on a Smart Monitor whose factory Local Set is 0) make the
+// sdbd plugin refuse appinstall/sdkinstall for .NET apps: it prints this banner
+// and deletes on-demand/<pkg>.tar.gz + .signature, so SamsungTvArchiveRoot never
+// runs and the agent never connects. The vddebugmenu route does not use
+// appinstall, so it is the fallback.
+function archiveGateRefused(output) {
+    var text = String(output || '');
+    return /\.NET Development is not supp/i.test(text)
+        || /this model is not supported for \.net dev/i.test(text);
+}
+
 function storedPlatformVersion() {
     try {
         var report = JSON.parse(fs.readFileSync(PROBE_FILE, 'utf8'));
@@ -299,7 +310,7 @@ var agentServer = null;
 var agentConnected = false;
 var launchClient = null;   // temporary SDB connection during launch
 var launching = false;
-var backendFallback = false;   // the archive preflight failed once: the vddebugmenu fallback has been tried
+var backendFallback = false;   // the archive route failed once (preflight or .NET gate): the vddebugmenu fallback has been tried
 var relaunchTimer = null;
 var launchGen = 0;        // invalidates stale retry timers
 var launchFailures = 0;   // consecutive failed launches since the agent last connected: drives the retry delay
@@ -589,6 +600,20 @@ function setRootBackendFromPlatformVersion(value) {
     return backend ? setRootBackend(backend, value) : false;
 }
 
+// Switch to vddebugmenu once when the archive route is blocked on Tizen 6-9.
+// reason is the bootstrap step: 'preflight' (the 1722 backport) or
+// 'archive-gate' (the sdbd .NET dev gate).
+function tryVddebugFallback(reason, detail) {
+    if (backendFallback || ROOT_BACKEND !== 'sdb-archive') return false;
+    var platform = state.rootBackendDetection.platformVersion || storedPlatformVersion() || releasePlatformVersion();
+    var major = platformMajor(platform);
+    if (major === null || major < 6 || major > 9) return false;
+    backendFallback = true;
+    bootstrapStep(reason, 'fallback', detail + '; trying vddebugmenu on Tizen ' + platform);
+    setRootBackend('vddebugmenu', platform, reason === 'preflight' ? 'archive-fallback' : 'archive-gate');
+    return true;
+}
+
 function scheduleRelaunch() {
     if (!state.running || state.unsupported || relaunchTimer) return;
     rootPhase('retrying');
@@ -695,7 +720,8 @@ function relaunch() {
                     // is what works on Tizen 10. An archive-fallback on Tizen 6-9
                     // (#397, firmware 1740) shows the top menu eating one line of
                     // the batch and exiting, so there we send one line per prompt.
-                    var fallback = state.rootBackendDetection.source === 'archive-fallback';
+                    var fallback = state.rootBackendDetection.source === 'archive-fallback'
+                        || state.rootBackendDetection.source === 'archive-gate';
                     var vdProfile = fallback ? 'paced' : 'generic';
                     bootstrapStep('vddebugmenu', 'dispatching', 'profile=' + vdProfile + ' submitted over local SDB');
                     return vddebugmenu.run(client, launchCmd, { timeout: 60000, profile: vdProfile, paced: fallback, log: function (event, detail) {
@@ -707,6 +733,11 @@ function relaunch() {
                 entry.output = out;
                 bootstrapLog(ROOT_BACKEND === 'vddebugmenu' ? 'vddebugmenu-return' : 'archive-return', out);
                 if (gen === launchGen) { lap('dispatchMs'); times.dispatchHr = times.hr; }
+                if (state.running && gen === launchGen && !agentConnected
+                    && ROOT_BACKEND === 'sdb-archive' && archiveGateRefused(out)
+                    && tryVddebugFallback('archive-gate', 'the TV refuses .NET appinstall')) {
+                    return;
+                }
                 if (state.running && gen === launchGen && !agentConnected) rootPhase('agent-callback');
             }).catch(function (e) {
                 entry.err = String(e.message || e);
@@ -742,15 +773,9 @@ function relaunch() {
             rootFailure(stage, code);
             // The 1722 backport closes the package-name injection the archive preflight needs.
             // The vddebugmenu route uses a different SDB path; try it once on Tizen 6-9.
-            if (stage === 'preflight' && code === 'preflight-failed' && !backendFallback && ROOT_BACKEND === 'sdb-archive') {
-                var platform = state.rootBackendDetection.platformVersion || storedPlatformVersion() || releasePlatformVersion();
-                var major = platformMajor(platform);
-                if (major !== null && major >= 6 && major <= 9) {
-                    backendFallback = true;
-                    bootstrapStep('preflight', 'fallback', 'archive preflight failed; trying vddebugmenu on Tizen ' + platform);
-                    setRootBackend('vddebugmenu', platform, 'archive-fallback');
-                    return;
-                }
+            if (stage === 'preflight' && code === 'preflight-failed'
+                && tryVddebugFallback('preflight', 'archive preflight failed')) {
+                return;
             }
             // Inside the fast window (see FAST_RETRY_MS) a refused handshake is not counted, and the same failure again is not logged again.
             var failure = stage + ':' + code, repeat = fastRetry() && failure === lastFailure;
@@ -835,4 +860,5 @@ module.exports = {start: startAgent, stop: stop, status: status, execute: agentE
     sdbAccess: sdbAccess, setSdbAccess: setSdbAccess, install: install, setApplicationsEnabled: setApplicationsEnabled,
     setRootBackend: setRootBackend, setRootBackendFromPlatformVersion: setRootBackendFromPlatformVersion,
     backendForPlatformVersion: backendForPlatformVersion, payloadRuntimeForPlatform: payloadRuntimeForPlatform,
+    archiveGateRefused: archiveGateRefused,
     parseReleasePlatformVersion: parseReleasePlatformVersion, releasePlatformVersion: releasePlatformVersion};

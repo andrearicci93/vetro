@@ -1,6 +1,6 @@
 {
   "name": "vetro-app",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "private": true,
   "description": "Vetro feature development, independent of the TV integration implementation.",
   "scripts": {
