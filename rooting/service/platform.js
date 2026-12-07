@@ -312,6 +312,7 @@ var launchClient = null;   // temporary SDB connection during launch
 var launching = false;
 var backendFallback = false;   // the archive route failed once (preflight or .NET gate): the vddebugmenu fallback has been tried
 var relaunchTimer = null;
+var callbackTimer = null;
 var launchGen = 0;        // invalidates stale retry timers
 var launchFailures = 0;   // consecutive failed launches since the agent last connected: drives the retry delay
 
@@ -369,6 +370,9 @@ function rootPhase(phase) { if (state.rooting.phase !== phase) phaseAt = Date.no
 // backoff waiting minutes, and root then connected "suddenly" when the timer fired. Only a relaunch that waits (for its backoff
 // timer, or for an agent that has not called back for a minute) starts at once, at most every 20 s: a launch in progress is
 // never cut, and the failure count is kept, so a TV that can never get root still backs off.
+function clearCallbackTimer() {
+    if (callbackTimer) { clearTimeout(callbackTimer); callbackTimer = null; }
+}
 var RETRY_NOW_MS = 20000, STALE_CALLBACK_MS = 60000, retryNowAt = 0, phaseAt = 0;
 function retryNow() {
     if (!state.running || state.unsupported || agentConnected || launching || !agentServer) return false;
@@ -376,6 +380,7 @@ function retryNow() {
     if (!waiting || Date.now() - retryNowAt < RETRY_NOW_MS) return false;
     retryNowAt = Date.now();
     if (relaunchTimer) { clearTimeout(relaunchTimer); relaunchTimer = null; }
+    clearCallbackTimer();
     relaunch();
     return true;
 }
@@ -484,15 +489,19 @@ function startAgent(resetFallback) {
     // Regenerate launch.sh for the current listener port on each lifecycle.
     state.prepared = false;
     state.unsupported = false;
+    state.agentPort = null;
+    var serverListening = false;
     state.rooting = { backend: ROOT_BACKEND, phase: 'preparing', failure: null };
     bootstrapLog('service-start', 'backend=' + ROOT_BACKEND + ' agentPort=' + VDDEBUG_AGENT_PORT);
     bootstrapStep('service', 'started', 'pid=' + process.pid + ' node=' + process.version);
-    agentServer = new RootAgentServer({
+    var server = new RootAgentServer({
         port: ROOT_BACKEND === 'vddebugmenu' ? VDDEBUG_AGENT_PORT : 0,
         secret: secret,
         onConnect: function (conn) {
-            if (!state.running) { conn._socket.destroy(); return; }
+            if (agentServer !== server || !state.running) { conn._socket.destroy(); return; }
             if (relaunchTimer) { clearTimeout(relaunchTimer); relaunchTimer = null; }
+            clearCallbackTimer();
+            ++launchGen;
             agentConnected = true;
             // A connected agent ends any launch still in flight (it would otherwise keep `launching` set and
             // block every later relaunch), and the next outage starts again from the short retry delay.
@@ -522,7 +531,13 @@ function startAgent(resetFallback) {
             notifyAgent(true);
         },
         onClose: function () {
-            if (!state.running) return;
+            if (agentServer !== server || !state.running) return;
+            if (!serverListening) {
+                stop();
+                rootFailure('agent-connection', 'agent-disconnected');
+                persist();
+                return;
+            }
             var connectedFor = state.agent && state.agent.at ? Date.now() - state.agent.at : 0;
             agentConnected = false;
             state.agent = { connected: false };
@@ -538,11 +553,13 @@ function startAgent(resetFallback) {
             scheduleRelaunch();
         }
     });
+    agentServer = server;
 
     startTunnel(function () {
-        if (!state.running || !agentServer) return;
-        agentServer.start(function (port) {
-            if (!state.running) return;
+        if (agentServer !== server || !state.running) return;
+        server.start(function (port) {
+            if (agentServer !== server || !state.running) return;
+            serverListening = true;
             if (!startHr) startHr = process.hrtime();
             state.agentPort = port;
             bootstrapStep('agent-listener', 'listening', '127.0.0.1:' + port);
@@ -626,6 +643,7 @@ function scheduleRelaunch() {
 function relaunch() {
     if (launching || agentConnected || !agentServer || !state.running || state.unsupported) return;
     launching = true;
+    clearCallbackTimer();
     rootPhase('preparing');
     var gen = ++launchGen;
 
@@ -713,6 +731,22 @@ function relaunch() {
             bootstrapLog('launch-dispatch', launchCmd);
             // The launch script returns independently of the agent lifetime.
             // Release this connection on agent connect as an additional safeguard.
+            // Keep launching=true until dispatch settles so a 30s callback timer
+            // cannot start a second attempt while a 60s dispatch is still in flight.
+            var callbackExpired = false;
+            function retryAfterTimeout() {
+                if (!entry.err) rootFailure('agent-callback', 'agent-timeout');
+                launchFailures++;
+                relaunch();
+            }
+            function finishDispatch() {
+                if (gen !== launchGen) return;
+                launching = false;
+                if (callbackExpired && state.running && !agentConnected) {
+                    callbackExpired = false;
+                    retryAfterTimeout();
+                }
+            }
             Promise.resolve().then(function () {
                 if (!state.running || gen !== launchGen || agentConnected) return;
                 if (ROOT_BACKEND === 'vddebugmenu') {
@@ -739,6 +773,7 @@ function relaunch() {
                     return;
                 }
                 if (state.running && gen === launchGen && !agentConnected) rootPhase('agent-callback');
+                finishDispatch();
             }).catch(function (e) {
                 entry.err = String(e.message || e);
                 bootstrapLog('launch-error', entry.err);
@@ -747,18 +782,23 @@ function relaunch() {
                     rootPhase('agent-callback');
                     persist();
                 }
+                finishDispatch();
             });
-            launching = false;
-            // if the agent has not connected within 30s, retry — but only if
-            // this launch is still the current one (no newer relaunch started)
-            setTimeout(function () {
-                if (state.running && gen === launchGen && !agentConnected && !launching) {
-                    // Keep a more specific error from this launch when available.
-                    if (!entry.err) rootFailure('agent-callback', 'agent-timeout');
-                    launchFailures++;
-                    relaunch();
+            // if the agent has not connected within callbackWait, retry once
+            // dispatch has settled — tracked in callbackTimer so stop(),
+            // onConnect(), retryNow(), and relaunch() always clear it.
+            clearCallbackTimer();
+            var cbTimer = setTimeout(function () {
+                if (callbackTimer !== cbTimer) return;
+                callbackTimer = null;
+                if (!state.running || gen !== launchGen || agentConnected) return;
+                if (launching) {
+                    callbackExpired = true;
+                    return;
                 }
+                retryAfterTimeout();
             }, retryPolicy.callbackWait(launchFailures));
+            callbackTimer = cbTimer;
         })
         .catch(function (e) {
             // This attempt is over whatever happened around it. Leaving the flag set when the agent connected
@@ -811,10 +851,12 @@ function status() {
 function onAgent(fn) { if (typeof fn === 'function') agentListeners.push(fn); }
 function stop() {
     state.running = false;
+    state.agentPort = null;
     rootPhase('stopped');
     ++launchGen;
     if (relaunchTimer) clearTimeout(relaunchTimer);
     relaunchTimer = null;
+    clearCallbackTimer();
     if (launchClient) sdb.close(launchClient);
     launchClient = null;
     if (agentServer) agentServer.close();
