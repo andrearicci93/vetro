@@ -224,5 +224,15 @@ function tv(start) {
   assert.ok(t.s.order.indexOf('tuner')>t.s.order.indexOf('launcher')&&t.s.order.indexOf('tuner')<t.s.order.indexOf('plugin:hello'),'the tuner goes off right after the launcher');
   t = tv();t.deps.tuner={readState:()=>({enabled:false}),disable:async()=>{throw new Error('must not run');}};
   r = new Restore(t.deps);plan=await r.publicPlan();assert.equal(plan.items.find(i=>i.id==='tuner').state,'clean');
+
+  // Optional hardware and profiler mask wins: when on, publicPlan() marks each win-* as changed and run() restores all 9
+  const pr5Ids = ['tagpro', 'cidaemon', 'wirelesscam', 'displayrotator', 'sddp', 'gamebar', 'browserpreload', 'quicklaunch'];
+  t = tv({wins: Object.assign({firmware: 'off', quickboot: 'off', multiscreen: 'off', ambient: 'off', telemetry: 'off'}, Object.fromEntries(pr5Ids.map(id => [id, 'on'])))});
+  t.deps.wins.read = () => Promise.resolve({wins: Object.fromEntries(Object.entries(t.s.wins).map(([k, v]) => [k, {status: v}]))});
+  r = new Restore(t.deps); plan = await r.publicPlan();
+  pr5Ids.forEach(id => assert.equal(plan.items.find(i => i.id === 'win-' + id).state, 'changed', id));
+  res = await r.run();
+  assert.equal(res.complete, true);
+  pr5Ids.forEach(id => assert.ok(t.s.order.includes('win:' + id), 'restored ' + id));
   console.log('restore: ok');
 })().catch(e => { console.error(e); process.exit(1); });

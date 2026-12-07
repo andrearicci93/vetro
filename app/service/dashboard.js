@@ -938,8 +938,25 @@ var winCopy={
  firmware:{title:'Block firmware and software updates',desc:'Samsung is actively trying to block root with remote firmware updates. This stops and masks every update service; turn it on if you do not want to lose root access.',
   detail:'Samsung is actively trying to block root with remote firmware updates; this blocks the whole update stack while it is on, not just the menu toggle: OTA firmware (SWU/OTN: auto-upgrade, verifier, downloader and installer), Web App Service background app/package updates, EMP/app-binary downloads, VD system components, the preview updater and the boot-time apply of an already staged image. The units are stopped and masked at runtime (the firmware image is read-only) and the lock is applied again after every restart, through the AT-HUB boot step built into the firmware where it exists (before the update services can start) and with the Vetro root agent everywhere else; the auto-update and EMP switches are turned off and the download markers removed. Samsung can also ask the TV to restart into its own update mode, which starts before Vetro and installs from Samsung’s servers: while this is on, that request is removed as soon as it is written, and at every restart, and Samsung’s own setting that lets a large update be downloaded in that mode is kept off.Two update servers one owner reported are added to Vetro’s DNS blocking list; they are blocked only while Enable DNS blocking is on, and only while Vetro runs, so for the update mode block them on your router too. A USB update from the TV menu needs this off. Turning it off unmasks the units, ends the guard, takes out the servers Vetro added and restores the previous auto-update value. A firmware update that lands anyway replaces everything this does.'},
  quickboot:{title:'Quick boot',desc:'Starts Vetro and the launcher earlier after power-on. Measured on a 2021 TV (Tizen 6.0); on a 2024 The Frame (Tizen 9) it saved no time, as Vetro starts there with Samsung’s web services.',
-  detail:'Creates the four boot-completion markers the TV waits for at about 10 s, through the same AT-HUB boot step the update lock uses. The vendor update services are left alone and keep failing as before, so the boot targets are not delayed. Measured on a Q80A: Vetro from about 97 s to 28-31 s, the launcher from about 103 s to 42-45 s. It replaces /opt/etc/parseinfo.sh and keeps the vendor copy; a TV without the AT-HUB step cannot use it. On Tizen 6.5 and 9 it also sets the system-default event the user boot waits for; those models are untested. Turning it off restores the vendor script if the update lock is off too. Experimental: tested on a Q80A only; the boot order or another model may differ.'}
+  detail:'Creates the four boot-completion markers the TV waits for at about 10 s, through the same AT-HUB boot step the update lock uses. The vendor update services are left alone and keep failing as before, so the boot targets are not delayed. Measured on a Q80A: Vetro from about 97 s to 28-31 s, the launcher from about 103 s to 42-45 s. It replaces /opt/etc/parseinfo.sh and keeps the vendor copy; a TV without the AT-HUB step cannot use it. On Tizen 6.5 and 9 it also sets the system-default event the user boot waits for; those models are untested. Turning it off restores the vendor script if the update lock is off too. Experimental: tested on a Q80A only; the boot order or another model may differ.'},
+ tagpro:{title:'Disable TagPro profiler',desc:'Stops Samsung’s Gator-based system profiler now and after every restart.',
+  detail:'Masks and stops org.tizen.tv.tagpro-service-tv.service (Samsung’s Gator-based system profiler). ps_agent.service is left untouched. The runtime mask is put back at every boot; turning this off unmasks and starts the service again.'},
+ cidaemon:{title:'Disable CI+ / CAM daemon',desc:'Stops the Common Interface daemon now and after every restart. Encrypted broadcast TV using a CI+/CAM smart-card module will not work while this is on.',
+  detail:'Masks and stops ci-daemon.service. Only turn this on if you do not use a CI+ / CAM module. The runtime mask is put back at every boot; turning this off unmasks and starts it again.'},
+ wirelesscam:{title:'Disable wireless camera service',desc:'Stops Samsung’s wireless and USB camera services now and after every restart. TV camera features will not work while this is on.',
+  detail:'Masks and stops wireless-cam-service.service, camera-conf-mgr-abm-tv.timer and camera-conf-mgr-abm-tv.service. The runtime masks are put back at every boot; turning this off unmasks the units and starts the service and timer again.'},
+ displayrotator:{title:'Disable Auto Rotating Mount',desc:'Stops Samsung’s motorized display-rotator daemon now and after every restart. Motorized screen rotation will not work while this is on.',
+  detail:'Masks and stops both display-rotator.socket and display-rotator.service. The runtime masks are put back at every boot; turning this off unmasks and starts them again.'},
+ sddp:{title:'Disable Control4 discovery (SDDP)',desc:'Stops Samsung’s Control4 IP home-automation discovery service now and after every restart.',
+  detail:'Masks and stops sddp.service. Control4 discovery over the local network will not work while this is on. Turning this off unmasks and starts it again.'},
+ gamebar:{title:'Disable Game Bar service',desc:'Stops Samsung’s Game Bar background service now and after every restart. Game Bar overlay features may stop working while this is on.',
+  detail:'Masks and stops gamebar-service.service. Note: behavior with an attached HDMI console has not been live-tested. The runtime mask is put back at every boot; turning this off unmasks and starts it again.'},
+ browserpreload:{title:'Disable Browser preloading',desc:'Stops Samsung Internet from preloading in the background at startup. The browser still opens on demand when you launch it.',
+  detail:'Masks org.tizen.browser.service at runtime (re-applied at every boot) so Samsung Internet is not preloaded in the background after power-on. Opening the browser manually still works normally. Turning this off unmasks the unit so preloading resumes from the next restart.'},
+ quicklaunch:{title:'Disable Quick Launch preloading',desc:'Stops Samsung’s Quick Settings panel from preloading in the background after power-on. Opening Quick Settings on demand still works.',
+  detail:'Masks com.samsung.tv.quicklaunch.service at runtime (re-applied at every boot) so Samsung’s Quick Launch panel is not preloaded in the background after power-on. Opening Quick Settings from the remote still starts it on demand. Turning this off unmasks the unit so preloading resumes from the next restart.'}
 };
+var MASK_WIN_IDS=['remotesupport','delivery','wifipresence','tagpro','cidaemon','wirelesscam','displayrotator','sddp','gamebar','browserpreload','quicklaunch'];
 function fileSize(n){return n==null?'—':n<1048576?number(n/1024,0)+' KiB':number(n/1048576,1)+' MiB'}
 function chip(text,kind){return '<span class="state-chip '+(kind||'')+'">'+esc(text)+'</span>'}
 function switchMarkup(attrs,on,disabled,label){return '<label class="switch"><input type="checkbox" role="switch" '+attrs+(on?' checked':'')+(disabled?' disabled':'')+' aria-label="'+esc(label)+'"><span>'+(on?'On':'Off')+'</span></label>'}
@@ -974,7 +991,7 @@ function winPartial(id,w){
  if(id==='tvstoreboot')return w.installed===false?'TV-Store is not installed':'the flag is off again, tried again soon';
  if(id==='quickboot')return 'the early boot step is not installed';
  if(id==='telemetry')return w.running+' service'+(w.running===1?'':'s')+' started again';
- if(id==='remotesupport'||id==='delivery'||id==='wifipresence')return w.running?'a service is running again':w.masked<w.units?w.masked+' of '+w.units+' services blocked':w.appsOff<w.apps?(w.apps-w.appsOff)+' app'+(w.apps-w.appsOff===1?' is':'s are')+' still on':'not every service is blocked';
+ if(MASK_WIN_IDS.indexOf(id)>=0)return w.running?'a service is running again':w.masked<w.units?w.masked+' of '+w.units+' services blocked':w.appsOff<w.apps?(w.apps-w.appsOff)+' app'+(w.apps-w.appsOff===1?' is':'s are')+' still on':'not every service is blocked';
  if(id!=='firmware')return 'Samsung started it again';
  var n=w.masked,m=w.units;
  if(m>0&&n>0&&n<m)return n+' of '+m+' update services blocked';
@@ -1037,13 +1054,13 @@ function setKeepOpen(id,on){
  return api('/performance',{keepOpen:list}).then(function(d){perfData=d;}).catch(function(e){perfData.error=e.message;}).finally(function(){perfBusy=false;renderQuick();});
 }
 function winItem(id){
- var mask=['remotesupport','delivery','wifipresence'].indexOf(id)>=0;
+ var mask=MASK_WIN_IDS.indexOf(id)>=0;
  // A mask switch shows only where the TV has its services (and with root: without it there is nothing to tell).
  if(mask&&(quickData.root===false||winState(id)==='unavailable'||!quickData.wins))return '';
  if(quickData.root===false)return winNoRoot(id);
  var c=winCopy[id],st=winState(id),w=quickData.wins&&quickData.wins.wins[id]||{},busy=quickBusy||winsBusy;
  var state=!quickData.wins?chip(quickData.winsError||'Reading…',quickData.winsError?'partial':''):st==='unknown'?chip(id==='tvstoreboot'?'TV-Store is not installed':'Not available on this TV','partial'):'';
- if(quickData.wins&&st==='on')state=chip(id==='ambient'?'Done · Ambient is stopped':id==='telemetry'?'Done · data-service may still run':id==='airplay'?'Done · AirPlay is stopped':id==='firmware'?'Done · updates are blocked':id==='quickboot'?'Done · boot starts earlier':id==='keyguides'?'Done · the guides count as seen':id==='tvstoreboot'?'Done · TV-Store starts with the TV':id==='remotesupport'?'Done · remote support cannot start':id==='delivery'?'Done · background delivery is blocked':id==='wifipresence'?'Done · Wi-Fi presence is stopped':'Done · Multi View starts when you open it','on');
+ if(quickData.wins&&st==='on')state=chip(id==='ambient'?'Done · Ambient is stopped':id==='telemetry'?'Done · data-service may still run':id==='airplay'?'Done · AirPlay is stopped':id==='firmware'?'Done · updates are blocked':id==='quickboot'?'Done · boot starts earlier':id==='keyguides'?'Done · the guides count as seen':id==='tvstoreboot'?'Done · TV-Store starts with the TV':id==='remotesupport'?'Done · remote support cannot start':id==='delivery'?'Done · background delivery is blocked':id==='wifipresence'?'Done · Wi-Fi presence is stopped':id==='tagpro'?'Done · TagPro profiler is stopped':id==='cidaemon'?'Done · CI+ / CAM daemon is stopped':id==='wirelesscam'?'Done · wireless camera service is stopped':id==='displayrotator'?'Done · display rotator is stopped':id==='sddp'?'Done · Control4 discovery is stopped':id==='gamebar'?'Done · Game Bar service is stopped':id==='browserpreload'?'Done · Browser starts when you open it':id==='quicklaunch'?'Done · Quick Launch starts when you open it':'Done · Multi View starts when you open it','on');
  if(id==='telemetry'&&st==='on'&&w.dnsBlocked===false)state+=chip('Uploads can resume · turn on Enable DNS blocking','partial');
  if(id==='firmware'&&st==='on'&&w.standalone===true)state+=chip('Samsung asked for its update mode · removed again','partial');
  else if(id==='firmware'&&st==='on'&&w.dnsBlocked===false)state+=chip('Update servers reachable · turn on Enable DNS blocking','partial');
@@ -1107,14 +1124,14 @@ function renderQuick(){
   dnsNoDomains?'<div class="quick-actions"><button data-quick-open="dns">Add domains</button></div>':'');
  // Ambient: screend, Samsung’s screen daemon, is stopped around the kill so that it does not start the app again.
  // A group marked onlyInstalled (Vision AI: 2024 and later TVs only) shows only on a TV that has its apps.
- paint($('quickMemory'),hbbtvItem()+winItem('multiscreen')+winItem('ambient')+winItem('airplay')+quickGroups.filter(function(g){return g.section==='memory'&&!(g.onlyInstalled&&quickState(g,inventory).status==='unavailable')}).map(function(g){return groupItem(g)}).join(''));
+ paint($('quickMemory'),hbbtvItem()+winItem('multiscreen')+winItem('ambient')+winItem('airplay')+winItem('browserpreload')+winItem('quicklaunch')+quickGroups.filter(function(g){return g.section==='memory'&&!(g.onlyInstalled&&quickState(g,inventory).status==='unavailable')}).map(function(g){return groupItem(g)}).join(''));
  // Apps you don't use: only the ones on this TV; none on it, no group.
  var appGroups=quickGroups.filter(function(g){return g.section==='apps'&&quickState(g,inventory).status!=='unavailable'});
  $('quickAppsGroup').hidden=!appGroups.length;paint($('quickApps'),appGroups.map(function(g){return groupItem(g,true)}).join(''));
  paint($('quickKeep'),keepItem());
  renderUninstall();
  paint($('quickControl'),winItem('firmware')+winItem('delivery'));
- paint($('quickExperimental'),perfItem()+winItem('quickboot')+winItem('keyguides')+winItem('tvstoreboot'));
+ paint($('quickExperimental'),perfItem()+winItem('quickboot')+winItem('keyguides')+winItem('tvstoreboot')+winItem('tagpro')+winItem('cidaemon')+winItem('wirelesscam')+winItem('displayrotator')+winItem('sddp')+winItem('gamebar'));
  paint($('quickTracking'),winItem('telemetry')+winItem('remotesupport')+winItem('wifipresence')+quickGroups.filter(function(g){return g.section==='tracking'}).map(function(g){return groupItem(g)}).join('')+dns);
  paint($('quickVoice'),quickGroups.filter(function(g){return g.section==='voice'}).map(function(g){return groupItem(g)}).join(''));
  renderCustom();
@@ -1242,6 +1259,7 @@ function winMessage(id,on,d){
  if(id==='tvstoreboot')return on?'TV-Store\u2019s service starts with the TV from the next restart'+(d.wrote?': the flag was off and is on now.':': the flag was on already.'):'Keep TV-Store running with the TV is off'+(d.wrote?': the flag is back the way the firmware had it.':'.');
  if(id==='airplay')return 'AirPlay '+(on?'disabled: the receiver stays off after a restart.':'back on: the receiver has restarted.');
  if(id==='multiscreen')return 'Multi View autostart '+(on?'disabled: Multi View is stopped':'back on')+' (read back). '+(on?'Multi View still opens on demand.':'It loads again at the next restart.');
+ if(MASK_WIN_IDS.indexOf(id)>=0)return winCopy[id].title+': '+(on?'stopped and masked until the next restart (re-applied at boot).':'unmasked and allowed to run again.');
  return 'Ambient autostart '+(on?'disabled: the app is stopped and will be stopped after each restart':'back on: Ambient has started')+'.';
 }
 function setWin(id,on){

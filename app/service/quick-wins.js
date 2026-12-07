@@ -85,7 +85,19 @@
 //                        disabled like a group's members and enabled again when the switch is off.
 //             wifipresence  com.samsung.tv.wifi-presence (phones nearby over Wi-Fi), opt-in: features that react to someone near
 //                        the TV may stop working.
-//             Ideas from samshush (https://github.com/elithrar/samshush, BSD-3), checked against the Q80A (fw 2310.0, 2026-11-21).
+//             tagpro     org.tizen.tv.tagpro-service-tv (Gator-based system profiler; ExecStop sends kill -6 so reset-failed
+//                        clears failed state; ps_agent.service is left untouched).
+//             cidaemon   ci-daemon (Common Interface / CAM smart-card slot daemon).
+//             wirelesscam wireless-cam-service + camera-conf-mgr-abm-tv timer/service (oneshot .service omitted from start).
+//             displayrotator display-rotator.socket + .service (Auto Rotating Mount; both units masked).
+//             sddp       sddp.service (Control4 IP-control discovery).
+//             gamebar    gamebar-service.service (Samsung Game Bar; not live-tested with an attached HDMI console).
+//             browserpreload org.tizen.browser.service (Samsung Internet boot preload; start is empty so turning off
+//                        restores preloading on next boot without launching the browser mid-session).
+//             quicklaunch com.samsung.tv.quicklaunch.service (Samsung Quick Settings panel boot preload; start is empty
+//                        so turning off restores preloading on next boot, while opening Quick Settings on demand works).
+//             Ideas from samshush (https://github.com/elithrar/samshush, BSD-3), checked against the Q80A (fw 2310.0, 2026-11-21)
+//             and S90C (Tizen 9.0, 2026-11-30).
 //
 // HbbTV has its own module (hbbtv.js) because its menu value must be restored exactly.
 var execError = require('./exec-error.js');
@@ -194,7 +206,16 @@ var MASK_WINS = {
     remotesupport: {units: ['remote-management.service', 'samsung-easy-support.service', 'remote-shop-care-hub.service'], start: []},
     delivery: {units: ['was-background-update.path', 'was-background-update.service'], start: ['was-background-update.path'],
         apps: ['org.tizen.was-appsync', 'org.tizen.was-appupdate', 'org.tizen.was-builtinupgrade']},
-    wifipresence: {units: ['wifi-presence.path', 'wifi-presence.service'], start: ['wifi-presence.path', 'wifi-presence.service']}
+    wifipresence: {units: ['wifi-presence.path', 'wifi-presence.service'], start: ['wifi-presence.path', 'wifi-presence.service']},
+    tagpro: {units: ['org.tizen.tv.tagpro-service-tv.service'], start: ['org.tizen.tv.tagpro-service-tv.service']},
+    cidaemon: {units: ['ci-daemon.service'], start: ['ci-daemon.service']},
+    wirelesscam: {units: ['wireless-cam-service.service', 'camera-conf-mgr-abm-tv.timer', 'camera-conf-mgr-abm-tv.service'],
+        start: ['wireless-cam-service.service', 'camera-conf-mgr-abm-tv.timer']},
+    displayrotator: {units: ['display-rotator.socket', 'display-rotator.service'], start: ['display-rotator.socket', 'display-rotator.service']},
+    sddp: {units: ['sddp.service'], start: ['sddp.service']},
+    gamebar: {units: ['gamebar-service.service'], start: ['gamebar-service.service']},
+    browserpreload: {units: ['org.tizen.browser.service'], start: []},
+    quicklaunch: {units: ['com.samsung.tv.quicklaunch.service'], start: []}
 };
 var MASK_IDS = Object.keys(MASK_WINS);
 var APP_ID_RE = /^[A-Za-z0-9_.-]{1,180}$/;
@@ -345,9 +366,10 @@ function Wins(execute, options) {
 
 // What Vetro itself switched on, and the values to put back. Plain JSON in the share folder.
 Wins.prototype.load = function () {
+    var out;
     try {
         var o = JSON.parse(this.fs.readFileSync(this.file, 'utf8'));
-        return {
+        out = {
             hbbtv: o.hbbtv === true, ambient: o.ambient === true, telemetry: o.telemetry === true, telemetryDns: o.telemetryDns === true, airplay: o.airplay === true,
             firmware: o.firmware === true, quickboot: o.quickboot === true,
             telemetryBoot: typeof o.telemetryBoot === 'string' ? o.telemetryBoot : null,
@@ -357,7 +379,6 @@ Wins.prototype.load = function () {
             fwStandaloneOtnPrevious: o.fwStandaloneOtnPrevious === true,
             firmwareBoot: typeof o.firmwareBoot === 'string' ? o.firmwareBoot : null,
             ambientBoot: typeof o.ambientBoot === 'string' ? o.ambientBoot : null,
-            remotesupport: o.remotesupport === true, delivery: o.delivery === true, wifipresence: o.wifipresence === true,
             telemetryDnsWasOn: o.telemetryDnsWasOn === true,
             // The delivery apps Vetro disabled itself: only these are enabled again when the switch is off.
             deliveryApps: Array.isArray(o.deliveryApps) ? o.deliveryApps.filter(function (id) { return MASK_WINS.delivery.apps.indexOf(id) >= 0; }) : [],
@@ -366,8 +387,14 @@ Wins.prototype.load = function () {
             firmwareDnsWasOn: o.firmwareDnsWasOn === true,
             firmwareRev: Number.isInteger(o.firmwareRev) && o.firmwareRev > 0 ? o.firmwareRev : 0
         };
-    } catch (e) { return {hbbtv: false, ambient: false, telemetry: false, telemetryDns: false, airplay: false, firmware: false, quickboot: false, telemetryBoot: null, autoupdatePrevious: null, fwServicePrevious: null, fwStandaloneOtnPrevious: false, firmwareBoot: null, ambientBoot: null,
-        remotesupport: false, delivery: false, wifipresence: false, deliveryApps: [], telemetryDnsWasOn: false, firmwareDnsAdded: [], firmwareDnsWasOn: false, firmwareRev: 0}; }
+        MASK_IDS.forEach(function (id) { out[id] = o[id] === true; });
+        return out;
+    } catch (e) {
+        out = {hbbtv: false, ambient: false, telemetry: false, telemetryDns: false, airplay: false, firmware: false, quickboot: false, telemetryBoot: null, autoupdatePrevious: null, fwServicePrevious: null, fwStandaloneOtnPrevious: false, firmwareBoot: null, ambientBoot: null,
+            deliveryApps: [], telemetryDnsWasOn: false, firmwareDnsAdded: [], firmwareDnsWasOn: false, firmwareRev: 0};
+        MASK_IDS.forEach(function (id) { out[id] = false; });
+        return out;
+    }
 };
 Wins.prototype.save = function (patch) {
     var next = Object.assign(this.load(), patch), tmp = this.file + '.tmp';
@@ -865,7 +892,8 @@ Wins.prototype.maskWin = function (id, on) {
                 (w.apps || []).map(function (a) { return "'" + a + "'"; }).join(',') + ');" 2>/dev/null; true'), 10000).then(function (r) {
                 var ids = (w.apps && w.apps.length ? String(r.stdout || '').split('\n') : []).map(function (x) { return x.trim(); }).filter(function (x) { return w.apps.indexOf(x) >= 0; });
                 if (ids.length) self.save({deliveryApps: mine.deliveryApps.concat(ids).filter(function (a, i, all) { return all.indexOf(a) === i; })});
-                return self.execute(wrap('set +e\n' + maskLines(w.units) + (ids.length ? '\n' + appsCommand(ids, true) : '') + '\nsleep 2\ntrue'), 60000);
+                return self.execute(wrap('set +e\n' + maskLines(w.units) + (ids.length ? '\n' + appsCommand(ids, true) : '') +
+                    '\nsleep 2\nsystemctl reset-failed ' + w.units.join(' ') + ' >/dev/null 2>&1\ntrue'), 60000);
             });
         }
         self.save(patch);
