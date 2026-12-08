@@ -1036,6 +1036,32 @@ function setKeepOpen(id,on){
  if(perfBusy||!perfData||perfData.error)return;var list=perfData.keepOpen.filter(function(x){return x!==id});if(on)list.push(id);perfBusy=true;renderQuick();
  return api('/performance',{keepOpen:list}).then(function(d){perfData=d;}).catch(function(e){perfData.error=e.message;}).finally(function(){perfBusy=false;renderQuick();});
 }
+var bootData=null,bootBusy=false;
+function loadBoot(){return api('/boot-cleanup').then(function(d){if(!Array.isArray(d.apps))throw Error('Boot cleanup unreadable');bootData=d;quickReadAt.boot=Date.now();}).catch(function(e){bootData={error:e.message};}).finally(function(){renderQuick();});}
+function bootChoices(d){
+ var seen={},out=[];
+ (d.choices||[]).forEach(function(a){if(!seen[a.appId]){seen[a.appId]=1;out.push({appId:a.appId,name:a.name});}});
+ (d.apps||[]).forEach(function(id){if(!seen[id]){seen[id]=1;out.push({appId:id,name:id});}});
+ return out.sort(function(x,y){return x.name.localeCompare(y.name)});
+}
+function bootItem(){
+ var d=bootData,title='Close apps at boot';
+ var desc='Apps the TV loads in the background at startup are stopped after every restart. They still open when you choose them, a little slower the first time.';
+ if(quickData.root===false)return quickItem('boot-cleanup',title,desc,chip('Root required','partial'),'');
+ if(!d)return quickItem('boot-cleanup',title,desc,chip('Reading…'),'');
+ if(d.error)return quickItem('boot-cleanup',title,desc,chip(d.error,'partial'),'');
+ var n=d.apps.length;
+ var state=n?chip(n+' app'+(n===1?'':'s')+' stopped at boot','on'):chip('No apps chosen');
+ var detail='<details><summary>What this changes</summary><p>The TV keeps some apps warm in the background at startup so they open fast. This ends the ones you tick after every restart, when they are not on screen and not playing sound. An app you open stays open; the TV loads it again the next time you start the TV.</p></details>';
+ var apps=bootChoices(d);
+ var list='<details><summary>Apps to stop at boot ('+n+' chosen)</summary><p>Tick the apps you do not want the TV to load in the background. The app on screen, apps playing sound and the apps of the TV itself are never stopped.</p>'+
+  (apps.length?'<div class="perf-keep">'+apps.map(function(a){return '<label><input type="checkbox" data-boot-app="'+esc(a.appId)+'"'+(d.apps.indexOf(a.appId)>=0?' checked':'')+(bootBusy?' disabled':'')+'> '+esc(a.name)+'</label>'}).join('')+'</div>':'<p class="section-note">The list comes from the All apps page of the launcher: it appears once the launcher has been on.</p>')+'</details>';
+ return quickItem('boot-cleanup',title,desc,state,'',detail+list);
+}
+function setBootApp(id,on){
+ if(bootBusy||!bootData||bootData.error)return;var list=bootData.apps.filter(function(x){return x!==id});if(on)list.push(id);bootBusy=true;renderQuick();
+ return api('/boot-cleanup',{apps:list}).then(function(d){bootData=d;}).catch(function(e){bootData.error=e.message;}).finally(function(){bootBusy=false;renderQuick();});
+}
 function winItem(id){
  var mask=['remotesupport','delivery','wifipresence'].indexOf(id)>=0;
  // A mask switch shows only where the TV has its services (and with root: without it there is nothing to tell).
@@ -1114,7 +1140,7 @@ function renderQuick(){
  paint($('quickKeep'),keepItem());
  renderUninstall();
  paint($('quickControl'),winItem('firmware')+winItem('delivery'));
- paint($('quickExperimental'),perfItem()+winItem('quickboot')+winItem('keyguides')+winItem('tvstoreboot'));
+ paint($('quickExperimental'),perfItem()+bootItem()+winItem('quickboot')+winItem('keyguides')+winItem('tvstoreboot'));
  paint($('quickTracking'),winItem('telemetry')+winItem('remotesupport')+winItem('wifipresence')+quickGroups.filter(function(g){return g.section==='tracking'}).map(function(g){return groupItem(g)}).join('')+dns);
  paint($('quickVoice'),quickGroups.filter(function(g){return g.section==='voice'}).map(function(g){return groupItem(g)}).join(''));
  renderCustom();
@@ -1192,8 +1218,8 @@ function setSdbAccess(on){
 // Quick settings reads only what the tab on screen shows (each read runs commands on the TV), and not again within 30 s
 // of a good answer. Refresh buttons and the switches read again at once; force (after Restore) forgets every answer.
 var QUICK_FRESH_MS=30000,quickReadAt={},quickReading={};
-var QUICK_TAB_READS={general:['leftovers','wins','sdb'],privacy:['wins','dns'],voice:[],memory:['hbbtv','wins'],uninstall:['uninstall','keep'],experimental:['wins','perf'],developer:['pairing']};
-var QUICK_READERS={factory:loadFactoryTest,leftovers:loadLeftovers,wins:loadWins,dns:loadQuickDns,hbbtv:loadQuickHbbtv,uninstall:loadUninstall,keep:loadKeep,pairing:loadPairingMode,sdb:loadSdbAccess,perf:loadPerf};
+var QUICK_TAB_READS={general:['leftovers','wins','sdb'],privacy:['wins','dns'],voice:[],memory:['hbbtv','wins'],uninstall:['uninstall','keep'],experimental:['wins','perf','boot'],developer:['pairing']};
+var QUICK_READERS={factory:loadFactoryTest,leftovers:loadLeftovers,wins:loadWins,dns:loadQuickDns,hbbtv:loadQuickHbbtv,uninstall:loadUninstall,keep:loadKeep,pairing:loadPairingMode,sdb:loadSdbAccess,perf:loadPerf,boot:loadBoot};
 function quickRead(k){
  if(quickReading[k]||quickReadAt[k]&&Date.now()-quickReadAt[k]<QUICK_FRESH_MS)return;
  quickReading[k]=true;Promise.resolve(QUICK_READERS[k]()).catch(function(){}).then(function(){quickReading[k]=false});
@@ -1285,6 +1311,7 @@ $('quick').onchange=function(e){var x=e.target,ds=x.dataset||{};
  if(ds.winSwitch!=null)return setWin(ds.winSwitch,x.checked);
  if(ds.perfSwitch!=null)return setPerf(x.checked);
  if(ds.perfKeep!=null)return setKeepOpen(ds.perfKeep,x.checked);
+ if(ds.bootApp!=null)return setBootApp(ds.bootApp,x.checked);
  if(ds.keepSwitch!=null)return setKeep(x.checked?'enable':'disable');
  if(ds.dnsSwitch!=null)return setDns(x.checked);
 };

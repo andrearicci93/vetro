@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Performance and Disable
+
+- **Close apps at boot (Experimental).** The TV keeps some apps warm in the background at startup so they open quickly. A new list in Quick settings (Experimental) lets you choose which of those apps Vetro ends after every restart: a chosen app is closed when it runs in the background and is not the one on screen, so the TV comes up leaner and stays that way. An app you open still opens — the TV loads it again, a little slower the first time. Never closed: the app on screen, apps that play sound or report playback, and the TV's own apps; the list to choose from is the launcher's All apps page. Off until you tick an app. Covered by unit tests (the choice, the once-per-boot pass, the list and its state file, and the case where the TV does not answer); not tried on a TV yet.
+
 ## 0.7.5 — 2026-12-07
 
 ### Root access
