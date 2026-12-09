@@ -11,6 +11,14 @@ namespace Tuner.Core
         /// <summary>The vconf key tv-viewer keeps the teletext mode in.</summary>
         public const string ModeKey = "memory/ttx/ttx_mode";
 
+        /// <summary>
+        /// The remote's teletext key: XF86TTXMIX is 192 in the TV's key layout (tizen_key_layout.txt.tv, the same in the Tizen 6.0, 6.5, 9
+        /// and 10 firmware). The tuner steps aside for it, so the press reaches Samsung's app.
+        /// </summary>
+        public const int Key = 192;
+
+        public static bool IsKey(int code) { return code == Key; }
+
         /// <summary>The mode of the teletext page (Samsung's TTX_KEY_MODE value for normal/MIX teletext).</summary>
         public const int PageMode = 1;
 

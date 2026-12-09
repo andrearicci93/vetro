@@ -35,15 +35,12 @@ namespace Tuner
         // The info panel opens on the Info key of remotes that have one (KEY_INFO 358; Samsung's own Info is 188 in the TV's key layout,
         // /usr/share/X11/xkb/tizen_key_layout.txt.tv) and on `info` from the control pipe: the dock's 123 pad sends that.
         private const int KeyInfo = 358, KeyInfoSamsung = 188;
-        // Teletext (the TV's own, drawn by tv-viewer) on the Smart Control: XF86TTXMIX is 192 in the TV's key layout. The tuner does not
-        // draw teletext: it only gets out of the way, because the window manager hands the key to Samsung's app as well.
-        private const int KeyTeletext = 192;
-        // The subtitle key on remotes that have one. The TV's key layout knows two names for it: XF86Subtitle 207 and XF86Caption 213 — the
-        // Frame's AD.SUBT button (audio description and subtitles on one key) reads 213, confirmed on the Frame for #369 (2026-12-07). The tuner
-        // does not draw subtitles: it only gets out of the way, because the window manager hands the key to Samsung's app as well, as for
-        // teletext (#392). Unlike a teletext page the subtitles own no channel key: CH+/- still zap and still wake the tuner.
-        private const int KeySubtitle = 207, KeyCaption = 213;
-        private static bool IsSubtitleKey(int code) { return code == KeySubtitle || code == KeyCaption; }
+        // Teletext (the TV's own, drawn by tv-viewer): XF86TTXMIX 192 in the TV's key layout (Teletext.Key). The tuner does not draw teletext:
+        // it only gets out of the way, because the window manager hands the key to Samsung's app as well.
+        // The subtitle key on remotes that have one: XF86Subtitle 207 and XF86Caption 213 (SubtitleHandoff.IsKey) — the Frame's AD.SUBT button
+        // (audio description and subtitles on one key) reads 213, confirmed on the Frame for #369 (2026-12-07). The tuner does not draw
+        // subtitles: it only gets out of the way, as for teletext (#392). Unlike a teletext page the subtitles own no channel key: CH+/- still
+        // zap and still wake the tuner.
         // Play / pause on live TV shows the info panel too (the owner's choice: the Smart Control has no Info key). The Smart Control's play /
         // pause key reads 244 (XF86PlayBack in the TV's key layout; seen on the Q80A, 2026-11-17); the layout's other play codes, XF86AudioPlay 200,
         // XF86AudioPause 201 and XF86AudioPlayPause 520, are there for other remotes.
@@ -323,6 +320,9 @@ namespace Tuner
                 return;
             }
             _loggedNotReady = false;
+            // Back on screen by any way (a TV key, the osd 123's "tune", the launcher's "show"): the subtitle handoff is over, or the next poll
+            // would hide the tuner again while the subtitles stay on (they own no key the tuner needs).
+            _subtitleHandoff = null;
             long perfAt = Perf.On ? Perf.Now() : 0;
             _active = true;
             MarkShown(true);
@@ -1080,10 +1080,9 @@ namespace Tuner
             if (!_active)
             {
                 if (!WakeOnKey(code)) return;                           // resident and hidden: keys are not ours, unless Samsung's app is up and this is a TV key
-                _subtitleHandoff = null;                                // a TV key woke the tuner: the subtitle handoff is over, the next poll must not step aside again
                 if (IsChannelKey(code)) { _noHold = code; ResyncSoon(); return; }   // Samsung's app has the same key and changes the channel itself: ours would be a second step from a stale channel (and no hold zap on it)
             }
-            if (code == KeyTeletext)
+            if (Teletext.IsKey(code))
             {
                 // The TV's own teletext opens over live TV (Samsung's app gets the same press): step aside for it and stay away, as the tuner
                 // replaces the TV tuner, not its teletext pages. CH+/- then turn the page in Samsung's teletext (see WakeOnKey).
@@ -1096,7 +1095,7 @@ namespace Tuner
                 Log("teletext: CH left to Samsung (page up/down)");
                 return;
             }
-            if (IsSubtitleKey(code))
+            if (SubtitleHandoff.IsKey(code))
             {
                 // The TV's own subtitles open over live TV (Samsung's app gets the same press): step aside for them and stay away, as the
                 // tuner replaces the TV tuner, not its subtitle renderer. The subtitles own no channel key, so CH+/- still zap and wake, and
@@ -1245,11 +1244,12 @@ namespace Tuner
         private static bool WakeOnKey(int code)
         {
             if (!_resident || _takeoverApp == null || _takeoverBroken || !IsTvKey(code)) return false;
-            if (IsChannelKey(code) && TeletextOn())
+            if (TeletextOn())
             {
-                // CH+/- belong to the teletext on screen: Samsung turns the page with them. Coming back would close it and, as our own
-                // key, zap. The tuner is still a passive reader, so the press reaches Samsung's app as before.
-                Log("takeover: CH with the TV's teletext on screen: left to Samsung (page up/down)");
+                // The teletext page on screen owns the keys: Samsung turns the page with CH+/-, and Info or Guide must not bring the tuner
+                // back over it either (the next poll would hide it again half a second later). Coming back would cover the page and, for
+                // CH, zap. The tuner is still a passive reader, so the press reaches Samsung's app as before.
+                Log("takeover: key " + code + " with the TV's teletext on screen: left to Samsung");
                 return false;
             }
             int status = ReadTargetStatus();
@@ -1954,6 +1954,9 @@ namespace Tuner
             if (teletextMode.HasValue && Teletext.IsOn(teletextMode.Value) && tv)
             {
                 if (_active) Deactivate();
+                // The osd 123 sends its digits by name while this flag is off, so they reach the page (teletext page numbers): with the flag
+                // on it would send them to the tuner ("tune N"), which comes back over the page and changes the channel.
+                MarkTvUp(false);
                 return; // Neither automatic takeover nor focus reclaim may cover the page.
             }
             if (_subtitleHandoff != null)

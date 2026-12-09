@@ -20,6 +20,14 @@ namespace Tuner.Core
 
         /// <summary>True when the value means subtitles are on: any non-zero, as the setting is read elsewhere (SubtitleSettings.Read).</summary>
         public static bool IsOn(int value) { return value != 0; }
+
+        /// <summary>
+        /// The remote's subtitle key. The TV's key layout has two names for it, XF86Subtitle 207 and XF86Caption 213 (the same in the Tizen
+        /// 6.0, 6.5, 9 and 10 firmware); the Frame's AD.SUBT key reads 213 (#369). The tuner steps aside for both.
+        /// </summary>
+        public const int SubtitleKey = 207, CaptionKey = 213;
+
+        public static bool IsKey(int code) { return code == SubtitleKey || code == CaptionKey; }
     }
 
     /// <summary>

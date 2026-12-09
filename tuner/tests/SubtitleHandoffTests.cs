@@ -9,6 +9,10 @@ internal static partial class Tests
         Check(!SubtitleHandoff.IsOn(0), "subtitles: 0 is off");
         Check(SubtitleHandoff.IsOn(1), "subtitles: 1 is on");
         Check(SubtitleHandoff.IsOn(2), "subtitles: any non-zero counts as on, as the setting is read elsewhere");
+        Check(SubtitleHandoff.IsKey(207), "subtitles: XF86Subtitle 207 sends the tuner away");
+        Check(SubtitleHandoff.IsKey(213), "subtitles: XF86Caption 213 (the Frame's AD.SUBT) sends the tuner away too");
+        Check(!SubtitleHandoff.IsKey(192) && !SubtitleHandoff.IsKey(208) && !SubtitleHandoff.IsKey(212) && !SubtitleHandoff.IsKey(188),
+            "subtitles: teletext, Info and the codes next to them are not the subtitle key");
 
         var session = new SubtitleHandoffSession();
         Check(!session.Observe(0, true, true), "subtitles: starting off does not resume a held tuner");

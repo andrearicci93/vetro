@@ -10,6 +10,9 @@ internal static partial class Tests
         Check(!Teletext.IsOn(2), "teletext: mode 2 is teletext subtitles, the channel keys still zap");
         Check(!Teletext.IsOn(3) && !Teletext.IsOn(-1), "teletext: anything else is not a page");
         Check(Teletext.ModeKey == "memory/ttx/ttx_mode", "teletext: the vconf key tv-viewer writes");
+        Check(Teletext.IsKey(192), "teletext: XF86TTXMIX 192 sends the tuner away, so the press reaches Samsung's teletext");
+        Check(!Teletext.IsKey(191) && !Teletext.IsKey(193) && !Teletext.IsKey(188) && !Teletext.IsKey(140),
+            "teletext: only 192 is the teletext key (not Info 188 or 123)");
 
         var session = new TeletextSession();
         Check(!session.Observe(0, true, true), "teletext: starting closed does not resume a held tuner");
