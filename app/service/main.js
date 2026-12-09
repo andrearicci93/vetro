@@ -415,7 +415,7 @@ function downloadDiagnostics(res, withComponents) {
                 .then(function (r) { return r && r.stdout || ''; }, function () { return ''; })
                 .then(function (out) { var parts = diagnosticParts(out); return Object.assign({}, d, {error: null, hasError: !!d.error, tunerLog: parts[0] || '', tunerThreads: parts[1] || ''}); }); }); }),
         input: later(function () {
-            var pref = inputPreference(), snap = inputSnapshot(), keys = keyFlags(), helperLog = '', prevHelperLog = '', subtype = '', remoconNode = '', now = Date.now();
+            var pref = inputPreference(), snap = inputSnapshot(), keys = keyFlags(), helperLog = '', prevHelperLog = '', subtype = '', remoconNode = '', remoconPhys = '', remoconCopy = '', now = Date.now();
             // What the restore loop is waiting on, read before the commands below: paused by the Remapper, the service's input stopped, a
             // start in progress, a pause after a fault or failed tries, no key to hold.
             var loop = {paused: inputPaused, lifecycle: inputLifecycleActive, restoring: inputRestoring, faultPauseSeconds: Math.max(0, Math.ceil((inputFaultUntil - now) / 1000)),
@@ -423,12 +423,14 @@ function downloadDiagnostics(res, withComponents) {
             var history = inputHistory.map(function (e) { return {secondsAgo: Math.round((now - e.at) / 1000), kind: e.kind, why: e.why}; });
             // The helper's own last words (it writes them to /tmp/vetro-input.log, root only): why it could not hold the remote. The helper
             // before it (vetro-input.prev.log) says why that one ended.
-            // remoconSubtype: whether the helper's copy of the remote was made a Remocon (its "remocon subtype: ..." line).
+            // remoconSubtype: whether the helper's copy of the remote was made a Remocon (its "remocon subtype: ..." line). remoconPhys and
+            // remoconCopy: whether the copy got the Phys that marks it as Vetro's, and if not whether it was marked by a file (#417).
             // The Remocon lines are read apart (the previous helper's log first, so the current helper's line wins) and kept out of the last
             // words, where they would push out an exception logged before them.
             return agentExecute('grep -v "^remocon " /tmp/vetro-input.log 2>/dev/null | tail -n 2; echo ---; grep -v "^remocon " /tmp/vetro-input.prev.log 2>/dev/null | tail -n 2; echo ---; ' +
-                'grep -h "remocon subtype: " /tmp/vetro-input.prev.log /tmp/vetro-input.log 2>/dev/null | tail -n 1; echo ---; grep -h "remocon node: " /tmp/vetro-input.prev.log /tmp/vetro-input.log 2>/dev/null | tail -n 1', 5000).then(function (r) {
-                var parts = diagnosticParts(r && r.stdout); helperLog = parts[0] || ''; prevHelperLog = parts[1] || ''; subtype = parts[2] || ''; remoconNode = parts[3] || ''; }, function () {}).then(function () {
+                'grep -h "remocon subtype: " /tmp/vetro-input.prev.log /tmp/vetro-input.log 2>/dev/null | tail -n 1; echo ---; grep -h "remocon node: " /tmp/vetro-input.prev.log /tmp/vetro-input.log 2>/dev/null | tail -n 1; echo ---; ' +
+                'grep -h "remocon phys: " /tmp/vetro-input.prev.log /tmp/vetro-input.log 2>/dev/null | tail -n 1; echo ---; grep -h "remocon copy: " /tmp/vetro-input.prev.log /tmp/vetro-input.log 2>/dev/null | tail -n 1', 5000).then(function (r) {
+                var parts = diagnosticParts(r && r.stdout); helperLog = parts[0] || ''; prevHelperLog = parts[1] || ''; subtype = parts[2] || ''; remoconNode = parts[3] || ''; remoconPhys = parts[4] || ''; remoconCopy = parts[5] || ''; }, function () {}).then(function () {
                 return physical.inventory();
             }).then(function (all) {
                 var named = pref.device ? all.filter(function (d) { return d.name === pref.device; }) : null;
@@ -438,7 +440,7 @@ function downloadDiagnostics(res, withComponents) {
                 return {enabled: pref.enabled === true, auto: pref.auto === true, connected: !!(snap.policy && snap.policy.connected),
                     keyedSameNameCount: keyed ? keyed.length : null, savedNodePresent: named && pref.node ? named.some(function (d) { return d.node === pref.node; }) : null,
                     savedPresent: named ? named.some(function (d) { return d.selectable; }) : null, sameNameCount: named ? named.length : null,
-                    selectableCount: all.filter(function (d) { return d.selectable; }).length, volumeKeys: keys.volume, padKey: keys.pad, problem: !!vetroUiInputProblem, failure: inputError || (snap.error || null), helperLog: helperLog, prevHelperLog: prevHelperLog, remoconSubtype: subtype.trim(), remoconNode: remoconNode.trim(), loop: loop, history: history,
+                    selectableCount: all.filter(function (d) { return d.selectable; }).length, volumeKeys: keys.volume, padKey: keys.pad, problem: !!vetroUiInputProblem, failure: inputError || (snap.error || null), helperLog: helperLog, prevHelperLog: prevHelperLog, remoconSubtype: subtype.trim(), remoconNode: remoconNode.trim(), remoconPhys: remoconPhys.trim(), remoconCopy: remoconCopy.trim(), loop: loop, history: history,
                     recentKeys: (snap.events || []).filter(function (e) { return e && e.action === 'down'; }),
                     screenOffRules: remapStore.rules.filter(function (r) { return r.enabled && r.actions.some(function (a) { return a.type === 'screenoff'; }); }).length,
                     screenGuardRules: remapStore.rules.filter(function (r) { return r.enabled && remap.guardOf(r); }).length,

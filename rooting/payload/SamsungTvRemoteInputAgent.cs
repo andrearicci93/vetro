@@ -47,6 +47,10 @@ internal static class SamsungTvRemoteInputAgent
     private const uint UiGetSysName = 0x8040552c;
     // Marks Vetro's own forwarding device; must match FORWARDED_PHYS in app/service/physical-input.js.
     private const string ForwardedPhys = "vetro-forwarded-remote";
+    // Where the kernel refuses that Phys (UI_SET_PHYS errno 22 on a QE65QN900A, fw 2310.0, #417), the copy is marked by a file instead:
+    // this prefix plus its sysfs name ("inputN"), holding the pid of the helper that made it (see UinputForwarder.MarkCopy).
+    private const string CopyMarkPrefix = "/tmp/vetro-remote-copy.";
+    private const int InvalidArgument = 22;  // EINVAL
     // Picture Off (screen off, sound on). deviced keeps its display state in memory/pm/state: 1 with the screen on, 3 while
     // it is off (read on a Q80A, fw 2310.0; the key is in deviced on Tizen 6.0, 6.5 and 9).
     private const string DisplayStateKey = "memory/pm/state";
@@ -110,6 +114,7 @@ internal static class SamsungTvRemoteInputAgent
     {
         private int descriptor = -1;
         private readonly HashSet<ushort> pressedKeys = new HashSet<ushort>();
+        private string copyMark;   // the file that marks this copy as Vetro's when it has no Phys (MarkCopy), deleted with the copy
 
         public UinputForwarder(InputDevice source)
         {
@@ -126,11 +131,8 @@ internal static class SamsungTvRemoteInputAgent
                 {
                     RequireIoctl(descriptor, UiSetKeyBit, code);
                 }
-                uint setPhysical = IntPtr.Size == 8 ? UiSetPhysical64 : UiSetPhysical32;
-                if (ioctl_string(descriptor, setPhysical, ForwardedPhys) != 0)
-                {
-                    throw NativeError("UI_SET_PHYS");
-                }
+                bool physical = SetPhysical();
+                HashSet<string> before = physical ? null : VirtualInputs();
                 byte[] definition = new byte[UinputUserDeviceSize];
                 WriteFixedString(
                     definition,
@@ -146,7 +148,12 @@ internal static class SamsungTvRemoteInputAgent
                 {
                     throw NativeError("UI_DEV_CREATE");
                 }
-                MarkAsRemoteControl();
+                string inputName = SysName();
+                if (!physical)
+                {
+                    inputName = MarkCopy(inputName ?? NewVirtualInput(before, source.Name));
+                }
+                MarkAsRemoteControl(inputName);
             }
             catch
             {
@@ -155,25 +162,133 @@ internal static class SamsungTvRemoteInputAgent
             }
         }
 
+        // UI_SET_PHYS gives the copy the Phys "vetro-forwarded-remote": with the real remote's name and ids (#143) that is what tells the two
+        // apart, for Vetro's service and for every helper (FindInputDevice). The request number carries the pointer size, so a 32-bit helper
+        // on a 64-bit kernel whose uinput lacks the compat translation for this one request gets EINVAL for the 32-bit number and is
+        // understood only with the 64-bit one (a possible cause of errno 22 on a QE65QN900A, fw 2310.0, #417; not verified). So after an
+        // EINVAL the other size is tried: a kernel that knows neither refuses that one too, with no effect. The Phys is optional for a uinput
+        // device: when it cannot be set the copy is made all the same and marked another way (MarkCopy), and the interception goes on.
+        // One fixed line goes to the log: "remocon phys: set", "remocon phys: set other size" or "remocon phys: unset errno N".
+        private bool SetPhysical()
+        {
+            uint own = IntPtr.Size == 8 ? UiSetPhysical64 : UiSetPhysical32;
+            uint other = IntPtr.Size == 8 ? UiSetPhysical32 : UiSetPhysical64;
+            if (ioctl_string(descriptor, own, ForwardedPhys) == 0)
+            {
+                Console.Error.WriteLine("remocon phys: set");
+                return true;
+            }
+            int error = Marshal.GetLastWin32Error();
+            if (error == InvalidArgument && ioctl_string(descriptor, other, ForwardedPhys) == 0)
+            {
+                Console.Error.WriteLine("remocon phys: set other size");
+                return true;
+            }
+            Console.Error.WriteLine("remocon phys: unset errno " + error);
+            return false;
+        }
+
+        // The copy's sysfs name ("inputN") from UI_GET_SYSNAME, or null where that call fails (seen on a Q70C, Tizen 9, 2026-11-20).
+        private string SysName()
+        {
+            byte[] sysName = new byte[64];
+            if (ioctl_buffer(descriptor, UiGetSysName, sysName) < 0)
+            {
+                return null;
+            }
+            string inputName = Encoding.ASCII.GetString(sysName).TrimEnd('\0');
+            return CopyNameValid(inputName) ? inputName : null;
+        }
+
+        // The copy without a Phys has the real remote's name and ids and nothing else of its own. A file named after its sysfs name, with this
+        // helper's pid, marks it as Vetro's: no helper reads it as a remote (FindInputDevice), and it goes with the copy (Dispose; a helper
+        // killed with -9 leaves it behind, which the pid check then ignores). Created with O_EXCL after removing what was there, so a link
+        // left in /tmp is never followed. One fixed line goes to the log: "remocon copy: marked" or "remocon copy: unmarked". Returns the name.
+        private string MarkCopy(string inputName)
+        {
+            if (inputName == null)
+            {
+                Console.Error.WriteLine("remocon copy: unmarked");
+                return null;
+            }
+            string path = CopyMarkPrefix + inputName;
+            try
+            {
+                File.Delete(path);
+                using (FileStream mark = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                {
+                    byte[] pid = Encoding.ASCII.GetBytes(getpid().ToString());
+                    mark.Write(pid, 0, pid.Length);
+                }
+                copyMark = path;
+                Console.Error.WriteLine("remocon copy: marked");
+            }
+            catch (Exception)
+            {
+                Console.Error.WriteLine("remocon copy: unmarked");
+            }
+            return inputName;
+        }
+
+        // The sysfs names of the virtual input devices now (every uinput device is a folder there).
+        private static HashSet<string> VirtualInputs()
+        {
+            HashSet<string> names = new HashSet<string>();
+            try
+            {
+                foreach (string folder in Directory.GetDirectories("/sys/devices/virtual/input", "input*"))
+                {
+                    names.Add(Path.GetFileName(folder));
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return names;
+        }
+
+        // The copy just made, where UI_GET_SYSNAME cannot name it: the one virtual input device with the remote's name that was not there
+        // before UI_DEV_CREATE. Null when there is none, or more than one.
+        private static string NewVirtualInput(HashSet<string> before, string name)
+        {
+            string found = null;
+            foreach (string inputName in VirtualInputs())
+            {
+                if (before == null || before.Contains(inputName) || !CopyNameValid(inputName))
+                {
+                    continue;
+                }
+                string current;
+                try
+                {
+                    current = File.ReadAllText("/sys/devices/virtual/input/" + inputName + "/name").Trim();
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+                if (current != name)
+                {
+                    continue;
+                }
+                if (found != null)
+                {
+                    return null;
+                }
+                found = inputName;
+            }
+            return found;
+        }
+
         // The TV's keyrouter gives the Remocon subclass to a device by its name (a list of Samsung remotes) or
         // when it has neither 'a' nor Esc. A forwarded device under a name outside that list is taken for a
         // keyboard and the on-screen keyboard hides on the first key it gets (issue #143). Newer firmware can
         // be told the subclass directly; older firmware has no such command, so a failure here is not an error.
-        private void MarkAsRemoteControl()
+        private void MarkAsRemoteControl(string inputName)
         {
-            // The copy's sysfs name, from UI_GET_SYSNAME. Where that call fails (seen as no "remocon subtype" line at all on a Q70C,
-            // Tizen 9, 2026-11-20) the copy is found by its Phys instead. Which way it was found goes to the log as
-            // "remocon node: sysname / phys / none", read by the diagnostics with the outcome line below.
-            string inputName = null;
-            byte[] sysName = new byte[64];
-            if (ioctl_buffer(descriptor, UiGetSysName, sysName) >= 0)
-            {
-                inputName = Encoding.ASCII.GetString(sysName).TrimEnd('\0');
-                if (inputName.Length == 0 || inputName.IndexOf('/') >= 0)
-                {
-                    inputName = null;
-                }
-            }
+            // inputName: the copy's sysfs name, from UI_GET_SYSNAME (or, for a copy without a Phys, as MarkCopy found it). Where that call
+            // fails (seen as no "remocon subtype" line at all on a Q70C, Tizen 9, 2026-11-20) the copy is found by its Phys instead. Which
+            // way it was found goes to the log as "remocon node: sysname / phys / none", read by the diagnostics with the outcome line below.
             // The outcome goes to the log as one fixed line ("remocon subtype: set / unsupported / refused / no tool / no node / failed"), read by
             // the diagnostics: on Tizen 9 boards keys passed on through this copy seem not to reach Samsung's apps or Vetro's TV page
             // (S95C, Q70C, 2026-11-19), and whether the copy became a Remocon there is the first thing to know.
@@ -345,6 +460,17 @@ internal static class SamsungTvRemoteInputAgent
             }
             ioctl_no_argument(current, UiDeviceDestroy);
             close(current);
+            if (copyMark != null)
+            {
+                try
+                {
+                    File.Delete(copyMark);
+                }
+                catch (Exception)
+                {
+                }
+                copyMark = null;
+            }
         }
 
         private void ReleasePressedKeys(int current)
@@ -1113,6 +1239,48 @@ internal static class SamsungTvRemoteInputAgent
         }
     }
 
+    // A sysfs input name as the kernel gives it: "input" and a number. Nothing else is used in a mark's path.
+    private static bool CopyNameValid(string inputName)
+    {
+        return inputName != null && Regex.IsMatch(inputName, "^input[0-9]{1,6}$");
+    }
+
+    // Whether this input device is a copy of the remote made by a live Vetro helper that could not give it its Phys (UinputForwarder.MarkCopy):
+    // its mark names a process that is still a SamsungTvRemoteInputAgent. A mark left by a helper that was killed is removed, as the kernel
+    // may give that input number to another device later.
+    private static bool IsMarkedCopy(string inputName)
+    {
+        if (!CopyNameValid(inputName))
+        {
+            return false;
+        }
+        string path = CopyMarkPrefix + inputName;
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+        int pid;
+        try
+        {
+            if (int.TryParse(File.ReadAllText(path).Trim(), out pid) && pid > 0
+                && File.ReadAllText("/proc/" + pid + "/cmdline").Contains("SamsungTvRemoteInputAgent"))
+            {
+                return true;
+            }
+        }
+        catch (Exception)
+        {
+        }
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception)
+        {
+        }
+        return false;
+    }
+
     private static InputDevice FindInputDevice(string expectedName)
     {
         // Vetro extension: bind an exact node as well as its registered name.
@@ -1139,6 +1307,12 @@ internal static class SamsungTvRemoteInputAgent
             }
             Match physMatch = Regex.Match(block, "P: Phys=(.*)");
             if (physMatch.Success && physMatch.Groups[1].Value.Trim() == ForwardedPhys)
+            {
+                continue;
+            }
+            // A copy made where the kernel refused its Phys has the real remote's name and an empty Phys: its mark tells it (MarkCopy).
+            Match sysfsMatch = Regex.Match(block, "S: Sysfs=\\S*/(input[0-9]+)(?:\\s|$)");
+            if (sysfsMatch.Success && IsMarkedCopy(sysfsMatch.Groups[1].Value))
             {
                 continue;
             }

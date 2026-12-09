@@ -300,7 +300,13 @@ var projectors = {
             remoconSubtype:(function(m){return m?m[1].replace(' ','-'):null;})(/^remocon subtype: (set|unsupported|refused|no tool|no node|failed)$/.exec(String(d.remoconSubtype||'').trim())),
             // remoconNode: how the helper found its copy's input node (by the sysfs name uinput gave it, by its Phys, not at all); null from a
             // helper older than preview23 or one that never got that far.
-            remoconNode:(function(m){return m?m[1]:null;})(/^remocon node: (sysname|phys|none)$/.exec(String(d.remoconNode||'').trim()))},
+            remoconNode:(function(m){return m?m[1]:null;})(/^remocon node: (sysname|phys|none)$/.exec(String(d.remoconNode||'').trim())),
+            // remoconPhys: whether the helper gave its copy the Phys that tells it from the real remote: set, set with the request number of
+            // the other pointer size, or unset (then remoconPhysErrno is the kernel's errno; a QE65QN900A refused it with 22, #417).
+            // remoconCopy: for a copy without that Phys, whether the helper marked it as Vetro's by a file. null from a helper older than 0.7.6.
+            remoconPhys:(function(m){return m?(m[1]==='set other size'?'set-other-size':m[1]):null;})(/^remocon phys: (set|set other size|unset)(?: errno \d{1,4})?$/.exec(String(d.remoconPhys||'').trim())),
+            remoconPhysErrno:(function(m){return m?+m[1]:null;})(/^remocon phys: unset errno (\d{1,4})$/.exec(String(d.remoconPhys||'').trim())),
+            remoconCopy:(function(m){return m?m[1]:null;})(/^remocon copy: (marked|unmarked)$/.exec(String(d.remoconCopy||'').trim()))},
         // loop: what the 5 s restore loop is waiting on; history: the bridge's last turns (connected, lost, ended before connecting, a restore
         // tried or failed, a stop and who asked, the root agent up or down, a Remapper request), newest last.
         {loop:d.loop&&typeof d.loop==='object'?Object.assign(flags(d.loop,['paused','lifecycle','restoring']),numbers(d.loop,['faultPauseSeconds','retryWaitSeconds','retryFailures','tokenCount']),{mode:choice(d.loop.mode,['off','filter','observe'])}):null,

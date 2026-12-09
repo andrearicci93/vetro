@@ -72,6 +72,15 @@ const kinds = () => JSON.parse(JSON.stringify(c.inputHistory)).map(e => e.kind +
     assert.equal(report.projectors.input({remoconNode: 'remocon node: phys\n'}).remoconNode, 'phys', 'the copy found by its Phys when UI_GET_SYSNAME fails');
     assert.equal(report.projectors.input({remoconNode: 'remocon node: /dev/input/event3'}).remoconNode, null, 'only the fixed words');
     assert.equal(report.projectors.input({}).remoconNode, null);
+    // #417: whether the copy got its Phys (a QE65QN900A refused it with errno 22) and, without it, whether the helper marked it by a file.
+    assert.equal(report.projectors.input({remoconPhys: 'remocon phys: set\n'}).remoconPhys, 'set');
+    assert.equal(report.projectors.input({remoconPhys: 'remocon phys: set other size'}).remoconPhys, 'set-other-size', 'the other pointer size\'s request number worked');
+    const unset = report.projectors.input({remoconPhys: 'remocon phys: unset errno 22', remoconCopy: 'remocon copy: marked\n'});
+    assert.deepEqual([unset.remoconPhys, unset.remoconPhysErrno, unset.remoconCopy], ['unset', 22, 'marked'], 'refused: the errno and the file mark');
+    assert.equal(report.projectors.input({remoconPhys: 'remocon phys: set'}).remoconPhysErrno, null, 'no errno when it was set');
+    assert.equal(report.projectors.input({remoconPhys: 'remocon phys: /dev/input/event3', remoconCopy: 'remocon copy: /tmp/x'}).remoconPhys, null, 'only the fixed words');
+    assert.equal(report.projectors.input({remoconCopy: 'remocon copy: /tmp/x'}).remoconCopy, null);
+    assert.equal(report.projectors.input({}).remoconPhys, null);
     const events = p.history.map(e => e.event);
     assert.ok(events.includes('lost helper-disconnected') && events.includes('failed helper-did-not-connect') && events.includes('stop request') && events.includes('request filter'), events.join(' | '));
     assert.equal(events[events.length - 1], 'lost other', 'an unknown reason is "other"; an unknown kind and a negative age are dropped');
