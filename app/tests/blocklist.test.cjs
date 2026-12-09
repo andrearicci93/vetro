@@ -21,6 +21,10 @@ assert.ok(exported.includes('rtb-config.samsungads.com'));
 assert.ok(exported.includes('rtb-config-canary.samsungads.com'), 'the ad agent also names the canary ad configuration host');
 ['osb', 'rm', 'scs', 'gpm'].forEach(h => assert.ok(exported.includes(h + '.samsungqbe.com'), h + '.samsungqbe.com is a candidate'));
 assert.ok(blocklist.essential('svdca.samsungqbe.com'), 'the certificate server stays reachable');
+// The regional ACR servers listed by HaGeZi's Samsung list are candidates, by full name: the hosts file has no wildcards,
+// and the apex samsungcloud.tv also serves the update check and TV Plus logos.
+['au', 'br', 'ca', 'eu', 'in', 'kr', 'mx', 'nz', 'us'].forEach(r => assert.ok(blocklist.GROUPS.find(g => g.id === 'reported').hosts.some(h => h.host === 'acr-' + r + '-prd.samsungcloud.tv'), r + ' ACR server listed'));
+assert.ok(!exported.includes('samsungcloud.tv'), 'no apex of the ACR servers');
 assert.ok(!exported.some(h => /^(samsungqbe\.com|samsungqbe\.cn)$/.test(h)), 'no parent domain of the QBE hosts');
 
 // The local filter refuses names the TV needs, whatever the case, and accepts the rest.

@@ -39,7 +39,11 @@ var GROUPS = [
         hosts: [
             {host: 'samsungads.com'}, {host: 'config.samsungads.com'}, {host: 'ads.samsung.com'},
             {host: 'samsungacr.com'}, {host: 'log-config.samsungacr.com'}, {host: 'log-ingestion.samsungacr.com'},
-            {host: 'acr0.samsungcloudsolution.com'}
+            {host: 'acr0.samsungcloudsolution.com'},
+            // The regional viewing-data servers from HaGeZi's Samsung tracker list (checked 2026-12-09); no dump has them either.
+            {host: 'acr-au-prd.samsungcloud.tv'}, {host: 'acr-br-prd.samsungcloud.tv'}, {host: 'acr-ca-prd.samsungcloud.tv'},
+            {host: 'acr-eu-prd.samsungcloud.tv'}, {host: 'acr-in-prd.samsungcloud.tv'}, {host: 'acr-kr-prd.samsungcloud.tv'},
+            {host: 'acr-mx-prd.samsungcloud.tv'}, {host: 'acr-nz-prd.samsungcloud.tv'}, {host: 'acr-us-prd.samsungcloud.tv'}
         ]},
     // #308: one owner blocked both and Samsung's "update available" notice stopped, nothing else broke. The update servers are
     // named at run time, so neither is in the firmware. Block firmware and software updates adds them to the local filter by itself;

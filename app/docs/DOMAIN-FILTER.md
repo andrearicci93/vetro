@@ -21,7 +21,7 @@ Strings found in the Q80A firmware image (T-NKM2DEUC) and the component that ref
 
 Staging and development names in the same binaries are left out. No traffic to the QBE names has been observed, so the group says so in the dashboard.
 
-The **reported** group (`samsungads.com`, `config.samsungads.com`, `ads.samsung.com`, `samsungacr.com`, `log-config.samsungacr.com`, `log-ingestion.samsungacr.com`, `acr0.samsungcloudsolution.com`) comes from public reports. None of these names is in the firmware. The ACR service asks a control server for the servers it uses, so its real names are only visible in traffic: use **Observe requests** while the TV is playing.
+The **reported** group (`samsungads.com`, `config.samsungads.com`, `ads.samsung.com`, `samsungacr.com`, `log-config.samsungacr.com`, `log-ingestion.samsungacr.com`, `acr0.samsungcloudsolution.com`, and the regional viewing-data servers `acr-<region>-prd.samsungcloud.tv` for au, br, ca, eu, in, kr, mx, nz and us from [HaGeZi's Samsung tracker list](https://github.com/hagezi/dns-blocklists)) comes from public reports. None of these names is in the firmware. The ACR service asks a control server for the servers it uses, so its real names are only visible in traffic: use **Observe requests** while the TV is playing.
 
 The **probable** group holds one guess: `gpm.samsungqbe.com`, which could be where the viewing-data service learns its servers. It is neither in the firmware nor confirmed in traffic, so the dashboard labels it unverified.
 
