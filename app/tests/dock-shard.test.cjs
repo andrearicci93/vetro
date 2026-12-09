@@ -212,6 +212,23 @@ function fakeShards(opts) {
     assert.equal(rf.dock.refreshPending, false, 'refreshPending clears after retry succeeds');
     assert.equal(rf.dock.refreshRetries, 0, 'retry counter resets after success');
 
+    // 9b. #250 (swiezaczek): the later rebuild runs inside the supervision round, so no other launcher change (a relist, a
+    // setting, a Shard rebuild) writes the same lists while it does.
+    const sv = fixture(null);
+    await sv.dock.enable();
+    let release = null, writes = 0;
+    sv.dock.writeCatalog = () => { writes++; return new Promise(r => { release = r; }); };
+    sv.dock.tellReload = () => Promise.resolve();
+    sv.dock.refreshPending = true;
+    const round = sv.dock.supervise(true);
+    await nextTick(30);
+    assert.equal(writes, 1, 'the later rebuild started');
+    assert.equal(sv.dock.busy, true, 'the round holds the launcher until the lists are written');
+    assert.deepEqual(await sv.dock.relist(), {queued: true}, 'a relist in the meantime waits for it');
+    release();
+    assert.equal(await round, 'running');
+    assert.equal(sv.dock.busy, false);
+
     // 10. dllStamp() SHA-1 auto-restart: a .wgt reinstall with the same version string but updated tvlauncher-dotnet.dll restarts the running launcher once
     const sf = fixture(null, {build: '0.7.1'});
     await sf.dock.enable();
