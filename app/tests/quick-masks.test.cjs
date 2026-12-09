@@ -91,6 +91,9 @@ const noWait = () => Promise.resolve();
     assert.equal(t.s.units['org.tizen.litewebappservice.service'], 'loaded');
     assert.equal(t.s.apps['org.tizen.litewebappservice'], 'false', 'the app Vetro disabled is enabled again');
     assert.deepEqual(JSON.parse(io.data).warmkeepApps, []);
+    const offCmd = t.s.calls.filter(c => c.includes('pkgcmd -A')).pop();
+    assert.ok(offCmd && offCmd.includes('systemctl start') && offCmd.indexOf('pkgcmd -A') < offCmd.indexOf('systemctl start'),
+        'the app is enabled before the unit is started, so the start does not fail on a disabled app');
 
     // partial: chosen, but a service runs again
     t = tv({running: ['wifi-presence.service']}); io = store({wifipresence: true}); w = new qw.Wins(t.execute, {fs: io, sleep: noWait});
