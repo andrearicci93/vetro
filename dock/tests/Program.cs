@@ -1573,6 +1573,9 @@ namespace Launcher.Tests
                 T.True(!Tasks.IsUserApp("vetrotvapp.svc", ui), "Vetro protected");
                 T.True(!Tasks.IsUserApp("com.samsung.tv.coba.adagent", ui), "Smart Hub ad agent protected (Samsung's Home loads it)");
                 T.True(!Tasks.IsUserApp("org.tizen.ambientapp", ui), "Ambient app protected (screend starts it again)");
+                var shown = new AppInfo { Component = "uiapp", NoDisplay = false };
+                foreach (string id in new[] { "p2p-asm-UI", "org.tizen.rscm-screensaver", "com.samsung.tv.spotlight-ss", "com.samsung.tv.glscreensaver-launcher" })
+                    T.True(!Tasks.IsUserApp(id, shown), id + " stays protected in Task Manager (PR #270)");
                 T.True(!Tasks.IsUserApp("capi-bnr-tv", ui), "backup service (bnr-service) hidden");
                 T.True(!Tasks.IsUserApp("com.samsung.tv.preview-updater", ui), "Home preview updater (IotPreviewd) hidden");
                 T.True(!Tasks.IsUserApp("x.y", new AppInfo { Component = "svcapp" }), "services hidden");

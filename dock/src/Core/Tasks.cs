@@ -46,13 +46,19 @@ namespace Launcher.Core
         /// Samsung's Home (csfs) is listed on purpose: it is large and comes back on the next Home press.
         /// The Smart Hub ad agent is part of what Samsung's Home loads, and screend starts the Ambient app again within seconds
         /// of a close (both reported running on an S90C, PR #270 by swiezaczek).
+        /// The Smart View helper (p2p-asm-UI) and the screen savers (the retail one from remote-shop-care-hub, Spotlight and the
+        /// GL screen saver launcher) are parts of the TV too (seen in the list on an S90C, PR #270 by swiezaczek). The first two are
+        /// visible apps (nodisplay false) in Samsung's manifests (Tizen 6.0 to 9; Tizen 10 has the Smart View helper only); the last
+        /// two (Tizen 6.5 on) are hidden there, but a TV's package database can say otherwise, so they are named here as well.
         /// </summary>
         private static readonly HashSet<string> Protected = new HashSet<string>(StringComparer.Ordinal)
         {
             "org.tizen.tv-viewer", "org.tizen.menu", "org.tizen.function-osd", "com.samsung.tv.sboard-app",
             "org.tizen.welcome-mode", "org.tizen.hbbtv", "org.tizen.ScreenMirroring-app-tv", "com.samsung.hitcomp",
-            "org.tizen.volume", "org.tizen.volume-app", "org.tizen.screen-saver", "com.samsung.tv.notification",
+            "org.tizen.volume", "org.tizen.volume-app", "org.tizen.screen-saver", "org.tizen.rscm-screensaver",
+            "com.samsung.tv.spotlight-ss", "com.samsung.tv.glscreensaver-launcher", "com.samsung.tv.notification",
             "com.samsung.tv.coba.adagent", "org.tizen.ambientapp", "com.samsung.tv.quicklaunch",
+            "p2p-asm-UI",
         };
 
         /// <summary>
