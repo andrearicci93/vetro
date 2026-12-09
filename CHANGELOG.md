@@ -19,6 +19,7 @@
 ### Checks
 
 - The tuner's own tests run in CI with the launcher's. A test keeps every picture in `dock/res` and `tuner/res` identical to its copy in `design/assets/`.
+- The Samsung TV Plus switch is tested in a real shell on three TVs: a "do not start" file the owner made stays (#386), one Vetro noted goes, and one Vetro 0.7.0 put down before it kept a list goes on an upgraded TV. The suite passed with that last case broken.
 
 ## 0.7.5 — 2026-12-07
 
