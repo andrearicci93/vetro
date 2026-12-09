@@ -27,7 +27,8 @@ namespace Launcher.Core
 
         public string Press(int code, bool active, double now)
         {
-            int i = Array.IndexOf(Codes, code);
+            int normalized = code == 353 ? 28 : code == 158 ? 1 : code;
+            int i = Array.IndexOf(Codes, normalized);
             if (i < 0 || !active) return null;
             if (now - _at[i] >= EchoSeconds) _pending[i] = 0;
             _pending[i]++;
