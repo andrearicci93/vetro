@@ -21,6 +21,8 @@ function addCommand(id) {
 function removeCommand(ids) {
     ids = [].concat(ids);
     ids.forEach(function (id) { if (!valid(id)) throw new Error('Invalid app ID'); });
+    // Nothing to remove (#250): grep with no pattern would take the file name as the pattern, read stdin and write that over the list.
+    if (!ids.length) return wrap('true');
     // Rewritten through a temporary file: no sed -i on the busybox of older firmware.
     return wrap('[ -f ' + FILE + ' ] || exit 0\n' + 'grep -v -x -F -e ' + ids.map(function (id) { return '"' + id + '"'; }).join(' -e ') + ' ' + FILE +
         ' > ' + FILE + '.tmp; mv -f ' + FILE + '.tmp ' + FILE + '\ntrue');
