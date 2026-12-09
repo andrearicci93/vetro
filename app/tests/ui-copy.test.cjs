@@ -45,9 +45,6 @@ const ALLOW = [
   // id, file, text, reason
   ['spacing', 'app/index.html', 'letter-spacing:.2em', 'the six PIN digits, read from the sofa'],
   ['spacing', 'app/service/auth.js', 'letter-spacing:8px', 'pairing-code input'],
-  ['spacing', 'app/index.html', 'letter-spacing:.12em', 'the TV page eyebrows of the approved Fumé mock-up (design/tv-system.html): owner decision pending in 0.7.6'],
-  ['caps', 'app/index.html', 'DASHBOARD', 'same: the Fumé mock-up eyebrow above the address'],
-  ['caps', 'app/index.html', 'MIC', 'same: the voice tile tag of the Fumé mock-up'],
 ];
 const ACRONYMS = new Set(('TV OK PIN CPU RSS PID RAM ROM USB HDMI MQTT DNS SDB LAN TLS PEM MAC DHCP ACR EPG HTTP HTTPS JSON API IP ' +
   'MB KB GB TB MiB KiB GiB ID IDs UI OSD AI CH VOL HD UHD SD DVB EU UK US AV ARC eARC BT CEC IR UDP TCP SSH URL PC QR SVT ' +

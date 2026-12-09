@@ -28,9 +28,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 .state.wait svg,.c.wait .ic{animation:spin 2.4s linear infinite}
 .dash{margin-left:auto;align-self:stretch;display:flex;flex-direction:column;justify-content:center;width:760px;padding:28px 36px;border-radius:16px;background:var(--surface);border:2px solid var(--border)}
 .dh{display:flex;align-items:baseline}
-.dh small{font-size:22px;letter-spacing:.12em;color:var(--muted)}
+.dh small{font-size:22px;color:var(--muted)}
 /* The sign-in code: hidden, and the card does not move, until a browser asks to pair. */
-.pin{margin-left:auto;font-size:22px;letter-spacing:.12em;color:var(--muted)}
+.pin{margin-left:auto;font-size:22px;color:var(--muted)}
 .pin i{display:block;margin-top:4px;font-size:20px;font-style:normal;letter-spacing:0;text-align:right;color:var(--muted)}
 .pin b{margin-left:12px;font-family:monospace;font-size:30px;letter-spacing:.2em;color:var(--text)}
 .url{margin:10px 0 8px;font-family:monospace;font-size:44px;font-weight:500;color:var(--link);white-space:nowrap}
@@ -90,7 +90,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 .tile.focus .glyph{background:#6a7583}
 #screen.compact .tile{height:452px}
 .tile .glyph svg{width:36px;height:36px}
-.tile .tag{margin-left:auto;font-size:22px;letter-spacing:.12em;color:var(--muted)}
+.tile .tag{margin-left:auto;font-size:22px;color:var(--muted)}
 /* Two lines are always reserved for the title, so the text under it starts at the same height in every tile. */
 .tile h3{margin:0;min-height:2.3em;font-size:32px;line-height:1.15;font-weight:500;letter-spacing:-.01em}
 .tile p{margin:12px 0 0;font-size:25px;line-height:1.4;font-weight:400;color:var(--muted)}
@@ -437,7 +437,7 @@ var TILE_ICONS = {
 var TILES = [
   {id: 'launcher', title: 'Vetro launcher', tag: '', on: 'On', off: 'Off', desc: 'The Home key opens Vetro’s fast launcher instead of Samsung’s Home.', words: ['Launcher on', 'Launcher off']},
   {id: 'ads', title: 'Disable ads and viewing data', tag: '', on: 'Disabled', off: 'Enabled', desc: 'Stops the ad players, analytics and the TV’s viewing-data collection.', words: ['Ads and viewing data disabled', 'Ads and viewing data enabled']},
-  {id: 'voice', title: 'Disable all voice assistants', tag: 'MIC', on: 'Disabled', off: 'Enabled', desc: 'Alexa, Bixby, Google and voice search. The remote’s mic button stops working.', words: ['Voice assistants disabled', 'Voice assistants enabled']},
+  {id: 'voice', title: 'Disable all voice assistants', on: 'Disabled', off: 'Enabled', desc: 'Alexa, Bixby, Google and voice search. The remote’s mic button stops working.', words: ['Voice assistants disabled', 'Voice assistants enabled']},
   {id: 'update', title: 'Update Vetro', tag: '', desc: 'Looks on GitHub only when you press OK.'},
   {id: 'tuner', title: 'Vetro TV Tuner', tag: 'LIVE TV', on: 'On', off: 'Off', desc: 'Live TV drawn by Vetro over Samsung’s tuner, which is never changed.', words: ['Vetro TV Tuner on', 'Vetro TV Tuner off']}
 ];
@@ -548,7 +548,7 @@ function renderMain(d) {
   el.innerHTML =
     '<div class="hero"><img src="' + ICON + '" alt="Vetro"><div><h1>Vetro</h1><div class="meta">' + (version ? 'Version ' + esc(version) : '') + (model ? ' &middot; ' + esc(model) : '') + (firmware ? ' &middot; firmware ' + esc(firmware) : '') +
     '</div><div class="state ' + (state === 'ok' ? '' : state) + '">' + ICONS[state] + esc(label) + '</div></div>' +
-    '<div class="dash"><div class="dh"><small>DASHBOARD</small><div class="pin" id="pin"' + (pin ? '' : ' hidden') + '>PIN<b>' + esc(pin) + '</b><i>' + esc(pairing ? pinLine() : '') + '</i></div></div>' +
+    '<div class="dash"><div class="dh"><small>Dashboard</small><div class="pin" id="pin"' + (pin ? '' : ' hidden') + '>PIN<b>' + esc(pin) + '</b><i>' + esc(pairing ? pinLine() : '') + '</i></div></div>' +
     '<div class="url' + (addr ? '' : ' off') + '">' + (addr ? esc(addr) : 'Address unavailable') + '</div>' +
     '<p>' + (addr ? 'Open it on a phone or computer on the same network.' : 'The address appears once the TV is on the network.') + '</p></div></div>' +
     '<div class="sec"><h2>Quick controls</h2><span>' + esc(right) + '</span></div><div class="tiles">' + tiles + '</div>' +
@@ -649,7 +649,7 @@ function renderDetails(d, waiting) {
     '<div class="hero"><img src="' + ICON + '" alt="Vetro"><div><h1>Vetro</h1><div class="meta">' +
     (version ? 'Version ' + esc(version) : '') + (model ? ' &middot; ' + esc(model) : '') + (firmware ? ' &middot; firmware ' + esc(firmware) : '') +
     '</div><div class="state ' + (state === 'ok' ? '' : state) + '">' + ICONS[state] + esc(label) + '</div></div>' +
-    '<div class="dash"><div class="dh"><small>DASHBOARD</small><div class="pin" id="pin"' + (pin ? '' : ' hidden') + '>PIN<b>' + esc(pin) + '</b><i>' + esc(pairing ? pinLine() : '') + '</i></div></div>' +
+    '<div class="dash"><div class="dh"><small>Dashboard</small><div class="pin" id="pin"' + (pin ? '' : ' hidden') + '>PIN<b>' + esc(pin) + '</b><i>' + esc(pairing ? pinLine() : '') + '</i></div></div>' +
     '<div class="url' + (addr ? '' : ' off') + '">' + (addr ? esc(addr) : 'Address unavailable') + '</div>' +
     '<p>' + (addr ? 'Open it on a phone or computer on the same network.' : waiting ? 'Vetro is checking the TV. This can take 1&ndash;2 minutes: please do not close this screen.' : 'Dashboard at <code>http://&lt;TV&gt;:8099/</code> once the service answers (use the TV address from your router).') + '</p></div></div>' +
     '<div class="panel ' + (bad ? 'bad' : warn ? 'warn' : '') + '"><div class="ph"><h2>Diagnostics</h2><div class="sum ' + (state === 'ok' ? '' : state) + '" id="sum">' + esc(sum) + '</div></div>' +

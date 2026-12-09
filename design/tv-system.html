@@ -245,7 +245,7 @@
   var TILES = [
     { id: 'launcher', icon: 'squares-four', title: 'Vetro launcher', tag: '', desc: 'Home opens Vetro’s launcher instead of Samsung’s Home.', on: true, val: 'On' },
     { id: 'ads', icon: 'eye-slash', title: 'Disable ads and viewing data', tag: '', desc: 'Stops the ad players, analytics and viewing-data collection.', on: true, val: 'Done' },
-    { id: 'voice', icon: 'microphone-slash', title: 'Disable all voice assistants', tag: 'MIC', desc: 'Alexa, Bixby, Google and voice search. The mic button stops working.', part: true, val: 'Partly done' },
+    { id: 'voice', icon: 'microphone-slash', title: 'Disable all voice assistants', desc: 'Alexa, Bixby, Google and voice search. The mic button stops working.', part: true, val: 'Partly done' },
     { id: 'update', icon: 'arrow-circle-down', title: 'Update Vetro', tag: '', desc: 'Looks on GitHub only when you press OK.', btn: 'Check' }
   ];
   var DIAG = [['check-circle', OK, 'Service', 'Running'], ['check-circle', OK, 'Root', 'Connected'], ['warning', WARN, 'Voice', 'Partly off'], ['minus-circle', 'rgba(255,255,255,.7)', 'Tuner', 'Off'], ['wifi-high', OK, 'Network', '192.168.1.40']];
@@ -265,7 +265,7 @@
     text(c, 'Mostly working', X + 188 + 48, HY + 130 + 6, 26, '', sw - 60);
     var DW = 640, DX = RIGHT - 28 - DW, DY = HY + 24, DH = HH - 48;
     fill(c, DX, DY, DW, DH, FILL, R_CHIP);
-    text(c, 'DASHBOARD', DX + 24, DY + 14, 24, 'faint', 300);
+    text(c, 'Dashboard', DX + 24, DY + 14, 24, 'faint', 300);
     text(c, 'PIN', DX + DW - 24 - 190, DY + 14, 24, 'faint', 60);
     text(c, '482 913', DX + DW - 24, DY + 10, 32, '', 160, true).style.fontFeatureSettings = '"tnum"';
     var u = text(c, 'http://192.168.1.40:8099', DX + 24, DY + 52, 38, '', DW - 48); u.style.color = '#fff';
