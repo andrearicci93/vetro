@@ -39,6 +39,13 @@ function blockHasKeys(block) {
     if (ev) return (parseInt(ev[1].slice(-8), 16) & 2) !== 0;
     return true;
 }
+// A node that also moves a pointer (EV_REL or EV_ABS): the helper's copy of a remote has keys only (UinputForwarder), so holding such
+// a node would stop its pointer and scroll. On the Q80A the Smart Control 2016 has one beside its key node (uhid, mouse2, REL=fe03).
+var POINTER_EV_BITS = 4 | 8;
+function blockHasPointer(block) {
+    var ev = DEVICE_EV_RE.exec(block);
+    return !!ev && (parseInt(ev[1].slice(-8), 16) & POINTER_EV_BITS) !== 0;
+}
 function devices(text) {
     var parts = String(text).split(COPIES_LINE), copies = (parts[1] || '').split('\n').map(function (l) { return l.trim(); })
         .filter(function (l) { return COPY_NAME_RE.test(l); });
@@ -56,6 +63,7 @@ function devices(text) {
             name: n[1],
             node: '/dev/input/' + node[0],
             selectable: REMOTE_NAME_RE.test(n[1]) && !NOT_REMOTE_NAME_RE.test(n[1]) && blockHasKeys(block),
+            pointer: blockHasPointer(block),
             bus: bus ? bus[1].toLowerCase() : null
         } : null;
     }).filter(Boolean).map(function (d, i, all) {
@@ -160,15 +168,24 @@ Bridge.prototype.start = function (device, mode, tokens, list) {
                 // node is followed by "evdev" with or without a space. The node is /dev/input/eventN, so it needs no quoting in the pattern.
                 var at='*SamsungTvRemoteInputAgent.dll*@'+selected.node;
                 var stale=mode==='filter'?'for d in /proc/[0-9]*; do [ "$(head -c 15 $d/cmdline 2>/dev/null)" = /usr/bin/dotnet ] || continue; case "$(tr \'\\0\' \' \' < $d/cmdline 2>/dev/null)" in '+at+'evdev*filter*|'+at+'\\ evdev*filter*) kill -9 "${d#/proc/}" 2>/dev/null;; esac; done; ':'';
-                // The last helper's words are kept one start longer (vetro-input.prev.log): a helper that ended on its own (the remote went
-                // away, an exception) is followed within seconds by a new start, whose log would otherwise replace them.
-                var command=stale+'umask 077; mv -f /tmp/vetro-input.log /tmp/vetro-input.prev.log 2>/dev/null; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 nohup /usr/bin/dotnet '+quote(helper)+' '+args.map(quote).join(' ')+' </dev/null >/tmp/vetro-input.log 2>&1 &';
+                // Each node's helper writes its own log (/tmp/vetro-input-eventN.log): with one helper per remote, a shared file would be
+                // moved aside by every other start. The last helper's words on that node are kept one start longer (.prev.log): a helper
+                // that ended on its own (the remote went away, an exception) is followed within seconds by a new start, whose log would
+                // otherwise replace them. The node is /dev/input/eventN (devices()), so the name needs no quoting.
+                var log=helperLog(selected.node);
+                if(!log){fail(new Error('invalid input node'));return;}
+                var command=stale+'umask 077; mv -f '+log+' '+log.replace(LOG_SUFFIX_RE,'.prev.log')+' 2>/dev/null; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 nohup /usr/bin/dotnet '+quote(helper)+' '+args.map(quote).join(' ')+' </dev/null >'+log+' 2>&1 &';
                 self.execute(command,5000,active).then(function(r){if(r.exit_code||r.timed_out)fail(new Error('input helper launch failed'));}).catch(fail);
             });
         });
     });
 };
+// The log of the helper on one node; main.js reads them all for the diagnostics (HELPER_LOGS, HELPER_PREV_LOGS: the newest first).
+var LOG_SUFFIX_RE = /\.log$/;
+var LOG_NODE_RE = /^\/dev\/input\/(event\d{1,6})$/;
+function helperLog(node) { var m = LOG_NODE_RE.exec(node); return m ? '/tmp/vetro-input-' + m[1] + '.log' : null; }
+var HELPER_LOGS = '/tmp/vetro-input-event*[0-9].log', HELPER_PREV_LOGS = '/tmp/vetro-input-event*.prev.log';
 // The bus of an input node as a fixed word (the diagnostics never carry a remote's name, which can be personal).
 var BUS_KINDS = {'0003': 'usb', '0005': 'bluetooth', '0006': 'virtual', '0019': 'host'};
 function busKind(bus) { return typeof bus === 'string' ? (Object.prototype.hasOwnProperty.call(BUS_KINDS, bus) ? BUS_KINDS[bus] : 'other') : null; }
-module.exports={Bridge:Bridge,devices:devices,busKind:busKind,INVENTORY_COMMAND:INVENTORY_COMMAND,COPY_MARK:COPY_MARK};
+module.exports={Bridge:Bridge,devices:devices,busKind:busKind,INVENTORY_COMMAND:INVENTORY_COMMAND,COPY_MARK:COPY_MARK,helperLog:helperLog,HELPER_LOGS:HELPER_LOGS,HELPER_PREV_LOGS:HELPER_PREV_LOGS};

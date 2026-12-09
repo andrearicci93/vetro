@@ -74,8 +74,9 @@ assert.match(marked, /File\.Delete\(path\);[\s\S]*return false;\s*\}$/, 'a dead 
 for (const line of ['remocon phys: set', 'remocon phys: set other size', 'remocon phys: unset errno ', 'remocon copy: marked', 'remocon copy: unmarked']) {
     assert.ok(cs.includes('"' + line + '"'), line);
 }
-assert.ok(main.includes('grep -v "^remocon " /tmp/vetro-input.log'), 'the service keeps the remocon lines out of the helper\'s last words');
-assert.ok(main.includes('grep -h "remocon phys: "') && main.includes('grep -h "remocon copy: "'), 'and reads these two for the diagnostics');
+// (Each node's helper has its own log, /tmp/vetro-input-eventN.log; app/tests/diagnostic-input.test.cjs runs the command that reads them.)
+assert.ok(main.includes('grep -v "^remocon " "$f"'), 'the service keeps the remocon lines out of the helpers\' last words');
+assert.ok(main.includes("'grep -h \"remocon ' + word + ': \" '") && main.includes("remocon('phys')") && main.includes("remocon('copy')"), 'and reads these two for the diagnostics');
 
 // 6. The shipped DLL is built from this source (the strings are in its user-string heap, UTF-16).
 for (const text of ['remocon phys: unset errno ', 'remocon copy: marked', '/tmp/vetro-remote-copy.']) {

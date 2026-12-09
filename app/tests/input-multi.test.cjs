@@ -4,17 +4,19 @@ const load=require('./service-harness.cjs'), root=path.resolve(__dirname,'..');
 const devices=[
     {name:'wt61p807 rc device',node:'/dev/input/event1',unique:true,selectable:true},
     {name:'Smart Control',node:'/dev/input/event3',unique:true,selectable:true},
+    // The Bluetooth remote's pointer node (uhid, mouse2): the helper's copy has keys only, so it is left to the TV.
+    {name:'Smart Control 2016',node:'/dev/input/event18',unique:false,selectable:true,pointer:true},
     {name:'sdp-mcirb',node:'/dev/input/event0',unique:true,selectable:true}
 ];
 const sysfs={'/sys/class/input/event0/device/device/uevent':'NAME=rc-empty\nDRV_NAME=sdp-mcirb\nDEV_NAME=sdp-mcirb\n'};
 let disk=JSON.stringify({rules:[{id:'remote',enabled:true,trigger:{type:'physical',value:'67'},actions:[{type:'launch',appId:'example.app'}]}]});
 const starts=[], commands=[], launched=[];
-let gate=null, failing=null, execFail=false;
+let gate=null, failing=null, execFail=false, inventories=0;
 // Mirrors the real bridge: stop() bumps the generation, and a start that sees a newer
 // generation once its inventory read returns is cancelled before any helper launches.
 class Bridge {
     constructor(execute,onEvent){this.onEvent=onEvent;this.current={mode:'off',connected:false};this.generation=0;this.lastError=null;}
-    inventory(){return Promise.resolve(devices);}
+    inventory(){inventories++;return Promise.resolve(devices);}
     status(){return {policy:this.current,events:[],error:this.lastError};}
     stop(){this.generation++;this.current={mode:'off',connected:false};}
     retire(){this.stop();this.lastError=null;}
@@ -60,7 +62,7 @@ const tracked=c=>[c.physical].concat(c.extraInputs);
     const service=boot(), c=service.context;await service.tick();
     let result=await post(service,{device:devices[0].node,mode:'filter'});
     assert.equal(result.ok,true);
-    assert.deepEqual(starts.map(s=>s.device),[devices[0].node,devices[1].node],'every selectable remote starts, the rc-empty IR receiver does not');
+    assert.deepEqual(starts.map(s=>s.device),[devices[0].node,devices[1].node],'every selectable remote starts; the pointer node and the rc-empty IR receiver do not');
     assert.ok(starts.every(s=>s.mode==='filter'&&s.tokens[0]==='67'));
     assert.equal(c.inputSnapshot().policy.mode,'filter');
     assert.equal(c.inputSnapshot().policy.connected,true);
@@ -94,14 +96,22 @@ const tracked=c=>[c.physical].concat(c.extraInputs);
     assert.deepEqual(starts.slice(count).map(s=>s.device),[devices[1].node],'the disconnected remote restarts');
     assert.equal(c.physical.generation,healthy,'the connected helper keeps running');
     assert.ok(tracked(c).every(b=>b.current.connected));
-    count=starts.length;await service.tick();
+    count=starts.length;let reads=inventories;await service.tick();
     assert.equal(starts.length,count,'no restart while every remote is connected');
+    // Every remote held: the device list is not read on every 5 s round (the root agent runs one command at a time), only every 30 s.
+    clock+=5000;await service.tick();clock+=20000;await service.tick();
+    assert.equal(inventories,reads,'no device read while every remote is held, for 30 s');
 
-    // A remote that appears after interception started is picked up by the restore timer.
+    // A remote that appears after interception started is picked up by the restore timer's 30 s read.
     devices.push({name:'Smart Control 2',node:'/dev/input/event5',unique:true,selectable:true});
-    await service.tick();
+    clock+=5001;await service.tick();
+    assert.equal(inventories,reads+1,'the 30 s read');
     assert.deepEqual(starts.slice(count).map(s=>s.device),['/dev/input/event5']);
     assert.equal(c.extraInputs.length,2);
+    // A helper that ends is replaced at the next 5 s round, without waiting for the 30 s read.
+    reads=inventories;count=starts.length;c.extraInputs[1].disconnect();clock+=5000;await service.tick();
+    assert.equal(inventories,reads+1,'a helper down: the list is read at once');
+    assert.deepEqual(starts.slice(count).map(s=>s.device),['/dev/input/event5']);
     devices.pop();
 
     // A remote whose helper keeps failing is reported, not hidden behind the connected ones.
@@ -124,6 +134,18 @@ const tracked=c=>[c.physical].concat(c.extraInputs);
     assert.equal(status.error,null);
     devices.unshift(gone);await service.tick();
     assert.ok(tracked(c).every(b=>b.current.connected),'the remote is intercepted again when it returns');
+    // For two minutes after a remote left the list, the list is read every round (a Bluetooth remote that dropped comes back on a new
+    // node); then every 30 s again.
+    reads=inventories;clock+=5000;await service.tick();
+    assert.equal(inventories,reads+1,'read every round while a remote that left may come back');
+    clock+=120001;await service.tick();reads=inventories;clock+=5000;await service.tick();
+    assert.equal(inventories,reads,'then every 30 s again');
+    // Which remotes are held, not how many: a helper still up on a node the list no longer has (event5 here) does not hide a remote
+    // of the list that is not held.
+    assert.ok(tracked(c).some(b=>b.current.connected&&b.current.node==='/dev/input/event5')&&!devices.some(d=>d.node==='/dev/input/event5'));
+    const held3=tracked(c).find(b=>b.current.node===devices[1].node);
+    count=starts.length;held3.disconnect();clock+=5000;await service.tick();
+    assert.deepEqual(starts.slice(count).map(s=>s.device),[devices[1].node],'the remote not held is started again within 5 s');
 
     // A stop while the helpers are still starting must not leave one running untracked.
     let release;gate=new Promise(r=>{release=r;});

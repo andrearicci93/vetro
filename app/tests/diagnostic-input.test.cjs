@@ -11,13 +11,14 @@ const fs = {readFileSync: function (file) {
     return '';
 }};
 const service = require('./service-harness.cjs')(require('path').resolve(__dirname, '..'), {dependencies: {fs: fs}});
-service.context.agentExecute = function () { return Promise.reject(Error('not in this test')); };
+const commands = [];
+service.context.agentExecute = function (cmd) { commands.push(cmd); return Promise.reject(Error('not in this test')); };
 service.context.inventoryNodes = [
     {name: 'sdp-mcirb', node: '/dev/input/event0', selectable: true, bus: '0019'},
     {name: 'wt61p807 rc device', node: '/dev/input/event2', selectable: true, bus: '0006'},
     {name: 'Smart Control', node: '/dev/input/event4', selectable: true, bus: '0006'},
     {name: 'Smart Control 2016', node: '/dev/input/event5', selectable: true, bus: '0005'},
-    {name: 'Smart Control 2016', node: '/dev/input/event18', selectable: true, bus: '0005'},
+    {name: 'Smart Control 2016', node: '/dev/input/event18', selectable: true, pointer: true, bus: '0005'},
     // Vetro's own copy of the held remote and a node without keys: not remotes.
     {name: 'vetro-forwarded-remote', node: '/dev/input/event19', selectable: false, bus: '0006'},
     {name: 'gpio-keys', node: '/dev/input/event7', selectable: true, bus: '0019'}
@@ -53,5 +54,55 @@ function request() {
     assert.equal(off.data.unheldBluetoothNodes, 2);
     // A remote's own name never reaches the export through these fields.
     assert.equal(JSON.stringify(held.data).indexOf('Smart Control'), -1);
-    console.log('PASS diagnostics input section: kind of remote held, other input nodes with keys and how many are Bluetooth');
+    assert.equal(held.data.heldNodes, 1);
+    assert.equal(off.data.heldNodes, 0, 'nothing held is 0, not left out');
+
+    // Every remote held (one helper each): the IR receiver's two nodes and the Bluetooth key node. The Bluetooth pointer node and the
+    // rc-empty receiver are left to the TV.
+    function helper(node) { return {status: function () { return {policy: {mode: 'filter', device: 'x', node: node, connected: true}, events: [], error: null}; }}; }
+    require('vm').runInContext(`held=true;physical.status=function(){return {policy:{mode:'filter',device:'wt61p807 rc device',node:'/dev/input/event2',connected:true},events:[],error:null};};
+remapStore.input={enabled:true,device:'all'};`, service.context);
+    service.context.extraInputs = [helper('/dev/input/event4'), helper('/dev/input/event5')];
+    const all = (await request()).sections.input;
+    assert.equal(all.status, 'ok', JSON.stringify(all));
+    assert.equal(all.data.heldNodes, 3);
+    assert.equal(all.data.heldBus, 'mixed', 'IR and Bluetooth nodes held');
+    assert.equal(all.data.unheldKeyNodes, 2);
+    assert.equal(all.data.unheldBluetoothNodes, 1);
+    assert.equal(all.data.unheldPointerNodes, 1);
+    // Nodes of one kind: that kind. Every node with keys held: the counts read 0.
+    service.context.extraInputs = [helper('/dev/input/event4')];
+    assert.equal((await request()).sections.input.data.heldBus, 'virtual');
+    service.context.extraInputs = ['/dev/input/event0', '/dev/input/event4', '/dev/input/event5', '/dev/input/event18'].map(helper);
+    const every = (await request()).sections.input.data;
+    assert.deepEqual([every.heldNodes, every.unheldKeyNodes, every.unheldBluetoothNodes, every.unheldPointerNodes], [5, 0, 0, 0]);
+    service.context.extraInputs = [];
+
+    // The helpers' logs, read by the command the service sends, run here in sh on a folder standing in for /tmp: one log per node, the
+    // six newest only, the newest helper's exception last; the Remocon lines of a current log win over the previous helpers' logs.
+    const os = require('os'), fsReal = require('fs'), path = require('path'), dir = fsReal.mkdtempSync(path.join(os.tmpdir(), 'vetro-input-logs-'));
+    const command = commands.filter(function (c) { return c.indexOf('vetro-input-event') >= 0; }).pop();
+    assert.ok(command, 'the diagnostics read the helpers\' logs');
+    const at = Date.now() / 1000 - 1000;
+    function log(name, text, age) { const f = path.join(dir, name); fsReal.writeFileSync(f, text); fsReal.utimesSync(f, at + age, at + age); }
+    for (let i = 0; i < 7; i++) log('vetro-input-event' + (30 + i) + '.log', 'IOException: stale failure ' + i + '\n', i);
+    log('vetro-input-event2.log', 'remocon phys: set\nIOException: older failure\n', 10);
+    log('vetro-input-event5.log', 'remocon phys: unset errno 22\nremocon copy: marked\nInvalidOperationException: newest failure\nremocon subtype: set\n', 20);
+    log('vetro-input-event5.prev.log', 'IOException: remote input device disconnected\nremocon phys: set other size\n', 30);
+    const out = require('child_process').execFileSync('sh', ['-c', command.split('/tmp/vetro-input-').join(dir + '/vetro-input-')], {encoding: 'utf8'});
+    const report = require('../service/diagnostic-report.js'), parts = report.parts(out);
+    assert.equal(parts.length, 6, out);
+    assert.equal(parts[0].indexOf('stale failure 0'), -1, 'only the six newest logs');
+    assert.equal(parts[0].indexOf('stale failure 1'), -1);
+    assert.ok(parts[0].indexOf('older failure') >= 0 && parts[0].indexOf('remocon') < 0);
+    const projected = report.projectors.input({helperLog: parts[0], prevHelperLog: parts[1], remoconSubtype: parts[2], remoconPhys: parts[4], remoconCopy: parts[5]});
+    assert.equal(projected.helperError, 'InvalidOperationException: newest failure', 'the newest helper\'s words come last');
+    assert.equal(projected.prevHelperError, 'IOException: remote input device disconnected');
+    assert.equal(parts[4], 'remocon phys: unset errno 22', 'a current helper\'s line wins over a newer .prev.log');
+    assert.equal(parts[5], 'remocon copy: marked');
+    // No log at all: every part empty, nothing read from the pipe.
+    fsReal.rmSync(dir, {recursive: true});fsReal.mkdirSync(dir);
+    assert.deepEqual(report.parts(require('child_process').execFileSync('sh', ['-c', command.split('/tmp/vetro-input-').join(dir + '/vetro-input-')], {encoding: 'utf8', input: 'remocon subtype: pipe\nremocon node: pipe\nremocon phys: pipe\nremocon copy: pipe\n'})), ['', '', '', '', '', '']);
+    fsReal.rmSync(dir, {recursive: true});
+    console.log('PASS diagnostics input section: nodes held and their kind (one or every remote), other input nodes with keys, Bluetooth and pointer counts, the helpers\' logs');
 })().catch(e => { console.error(e); process.exitCode = 1; });

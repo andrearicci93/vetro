@@ -422,15 +422,20 @@ function downloadDiagnostics(res, withComponents) {
             var loop = {paused: inputPaused, lifecycle: inputLifecycleActive, restoring: inputRestoring, faultPauseSeconds: Math.max(0, Math.ceil((inputFaultUntil - now) / 1000)),
                 retryWaitSeconds: Math.max(0, Math.ceil((inputRetryAt - now) / 1000)), retryFailures: inputFailures, tokenCount: inputTokens().length, mode: snap.policy && snap.policy.mode};
             var history = inputHistory.map(function (e) { return {secondsAgo: Math.round((now - e.at) / 1000), kind: e.kind, why: e.why}; });
-            // The helper's own last words (it writes them to /tmp/vetro-input.log, root only): why it could not hold the remote. The helper
-            // before it (vetro-input.prev.log) says why that one ended.
+            // The helpers' own last words (each writes them to /tmp/vetro-input-eventN.log, root only): why one could not hold its remote.
+            // The helper before it on that node (.prev.log) says why that one ended. Only the six newest logs are read: a Bluetooth remote
+            // that comes back gets a new node, and the old node's log stays in /tmp until the TV restarts. ls -tr | tail puts the oldest of
+            // them first, so the newest helper's line comes last and wins (helperError and the Remocon lines both take the last one).
+            // GNU ls on 6.0 to 10. grep reads /dev/null, not the pipe, when no log is there.
             // remoconSubtype: whether the helper's copy of the remote was made a Remocon (its "remocon subtype: ..." line). remoconPhys and
             // remoconCopy: whether the copy got the Phys that marks it as Vetro's, and if not whether it was marked by a file (#417).
-            // The Remocon lines are read apart (the previous helper's log first, so the current helper's line wins) and kept out of the last
+            // The Remocon lines are read apart (the previous helpers' logs first, so a current helper's line wins) and kept out of the last
             // words, where they would push out an exception logged before them.
-            return agentExecute('grep -v "^remocon " /tmp/vetro-input.log 2>/dev/null | tail -n 2; echo ---; grep -v "^remocon " /tmp/vetro-input.prev.log 2>/dev/null | tail -n 2; echo ---; ' +
-                'grep -h "remocon subtype: " /tmp/vetro-input.prev.log /tmp/vetro-input.log 2>/dev/null | tail -n 1; echo ---; grep -h "remocon node: " /tmp/vetro-input.prev.log /tmp/vetro-input.log 2>/dev/null | tail -n 1; echo ---; ' +
-                'grep -h "remocon phys: " /tmp/vetro-input.prev.log /tmp/vetro-input.log 2>/dev/null | tail -n 1; echo ---; grep -h "remocon copy: " /tmp/vetro-input.prev.log /tmp/vetro-input.log 2>/dev/null | tail -n 1', 5000).then(function (r) {
+            function newest(glob) { return '$(ls -tr ' + glob + ' 2>/dev/null | tail -n 6)'; }
+            function lastWords(glob) { return 'for f in ' + newest(glob) + '; do grep -v "^remocon " "$f" 2>/dev/null | tail -n 2; done; echo ---; '; }
+            function remocon(word) { return 'grep -h "remocon ' + word + ': " ' + newest(physicalInput.HELPER_PREV_LOGS) + ' ' + newest(physicalInput.HELPER_LOGS) + ' </dev/null 2>/dev/null | tail -n 1'; }
+            return agentExecute(lastWords(physicalInput.HELPER_LOGS) + lastWords(physicalInput.HELPER_PREV_LOGS) + remocon('subtype') + '; echo ---; ' + remocon('node') + '; echo ---; ' +
+                remocon('phys') + '; echo ---; ' + remocon('copy'), 5000).then(function (r) {
                 var parts = diagnosticParts(r && r.stdout); helperLog = parts[0] || ''; prevHelperLog = parts[1] || ''; subtype = parts[2] || ''; remoconNode = parts[3] || ''; remoconPhys = parts[4] || ''; remoconCopy = parts[5] || ''; }, function () {}).then(function () {
                 return physical.inventory();
             }).then(function (all) {
@@ -440,16 +445,19 @@ function downloadDiagnostics(res, withComponents) {
                 // still one of them: a remote whose nodes were renumbered after a reboot, with several keyed ones, cannot be picked again.
                 function keyedNode(d) { try { return d.selectable && KEY_CAPABILITY_RE.test(require('fs').readFileSync('/sys/class/input/' + d.node.split('/').pop() + '/device/capabilities/key', 'utf8')); } catch (e) { return false; } }
                 var keyed = named ? named.filter(keyedNode) : null;
-                // heldBus: the kind of remote the interception holds (Bluetooth; the TV's own IR receiver shows as virtual or host on the
-                // Q80A); unheldKeyNodes: the other selectable input nodes that report keys, unheldBluetoothNodes how many of them are Bluetooth.
-                // Nodes, not remotes: one Bluetooth remote can have two nodes, and the TV's own receivers count too. The interception holds one
-                // node: the keys of every other node reach Samsung as before, so Vol shows Samsung's bar and Guide opens Samsung's guide over
-                // Vetro's (an IR remote held, the Bluetooth Smart Remote beside it not).
-                var heldNode = snap.policy && snap.policy.connected && snap.policy.node || null;
-                var held = heldNode ? all.find(function (d) { return d.node === heldNode; }) : null;
-                var unheld = all.filter(function (d) { return d.node !== heldNode && keyedNode(d); });
-                return {enabled: pref.enabled === true, auto: pref.auto === true, connected: !!(snap.policy && snap.policy.connected),
-                    heldBus: held ? physicalInput.busKind(held.bus) : null, unheldKeyNodes: unheld.length, unheldBluetoothNodes: unheld.filter(function (d) { return d.bus === '0005'; }).length,
+                // heldNodes: how many input nodes the interception holds (one helper each). heldBus: their kind (bluetooth; the TV's own IR
+                // receiver shows as virtual or host on the Q80A), "mixed" when they are of more than one kind. unheldKeyNodes: the selectable
+                // nodes that report keys and are not held, unheldBluetoothNodes how many of them are Bluetooth, unheldPointerNodes how many
+                // are left to the TV because they move a pointer. Nodes, not remotes: one Bluetooth remote can have two, and the TV's own
+                // receivers count too (an rc-empty receiver is never held). The keys of a node not held reach Samsung as before: Vol shows
+                // Samsung's bar, Guide opens Samsung's guide over Vetro's.
+                var policy = snap.policy || {}, heldNodes = policy.connected ? (policy.nodes || (policy.node ? [policy.node] : [])) : [];
+                var kinds = all.filter(function (d) { return heldNodes.indexOf(d.node) >= 0; }).map(function (d) { return physicalInput.busKind(d.bus); })
+                    .filter(function (k, i, list) { return list.indexOf(k) === i; });
+                var unheld = all.filter(function (d) { return heldNodes.indexOf(d.node) < 0 && keyedNode(d); });
+                return {enabled: pref.enabled === true, auto: pref.auto === true, connected: !!policy.connected, heldNodes: heldNodes.length,
+                    heldBus: kinds.length > 1 ? 'mixed' : kinds[0] || null, unheldKeyNodes: unheld.length, unheldBluetoothNodes: unheld.filter(function (d) { return d.bus === '0005'; }).length,
+                    unheldPointerNodes: unheld.filter(function (d) { return d.pointer; }).length,
                     keyedSameNameCount: keyed ? keyed.length : null, savedNodePresent: named && pref.node ? named.some(function (d) { return d.node === pref.node; }) : null,
                     savedPresent: named ? named.some(function (d) { return d.selectable; }) : null, sameNameCount: named ? named.length : null,
                     selectableCount: all.filter(function (d) { return d.selectable; }).length, volumeKeys: keys.volume, padKey: keys.pad, problem: !!vetroUiInputProblem, failure: inputError || (snap.error || null), helperLog: helperLog, prevHelperLog: prevHelperLog, remoconSubtype: subtype.trim(), remoconNode: remoconNode.trim(), remoconPhys: remoconPhys.trim(), remoconCopy: remoconCopy.trim(), loop: loop, history: history,
@@ -1304,7 +1312,7 @@ var INPUT_LISTEN_IDLE_MS=300000, inputSeenAt=Date.now();
 // ever: a read of the input devices each time, and a dotnet helper started each time the remote was found. After a minute of
 // failed tries it is tried every 30 s. Anything that can change the answer goes back to the 5 s pace at once: the root agent
 // connecting, a request to /input, a saved Remapper, Vetro UI's keys changing, a success.
-var INPUT_RETRY_FAST=12, INPUT_RETRY_SLOW_MS=30000, inputFailures=0, inputRetryAt=0;
+var INPUT_RETRY_FAST=12, INPUT_RETRY_SLOW_MS=30000, inputFailures=0, inputRetryAt=0, INPUT_HOTPLUG_MS=30000, INPUT_RETURN_MS=120000, inputInventory={at:0,nodes:[],lostAt:0};
 function inputRetryReset(){inputFailures=0;inputRetryAt=0;}
 function inputRetryFailed(){if(++inputFailures>=INPUT_RETRY_FAST)inputRetryAt=Date.now()+INPUT_RETRY_SLOW_MS;}
 function stopHelpers(){extraInputs.forEach(function(b){b.stop();});extraInputs=[];physical.stop();}
@@ -1323,12 +1331,20 @@ function saveInputPreference(preference){
 }
 function inputTokens(){return volumeKeys.withTokens(remapStore.rules.filter(function(r){return r.enabled&&r.trigger.type==='physical';}).map(function(r){return r.trigger.value;}),keyFlags());}
 // Every selectable remote node. Several interfaces can share a name; duplicatePress keeps one press from running twice.
-// An IR receiver whose key map is empty (sdp-mcirb as rc-empty) never reports a key, so it gets no helper.
+// An IR receiver whose key map is empty (sdp-mcirb as rc-empty) never reports a key, so it gets no helper. A node that also moves a
+// pointer (physical-input.js blockHasPointer) is left to the TV: the helper's copy has keys only, so its pointer and scroll would stop.
 function emptyKeymap(d){
     try{return RC_EMPTY_RE.test(fs.readFileSync('/sys/class/input/'+d.node.split('/').pop()+'/device/device/uevent','utf8'));}
     catch(e){return false;}
 }
-function selectableRemotes(list){return (list||[]).filter(function(d){return d.selectable&&!emptyKeymap(d);});}
+function selectableRemotes(list){return (list||[]).filter(function(d){return d.selectable&&!d.pointer&&!emptyKeymap(d);});}
+// The remotes the interception is to hold, from a device list just read: their nodes are remembered for restoreInput's 30 s round,
+// and when one held before is no longer listed (a Bluetooth remote that dropped), when that was seen.
+function filterRemotes(list){
+    var devices=selectableRemotes(list),nodes=devices.map(function(d){return d.node;}),now=Date.now();
+    var lost=inputInventory.nodes.some(function(n){return nodes.indexOf(n)<0;});
+    inputInventory={at:now,nodes:nodes,lostAt:lost?now:inputInventory.lostAt};return devices;
+}
 // Starts a filter helper for each listed remote, reusing helpers that are not connected. Every start begins synchronously, so a
 // later stopInput() cancels it through the bridge generation; a start issued after a stop would launch a helper nobody tracks.
 // Connected helpers keep running, and a failed remote does not stop the others. Helpers left idle belong to remotes that are
@@ -1367,7 +1383,7 @@ function vetroUiInput(){
     if(!inputLifecycleActive||inputPaused||!platform.status().agent.connected){vetroUiInputProblem='The remote interception could not be turned on now (the TV is not connected, or the Remapper is listening). Turn it on in the Remapper.';return Promise.resolve(false);}
     var generation;
     return physical.inventory().then(function(list){
-        var devices=selectableRemotes(list);
+        var devices=filterRemotes(list);
         if(!devices.length)throw new Error('No remote was found to listen to.');
         var still=keyFlags();if(!still.volume&&!still.pad)return null;   // switched off again while the remotes were being listed
         stopInput('vetro-ui');generation=inputGeneration;
@@ -1384,14 +1400,19 @@ function restoreInput(){
     if(!serviceOwner)return;    // a second copy of the service never touches the remote (see becomeOwner)
     if(inputPaused&&Date.now()-inputSeenAt>INPUT_LISTEN_IDLE_MS){stopInput('listen-idle');inputPaused=false;}
     var preference=inputPreference(),generation=inputGeneration;
-    // No check for a connected helper here: with every helper up, the inventory read still finds a remote added after boot and
-    // retires helpers whose remote has gone. A choice of one remote saved by an earlier version is restored as every remote.
+    // With every helper up, the inventory read still finds a remote added after boot and retires helpers whose remote has gone.
+    // A choice of one remote saved by an earlier version is restored as every remote.
     if(!inputLifecycleActive||!preference.enabled||inputPaused||Date.now()<inputFaultUntil||Date.now()<inputRetryAt||inputRestoring||!platform.status().agent.connected||!inputTokens().length)return;
     var live=filterHelpers().map(function(b){var p=b.status().policy;return p.connected&&p.node;}).filter(Boolean);
+    // Every remote of the last device read is held: the list is read again every 30 s, for a remote paired since, not on every 5 s
+    // round (the root agent runs one command at a time). A helper that ended leaves its node unheld and is replaced at once. For two
+    // minutes after a remote left the list it is read every round: a Bluetooth remote that dropped comes back on a new node.
+    var now=Date.now(),settled=inputInventory.at&&now-inputInventory.at<INPUT_HOTPLUG_MS&&(!inputInventory.lostAt||now-inputInventory.lostAt>=INPUT_RETURN_MS);
+    if(live.length&&settled&&inputInventory.nodes.every(function(n){return live.indexOf(n)>=0;}))return;
     inputRestoring=true;
     physical.inventory().then(function(list){
         if(!inputLifecycleActive||generation!==inputGeneration||inputPaused||Date.now()<inputFaultUntil||inputPreference()!==preference)return;
-        var devices=selectableRemotes(list);
+        var devices=filterRemotes(list);
         if(!devices.length)throw new Error('No physical remote devices found');
         var missing=devices.filter(function(d){return live.indexOf(d.node)<0;});
         if(missing.length)inputNote('restore');
@@ -1429,17 +1450,19 @@ function restoreKeyEvents(){
 function inputSnapshot(){
     // A single helper (listening to one remote, or interception with one remote) reports as before, device and node included.
     if(!inputObservers.length&&!extraInputs.length)return Object.assign({},physical.status(),{preference:inputPreference()});
-    var events=[],connected=false,errors=[],mode='off',blocked=[];
+    var events=[],connected=false,errors=[],mode='off',blocked=[],nodes=[];
     (inputObservers.length?inputObservers:filterHelpers()).forEach(function(b){
         var s=b.status();
         events=events.concat(s.events);
         connected=connected||s.policy.connected;
+        if(s.policy.connected&&s.policy.node)nodes.push(s.policy.node);
         if(s.policy.connected&&s.policy.mode)mode=s.policy.mode;
         if(s.policy.blocked&&s.policy.blocked.length)blocked=s.policy.blocked;
         if(s.error)errors.push(s.error);
     });
     events.sort(function(a,b){return a.time_seconds-b.time_seconds||a.time_microseconds-b.time_microseconds;});
-    return {policy:{mode:inputObservers.length?'observe':connected?mode:'off',device:inputObservers.length?'auto':'all',connected:connected,blocked:blocked},
+    // nodes: the nodes of the connected helpers (what the diagnostics count as held, the Remapper as "every remote (N)").
+    return {policy:{mode:inputObservers.length?'observe':connected?mode:'off',device:inputObservers.length?'auto':'all',connected:connected,blocked:blocked,nodes:nodes},
         preference:inputPreference(),events:events.slice(-30),error:errors.join('; ')||null};
 }
 // A newer request (or a remap save, or switching interception off) has taken over since this one began.
@@ -1460,7 +1483,7 @@ function handleInput(req,res){
             return physical.inventory().then(function(list){
                 if(!inputLifecycleActive)throw new Error('Input request cancelled');
                 if(filterGeneration!==inputGeneration)throw superseded();
-                var devices=selectableRemotes(list);
+                var devices=filterRemotes(list);
                 if(!devices.length)throw new Error('no physical remote devices found');
                 return fillFilter(devices,tokens,list);
             }).then(function(s){
