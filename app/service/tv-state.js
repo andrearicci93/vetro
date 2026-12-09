@@ -39,8 +39,29 @@ var TUNER_PID = '/home/owner/vetro-tuner.pid', TUNER_CHANNEL = '/home/owner/vetr
 // plane is up, also paused (YouTube 25/s paused, 80 playing; Netflix 63 and 120), and sdp_dp_sysi follows the picture's frame
 // rate (52 and 92 in those apps, the same paused or playing). sdp_dv minus sdp_dp_sysi was +28 to +37 every second while
 // playing, -23 to -26 while paused and 0 with no video, in both apps.
-var DECODERS = [{line: 'imvq-mfc-dec', ref: null, minRate: 2}, {line: 'sdp_dv', ref: 'sdp_dp_sysi', minRate: 10}];
-var DECODER_GREP = DECODERS.map(function (d) { return d.ref ? d.line + '|' + d.ref : d.line; }).join('|');
+// A row with a model counts only on that chip: the Model line of /etc/prd_info.ini starts with it (the S95F's firmware is
+// T-RSM...). The sdp lines' meaning was measured on one chip only, and the same names can exist on other chips with another
+// meaning: there the entity stays unavailable rather than showing a wrong Playing or Paused. An exact row matches whole IRQ
+// names ("800000.sdp_dv" yes, sdp_dvde or sdp_dvb no). imvq-mfc-dec stays matched by name, as before.
+var DECODERS = [{line: 'imvq-mfc-dec', ref: null, minRate: 2},
+    {line: 'sdp_dv', ref: 'sdp_dp_sysi', minRate: 10, exact: true, model: 'T-RSM'}];
+// Every row, whatever the chip: only to tell "no decoder line at all" from "lines whose chip is not known yet".
+var ANY_CHIP = {};
+function decoderRows(model) {
+    return DECODERS.filter(function (d) { return !d.model || model === ANY_CHIP || typeof model === 'string' && model.indexOf(d.model) === 0; });
+}
+function decoderGrep(rows) { return rows.map(function (d) { return d.ref ? d.line + '|' + d.ref : d.line; }).join('|'); }
+// The decoder part of the root read. The chip is not known on the first read: the shell reads the Model line, prints it, and
+// greps the lines of the rows that count there; once it is known, the read for that chip greps only those lines.
+function decoderShell(model) {
+    var head = model === undefined ? 'M=$(sed -n "s/^Model=//p" /etc/prd_info.ini 2>/dev/null | head -n 1); echo "MODEL|$M"; G=\'' +
+        decoderGrep(decoderRows(null)) + "'; " + DECODERS.filter(function (d) { return d.model; }).map(function (d) {
+            return 'case "$M" in ' + d.model + '*) G="$G|' + decoderGrep([d]) + '" ;; esac; ';
+        }).join('') : "G='" + decoderGrep(decoderRows(model)) + "'; ";
+    return head + 'if grep -qE "$G" /proc/interrupts 2>/dev/null; then grep -E "$G" /proc/interrupts | sed "s/^/IRQ|/"; ' +
+        'E=/usr/bin/enlightenment_info; if [ -x $E ]; then echo "HWC|ok"; $E -hwc_wins 2>/dev/null | sed "s/^/HWC|/"; fi; fi; true';
+}
+var MODEL_RE = /^MODEL\|([^;\r\n]*)/m;
 var RAW_IRQ_RE = /^\s*\d+:((?:\s+\d+)+)\s/, RECT_RE = /^(\d+)x(\d+)\+(\d+)\+(\d+)$/;
 // A plane at least this share of the screen's width counts as full screen (a scope film letterboxed is 1920x872, Prime Video's
 // banner 1344, Netflix's home preview 1790 on the S95F).
@@ -55,8 +76,9 @@ var READ = 'B=/usr/bin/buxton2ctl; if [ -x $B ]; then ' +
     '$B get memory ' + KEYS.power + ' 2>/dev/null; fi; ' +
     'P=$(cat ' + TUNER_PID + ' 2>/dev/null); case "$P" in ""|*[!0-9]*) ;; *) if [ -d /proc/$P ]; then echo "TUNER|$P"; ' +
     'echo "CHANNEL|$(head -c 2048 ' + TUNER_CHANNEL + ' 2>/dev/null | tr -d "\\n")"; fi ;; esac; ' +
-    "if grep -qE '" + DECODER_GREP + "' /proc/interrupts 2>/dev/null; then grep -E '" + DECODER_GREP + "' /proc/interrupts | sed \"s/^/IRQ|/\"; " +
-    'E=/usr/bin/enlightenment_info; if [ -x $E ]; then echo "HWC|ok"; $E -hwc_wins 2>/dev/null | sed "s/^/HWC|/"; fi; fi; true';
+    decoderShell(undefined);
+// READ is the first read, while the chip is not known; the later ones are the same with the decoder part for the chip it told.
+function readCommand(model) { var first = decoderShell(undefined); return READ.slice(0, READ.length - first.length) + decoderShell(model); }
 // One read, for a rule's condition (the Remapper's "only when the screen is on / off"): asked when the rule fires, not polled.
 var POWER_READ = '[ -x /usr/bin/buxton2ctl ] && /usr/bin/buxton2ctl get memory ' + KEYS.power + ' 2>/dev/null; true';
 var TUNER_RE = /^TUNER\|(\d+)$/m, CHANNEL_RE = /^CHANNEL\|(\{.*\})$/m;
@@ -117,9 +139,12 @@ function decodeChannel(text) {
     return out;
 }
 
-// The decoder's interrupt counts (decoderCounts) and the video plane from the IRQ| and HWC| lines. Null when the TV has no
-// known decoder line; plane is null when the compositor shows no video, undefined when the tool could not be asked.
-function decodeVideo(text) {
+// The decoder's interrupt counts (decoderCount) and the video plane from the IRQ| and HWC| lines. Null when the TV has no
+// known decoder line for its chip (`model`, or the MODEL| line of the same read); plane is null when the compositor shows no
+// video, undefined when the tool could not be asked.
+function decodeVideo(text, model) {
+    var m = decodeModel(text);
+    if (m !== undefined) model = m;
     var irq = [], hwc = false, plane = null, screenWidth = 0, st = 4, dst = 12;
     String(text || '').split('\n').forEach(function (l) {
         if (l.indexOf('IRQ|') === 0) { irq.push(l.slice(4)); return; }
@@ -135,30 +160,39 @@ function decodeVideo(text) {
         if (rect.x + rect.width > screenWidth) screenWidth = rect.x + rect.width;
         if (t[st] === 'VD' && !plane) plane = rect;
     });
-    var d = decoderCount(irq.join('\n'));
+    var d = decoderCount(irq.join('\n'), model);
     if (!d) return null;
     return {count: d.count, ref: d.ref, minRate: d.minRate, plane: hwc ? plane : undefined, screenWidth: screenWidth};
 }
 
 function sumCounts(m) { return m[1].trim().split(/\s+/).reduce(function (a, n) { return a + (+n); }, 0); }
 // The decoder's count (all CPUs, all its lines) and its ref line's count from /proc/interrupts as it is (no IRQ| prefix), with
-// the rate from which their difference is decoding: {count, ref, minRate}. The first decoder in DECODERS the TV has; null
-// without one (or without its ref line).
-function decoderCount(text) {
-    var lines = String(text || '').split('\n');
-    function total(name) {
+// the rate from which their difference is decoding: {count, ref, minRate}. The first decoder in DECODERS the TV has, among
+// the rows that count on its chip (`model`: the Model line; without one, only the rows that need no chip); null without one
+// (or without its ref line).
+function decoderCount(text, model) {
+    var lines = String(text || '').split('\n'), rows = decoderRows(model);
+    function named(l, name) {
+        return l.trim().split(/\s+/).some(function (t) { return t === name || t.slice(-name.length - 1) === '.' + name; });
+    }
+    function total(name, exact) {
         var count = null;
         lines.forEach(function (l) {
-            var m = l.indexOf(name) >= 0 ? RAW_IRQ_RE.exec(l) : null;
+            var m = l.indexOf(name) >= 0 && (!exact || named(l, name)) ? RAW_IRQ_RE.exec(l) : null;
             if (m) count = (count || 0) + sumCounts(m);
         });
         return count;
     }
-    for (var i = 0; i < DECODERS.length; i++) {
-        var d = DECODERS[i], count = total(d.line), ref = d.ref ? total(d.ref) : 0;
+    for (var i = 0; i < rows.length; i++) {
+        var d = rows[i], count = total(d.line, d.exact), ref = d.ref ? total(d.ref, d.exact) : 0;
         if (count !== null && ref !== null) return {count: count, ref: ref, minRate: d.minRate};
     }
     return null;
+}
+// The Model line the first read printed (MODEL|T-NKM2DEUC;), '' when the file could not be read, undefined when not asked.
+function decodeModel(text) {
+    var m = MODEL_RE.exec(String(text || ''));
+    return m ? m[1].trim() : undefined;
 }
 // Decoder interrupts a second between two reads ({count, ref, at}), less the ref line's. Null when it cannot be told: no time
 // between them, or a count that went down (a restart of the TV's drivers).
@@ -183,8 +217,15 @@ function decodePlayback(video, previous, now, rate) {
 
 function Store(execute, now) {
     this.execute = execute; this.now = now || Date.now; this.pending = null; this.lastDecoder = null; this.rate = null; this.decoding = null;
-    this.quietSince = null; this.planeSince = null;
+    this.quietSince = null; this.planeSince = null; this.model = undefined; this.command = READ;
 }
+// The service's own one-second read of /proc/interrupts (main.js): {count, ref, minRate} for this TV's decoder, null when the
+// TV has none (the timer stops), undefined while lines are there whose chip the first root read has not told yet.
+Store.prototype.decoder = function (text) {
+    var d = decoderCount(text, this.model);
+    if (d || this.model !== undefined) return d;
+    return decoderCount(text, ANY_CHIP) ? undefined : null;
+};
 // One count read by the service (decoderCount: {count, ref, minRate}). True when the decoder started or stopped since the last sample, so the caller
 // reads the full state at once. The rate is kept for 2.5 s for that read. Stopped means quiet for PAUSE_AFTER_MS (longer while
 // the stream is starting, see above); a burst in between keeps it decoding.
@@ -216,9 +257,12 @@ Store.prototype.read = function () {
         });
     }
     // When the vconf part gives nothing (no buxton2ctl, or keys that do not exist there), the DLL reads the audio and the input.
-    this.pending = this.execute(READ, 8000).then(function (r) {
+    this.pending = this.execute(this.command, 8000).then(function (r) {
         if (r.timed_out || r.exit_code) throw Error('TV audio/source state unavailable');
-        var channel = decodeChannel(r.stdout), d = decodeVconf(r.stdout), video = decodeVideo(r.stdout), at = self.now();
+        var model = decodeModel(r.stdout);
+        // The chip does not change while the TV runs: later reads skip the Model line and grep only its decoder's lines.
+        if (model !== undefined && self.model === undefined) { self.model = model; self.command = readCommand(model); }
+        var channel = decodeChannel(r.stdout), d = decodeVconf(r.stdout), video = decodeVideo(r.stdout, self.model), at = self.now();
         var fresh = self.rate && at - self.rate.at <= 2500 ? self.rate.value : undefined;
         var playback = decodePlayback(video, self.lastDecoder, at, fresh);
         if (!video || !video.plane) self.planeSince = null; else if (self.planeSince === null) self.planeSince = at;
@@ -233,4 +277,4 @@ Store.prototype.read = function () {
     return this.pending;
 };
 module.exports = {Store: Store, decode: decode, decodeVconf: decodeVconf, decodeChannel: decodeChannel, decodePower: decodePower,
-    decodeVideo: decodeVideo, decodePlayback: decodePlayback, decoderCount: decoderCount, POWER_READ: POWER_READ, sourceName: sourceName, KEYS: KEYS, READ: READ};
+    decodeVideo: decodeVideo, decodePlayback: decodePlayback, decoderCount: decoderCount, decodeModel: decodeModel, readCommand: readCommand, POWER_READ: POWER_READ, sourceName: sourceName, KEYS: KEYS, READ: READ};

@@ -64,7 +64,8 @@ const shead=['HWC:0x2204248 mode:1 wait_commit:1 deactive:0 norender:0 mirror_so
  ' No   Win_ID    Hwc_win    zpos  ST   AC_ST  ACTI tsurface  src_size        src_pos       FMT       dst_pos        TRANSF DP_tsurface   Queue    wl_tbm_queue visible','='.repeat(40)];
 const sui='  1 0x03426f38 0x0323d0b0    3   DV    DV     A   0x0336fc48 1920x1080 1920x1080+0000+0000 AR24 1920x1080+0000+0000     0  0x034a0bf0  0x0308b908 0x0314b988';
 const svd=dst=>'  2 0x02fdc888 0x0344afd8    0   VD    VD     A   0x0338ac08 4096x121297 3840x2160+0000+0000 XR24 '+dst+'     0  0x0338ac08  0x00000000 0x00000000';
-const sout=(dv,si,rows)=>sdp(dv,si).map(l=>'IRQ|'+l).concat(rows?['HWC|ok'].concat(shead,rows).map(l=>l==='HWC|ok'?l:'HWC|'+l):[]).join('\n');
+const RSM='T-RSMFAKUC-0090';
+const sout=(dv,si,rows)=>['MODEL|'+RSM+';'].concat(sdp(dv,si).map(l=>'IRQ|'+l)).concat(rows?['HWC|ok'].concat(shead,rows).map(l=>l==='HWC|ok'?l:'HWC|'+l):[]).join('\n');
 {const ui=sui,vd=svd;const base=decodeVideo(sout(19169,10223,[ui,vd('1920x1080+0000+0000'),dv]));assert.deepEqual([base.count,base.ref,base.minRate],[19169,10223,10]);
  const p=(d1,d2,rows)=>decodePlayback(decodeVideo(sout(19169+d1*10,10223+d2*10,rows)),{count:19169,ref:10223,at:0},t);
  const fs=[ui,vd('1920x1080+0000+0000'),dv];
@@ -74,8 +75,8 @@ const sout=(dv,si,rows)=>sdp(dv,si).map(l=>'IRQ|'+l).concat(rows?['HWC|ok'].conc
  assert.equal(p(120,92,[ui,vd('1790x0982+0068+0098'),dv]).state,'preview','Netflix\'s home preview is 93% of the width');
  assert.equal(p(0,0,[ui,dv]).state,'idle');
  assert.equal(decodePlayback(decodeVideo(sout(19169,10000,fs)),{count:19169,ref:10223,at:0},t),null,'the ref count went down');
- assert.deepEqual(decoderCount(sdp(19169,10223).join('\n')),{count:19169,ref:10223,minRate:10});
- assert.equal(decoderCount(sdp(19169,10223)[0]),null,'sdp_dv without its ref line: no reading');
+ assert.deepEqual(decoderCount(sdp(19169,10223).join('\n'),RSM),{count:19169,ref:10223,minRate:10});
+ assert.equal(decoderCount(sdp(19169,10223)[0],RSM),null,'sdp_dv without its ref line: no reading');
  assert.match(READ,/sdp_dv\|sdp_dp_sysi/);
  let c=0,a=19169,b=10223;const s=new Store(async()=>({exit_code:0,stdout:''}),()=>c);
  const tick=(x,y)=>{c+=1000;a+=x;b+=y;return s.sample({count:a,ref:b,minRate:10});};
