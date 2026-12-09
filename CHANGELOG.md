@@ -9,6 +9,16 @@
 - **One root launch at a time** ([#404](https://github.com/andrearicci93/vetro/pull/404) by [swiezaczek](https://github.com/swiezaczek)). On a slow TV the 30 s wait for the helper's answer could start a second launch while the first still held the TV's only developer connection, which fits the alternating `sdbClosed` and debug-menu errors in some reports. The launch now holds its turn until its command has answered (at most 75 s; a command that never answers is closed and counted as a timeout), the wait is cancelled when the helper connects, Vetro stops or the TV page's *Try again* is pressed, and a root listener that cannot open its port (an older Vetro still on its way out) is started again after 5 s instead of leaving root down until a restart. Not tried on a TV.
 - **A Shard can no longer take root away from all of Vetro** ([#234](https://github.com/andrearicci93/vetro/issues/234), reported by swiezaczek). The root helper ends when it gets a command timeout under 100 ms, and a Shard asking for 50 ms passed straight through: every root command then failed until the helper was started again. Timeouts from 1 to 99 ms are now sent as 100 ms, and values the helper would refuse are refused before anything is sent. Not tried on a TV.
 
+### Home Assistant (MQTT)
+
+- **No more Home Assistant warning every 10 seconds about the Playback sensor** ([#424](https://github.com/andrearicci93/vetro/issues/424), reported by [joe-tofu](https://github.com/joe-tofu)). Where Vetro cannot tell the playback state (the Q80A, The Frame 2023 and other TVs without a known decoder) it sent an empty value on every read, which Home Assistant logs as an invalid option since 2024.9. An unknown Playback or Power state now marks that entity unavailable and clears its last value once, again after each reconnection, and then stays quiet; known values go out as before. Not tried with a real Home Assistant.
+- **The Playback sensor reads the S95F too** ([#358](https://github.com/andrearicci93/vetro/pull/358) by [alexw23](https://github.com/alexw23)). Its decoder shows up on two other interrupt lines, and the compositor table's columns are now taken from its header, so videos no longer read Idle there. Those two lines are counted only on the S95F's chip, because other firmware (Tizen 6.5 and 10 PontusM) have a line with the same name whose meaning nobody has measured. Not tried by us on an S95F.
+
+### Sign-in
+
+- **Automatic pairing also turns on for a TV whose Vetro app sends no Origin, such as The Frame 2024** ([#41](https://github.com/andrearicci93/vetro/issues/41), measured by [Nyar-cloud](https://github.com/Nyar-cloud)). Pairing turns on by itself the first time the Vetro app on the TV is seen, and the app was recognised only by its `Origin: null`; The Frame on Tizen 8 sends no Origin, so its dashboard stayed open to the whole home network without a code. The app is now also recognised by the browser's own cross-site request headers, which no web page can produce, still only from the TV itself. **After updating**, on such TVs pairing turns on the first time the Vetro app opens: phones, computers and scripts that used the dashboard or the API without a key need to pair once. On the Q80A nothing changes. Not tried on a Frame.
+- **Smaller pairing fixes** ([#230](https://github.com/andrearicci93/vetro/issues/230) by [swiezaczek](https://github.com/swiezaczek)): the size limit of a pairing request counts bytes, a slow request can no longer replace a code that is already waiting, and expired keys are no longer listed under signed-in devices.
+
 ### Diagnostics
 
 - **A root report says where the latest attempt stopped.** The platform section now carries `bootstrap.step`/`bootstrap.status`, `rootBackendDetection.source` and `vdProfile` (fixed words only; no command, path or output), so a report tells whether the archive gate, the local SDB or the debug menu stopped and which profile was used.
@@ -23,6 +33,13 @@
 ### Domain filter
 
 - **The regional viewing-data (ACR) servers are candidates.** The reported group now has `acr-<region>-prd.samsungcloud.tv` for au, br, ca, eu, in, kr, mx, nz and us, taken from [HaGeZi's Samsung tracker list](https://github.com/hagezi/dns-blocklists). No firmware dump names them (the ACR service gets its servers at run time), so they stay labelled as reported; each is listed by its full name, since the TV's hosts file has no wildcards and the `samsungcloud.tv` apex also serves the update check and TV Plus logos. Compared with that list: it covers 14 of Vetro's other 25 names, and none of the names the TV needs (online check, clock, developer certificate) falls under it. Not tried on a TV.
+
+### Smaller fixes
+
+- **The TV page's report is saved in one step** ([#246](https://github.com/andrearicci93/vetro/issues/246) by swiezaczek), so a power cut can no longer leave it half written.
+- **Observe requests keeps its capture when stopping ends the capture tool early**, and says so plainly when the TV gave no result ([#250](https://github.com/andrearicci93/vetro/issues/250) by swiezaczek).
+- **Three more from [#250](https://github.com/andrearicci93/vetro/issues/250)** (swiezaczek): removing nothing from Restore the TV's list no longer empties it, the launcher's supervision waits for its list to be rebuilt before other changes go in, and the Shard tool's `new` refuses the reserved id `developer`.
+- **Shard authors: `alert`, `confirm` and `prompt` do nothing inside a Shard page**, so ask inside the page instead ([#236](https://github.com/andrearicci93/vetro/issues/236), reported by swiezaczek). The YouTube example's *Remove* now asks for a second press; the published YouTube Shard has had this fix since vetro-plugins 0.4.3.
 
 ### Checks
 
