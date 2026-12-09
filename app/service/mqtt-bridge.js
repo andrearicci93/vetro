@@ -21,6 +21,9 @@ var WHITESPACE_RE = /\s+/;
 var TV_SOURCE_RE = /^(TV|HDMI[1-4]|DisplayPort)$/;
 var PLAYBACK_STATES = ['playing', 'preview', 'paused', 'idle'];
 var PERCENT_RE = /%/g;
+// The Power and Playback sensors are enums: Home Assistant warns at every state outside their options. An empty state (the
+// retained state being cleared) renders as None, which it takes as unknown without a warning (#424).
+var ENUM_TEMPLATE = "{{ value | capitalize if value else 'None' }}";
 var MEMINFO_LINE_RE = /^(\S+):\s*(\d+)/;
 
 // /tmp is tmpfs: a config written there dies with the TV reboot. The
@@ -73,7 +76,7 @@ function MqttBridge(getTelemetry,onMessage) {
     this.publishTimer = null;
     this.reconnectTimer = null;
     this.running = false;
-    this.discovered = false;this.discoveryTopics=[];this.availabilityTopic=null;this.lastPresence=null;this.lastChannel=null;this.lastPlaybackAttrs=null;this.legacyIdentity=legacyIdentity();this.identity=null;
+    this.discovered = false;this.discoveryTopics=[];this.availabilityTopic=null;this.lastPresence=null;this.lastChannel=null;this.lastPlaybackAttrs=null;this.tvStateSent={};this.legacyIdentity=legacyIdentity();this.identity=null;
 }
 
 MqttBridge.prototype._publishTelemetry = function () {
@@ -161,7 +164,7 @@ MqttBridge.prototype._discover = function () {
             availability_mode:'all',payload_available:'online',payload_not_available:'offline'};
         if(s[4])conf.unit_of_measurement=s[4];
         // On while the picture is on, Standby when it is off (Picture Off or the TV's own standby); the state topic carries on/standby.
-        if(s[1]==='power'){conf.device_class='enum';conf.options=['On','Standby'];conf.value_template='{{ value | capitalize }}';}
+        if(s[1]==='power'){conf.device_class='enum';conf.options=['On','Standby'];conf.value_template=ENUM_TEMPLATE;}
         if(s[0]==='binary_sensor'){conf.payload_on='ON';conf.payload_off='OFF';}
         var topic='homeassistant/'+s[0]+'/'+client.identity+'/'+s[1]+'/config';
         client.publish(prefix+'/'+s[3]+'/availability','offline',{retain:true});
@@ -173,7 +176,7 @@ MqttBridge.prototype._discover = function () {
     client.publish(prefix+'/playback/availability','offline',{retain:true});
     client.publish(playbackTopic,JSON.stringify({name:'Playback',state_topic:prefix+'/playback',json_attributes_topic:prefix+'/playback-attrs',
         unique_id:client.identity+'_playback',device:device,icon:'mdi:play-pause',device_class:'enum',options:['Playing','Preview','Paused','Idle'],
-        value_template:'{{ value | capitalize }}',availability:[{topic:client.availabilityTopic},{topic:prefix+'/playback/availability'}],
+        value_template:ENUM_TEMPLATE,availability:[{topic:client.availabilityTopic},{topic:prefix+'/playback/availability'}],
         availability_mode:'all',payload_available:'online',payload_not_available:'offline'}),{retain:true});client.discoveryTopics.push(playbackTopic);
     // The channel on screen, from Vetro's tuner while it runs and the input is TV: "<number> <name>", with both as attributes.
     var channelTopic='homeassistant/sensor/'+client.identity+'/channel/config';
@@ -209,17 +212,27 @@ MqttBridge.prototype.publishTvState = function(d) {
         power:d.power==='on'||d.power==='standby'?d.power:null,
         muted:typeof d.muted==='boolean'?(d.muted?'ON':'OFF'):null,
         source:typeof d.source==='string'&&TV_SOURCE_RE.test(d.source)?d.source:null};
-    var self=this;
-    Object.keys(values).forEach(function(key){
-        var value=values[key],available=value!==null;
-        if(available)self.publish(prefix+'/'+key,String(value),{retain:true});
-        self.publish(prefix+'/'+key+'/availability',available?'online':'offline',{retain:true});
-        if(!available)self.publish(prefix+'/'+key,'',{retain:true});
-    });
+    var self=this,sent=this.tvStateSent;
+    // A value the TV gave goes out with every read, then its entity is available. An unknown one is said once: the entity goes
+    // unavailable and its retained state is cleared (an empty retained message deletes it on the broker, so nothing old stays
+    // there), then nothing while it stays unknown. Sent every 10 s, the empty state made Home Assistant warn at each message on
+    // the Power and Playback enums, about 860 times a day on a TV without a known video decoder (#424). The first unknown read
+    // after a (re)connect clears again: the retained state can be the last session's.
+    function state(key,value){
+        if(value!==null){
+            self.publish(prefix+'/'+key,String(value),{retain:true});
+            self.publish(prefix+'/'+key+'/availability','online',{retain:true});
+            sent[key]=String(value);return;
+        }
+        if(sent[key]===null)return;
+        self.publish(prefix+'/'+key+'/availability','offline',{retain:true});
+        self.publish(prefix+'/'+key,'',{retain:true});
+        sent[key]=null;
+    }
+    Object.keys(values).forEach(function(key){state(key,values[key]);});
     // Playback: the state every read like the others; the attributes only when the rectangle changes, not the rate of each read.
     var p=d.playback,pb=p&&PLAYBACK_STATES.indexOf(p.state)>=0?p:null;
-    if(pb)self.publish(prefix+'/playback',pb.state,{retain:true});else self.publish(prefix+'/playback','',{retain:true});
-    self.publish(prefix+'/playback/availability',pb?'online':'offline',{retain:true});
+    state('playback',pb?pb.state:null);
     var v=pb&&pb.video,attrs=JSON.stringify(v?{width:v.width,height:v.height,x:v.x,y:v.y,fullscreen:pb.fullscreen===true}:{width:null,height:null,x:null,y:null,fullscreen:false});
     if(attrs!==this.lastPlaybackAttrs){self.publish(prefix+'/playback-attrs',attrs,{retain:true});this.lastPlaybackAttrs=attrs;}
     // Published only when it changes (a zap), and cleared when the tuner stops or the input is not TV.
@@ -321,7 +334,7 @@ MqttBridge.prototype._connect = function () {
         self.subscriptions=self.topics.map(function(t){client.subscribe(t);return {topic:t,status:'pending'};});
         // The channel command is always listened to (one extra subscription), whatever the rules are.
         var cmd=self.channelCommandTopic();if(cmd&&self.topics.indexOf(cmd)<0){client.subscribe(cmd);self.subscriptions.push({topic:cmd,status:'pending'});}
-        self.discovered = false;self.lastPresence = null;self.lastChannel = null;self.lastPlaybackAttrs = null;self.publish(self.availabilityTopic,'online',{retain:true});
+        self.discovered = false;self.lastPresence = null;self.lastChannel = null;self.lastPlaybackAttrs = null;self.tvStateSent = {};self.publish(self.availabilityTopic,'online',{retain:true});
         self._publishTelemetry();
         self._discover();
     });

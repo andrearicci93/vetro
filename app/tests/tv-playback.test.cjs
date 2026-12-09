@@ -101,7 +101,7 @@ const store=new Store(async()=>({exit_code:0,stdout:reads.shift()}),()=>clock);
  vm.runInContext(fs.readFileSync(require.resolve('../service/mqtt-bridge.js'),'utf8'),context);
  const bridge=new context.module.exports.MqttBridge(()=>({error:1}));bridge.start();bridge.client.emit('connect');
  const conf=JSON.parse(sent.find(x=>x.topic.endsWith('/playback/config')).payload);
- assert.equal(conf.device_class,'enum');assert.deepEqual(conf.options,['Playing','Preview','Paused','Idle']);assert.equal(conf.value_template,'{{ value | capitalize }}');
+ assert.equal(conf.device_class,'enum');assert.deepEqual(conf.options,['Playing','Preview','Paused','Idle']);assert.equal(conf.value_template,"{{ value | capitalize if value else 'None' }}");
  assert.match(conf.json_attributes_topic,/\/playback-attrs$/);assert.equal(conf.availability.length,2);assert.equal(conf.availability_mode,'all');
  assert(sent.some(x=>x.topic.endsWith('/playback/availability')&&x.payload==='offline'),'Playback starts unavailable');
  sent=[];bridge.publishTvState(a);
@@ -114,8 +114,9 @@ const store=new Store(async()=>({exit_code:0,stdout:reads.shift()}),()=>clock);
  sent=[];bridge.publishTvState(Object.assign({},a,{playback:{state:'idle',video:null,fullscreen:false}}));
  assert(sent.some(x=>x.topic.endsWith('/playback')&&x.payload==='idle'));
  assert.deepEqual(JSON.parse(sent.find(x=>x.topic.endsWith('/playback-attrs')).payload),{width:null,height:null,x:null,y:null,fullscreen:false});
- for(const p of [null,{state:'buffering'},undefined]){sent=[];bridge.publishTvState(Object.assign({},a,{playback:p}));
+ for(const p of [null,{state:'buffering'},undefined]){bridge.publishTvState(a);sent=[];bridge.publishTvState(Object.assign({},a,{playback:p}));
   assert(sent.some(x=>x.topic.endsWith('/playback/availability')&&x.payload==='offline'),'no reading: unavailable');
-  assert(sent.some(x=>x.topic.endsWith('/playback')&&x.payload===''&&x.retain),'and no stale retained state');}
+  assert(sent.some(x=>x.topic.endsWith('/playback')&&x.payload===''&&x.retain),'and no stale retained state');
+  sent=[];bridge.publishTvState(Object.assign({},a,{playback:p}));assert(!sent.some(x=>/\/playback(\/availability)?$/.test(x.topic)),'still unknown: nothing again (#424)');}
  console.log('PASS playback: decoder interrupts and the video plane read without dotnet, playing / preview / paused / idle, unavailable when unknown, attributes only on change');
 })().catch(e=>{console.error(e);process.exitCode=1;});
