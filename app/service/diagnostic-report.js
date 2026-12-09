@@ -205,7 +205,16 @@ function channel(d){var c=d.channel||{},secs=function(ms){return typeof ms==='nu
     return {losses:Number.isInteger((d.timing||{}).losses)?d.timing.losses:null,lateAnswers:Number.isInteger(c.lateAnswers)?c.lateAnswers:null,lateMaxSeconds:secs(c.lateMaxMs),
         busyRefusals:Number.isInteger(c.busyRefusals)?c.busyRefusals:null,
         drops:list(c.drops,6).map(function(x){return {reason:choice(x&&x.reason,['closed','command-timeout','frame-too-large','bad-frame','bad-result','send-failed']),agoSeconds:x&&typeof x.at==='number'?Math.max(0,Math.round((Date.now()-x.at)/1000)):null,timeoutSeconds:secs(x&&x.timeoutMs)};})};}
+// The user's choices, as the Settings file saves them (settings-backup.js build()): a yes/no stays, a word from CHOICE_WORDS stays, a list
+// becomes how many it has, any other value (a name, a host, an id, a port) becomes only whether it is set. So a switch added to the Settings
+// file shows up here by itself, and no free text leaves (app/tests/settings-diagnostics.test.cjs).
+var CHOICE_WORDS={'launcher.mode':['off','vetro','custom'],'launcher.volumeEdge':['left','right','top','bottom','hidden'],'launcher.appStore':['tvstore','samsung'],
+    'mqtt.keyEvents.mode':['off','selected','all']};
+function choices(o,at){var out={};Object.keys(o&&typeof o==='object'?o:{}).slice(0,64).forEach(function(k){var v=o[k],p=at?at+'.'+k:k;
+    out[k]=v===null||v===undefined?null:typeof v==='boolean'?v:Array.isArray(v)?Math.min(v.length,9999):typeof v==='object'?choices(v,p):
+        CHOICE_WORDS[p]&&CHOICE_WORDS[p].indexOf(v)>=0?v:v!=='';});return out;}
 var projectors = {
+    choices:function(d){return choices(d,'');},
     platform:function(d){return {mode:token(d.mode),running:boolean(d.running),prepared:boolean(d.prepared),rootAgent:{connected:boolean((d.agent||{}).connected),uid:numeric((d.agent||{}).uid)},rooting:rooting(d),rootAttempts:attempts(d),rootChannel:channel(d),rootRuntime:choice((d.preflight||{}).runtime,['3.1','6.0']),runtime:token((d.self||{}).node),persistence:'unknown',backgroundExecution:'unknown',serviceMetadata:choice(d.serviceMetadata,['unsupported','unregistered','present','added','failed']),
         bootstrap:d.bootstrap?{step:token(d.bootstrap.step),status:token(d.bootstrap.status)}:null,
         rootBackendDetection:d.rootBackendDetection?{source:choice(d.rootBackendDetection.source,['environment','stored-probe','tizen-release','legacy-default','widget-platform-capability','archive-fallback','archive-gate'])}:null,
@@ -262,7 +271,10 @@ var projectors = {
             legacyParts:Array.isArray(d.legacy)?Math.min(d.legacy.length,9):null,idleMinutes:count(d.idleMinutes,999)};},
     quickWins:function(d){var w=d.wins||{},out={};['firmware','quickboot','multiscreen','ambient','telemetry','airplay','keyguides','tvstoreboot'].forEach(function(k){out[k]=Object.assign({status:['on','off','partial','unknown'].indexOf((w[k]||{}).status)>=0?w[k].status:null},flags(w[k],['running','chosen']));});
         var f=w.firmware||{};function count(v){return Number.isInteger(v)&&v>=0&&v<=99?v:null;}
-        Object.assign(out.firmware,{units:count(f.units),masked:count(f.masked),searchDays:searchDays(f.lastSearch)},flags(f,['guard','standalone','standaloneOtn','dnsBlocked']));return out;},
+        Object.assign(out.firmware,{units:count(f.units),masked:count(f.masked),searchDays:searchDays(f.lastSearch)},flags(f,['guard','standalone','standaloneOtn','dnsBlocked']));
+        // The switches that only mask services (quick-wins.js MASK_WINS, since 0.7.1): unavailable when the TV has none of their services.
+        ['remotesupport','delivery','wifipresence'].forEach(function(k){var m=w[k]||{};out[k]={status:choice(m.status,['on','off','partial','unavailable','unknown']),
+            units:count(m.units),masked:count(m.masked),running:count(m.running),apps:count(m.apps),appsOff:count(m.appsOff)};});return out;},
     probe:function(d){var out={source:'widget-probe',probeAgeMinutes:ageMinutes(d.receivedAt)};['tizenObject','webapisObject','supportedKeys','apps','packages','productinfo','systeminfoBattery','remoteApi8001','serviceReach'].forEach(function(k){var p=(d.probe||{})[k];out[k]={available:p?boolean(p.ok):null};if(p&&k==='supportedKeys')out[k].keys=list(p.value,256).map(token).filter(Boolean);if(p&&(k==='tizenObject'||k==='webapisObject'))out[k].present=boolean(p.value);});out.screen=screenProgress(d);return out;},
     // Only when the user asks for it (see component-facts.js): manifest facts for the components the catalog does not know.
     components:function(d){return {requested:true,complete:boolean(d.complete),packageCount:numeric(d.packageCount),totalUnknown:numeric(d.totalUnknown),truncated:boolean(d.truncated),

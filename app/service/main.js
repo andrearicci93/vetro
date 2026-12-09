@@ -325,15 +325,19 @@ function serveDashboard(req, res) {
 // {file} says what loading it would change on this TV, as the requests the dashboard then makes itself, one at a time.
 // Reads only: files Vetro keeps, and with the root agent the Quick settings states, domain blocking, MultiScreen and HbbTV.
 var settingsBackup = require('./settings-backup.js');
-function settingsNow(forPlan) {
+// What Vetro's own files say (no root reads): the Settings file starts from it, and the diagnostic report's `choices` section is it.
+function settingsSource() {
     function safe(fn) { try { return fn(); } catch (e) { return null; } }
     var root = safe(function () { return platform.status().agent.connected === true; }) === true;
-    var src = {appVersion: buildInfo.version, now: new Date().toISOString(), root: root,
+    return {appVersion: buildInfo.version, now: new Date().toISOString(), root: root,
         dock: safe(function () { return dock.readState(); }), tuner: safe(function () { return tuner.readState(); }),
         rules: remapStore.rules, wins: safe(function () { return wins.load(); }), keyGuides: safe(function () { return keyGuides.chosen(); }),
         perf: safe(function () { return perfMode.load(); }), keepRemoved: safe(function () { return keepRemoved.state().enabled; }),
         mqtt: safe(function () { var m = require('./mqtt-bridge.js'); return m.publicConfig(m.readConfig()); }),
         shards: safe(function () { return {developer: plugins._readState().developer === true, list: plugins.list()}; })};
+}
+function settingsNow(forPlan) {
+    var src = settingsSource(), root = src.root;
     var quick = {}, hbbtvValue = null;
     var reads = !root ? Promise.resolve() : inventory(false).then(function (inv) {
         return quickSettings.readMarkers(agentExecute).then(function (markers) {
@@ -367,6 +371,8 @@ function downloadDiagnostics(res, withComponents) {
     diagnosticComponents = withComponents;
     if (!diagnosticPending) diagnosticPending = require('./diagnostic-report.js').collect({
         platform: function () { return Object.assign({}, platform.status(), {serviceMetadata: serviceMetadataState}); },
+        // The user's choices as the Settings file would save them, from Vetro's own files only (Quick settings and DNS are in their own sections).
+        choices: function () { return settingsBackup.build(settingsSource()).sections; },
         // The widget's probe wins. The service adds the firmware and Tizen version it reads itself; that read starts at once
         // (a few milliseconds, ahead of the slow ones) and gives up after 8 s, so it can only add to the probe.
         device: function () {

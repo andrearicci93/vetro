@@ -1,15 +1,26 @@
 # Changelog
 
-## 0.7.5 — 2026-12-07
+## 0.7.6 — unreleased
 
 ### Root access
 
-- **A Smart Monitor that refuses the archive root falls back to the debug-menu route.** On a G95SC (`T-OSCSCWWC-0090` 2231.1, Tizen 9) the TV's own sdbd plugin answers `appinstall`/`sdkinstall` for a .NET app with `.NET Development is not supproted on the connected device model` and deletes the staged `on-demand/<pkg>.tar.gz` and `.signature`, so `SamsungTvArchiveRoot` and `SamsungTvRootAgent` never start. The cause is the monitor's factory Local Set 0, for which the firmware's `security.container.dev_isolation` setting is off; the same firmware has the `vddebugmenu` route, which does not use `appinstall`. Vetro now recognises that answer in the archive launch result, switches to `vddebugmenu` once (the same paced, prompt-synced profile used by the 1722 fallback) and does not retry the archive injection. The platform files are otherwise the working Tizen 9 ones, so this is a routing fix, not a new root method. Found by static analysis of the 2231.1 dump; the fallback is covered by the rooting tests and has not been tried on a G95SC yet.
 - **The debug-menu fallback also tries the one-shot profile once.** When the archive route fails and the paced `vddebugmenu` attempt on Tizen 6-9 ends with a `vddebug*` failure or does not connect, the next attempt sends the published one-shot sequence; the status and the report say which profile ran. This is for the 1722.x/1740 class where the menu pacing is still unconfirmed; it does not claim root on those sets. Covered by the rooting tests, not tried on a 1722.0 TV yet.
 
 ### Diagnostics
 
 - **A root report says where the latest attempt stopped.** The platform section now carries `bootstrap.step`/`bootstrap.status`, `rootBackendDetection.source` and `vdProfile` (fixed words only; no command, path or output), so a report tells whether the archive gate, the local SDB or the debug menu stopped and which profile was used.
+- **The report carries the user's choices.** A new `choices` section is what Save settings would write, cut down to yes/no, fixed words and counts (no app ids, hosts or names): five launcher switches (Close idle Samsung Home, HDMI sources on Home, HDMI source images, Connected sources only, Hide TV on Sources) and the volume bar's edge were in the Settings file but never in a report. A test now fails when a saved choice is missing from the report, or when the launcher or the tuner keeps a new value that is neither saved nor named as a record.
+- **Quick settings' mask switches report what they did.** `quickWins` now has Samsung remote support, background app delivery and Wi-Fi presence (on, off, partial, unavailable; how many of their services the TV has, are masked and still run); they were missing since 0.7.1.
+
+### Checks
+
+- The tuner's own tests run in CI with the launcher's. A test keeps every picture in `dock/res` and `tuner/res` identical to its copy in `design/assets/`.
+
+## 0.7.5 — 2026-12-07
+
+### Root access
+
+- **A Smart Monitor that refuses the archive root falls back to the debug-menu route.** On a G95SC (`T-OSCSCWWC-0090` 2231.1, Tizen 9) the TV's own sdbd plugin answers `appinstall`/`sdkinstall` for a .NET app with `.NET Development is not supproted on the connected device model` and deletes the staged `on-demand/<pkg>.tar.gz` and `.signature`, so `SamsungTvArchiveRoot` and `SamsungTvRootAgent` never start. The cause is the monitor's factory Local Set 0, for which the firmware's `security.container.dev_isolation` setting is off; the same firmware has the `vddebugmenu` route, which does not use `appinstall`. Vetro now recognises that answer in the archive launch result, switches to `vddebugmenu` once (the same paced, prompt-synced profile used by the 1722 fallback) and does not retry the archive injection. The platform files are otherwise the working Tizen 9 ones, so this is a routing fix, not a new root method. Found by static analysis of the 2231.1 dump; the fallback is covered by the rooting tests and has not been tried on a G95SC yet.
 
 ### Compatibility
 

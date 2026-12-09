@@ -21,6 +21,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Native launcher checks
         run: dotnet run -c Release --project dock/tests
+      - name: Tuner checks
+        run: dotnet run -c Release --project tuner/tests
       - name: Diagnostic parser tests
         run: python3 .github/scripts/test_parse_log.py
       - name: Release hygiene and architecture
