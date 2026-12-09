@@ -74,8 +74,10 @@
        The store pill is TV-Store when it is installed (the default), Samsung's App store otherwise or when the dashboard says so: ?store=samsung */
     allapps: { items: APPS.slice().sort(function (a, b) { return a.n.localeCompare(b.n); }).concat([{ n: 'Browser', g: '#2f6fd6', ch: '◍' }, { n: 'Gallery', g: '#e0567a', ch: '✿' }])
       .concat([{ n: 'Settings', pill: 'settings', glow: '#e2edff' }, new URLSearchParams(location.search).get('store') === 'samsung' ? { n: 'App store', pill: 'store', glow: '#e2edff' } : { n: 'TV-Store', pill: 'tvstore', glow: '#e2edff' }]), groupStart: APPS.length + 2, raised: true, keys: ADD_KEYS, up: false },
-    /* Sources: hold OK adds the input to the row or takes it out, like All apps (a Sources list of an older Vetro has no row keys: only [Down][Back] return) */
-    inputs: { items: [{ n: 'TV', img: 'in-tv', glow: '#e2edff' }, { n: 'HDMI 1', img: 'in-hdmi1', glow: '#e2edff' }, ROW_SOURCE, { n: 'HDMI 3', img: 'in-hdmi3', glow: '#e2edff' }, { n: 'HDMI 4', img: 'in-hdmi4', glow: '#e2edff' }], groupStart: -1, raised: true, keys: ADD_KEYS, up: false }
+    /* Sources: hold OK adds the input to the row or takes it out, like All apps (a Sources list of an older Vetro has no row keys: only [Down][Back] return).
+       A USB drive plugged in comes after the inputs, one tile per drive named by its maker and model (in-usb), opened in My Contents; it never goes in the row. */
+    inputs: { items: [{ n: 'TV', img: 'in-tv', glow: '#e2edff' }, { n: 'HDMI 1', img: 'in-hdmi1', glow: '#e2edff' }, ROW_SOURCE, { n: 'HDMI 3', img: 'in-hdmi3', glow: '#e2edff' }, { n: 'HDMI 4', img: 'in-hdmi4', glow: '#e2edff' },
+      { n: 'SanDisk Ultra Fit', img: 'in-usb', glow: '#e2edff' }], groupStart: -1, raised: true, keys: ADD_KEYS, up: false }
   };
   // The tick (RowEdit.Marks): on All apps and Sources, the entries the row holds.
   PAGES.allapps.marked = PAGES.allapps.items.map(function (it) { return PAGES.apps.items.indexOf(it) >= 0 && !it.pill; });

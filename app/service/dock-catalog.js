@@ -129,7 +129,13 @@ var SAMSUNG_STORE_ROW = 'store\tApp store\tsys:com.samsung.tv.store';
 var TV_STORE = 'A2STVStore.Store';
 var TV_STORE_ROW = 'tvstore\tTV-Store\tsys:' + TV_STORE + '\tcom.samsung.tv.store';
 var APP_STORES = ['tvstore', 'samsung'];
-var RESERVED_SLUGS = ['source', 'settings', 'allapps', 'samsunghome', 'store', 'tvstore'];
+var RESERVED_SLUGS = ['source', 'settings', 'allapps', 'samsunghome', 'store', 'tvstore', 'in-usb'];
+// USB drives on Sources: Samsung's Source list opens a plugged-in drive in My Contents. The Sources list gets one "usb:" line naming
+// that app, only when the package list (read whole) holds it and it is not disabled; the dock puts a tile there for each drive the
+// TV has mounted when Sources opens (dock/src/Core/UsbSources.cs), so a TV with no drive, or without My Contents, keeps its Sources
+// as they were. An older dock refuses the line (an app id has no colon) and shows the inputs alone.
+var MY_CONTENTS = 'com.samsung.tv.mycontents';
+var USB_ROW = 'in-usb\tUSB\tusb:' + MY_CONTENTS;
 // A row key: what the user's own order and hidden list refer to (app:<id>, live:<TVPLUS|RF>, source:<type>).
 var ROW_KEY = /^(?:app:[A-Za-z0-9_.-]{1,120}|live:[A-Z]{1,12}|source:\d{1,5})$/;
 var VETRO_APP = /^vetrotvapp(\.|$)/;
@@ -409,8 +415,9 @@ function build(parsed, options) {
     var allApps = poolList.slice().sort(function (a, b) { return a.label.localeCompare(b.label); }).slice(0, MAX_ENTRIES - 2);
     // Only a package list that came back whole says TV-Store is there; without it the pill stays Samsung's store.
     var tvStore = !!(parsed.installed && parsed.installed[TV_STORE]) && !offApps[TV_STORE];
+    var usbDrives = parsed.installedCount >= MIN_PACKAGES && !!(parsed.installed && parsed.installed[MY_CONTENTS]) && !offApps[MY_CONTENTS];
     return {entries: entries, allApps: allApps, samsungKeys: samsungKeys, inputs: inputs, connectedSourcesOnly: options.connectedSourcesOnly === true, hideTvSource: options.hideTvSource === true, skipped: skipped, homeApp: parsed.homeApp || null,
-        tvStoreInstalled: tvStore, appStore: tvStore && options.appStore !== 'samsung' ? 'tvstore' : 'samsung'};
+        tvStoreInstalled: tvStore, appStore: tvStore && options.appStore !== 'samsung' ? 'tvstore' : 'samsung', usbDrives: usbDrives};
 }
 
 // Seventh column: "shard" when a plugin has taken the tile over. An older dock ignores the column and starts the app itself.
@@ -428,7 +435,8 @@ function inputsTsv(built) {
     // Without TV the list may be empty, and the dock answers an empty list with its built-in one (every port): TV then stays.
     var noTv = shown.filter(function (e) { return e.key !== 'source:0'; });
     if (built.hideTvSource && noTv.length) shown = noTv;
-    return ['# Sources in physical port order'].concat(shown.map(function (e) { return entryLine(e, e.inputLabel); })).join('\n') + '\n';
+    return ['# Sources in physical port order'].concat(shown.map(function (e) { return entryLine(e, e.inputLabel); }))
+        .concat(built.usbDrives ? [USB_ROW] : []).join('\n') + '\n';
 }
 
 function tsv(built) {
@@ -490,5 +498,5 @@ function load(execute, options) {
     });
 }
 
-module.exports = {hbbtvLink: hbbtvLink, ROW_KEY: ROW_KEY, TV_STORE: TV_STORE, APP_STORES: APP_STORES, allAppsTsv: allAppsTsv, sourceEntries: sourceEntries, inputsTsv: inputsTsv, iconPathOk: iconOk, COBALT_YOUTUBE: COBALT_YOUTUBE, WRAPPER_YOUTUBE: WRAPPER_YOUTUBE, shardTargetAppId: shardTargetAppId, load: load, parse: parse, build: build, tsv: tsv, script: script, homeStoresScript: homeStoresScript, rowFromStores: rowFromStores, slugify: slugify, cleanLabel: cleanLabel};
+module.exports = {MY_CONTENTS: MY_CONTENTS, hbbtvLink: hbbtvLink, ROW_KEY: ROW_KEY, TV_STORE: TV_STORE, APP_STORES: APP_STORES, allAppsTsv: allAppsTsv, sourceEntries: sourceEntries, inputsTsv: inputsTsv, iconPathOk: iconOk, COBALT_YOUTUBE: COBALT_YOUTUBE, WRAPPER_YOUTUBE: WRAPPER_YOUTUBE, shardTargetAppId: shardTargetAppId, load: load, parse: parse, build: build, tsv: tsv, script: script, homeStoresScript: homeStoresScript, rowFromStores: rowFromStores, slugify: slugify, cleanLabel: cleanLabel};
 

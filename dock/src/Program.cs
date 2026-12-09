@@ -38,6 +38,10 @@ namespace Launcher
         // Where the three lists were read from, to read them again when Vetro says "reload"; _allAppsWatch is the All apps list Vetro wrote
         // (--all-apps), whose date says whether it is older than the package database (ListWatch). Null when Vetro passed none.
         private static string _appsPath, _inputsPath, _allAppsPath, _allAppsWatch;
+        // The TV's mount table and the kernel's disks, where the USB drives on Sources come from (UsbSources); the preview passes its own.
+        private static string _mountsPath = "/proc/mounts", _usbSysPath = "/sys/block";
+        // The Sources list as Vetro wrote it, its USB line (if any) still in place: the drives plugged in now are put there each time Sources opens.
+        private static AppEntry[] _inputsListed;
         private static bool _reloadPending;
         private static DateTime _listsAskedFor = DateTime.MinValue;
         private static double _listsAskedAt;
@@ -459,6 +463,46 @@ namespace Launcher
 
         private static AppEntry[] LoadApps(string path) { return LoadList(path, Catalog.BuiltIn); }
 
+        /// <summary>The Sources list, with a tile for each USB drive plugged in now where Vetro wrote its USB line.</summary>
+        private static AppEntry[] LoadInputs()
+        {
+            _inputsListed = LoadList(_inputsPath, Catalog.BuiltInInputs);
+            return WithUsbDrives(_inputsListed);
+        }
+
+        /// <summary>
+        /// The list with its USB line replaced by the drives the mount table holds now (one small read, plus the drive's vendor and model
+        /// from the kernel); a list without the USB line (an older Vetro, no My Contents) is not touched and nothing is read.
+        /// </summary>
+        private static AppEntry[] WithUsbDrives(AppEntry[] listed)
+        {
+            bool usb = false;
+            foreach (AppEntry e in listed) if (e.UsbTemplate) { usb = true; break; }
+            if (!usb) return listed;
+            List<UsbDrive> drives;
+            try { drives = UsbSources.ParseMounts(File.ReadAllText(_mountsPath)); }
+            catch (Exception ex) { Log("usb: mount table unreadable: " + ex.Message); drives = new List<UsbDrive>(); }
+            return UsbSources.Expand(listed, drives, UsbName, Catalog.BuiltInInputs);
+        }
+
+        /// <summary>A drive's vendor and model as the kernel reports them (/sys/block/sda/device), or null.</summary>
+        private static string UsbName(string device)
+        {
+            string disk = UsbSources.BlockName(device);
+            if (disk == null) return null;
+            string dir = Path.Combine(_usbSysPath, disk, "device");
+            string vendor = File.Exists(Path.Combine(dir, "vendor")) ? File.ReadAllText(Path.Combine(dir, "vendor")) : "";
+            string model = File.Exists(Path.Combine(dir, "model")) ? File.ReadAllText(Path.Combine(dir, "model")) : "";
+            return UsbSources.CleanName(vendor, model);
+        }
+
+        /// <summary>True when the drive is still in the mount table.</summary>
+        private static bool UsbMounted(string mountPath)
+        {
+            try { return UsbSources.Mounted(File.ReadAllText(_mountsPath), mountPath); }
+            catch (Exception) { return false; }
+        }
+
         private static AppEntry[] LoadList(string path, Func<AppEntry[]> builtIn)
         {
             try
@@ -675,7 +719,7 @@ namespace Launcher
         }
 
         /// <summary>What an entry of a page is known by across a reload: its row key, or its slug.</summary>
-        private static string EntryKey(AppEntry e) { return e.RowKey ?? "slug:" + e.Slug; }
+        private static string EntryKey(AppEntry e) { return e.RowKey ?? (e.UsbPath != null ? "usb:" + e.UsbPath : "slug:" + e.Slug); }
 
         /// <summary>
         /// Vetro wrote the three lists again (see <see cref="ListWatch"/>): they are read again and the pages whose list differs from what
@@ -687,7 +731,7 @@ namespace Launcher
             if (_homeLaunch != null || _appsDock == null) return;
             if (_moveIndex >= 0 || _rowOkTimer != IntPtr.Zero || _tasksOn) { _reloadPending = true; Log("lists: reload waits until the dock is free"); return; }
             _reloadPending = false;
-            AppEntry[] apps = LoadApps(_appsPath), inputs = LoadList(_inputsPath, Catalog.BuiltInInputs), all = LoadList(_allAppsPath, Catalog.BuiltInAllApps);
+            AppEntry[] apps = LoadApps(_appsPath), inputs = LoadInputs(), all = LoadList(_allAppsPath, Catalog.BuiltInAllApps);
             bool sameApps = ListWatch.Same(apps, _apps), sameInputs = ListWatch.Same(inputs, _inputs), sameAll = ListWatch.Same(all, _allApps);
             if (sameApps && sameInputs && sameAll) { Log("lists: read again, nothing changed"); return; }
             ProbeBegin("lists reload");
@@ -1108,6 +1152,13 @@ namespace Launcher
 
         private static void OpenInputs()
         {
+            // A USB drive plugged in or pulled out since the page was made: Sources is made again first (only then, and only when the list
+            // has a USB line; ReloadLists keeps the page on screen and the other pages as they are).
+            if (_inputsListed != null && _inputsListed != _inputs && !ListWatch.Same(WithUsbDrives(_inputsListed), _inputs))
+            {
+                Log("usb: drives changed, Sources made again");
+                ReloadLists();
+            }
             int current = -1, type;
             // The firmware keeps the active input here (Vetro's TV state sensor reads the same key).
             if (Efl.vconf_get_int("memory/system/source_type", out type) == 0)
@@ -2607,6 +2658,13 @@ namespace Launcher
         {
             try
             {
+                if (e.UsbPath != null)
+                {
+                    int urc = UsbSources.Send(e, UsbMounted, new SourceControl());
+                    Log("usb " + e.UsbPath + ": " + e.AppId + " request rc=" + urc);
+                    if (urc == -2) _reloadPending = true;   // the drive was pulled out: Sources is made again once the dock has gone
+                    return;
+                }
                 if (e.ViaShard)
                 {
                     string viaService = ShardLaunch.Command(e, ShardLaunch.ServicePort);
@@ -2773,7 +2831,9 @@ namespace Launcher
                 _allAppsWatch = Arg(args, "--all-apps");
                 _allAppsPath = _allAppsWatch ?? Path.Combine(AppContext.BaseDirectory, "res", "allapps.tsv");
                 _apps = LoadApps(_appsPath);
-                _inputs = LoadList(_inputsPath, Catalog.BuiltInInputs);
+                _mountsPath = Arg(args, "--mounts") ?? _mountsPath;
+                _usbSysPath = Arg(args, "--usb-sys") ?? _usbSysPath;
+                _inputs = LoadInputs();
                 // One window for both pages: as wide as the wider of the two, the other is centred in it.
                 // With the task manager on, the apps page also shows a "Task manager" hint under the bar: both pages
                 // get the extra band so the shared window keeps one height, and the task panel ends where the bar does.
