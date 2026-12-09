@@ -83,7 +83,8 @@ module.exports = function (ctx) {
 ```
 
 `ctx`: `id` · `dir` (your own folder: an update replaces everything in it except `config.json`, so keep your data there) · `config.get()` / `config.set(obj)` (your own `config.json`,
-the only thing kept across updates) · `execute(cmd, timeoutMs)` → Promise (only with the `exec` permission; otherwise it rejects).
+the only thing kept across updates) · `execute(cmd, timeoutMs)` → Promise (only with the `exec` permission; otherwise it rejects). `timeoutMs` is a whole number of
+milliseconds up to 120000 (default 30000); under 100 it is raised to 100, the shortest the root helper accepts, and any other value rejects without running the command.
 
 A bundle is **text only**: up to 20 files, 512 KB in total, file names `a-z A-Z 0-9 . _ -` and `/`.
 `config.json`, dotfiles and `node_modules` are not packed.

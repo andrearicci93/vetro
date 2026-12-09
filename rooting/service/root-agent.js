@@ -28,6 +28,11 @@ var MAX_PENDING = 32;
 // a process the command started outside its process group keeps stdout open: it waits for the end of the output after the kill.
 var GRACE_MS = 5000;
 var LATE_MAX_MS = 30000;
+// SamsungTvRootAgent.cs refuses an EXEC timeout under 100 ms or over 300 s, and the exception ends the agent: every root
+// command, for every caller, fails until it is launched again (#234). A caller may ask for 1 to MAX_COMMAND_TIMEOUT_MS: a
+// timeout under the agent's minimum is raised to it, anything else is refused here, before a frame is sent.
+var MIN_COMMAND_TIMEOUT_MS = 100;
+var MAX_COMMAND_TIMEOUT_MS = 120000;
 
 // A refused or lost command carries a fixed code (app/service/exec-error.js CODES), so a diagnostics report says why a section is
 // missing: a timed-out command closes the channel and every command after it fails until the agent is back.
@@ -297,9 +302,10 @@ RootAgentConnection.prototype.execute = function (command, timeoutMs) {
     if (typeof command !== 'string' || !command.trim() || Buffer.byteLength(command) > 65536) {
         return Promise.reject(new Error('invalid or oversized command'));
     }
-    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000) {
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_COMMAND_TIMEOUT_MS) {
         return Promise.reject(new Error('invalid command timeout'));
     }
+    if (timeoutMs < MIN_COMMAND_TIMEOUT_MS) timeoutMs = MIN_COMMAND_TIMEOUT_MS;
     if (self._socket.destroyed) return Promise.reject(coded('root agent disconnected', 'no-root-agent'));
     if (self._queue.length + (self._current ? 1 : 0) >= MAX_PENDING) {
         self._channel.busyRefusals++;
@@ -320,4 +326,5 @@ RootAgentConnection.prototype.execute = function (command, timeoutMs) {
     });
 };
 
-module.exports = { RootAgentServer, GRACE_MS: GRACE_MS, LATE_MAX_MS: LATE_MAX_MS };
+module.exports = { RootAgentServer, GRACE_MS: GRACE_MS, LATE_MAX_MS: LATE_MAX_MS,
+    MIN_COMMAND_TIMEOUT_MS: MIN_COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS: MAX_COMMAND_TIMEOUT_MS };

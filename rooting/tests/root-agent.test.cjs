@@ -2,7 +2,9 @@
 const assert = require('assert').strict;
 const EventEmitter = require('events');
 const crypto = require('crypto');
-const {RootAgentServer} = require('../service/root-agent.js');
+const fs = require('fs');
+const path = require('path');
+const {RootAgentServer, MIN_COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS} = require('../service/root-agent.js');
 class Socket extends EventEmitter {
   constructor() { super(); this.writes = []; this.destroyed = false; }
   write(data) { this.writes.push(data); }
@@ -92,7 +94,7 @@ async function main() {
     const r = await settle(queued, 400);
     assert.equal(socket.destroyed, true, 'the channel is closed');
     assert.ok(r && r.e && r.e.code === 'no-root-agent', 'waiting commands fail as no-root-agent');
-    assert.deepEqual(server.channel.drops.map(x => [x.reason, x.timeoutMs]), [['command-timeout', 20]]);
+    assert.deepEqual(server.channel.drops.map(x => [x.reason, x.timeoutMs]), [['command-timeout', 100]], 'the 20 ms asked for went out as the agent\'s 100 ms minimum');
     server.close();
   });
   await check('an agent that closes by itself is recorded as closed', async () => {
@@ -108,6 +110,34 @@ async function main() {
     assert.equal(await p, 'invalid root agent result');
     assert.deepEqual(server.channel.drops.map(x => x.reason), ['bad-result']);
     server.close();
+  });
+  // #234: the agent (SamsungTvRootAgent.cs) throws on an EXEC timeout under 100 ms or over 300 s, and the exception ends it, so
+  // one Shard asking for 50 ms took root away from everyone. The bounds here are read from the agent's source.
+  await check('a timeout the agent would refuse is never sent: under its minimum it is raised, anything else is refused', async () => {
+    const cs = fs.readFileSync(path.join(__dirname, '../tools/samsung-tv-root-master/payloads/common/SamsungTvRootAgent.cs'), 'utf8');
+    const min = Number(/\|\|\s*timeout\s*<\s*(\d+)/.exec(cs)[1]);
+    const max = Number(/MaximumCommandTimeoutMilliseconds\s*=\s*(\d+)/.exec(cs)[1]);
+    assert.equal(MIN_COMMAND_TIMEOUT_MS, min, 'the minimum is the agent\'s');
+    assert.ok(MAX_COMMAND_TIMEOUT_MS <= max, 'the maximum is within the agent\'s');
+    const server = new RootAgentServer({graceMs: 20, lateMaxMs: 200}); const socket = new Socket(); server._handle(socket); authenticate(server, socket);
+    const timeouts = () => socket.writes.slice(1).map(w => w.split('\t')).filter(f => f[0] === 'EXEC').map(f => Number(f[2]));
+    let seq = 0;
+    for (const asked of [1, 50, 99, 100, 101, 30000, MAX_COMMAND_TIMEOUT_MS]) {
+      const p = server.execute('true', asked);
+      seq++;
+      socket.emit('data', Buffer.from(frame(server, socket, 'RESULT\t' + seq + '\t0\t0\t\t')));
+      await p;
+      const sentMs = timeouts().pop();
+      assert.equal(sentMs, Math.max(asked, min), asked + ' ms goes out as ' + sentMs);
+      assert.ok(sentMs >= min && sentMs <= max, 'within what the agent accepts');
+    }
+    const before = socket.writes.length;
+    for (const bad of [0, -5, 50.5, NaN, Infinity, '500', MAX_COMMAND_TIMEOUT_MS + 1, 300001]) {
+      await assert.rejects(server.execute('true', bad), /invalid command timeout/, String(bad));
+    }
+    assert.equal(socket.writes.length, before, 'a refused timeout sends nothing');
+    assert.equal(socket.destroyed, false, 'and the channel stays up');
+    socket.destroy(); server.close();
   });
   process.exitCode = failures ? 1 : 0;
 }
