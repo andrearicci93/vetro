@@ -70,6 +70,11 @@ remapStore.input={enabled:true,device:'all'};`, service.context);
     assert.equal(all.data.unheldKeyNodes, 2);
     assert.equal(all.data.unheldBluetoothNodes, 1);
     assert.equal(all.data.unheldPointerNodes, 1);
+    assert.equal(all.data.sameNameCount, null, 'every remote: no one saved remote to look up');
+    // Saved with one remote named for an older Vetro (main.js everyRemote): still every remote, not that one.
+    require('vm').runInContext(`remapStore.input={enabled:true,all:true,device:'Smart Control 2016',node:'/dev/input/event5'};`, service.context);
+    const named = (await request()).sections.input.data;
+    assert.deepEqual([named.sameNameCount, named.savedPresent, named.savedNodePresent, named.heldNodes], [null, null, null, 3]);
     // Nodes of one kind: that kind. Every node with keys held: the counts read 0.
     service.context.extraInputs = [helper('/dev/input/event4')];
     assert.equal((await request()).sections.input.data.heldBus, 'virtual');

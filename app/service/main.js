@@ -440,7 +440,7 @@ function downloadDiagnostics(res, withComponents) {
                 return physical.inventory();
             }).then(function (all) {
                 // 'all' (every remote intercepted) has no one saved remote to look up, so the same-name counts stay null.
-                var named = pref.device && pref.device !== 'all' ? all.filter(function (d) { return d.name === pref.device; }) : null;
+                var named = pref.device && !holdsEvery(pref) ? all.filter(function (d) { return d.name === pref.device; }) : null;
                 // Which of the same-name nodes advertise keys (what restoreInput chooses among), and whether the node saved with the choice is
                 // still one of them: a remote whose nodes were renumbered after a reboot, with several keyed ones, cannot be picked again.
                 function keyedNode(d) { try { return d.selectable && KEY_CAPABILITY_RE.test(require('fs').readFileSync('/sys/class/input/' + d.node.split('/').pop() + '/device/capabilities/key', 'utf8')); } catch (e) { return false; } }
@@ -1327,6 +1327,16 @@ if(typeof module!=='undefined'){
     module.exports.onStop=stopInputLifecycle;module.exports.onExit=stopInputLifecycle;
 }
 function inputPreference(){var p=remapStore.input;return p&&p.enabled===true&&typeof p.device==='string'?p:{enabled:false};}
+// The interception holds every remote: saved as all:true, with one of the remotes in device and node as well. An older Vetro
+// restores the one remote saved by name (0.7.5 and earlier), so after a Go back it still holds a remote: with the name "all", which
+// the 0.7.6 test builds saved, it found none ("Saved physical remote is unavailable") and the volume bar went back to Samsung's.
+// The remote named: the one chosen before, if it is still held; else the first Bluetooth one (the Smart Control); else the first.
+function holdsEvery(p){return !!p&&(p.all===true||p.device==='all');}
+function everyRemote(devices,previous,auto){
+    var before=previous&&typeof previous.device==='string'&&previous.device!=='all'?devices.filter(function(d){return d.name===previous.device;}):[];
+    var named=before.find(function(d){return d.node===previous.node;})||before[0]||devices.find(function(d){return d.bus==='0005';})||devices[0];
+    var p={enabled:true,all:true,device:named.name,node:named.node};if(auto)p.auto=true;return p;
+}
 function saveInputPreference(preference){
     var previous=remapStore.input;remapStore.input=preference;
     if(!saveRemap()){remapStore.input=previous;throw new Error('Remote setting could not be saved to disk');}
@@ -1383,9 +1393,9 @@ function vetroUiInput(){
     }
     if(inputPreference().enabled)return Promise.resolve(true);
     if(!inputLifecycleActive||inputPaused||!platform.status().agent.connected){vetroUiInputProblem='The remote interception could not be turned on now (the TV is not connected, or the Remapper is listening). Turn it on in the Remapper.';return Promise.resolve(false);}
-    var generation;
+    var generation,devices;
     return physical.inventory().then(function(list){
-        var devices=filterRemotes(list);
+        devices=filterRemotes(list);
         if(!devices.length)throw new Error('No remote was found to listen to.');
         var still=keyFlags();if(!still.volume&&!still.pad)return null;   // switched off again while the remotes were being listed
         stopInput('vetro-ui');generation=inputGeneration;
@@ -1394,7 +1404,7 @@ function vetroUiInput(){
         if(!s)return false;
         if(generation!==inputGeneration)throw new Error('Replaced by a newer input request');
         if(!s.policy.connected)throw new Error(s.error||'Input helpers unavailable');
-        saveInputPreference({enabled:true,device:'all',auto:true});
+        saveInputPreference(everyRemote(devices,remapStore.input,true));
         inputPaused=false;vetroUiInputProblem=null;inputError=s.error;return true;
     }).catch(function(e){vetroUiInputProblem=e.message;return false;});
 }
@@ -1416,6 +1426,8 @@ function restoreInput(){
         if(!inputLifecycleActive||generation!==inputGeneration||inputPaused||Date.now()<inputFaultUntil||inputPreference()!==preference)return;
         var devices=filterRemotes(list);
         if(!devices.length)throw new Error('No physical remote devices found');
+        // Saved as the remote "all" by a 0.7.6 test build: written again with a remote an older Vetro can find (everyRemote).
+        if(preference.device==='all'){try{saveInputPreference(everyRemote(devices,null,preference.auto));}catch(e){}}
         var missing=devices.filter(function(d){return live.indexOf(d.node)<0;});
         if(missing.length)inputNote('restore');
         return fillFilter(missing,inputTokens(),list);
@@ -1440,10 +1452,10 @@ function restoreKeyEvents(){
     keyObserverBusy=true;
     if(!keyObserver)keyObserver=new PhysicalInput(agentExecute,function(event){if(inputLifecycleActive){try{bridge.publishKey(event);}catch(e){}}});
     keyObserver.inventory().then(function(list){
-        var pref=inputPreference(),candidates=list.filter(function(d){return d.selectable;});
-        var device=candidates.find(function(d){return pref.enabled&&d.node===pref.node;})||(candidates.length===1?candidates[0]:null);
+        var pref=inputPreference(),every=pref.enabled&&holdsEvery(pref),candidates=list.filter(function(d){return d.selectable;});
+        var device=candidates.find(function(d){return pref.enabled&&!every&&d.node===pref.node;})||(candidates.length===1?candidates[0]:null);
         // Every remote intercepted: the helpers publish the keys themselves (handlePhysicalEvent), and there is no one remote to watch.
-        if(!device&&pref.enabled&&pref.device==='all'){keyObserverRetryAt=Date.now()+30000;return null;}
+        if(!device&&every){keyObserverRetryAt=Date.now()+30000;return null;}
         if(!device)throw new Error(candidates.length?'more than one remote found: choose yours in the Remapper and turn the interception on':'no remote found');
         return keyObserver.start(device.node,'observe',[],list);
     // ponytail: fixed 30 s wait after a failed start; restoreInput's fast/slow backoff if helpers that never connect show up in reports.
@@ -1481,18 +1493,18 @@ function handleInput(req,res){
         inputPaused=true;inputNote('request',p.mode);
         // Interception holds every remote, whichever device the page had selected.
         if(p.mode==='filter'){
-            stopInput('request');var filterGeneration=inputGeneration;
+            stopInput('request');var filterGeneration=inputGeneration,devices;
             return physical.inventory().then(function(list){
                 if(!inputLifecycleActive)throw new Error('Input request cancelled');
                 if(filterGeneration!==inputGeneration)throw superseded();
-                var devices=filterRemotes(list);
+                devices=filterRemotes(list);
                 if(!devices.length)throw new Error('no physical remote devices found');
                 return fillFilter(devices,tokens,list);
             }).then(function(s){
                 if(!inputLifecycleActive)throw new Error('Input request cancelled');
                 if(filterGeneration!==inputGeneration)throw superseded();
                 if(!s.policy.connected)throw new Error(s.error||'input helpers unavailable');
-                saveInputPreference({enabled:true,device:'all'});
+                saveInputPreference(everyRemote(devices,remapStore.input,false));
                 inputPaused=false;inputError=s.error;
                 serveJson(res,{ok:true,persisted:true,status:inputSnapshot()});
             }).catch(function(e){
