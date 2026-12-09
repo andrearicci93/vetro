@@ -11,6 +11,11 @@ const {Dock} = require('../service/dock.js');
     assert.deepEqual(vk.withTokens(['560'], {volume: true}), ['560', '66', '67', '68']);
     assert.deepEqual(vk.withTokens(['68'], {volume: true}), ['68', '66', '67']);
     assert.deepEqual(vk.withTokens(['560'], {}), ['560']);
+    assert.deepEqual(vk.withTokens(['560'], {backHold: true}), ['560', '1:hold', '158:hold', '174']);
+    assert.deepEqual(vk.withTokens(['1', '158:hold'], {backHold: true}), ['1', '158:hold', '174']);
+    assert.deepEqual(vk.withTokens(['1', '158:hold', '174'], {backHold: true}), ['1', '158:hold', '174']);
+    assert.equal(vk.reinjectCommand('XF86Back'), '/usr/bin/input_keyevent XF86Back');
+    assert.equal(vk.reinjectCommand('XF86Exit'), '/usr/bin/input_keyevent XF86Exit');
 
     // Guide (#340): held back only while the tuner is on, and handed to the tuner's own line, never to the launcher's FIFO.
     assert.deepEqual(vk.withTokens([], {guide: true}), ['130']);
@@ -56,7 +61,17 @@ const {Dock} = require('../service/dock.js');
     assert.equal(colourRep.active(), false, 'a colour key is one press: no repeat timer');
     colourRep.stop();
 
-    const V = {volume: true}, P = {pad: true};
+        const V = {volume: true}, P = {pad: true}, BH = {backHold: true};
+    assert.equal(vk.wants({code: 1, action: 'hold', decision: 'blocked'}, BH), true);
+    assert.equal(vk.wants({code: 158, action: 'up', decision: 'blocked'}, BH), true);
+    assert.equal(vk.wants({code: 1, action: 'down', decision: 'hold-wait'}, BH), false);
+    assert.equal(vk.wants({code: 1, action: 'down', decision: 'blocked'}, BH), false);
+    assert.equal(vk.wants({code: 1, action: 'repeat', decision: 'blocked'}, BH), false);
+    assert.equal(vk.wants({code: 1, action: 'hold', decision: 'blocked'}, V), false);
+    assert.equal(vk.wants({code: 174, action: 'down', decision: 'blocked'}, BH), true);
+    assert.equal(vk.wants({code: 174, action: 'repeat', decision: 'blocked'}, BH), true);
+    assert.equal(vk.wants({code: 174, action: 'up', decision: 'blocked'}, BH), true);
+    assert.equal(vk.wants({code: 174, action: 'down', decision: 'blocked'}, V), false);
     const down = {code: 68, action: 'down', decision: 'blocked'};
     assert.equal(vk.wants(down, V), true);
     assert.equal(vk.wants({code: 67, action: 'repeat', decision: 'blocked'}, V), true);

@@ -80,6 +80,10 @@ function fixture(options) {
         f.tv.started.indexOf('systemctl stop --no-block vetro-dock.service') < f.tv.started.indexOf('systemd-run'), 'a previous unit is stopped non-blockingly first');
     assert.ok(f.tv.started.includes('systemctl is-active vetro-dock.service 2>/dev/null') && f.tv.started.includes('active|activating|deactivating|reloading') && f.tv.started.includes('systemctl reset-failed vetro-dock.service'),
         'unit stop polls is-active states including deactivating and resets failed unit state');
+    assert.ok(f.tv.started.includes('tvlauncher.longpress') && f.tv.started.includes('wm.keyroutertv.longpress.info.unset_longpress_key_info string:"XF86Back" double:1.0 int32:"$u"') && f.tv.started.indexOf('unset_longpress_key_info') > f.tv.started.indexOf('kill -9 $p') && f.tv.started.indexOf('unset_longpress_key_info') < f.tv.started.indexOf('rm -f /home/owner/tvlauncher.pid'),
+        'stopLines cleans up stale XF86Back longpress registration after stopping the dock and before removing state files');
+    assert.ok(require('../service/restore.js').ERASE_SCRIPT.includes('/home/owner/tvlauncher.longpress'),
+        'restore ERASE_SCRIPT removes tvlauncher.longpress alongside tvlauncher.pid');
     assert.ok(/systemd-run [^\n]*\|\| \{ [^\n]*setsid nohup \/usr\/bin\/dotnet [^\n]*<\/dev\/null >\/dev\/null 2>&1 & \}/.test(f.tv.started), 'the detached start remains as a braced fallback');
     assert.equal(f.tv.csfs, false, 'Samsung Home closed once the dock is up');
     assert.equal(JSON.parse(fs.readFileSync(path.join(f.tmp, 'state.json'), 'utf8')).enabled, true);
@@ -565,6 +569,76 @@ function fixture(options) {
         assert.equal(await mk().supervise(true), 'started', 'the supervision restarts a process of another Vetro too');
         assert.equal(starts(), 4);
         t.tv.pid = undefined;
+        // No-signal screen mode (idleMode !== 'off') closes idle Samsung Home across enable(), closeHomeOnce(), and maintainIdleHome(), while respecting fullscreenHome and closeIdleHome: false.
+        const p1bFg = fixture({running: true});
+        p1bFg.dock.serviceStart = 20;
+        p1bFg.dock.uptime = () => 600;
+        p1bFg.tv.fullscreenHome = true;
+        fs.writeFileSync(p1bFg.dock.stateFile, JSON.stringify({enabled: true, since: 5, idleMode: 'wallpaper', idleAutoDock: true}));
+        assert.equal(await p1bFg.dock.supervise(true), 'running');
+        assert.equal(p1bFg.tv.csfs, true, 'closeHomeOnce with idleMode leaves foreground Samsung Home untouched');
+        assert.ok(!p1bFg.dock.homeClosed, 'and keeps homeClosed unset when Samsung Home is on screen');
+
+        const p1b = fixture({running: true});
+        const origP1bExec = p1b.dock.execute;
+        p1b.dock.execute = async cmd => {
+            if (/^echo (\S+) \| base64 -d \| sh$/.test(cmd)) {
+                const sh = Buffer.from(cmd.split(' ')[1], 'base64').toString();
+                if (sh.includes('current_fullscreen_appid') && sh.includes('preview-updater') && !sh.includes('app_launcher -k')) {
+                    return {exit_code: 0, stdout: p1b.tv.fullscreenHome ? 'fg\n' : (p1b.tv.csfs ? 'bg:csfs\n' : 'off\n')};
+                }
+            }
+            return origP1bExec(cmd);
+        };
+        p1b.dock.serviceStart = 20;
+        p1b.dock.uptime = () => 600;
+        fs.writeFileSync(p1b.dock.stateFile, JSON.stringify({enabled: true, since: 5, idleMode: 'wallpaper', idleAutoDock: true}));
+        assert.equal(await p1b.dock.supervise(true), 'running');
+        assert.equal(p1b.tv.csfs, false, 'closeHomeOnce closes idle csfs when idleMode is active');
+        assert.equal(p1b.dock.homeClosed, true);
+
+        p1b.tv.csfs = true;
+        p1b.tv.clock += 30000;
+        p1b.dock.noteWake();
+        p1b.tv.clock += 30000;
+        assert.equal(await p1b.dock.supervise(true), 'running');
+        assert.equal(p1b.tv.csfs, false, 'maintainIdleHome closes csfs after standby wake when idleMode is active');
+        assert.ok(p1b.dock.idleHomeClears >= 1, 'standby wake sweep increments idleHomeClears');
+
+        // 10 min background idle countdown with idleMode active (step < WAKE_GAP_MS so wakeDue stays false)
+        p1b.dock.idleHomeClosed = false;
+        p1b.tv.csfs = true;
+        for (let step = 0; step < 2; step++) {
+            p1b.tv.clock += 60000;
+            await p1b.dock.supervise(true);
+        }
+        assert.equal(p1b.tv.csfs, true, 'does not close immediately on first background poll');
+        assert.notEqual(p1b.dock.homeIdleSince, null, 'background poll starts 10 min idle countdown');
+        for (let step = 0; step < 9; step++) {
+            p1b.tv.clock += 60000;
+            await p1b.dock.supervise(true);
+        }
+        assert.equal(p1b.tv.csfs, true, 'keeps csfs before 10 min idle elapses');
+        for (let step = 0; step < 2; step++) {
+            p1b.tv.clock += 60000;
+            await p1b.dock.supervise(true);
+        }
+        assert.equal(p1b.tv.csfs, false, 'maintainIdleHome closes csfs after 10 min idle even with idleMode active');
+        assert.equal(p1b.dock.idleHomeClears, 2);
+
+        // Opt-out via closeIdleHome: false still works while idleMode is active
+        await p1b.dock.setCloseIdleHome(false);
+        p1b.tv.csfs = true;
+        p1b.dock.noteWake();
+        p1b.tv.clock += 700000;
+        await p1b.dock.supervise(true);
+        assert.equal(p1b.tv.csfs, true, 'closeIdleHome: false skips sweeps even when idleMode is active');
+
+        // enable() with pre-saved idleMode: 'wallpaper' closes all HOME_KILL apps including csfs
+        const p1bEn = fixture();
+        fs.writeFileSync(p1bEn.dock.stateFile, JSON.stringify({enabled: false, idleMode: 'wallpaper', idleAutoDock: true}));
+        await p1bEn.dock.enable();
+        assert.equal(p1bEn.tv.csfs, false, 'enable() closes csfs when idleMode is active');
         // A state that cannot be saved must not turn into a restart at every round.
         const ro = fixture({running: true});
         fs.writeFileSync(ro.dock.stateFile, JSON.stringify({enabled: true, since: 5}));
@@ -752,4 +826,119 @@ function fixture(options) {
     const down = new Dock({execute: () => Promise.reject(Error('no root agent connected'))});
     assert.equal(await down.audioOutput(), null);
     console.log('PASS dock audio output: parsed, cached, null when unreadable');
+})().catch(e => { console.error(e); process.exitCode = 1; });
+
+(async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const {Dock} = require('../service/dock.js');
+    const launcher = require('../service/plugin-launcher.js');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vetro-idle-test-'));
+    try {
+        const stateFile = path.join(dir, 'state.json');
+        let powerOnCmds = 0, pipeLive = false, execLog = [];
+        const d = new Dock({
+            dir: path.join(__dirname, '..', 'native', 'dock'),
+            stateFile: stateFile,
+            appsFile: path.join(dir, 'apps.tsv'),
+            inputsFile: path.join(dir, 'inputs.tsv'),
+            customAppsFile: path.join(dir, 'custom.tsv'),
+            uptime: () => 60,
+            execute: cmd => {
+                powerOnCmds++;
+                execLog.push(cmd);
+                return Promise.resolve({exit_code: 0, stdout: pipeLive && cmd.indexOf('echo "idle ') >= 0 ? 'live\n' : ''});
+            }
+        });
+        assert.deepEqual(
+            {m: d.readState().idleMode, a: d.readState().idleAutoDock, p: d.readState().idlePictureOffMin, bh: d.readState().idleBackHoldMode, bhd: d.readState().idleBackHoldDock},
+            {m: 'off', a: false, p: 0, bh: 'off', bhd: false},
+            'idleScreen defaults to off / false / 0 / off / false'
+        );
+        assert.equal((await d.status()).idleBackHoldMode, 'off', 'status exposes idleBackHoldMode default');
+        assert.equal((await d.status()).idleBackHoldDock, false, 'status exposes idleBackHoldDock default');
+        assert.ok(!d.startScript().includes('--idle-mode'), 'off mode omits --idle-mode from startScript');
+
+        await assert.rejects(() => d.setIdleScreen({mode: 'invalid'}), /Invalid idle mode/);
+        await assert.rejects(() => d.setIdleScreen({mode: 'beacon'}), /Invalid idle mode/);
+        await assert.rejects(() => d.setIdleScreen({autoDock: 'yes'}), /Invalid auto-dock/);
+        await assert.rejects(() => d.setIdleScreen({pictureOffMin: 30}), /Invalid idle picture-off/);
+        await assert.rejects(() => d.setIdleScreen({pictureOffMin: -2}), /Invalid idle picture-off/);
+        await assert.rejects(() => d.setIdleScreen({backHoldMode: 'kill'}), /Invalid back-hold mode/);
+        await assert.rejects(() => d.setIdleScreen({backHoldDock: 'yes'}), /Invalid back-hold dock setting/);
+
+        await d.setIdleScreen({mode: 'aurora'});
+        assert.equal(d.readState().idleMode, 'aurora');
+        assert.ok(d.startScript().includes('--idle-mode aurora'), 'startScript carries aurora mode');
+        await d.setIdleScreen({mode: 'aurora-clean', pictureOffMin: -1});
+        assert.equal(d.readState().idleMode, 'aurora-clean');
+        assert.equal(d.readState().idlePictureOffMin, -1);
+        assert.ok(d.startScript().includes('--idle-mode aurora-clean --idle-potoff -1'), 'startScript carries --idle-potoff -1 for no-dim mode');
+        await d.setIdleScreen({mode: 'off', pictureOffMin: 0});
+
+        await d.setIdleScreen({mode: 'clock', autoDock: true, pictureOffMin: 5});
+        assert.equal(d.readState().idleMode, 'clock');
+        assert.equal(d.readState().idleAutoDock, true);
+        assert.equal(d.readState().idlePictureOffMin, 5);
+        const script = d.startScript();
+        assert.ok(script.includes('--idle-mode clock --idle-autodock --idle-potoff 5'), 'startScript carries idle flags');
+        assert.ok(script.includes('DOTNET_EnableDiagnostics=0'), 'startScript keeps DOTNET_EnableDiagnostics=0');
+        assert.ok(!script.includes('DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1'), 'startScript omits rejected DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 (#278)');
+
+        powerOnCmds = 0;
+        await d.showAtPowerOn({enabled: true, customApp: null, idleMode: 'clock', idleAutoDock: true});
+        assert.equal(powerOnCmds, 0, 'showAtPowerOn backs off when idleAutoDock owns arrival');
+
+        const pl = launcher.definition(d).create({vetro: {agentConnected: () => true, json: (res, obj, code) => { res.code = code || 200; res.body = obj; }, readJson: (req, res, cb) => cb(req.body)}});
+        const plRes = {code: 0, body: null};
+        pl.route({method: 'POST', url: '/plugins/launcher/api/action', body: {action: 'idleScreen', mode: 'wallpaper', autoDock: false, pictureOffMin: 0}}, plRes, 'action');
+        await new Promise(r => setTimeout(r, 30));
+        assert.equal(plRes.code, 200);
+        assert.equal(d.readState().idleMode, 'wallpaper');
+
+        await d.setIdleScreen({mode: 'clean'});
+        assert.equal(d.readState().idleMode, 'clean');
+        assert.ok(d.startScript().includes('--idle-mode clean'));
+
+        // Enabled launcher: live FIFO update succeeds without calling refreshOr / restart; external launch sends launch curtain.
+        d.patchState({enabled: true});
+        pipeLive = true;
+        execLog = [];
+        let refreshed = 0;
+        const origRefreshOr = d.refreshOr.bind(d);
+        d.refreshOr = undo => { refreshed++; return origRefreshOr(undo); };
+        await d.setIdleScreen({mode: 'wallpaper', autoDock: true, pictureOffMin: 5});
+        assert.equal(refreshed, 0, 'live FIFO update avoids launcher restart');
+        assert.ok(execLog.some(cmd => cmd.includes('echo "idle wallpaper 1 5 off 0" >&3')), 'FIFO command carries 5 tokens: mode, autoDock, potOff, backHoldMode, backHoldDock');
+        assert.ok(!execLog.some(cmd => cmd.includes('kill -9')), 'live FIFO update does not kill or restart launcher');
+
+        execLog = [];
+        await d.setIdleScreen({pictureOffMin: -1});
+        assert.ok(execLog.some(cmd => cmd.includes('echo "idle wallpaper 1 -1 off 0" >&3')), 'FIFO command carries -1 for no-dim and backHold=off/0');
+
+        execLog = [];
+        await d.setIdleScreen({backHoldMode: 'minimize', backHoldDock: true});
+        assert.ok(execLog.some(cmd => cmd.includes('echo "idle wallpaper 1 -1 minimize 1" >&3')), 'FIFO command carries minimize and backHoldDock=1');
+        assert.ok(d.startScript().includes('--idle-back-hold minimize --idle-back-hold-dock'), 'startScript carries --idle-back-hold and --idle-back-hold-dock');
+        await d.setIdleScreen({backHoldMode: 'off', backHoldDock: false});
+
+        execLog = [];
+        await d.notifyAppLaunch(true, 'com.samsung.tv.cobalt-yt');
+        assert.ok(execLog.some(cmd => cmd.includes('echo "launch 8 com.samsung.tv.cobalt-yt" >&3')), 'notifyAppLaunch sends shard launch curtain over FIFO');
+
+        // Fallback to refreshOr when launcher pipe is unavailable.
+        pipeLive = false;
+        d.refreshOr = () => { refreshed++; return Promise.resolve(d.status()); };
+        await d.setIdleScreen({mode: 'clock', autoDock: false, pictureOffMin: 0});
+        assert.equal(refreshed, 1, 'falls back to restart when FIFO is not live');
+        d.patchState({enabled: false});
+        d.refreshOr = origRefreshOr;
+
+        const dashHtml = require('../service/dashboard.js')();
+        assert.ok(!dashHtml.includes('Minimal Beacon') && !dashHtml.includes('quick-item-wide') && dashHtml.includes('<div class="quick-item" data-quick-item="idle-autodock">') && !dashHtml.includes('data-quick-item="idle-noscreensaver"') && dashHtml.includes('data-dock-idle-mode') && dashHtml.includes('data-dock-idle-autodock') && dashHtml.includes('data-dock-idle-potoff') && dashHtml.includes('No dim (Keep full brightness)') && dashHtml.includes('No-signal screen') && dashHtml.includes('dockIdleSec') && dashHtml.includes('Pure Black + Clock (OLED)') && dashHtml.includes('Midnight Lake + Clock') && dashHtml.includes('Midnight Lake (No text)') && dashHtml.includes('Aurora Silk + Clock') && dashHtml.includes('Aurora Silk (No text)'), 'dashboard includes No-signal screen section and backdrop mode labels without screensaver takeover');
+        console.log('PASS dock idleScreen: defaults, validation, startScript flags, showAtPowerOn guard, plugin route, dashboard');
+    } finally {
+        fs.rmSync(dir, {recursive: true, force: true});
+    }
 })().catch(e => { console.error(e); process.exitCode = 1; });
