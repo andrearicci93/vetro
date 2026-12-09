@@ -58,6 +58,34 @@ const { PassThrough } = require('stream');
   assert.doesNotMatch(client.buildRequest({ method: 'GET', path: '/', headers: {} }, 0), /content-length/);
 }
 
+// --- the plugin's own page: Remove asks inside the page (#236). The dashboard shows it in a frame without allow-modals (and the
+// page itself is served with "sandbox allow-scripts"), where confirm() returns false at once, so it could never remove anything.
+{
+  const vm = require('vm');
+  const yt = require(path.join(dir, 'index.js'))({ config: { get: () => ({ tile: false }), set() {} }, execute: () => Promise.resolve({ exit_code: 0, stdout: '' }) });
+  let page = '';
+  yt.route({ method: 'GET' }, { writeHead() {}, end(s) { page = s; } }, 'ui');
+  const nodes = {}, el = id => nodes[id] || (nodes[id] = { id, textContent: '', className: '', checked: false });
+  const posts = [], timers = [];
+  vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(page)[1], {
+    document: { getElementById: el },
+    confirm: () => false, alert() {}, prompt: () => null,   // what a sandboxed frame without allow-modals gives
+    fetch: (url, opts) => { if (opts && opts.method === 'POST') posts.push(url); return Promise.resolve({ json: () => Promise.resolve(url === 'status' ? {} : { ok: true }) }); },
+    setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout() {}, setInterval: () => 1
+  });
+  assert.doesNotMatch(page, /\b(confirm|alert|prompt)\(/, 'no browser dialog: the frame blocks them');
+  el('clean').onclick();
+  assert.deepEqual(posts, [], 'the first press only asks');
+  assert.match(el('msg').textContent, /certificate, the downloaded script and the copy of YouTube’s files/, 'and says what goes');
+  assert.match(el('clean').textContent, /again/);
+  el('clean').onclick();
+  assert.deepEqual(posts, ['cleanup'], 'the second press removes');
+  assert.equal(el('clean').textContent, 'Remove certificate and files');
+  posts.length = 0;
+  el('clean').onclick(); timers.forEach(fn => fn()); el('clean').onclick();
+  assert.deepEqual(posts, [], 'a first press not followed up in time is forgotten: the next one asks again');
+}
+
 // --- the page rewrite
 {
   assert.equal(inject.isTvPage('/tv'), true);

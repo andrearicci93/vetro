@@ -38,7 +38,10 @@ var PAGE = '<!doctype html><meta charset="utf-8"><meta name="color-scheme" conte
     'function $(i){return document.getElementById(i)}' +
     'function say(t,bad){var m=$("msg");m.textContent=t;m.className=bad?"err":""}' +
     'function post(p,b){return fetch(p,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify(b||{})}).then(function(r){return r.json()})}' +
-    'var busy=false;' +
+    'var busy=false,armed=false,disarm=0;' +
+    // The page runs in a sandboxed frame without allow-modals, where confirm() returns false at once (#236): Remove asks inside the
+    // page instead. The first press says what goes; a second press within 5 s removes it.
+    'function calm(){armed=false;clearTimeout(disarm);$("clean").textContent="Remove certificate and files"}' +
     'function show(d){$("s_setup").textContent=d.setup==="ready"?"ready":d.setup==="working"?"setting up…":d.setup==="nocobalt"?"Samsung YouTube not found":d.setup==="error"?"error: "+d.error:"not made yet";' +
     '$("s_script").textContent=d.script==="ready"?"TizenTube "+d.scriptVersion:d.script==="error"?"error: "+d.scriptError:"not downloaded yet";' +
     '$("s_proxy").textContent=d.proxy==="up"?"listening on "+d.proxyAddress:d.proxyError?"error: "+d.proxyError:"stopped";' +
@@ -49,7 +52,10 @@ var PAGE = '<!doctype html><meta charset="utf-8"><meta name="color-scheme" conte
     '$("open").onclick=function(){say("Preparing and starting… the first time takes up to a minute.");post("open").then(function(d){say(d.ok?(d.warning||"YouTube is starting on the TV."):d.error,!d.ok||!!d.warning);poll()})};' +
     '$("close").onclick=function(){post("close").then(function(){say("YouTube closed.");poll()})};' +
     '$("tile").onchange=function(){busy=true;var on=$("tile").checked;say(on?"Preparing…":"Switching off…");post("tile",{on:on}).then(function(d){busy=false;say(d.ok?"":d.error,!d.ok);poll()},function(){busy=false})};' +
-    '$("clean").onclick=function(){if(!confirm("Remove the certificate, the downloaded script and the copy of YouTube’s files?"))return;post("cleanup").then(function(d){say(d.ok?"Removed.":d.error,!d.ok);poll()})};' +
+    '$("clean").onclick=function(){if(!armed){armed=true;$("clean").textContent="Press again to remove";' +
+    'say("This removes the certificate, the downloaded script and the copy of YouTube’s files. Press the button again within 5 seconds to go ahead.");' +
+    'clearTimeout(disarm);disarm=setTimeout(function(){calm();say("")},5000);return}' +
+    'calm();say("Removing…");post("cleanup").then(function(d){say(d.ok?"Removed.":d.error,!d.ok);poll()},function(){say("The TV did not answer.",true)})};' +
     'poll();setInterval(poll,3000);' +
     '</script></body>';
 

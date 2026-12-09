@@ -20,7 +20,7 @@ optional [DeArrow](https://dearrow.ajay.app) titles. You stay signed in, voice s
    YouTube app's content folder (about 3 MB) and downloads the script once.
 3. Optional: switch on **Samsung's YouTube button opens this** (see *The Home tile*).
 
-**Remove it cleanly:** switch the tile option off, press **Remove certificate and files**, switch the plugin off, then remove
+**Remove it cleanly:** switch the tile option off, press **Remove certificate and files** twice (the second press confirms), switch the plugin off, then remove
 it. Removing the plugin alone leaves the certificate and the copy of the content folder on the TV.
 
 **Tested on:** a Samsung Q80A (firmware 2310.0, Tizen 6.0) rooted with Vetro. Other models should work if they have the Cobalt

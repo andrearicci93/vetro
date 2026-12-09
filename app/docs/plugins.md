@@ -95,6 +95,8 @@ With `ui`, `GET /plugins/<id>/api/ui` must return an HTML page. It is shown in a
 (`allow-scripts`, no same-origin): use **relative URLs** (`fetch("count")`), no cookies, no storage. The page URL holds a session token
 that opens your routes and expires after 8 hours or when the plugin is switched off: build every request from a relative URL and the token follows.
 JSON `POST` works: the host answers the CORS preflight. Dark/light: add `<meta name="color-scheme" content="light dark">`.
+The frame has no `allow-modals`: `alert()`, `confirm()` and `prompt()` do nothing there (`confirm()` returns `false` at once), so ask
+inside the page instead, for example with a second press of the same button ([#236](https://github.com/andrearicci93/vetro/issues/236)).
 
 ### Taking over an app's launcher tile (`intercepts`)
 
