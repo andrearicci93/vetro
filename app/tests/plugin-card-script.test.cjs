@@ -26,4 +26,11 @@ assert.equal(r.status, 0, 'a Shard without the key needs none of it');
 const packed = pack(shard({ controlCenter: { label: 'Lights', extra: 1 } }, both));
 assert.deepEqual(entryFor(packed, 'dist/x.vplugin').controlCenter, { label: 'Lights' }, 'the catalog entry carries only the label');
 assert.equal(entryFor(pack(shard({}, both)), 'x').controlCenter, undefined);
+// #250 (swiezaczek): `new` refuses every id the TV keeps for its own routes (/plugins/install, /plugins/resume, /plugins/developer).
+for (const id of ['install', 'resume', 'developer']) {
+    const into = fs.mkdtempSync(path.join(os.tmpdir(), 'vetro-newid-'));
+    r = cp.spawnSync(process.execPath, [script, 'new', id, into], { encoding: 'utf8' });
+    assert.equal(r.status, 2, 'reserved id "' + id + '" is refused');
+    assert.deepEqual(fs.readdirSync(into), [], 'and nothing is created for it');
+}
 console.log('plugin-card-script: ok');
