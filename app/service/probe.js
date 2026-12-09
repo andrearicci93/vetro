@@ -5,6 +5,7 @@
 // app inventory in memory and on disk, so the dashboard can show them.
 
 var fs = require('fs');
+var atomicFile = require('./atomic-file.js');
 
 var STORE_PATH = '/opt/usr/home/owner/share/vetro-probe.json';
 var MAX_JSON = 262144;
@@ -35,8 +36,10 @@ function load() {
     try { return JSON.parse(fs.readFileSync(STORE_PATH, 'utf8')); } catch (e) { return null; }
 }
 
+// Written next to the old file and renamed over it (#246): a power cut while saving leaves the last full report, not half of one,
+// which would read as no report at all and empty the app list until the TV page runs again.
 function save(report) {
-    try { fs.writeFileSync(STORE_PATH, JSON.stringify(report)); return true; } catch (e) { return false; }
+    try { atomicFile.write(fs, STORE_PATH, JSON.stringify(report)); return true; } catch (e) { return false; }
 }
 
 // The TV screen now sends what it has after the first steps and again at the end (#101, #104), and reads the package

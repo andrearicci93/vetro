@@ -41,6 +41,25 @@ function crashDuringWrite(body) {
     console.log('PASS dock state keeps autorunWas through a cut write');
 }
 
+// --- the TV page's report (vetro-probe.json, #246): the app list in the dashboard comes from it ------------------------------
+{
+    const probe = require('../service/probe.js');
+    const files = {}, real = { w: fs.writeFileSync, r: fs.renameSync, u: fs.unlinkSync };
+    let cut = false;
+    fs.writeFileSync = (p, t) => { files[p] = cut ? String(t).slice(0, 5) : String(t); if (cut) throw new Error('power cut'); };
+    fs.renameSync = (a, b) => { files[b] = files[a]; delete files[a]; };
+    fs.unlinkSync = p => { delete files[p]; };
+    try {
+        assert.equal(probe.save({ v: 1 }), true);
+        assert.equal(files[probe.STORE_PATH], '{"v":1}');
+        cut = true;
+        assert.equal(probe.save({ v: 2, apps: ['x'.repeat(50)] }), false, 'a cut write is reported as not saved');
+        assert.equal(files[probe.STORE_PATH], '{"v":1}', 'and the last full report survives it');
+        assert.deepEqual(Object.keys(files).filter(n => n.endsWith('.tmp')), [], 'no temporary file is left behind');
+    } finally { fs.writeFileSync = real.w; fs.renameSync = real.r; fs.unlinkSync = real.u; }
+    console.log('PASS TV page report survives a cut write');
+}
+
 // --- the remote-control rules (/remap) ------------------------------------------------------------------------
 (async () => {
     const EventEmitter = require('events'), load = require('./service-harness.cjs'), root = path.resolve(__dirname, '..');
