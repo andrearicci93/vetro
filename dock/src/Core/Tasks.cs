@@ -122,6 +122,17 @@ namespace Launcher.Core
         /// less than <paramref name="limit"/> ago (all in Stopwatch ticks). A kill that fails would otherwise leave it closing,
         /// dimmed and unable to open or close again, until the dock restarts.
         /// </summary>
+        /// <summary>
+        /// What a tap or a hold of OK acts on: the row under the cursor when it still shows the app OK went down on,
+        /// otherwise nothing, so a press never opens or closes an app the cursor has left (PR #270 by swiezaczek).
+        /// Compared by id, since a refresh during the hold puts new objects in the list; the row's own object is
+        /// returned, the one the panel marks as closing.
+        /// </summary>
+        public static RunningApp OkTarget(RunningApp pressed, RunningApp underCursor)
+        {
+            return pressed != null && underCursor != null && pressed.AppId == underCursor.AppId ? underCursor : null;
+        }
+
         public static bool StillClosing(bool wasClosing, int oldPid, int newPid, long closingAt, long now, long limit)
         {
             return wasClosing && oldPid == newPid && now - closingAt < limit;

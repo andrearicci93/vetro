@@ -1604,6 +1604,14 @@ namespace Launcher.Tests
                 var shown = new AppInfo { Component = "uiapp", NoDisplay = false };
                 foreach (string id in new[] { "p2p-asm-UI", "org.tizen.rscm-screensaver", "com.samsung.tv.spotlight-ss", "com.samsung.tv.glscreensaver-launcher" })
                     T.True(!Tasks.IsUserApp(id, shown), id + " stays protected in Task Manager (PR #270)");
+                var pressed = new RunningApp { AppId = "com.netflix.ninja" };
+                var refreshed = new RunningApp { AppId = "com.netflix.ninja" };
+                var other = new RunningApp { AppId = "com.google.android.youtube.tv" };
+                T.True(Tasks.OkTarget(pressed, refreshed) == refreshed, "OK acts on the row's own object after a refresh during the hold (PR #270)");
+                T.True(Tasks.OkTarget(pressed, pressed) == pressed, "OK acts on the row it went down on");
+                T.True(Tasks.OkTarget(pressed, other) == null, "OK let go or held after a move acts on nothing (PR #270)");
+                T.True(Tasks.OkTarget(null, other) == null, "no press, no target");
+                T.True(Tasks.OkTarget(pressed, null) == null, "an empty row is no target");
                 T.True(!Tasks.IsUserApp("capi-bnr-tv", ui), "backup service (bnr-service) hidden");
                 T.True(!Tasks.IsUserApp("com.samsung.tv.preview-updater", ui), "Home preview updater (IotPreviewd) hidden");
                 T.True(!Tasks.IsUserApp("x.y", new AppInfo { Component = "svcapp" }), "services hidden");

@@ -1058,9 +1058,20 @@ namespace Launcher
         {
             if (TaskOk.Release() != HoldResult.Tap) return;
             if (_taskOkTimer != IntPtr.Zero) { Efl.ecore_timer_del(_taskOkTimer); _taskOkTimer = IntPtr.Zero; }
-            RunningApp app = _taskOkApp;
+            RunningApp app = OkTarget();
             _taskOkApp = null;
-            if (_tasksOn && _tasksCtl.IsActive) OpenTaskApp(app);
+            if (app != null) OpenTaskApp(app);
+        }
+
+        /// <summary>
+        /// The app a tap or hold of OK acts on: the selected row of the open Task manager, when it is still the one OK went
+        /// down on. A move while OK is down does not cancel the press: the hold still fires and acts on nothing, so OK's
+        /// auto-repeat cannot start a new hold on the row the cursor moved to.
+        /// </summary>
+        private static RunningApp OkTarget()
+        {
+            if (!_tasksOn || !_tasksCtl.IsActive || FocusedCard != CardKind.Tasks || _taskPanel == null) return null;
+            return Tasks.OkTarget(_taskOkApp, _taskPanel.AppAt(_tasksCtl.Selected));
         }
 
         private static byte OnTaskOkHold(IntPtr data)
@@ -1068,7 +1079,7 @@ namespace Launcher
             _taskOkTimer = IntPtr.Zero;   // returning 0 makes ecore free the timer
             try
             {
-                if (TaskOk.Fire() == HoldResult.Hold && _tasksOn && _tasksCtl.IsActive) CloseTaskApp(_taskOkApp);
+                if (TaskOk.Fire() == HoldResult.Hold) CloseTaskApp(OkTarget());
             }
             catch (Exception ex) { Log("tasks hold: " + ex); }
             return 0;
