@@ -895,8 +895,9 @@ Wins.prototype.maskWin = function (id, on) {
         self.save(patch);
         var keep = wantedMasks(self.load(), id), free = w.units.filter(function (u) { return keep.indexOf(u) < 0; });
         var back = (w.apps && w.apps.length) ? (mine[id + 'Apps'] || []) : [];
-        return self.execute(wrap('set +e\n' + unmaskLines(free, w.start.filter(function (u) { return free.indexOf(u) >= 0; })) +
-            (back.length ? '\n' + appsCommand(back, false) : '') + '\ntrue'), 60000).then(function (r) {
+        // The apps go back before the units are started: a start while the app is still disabled fails and leaves the unit failed.
+        return self.execute(wrap('set +e\n' + (back.length ? appsCommand(back, false) + '\n' : '') +
+            unmaskLines(free, w.start.filter(function (u) { return free.indexOf(u) >= 0; })) + '\ntrue'), 60000).then(function (r) {
             if (back.length && !r.exit_code && !r.timed_out) { var cleared = {}; cleared[id + 'Apps'] = []; self.save(cleared); }
             return r;
         });
