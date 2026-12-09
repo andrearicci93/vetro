@@ -377,6 +377,8 @@ function clearCallbackTimer() {
     if (callbackTimer) { clearTimeout(callbackTimer); callbackTimer = null; }
 }
 var RETRY_NOW_MS = 20000, STALE_CALLBACK_MS = 60000, retryNowAt = 0, phaseAt = 0;
+// The launch command's own timeout is 60 s; the guard that releases the launch lock if it never settles (relaunch).
+var DISPATCH_GUARD_MS = 75000;
 function retryNow() {
     if (!state.running || state.unsupported || agentConnected || launching || !agentServer) return false;
     var waiting = !!relaunchTimer || (state.rooting.phase === 'agent-callback' && Date.now() - phaseAt > STALE_CALLBACK_MS);
@@ -485,8 +487,21 @@ function startTunnel(cb) {
     });
 }
 
+// A start whose agent listener could not open is tried again every LISTEN_RETRY_MS, at most LISTEN_RETRIES times in a row
+// (the same two minutes the tunnel waits for its port): stop() cancels it, a listener that opens refills the count.
+var LISTEN_RETRY_MS = 5000, LISTEN_RETRIES = 24, listenRetries = LISTEN_RETRIES, listenRetryTimer = null;
+function retryListen() {
+    if (listenRetryTimer || listenRetries <= 0) return;
+    listenRetries--;
+    listenRetryTimer = setTimeout(function () {
+        listenRetryTimer = null;
+        startAgent(false);
+    }, LISTEN_RETRY_MS);
+}
+
 function startAgent(resetFallback) {
     if (state.running) return;
+    if (listenRetryTimer) { clearTimeout(listenRetryTimer); listenRetryTimer = null; }
     state.running = true;
     if (resetFallback !== false) backendFallback = false;
     // Regenerate launch.sh for the current listener port on each lifecycle.
@@ -542,9 +557,12 @@ function startAgent(resetFallback) {
         onClose: function () {
             if (agentServer !== server || !state.running) return;
             if (!serverListening) {
+                // The listener never opened (its fixed port still held, e.g. by an older Vetro on its way out): a launch
+                // now would give the helper an address nobody listens on. This lifecycle ends and starts again later.
                 stop();
                 rootFailure('agent-connection', 'agent-disconnected');
                 persist();
+                retryListen();
                 return;
             }
             var connectedFor = state.agent && state.agent.at ? Date.now() - state.agent.at : 0;
@@ -569,6 +587,7 @@ function startAgent(resetFallback) {
         server.start(function (port) {
             if (agentServer !== server || !state.running) return;
             serverListening = true;
+            listenRetries = LISTEN_RETRIES;
             if (!startHr) startHr = process.hrtime();
             state.agentPort = port;
             bootstrapStep('agent-listener', 'listening', '127.0.0.1:' + port);
@@ -755,7 +774,12 @@ function relaunch() {
                 launchFailures++;
                 relaunch();
             }
+            // Runs once, whichever way the dispatch ends: answer, error, its own 60 s timeout, or the guard below.
+            var dispatchSettled = false, dispatchGuard = null;
             function finishDispatch() {
+                if (dispatchSettled) return;
+                dispatchSettled = true;
+                clearTimeout(dispatchGuard);
                 if (gen !== launchGen) return;
                 launching = false;
                 if (callbackExpired && state.running && !agentConnected) {
@@ -763,6 +787,21 @@ function relaunch() {
                     retryAfterTimeout();
                 }
             }
+            // The launch command ends by its own 60 s timeout (sdb.exec, vddebugmenu.run). Should one never settle, the lock
+            // above would block every later attempt for good: past DISPATCH_GUARD_MS the attempt is given up, its SDB
+            // connection closed (which ends the stream) and the lock released.
+            dispatchGuard = setTimeout(function () {
+                if (dispatchSettled || gen !== launchGen) return;
+                entry.err = entry.err || 'launch command did not settle';
+                bootstrapLog('launch-error', entry.err);
+                if (launchClient) { try { sdb.close(launchClient); } catch (e) {} launchClient = null; }
+                if (state.running && !agentConnected) {
+                    rootFailure('launch-command', ROOT_BACKEND === 'vddebugmenu' ? 'vddebugTimeout' : 'sdbTimeout');
+                    rootPhase('agent-callback');
+                    persist();
+                }
+                finishDispatch();
+            }, DISPATCH_GUARD_MS);
             Promise.resolve().then(function () {
                 if (!state.running || gen !== launchGen || agentConnected) return;
                 if (ROOT_BACKEND === 'vddebugmenu') {
@@ -788,11 +827,9 @@ function relaunch() {
                 if (state.running && gen === launchGen && !agentConnected
                     && ROOT_BACKEND === 'sdb-archive' && archiveGateRefused(out)
                     && tryVddebugFallback('archive-gate', 'the TV refuses .NET appinstall')) {
-                    finishDispatch();
                     return;
                 }
                 if (state.running && gen === launchGen && !agentConnected) rootPhase('agent-callback');
-                finishDispatch();
             }).catch(function (e) {
                 entry.err = String(e.message || e);
                 bootstrapLog('launch-error', entry.err);
@@ -811,8 +848,7 @@ function relaunch() {
                     rootPhase('agent-callback');
                     persist();
                 }
-                finishDispatch();
-            });
+            }).then(finishDispatch, finishDispatch);
             // if the agent has not connected within callbackWait, retry once
             // dispatch has settled — tracked in callbackTimer so stop(),
             // onConnect(), retryNow(), and relaunch() always clear it.
@@ -886,6 +922,7 @@ function stop() {
     if (relaunchTimer) clearTimeout(relaunchTimer);
     relaunchTimer = null;
     clearCallbackTimer();
+    if (listenRetryTimer) { clearTimeout(listenRetryTimer); listenRetryTimer = null; }
     if (launchClient) sdb.close(launchClient);
     launchClient = null;
     if (agentServer) agentServer.close();

@@ -477,4 +477,120 @@ function settle() { return new Promise(r => setImmediate(r)); }
         console.log('PASS callbackTimer cancels on connect and pre-listen server errors reset state.running');
     }
 
+    // --- the launch lock is released on every way a dispatch can end ----------------------------------------
+    // Answer, error, the dispatch's own timeout after the callback wait expired, and a dispatch that never settles at all (the
+    // guard): each frees the lock, and a callback wait that expired meanwhile retries exactly once, after the dispatch.
+    {
+        const connected = () => ({identity: {pid: 1, uid: 0, gid: 0, cap_eff: '0', smack: ''}, _socket: {destroy() {}}});
+        const cases = {
+            answer: () => Promise.resolve('done'),
+            error: () => { const e = new Error('stream error'); e.code = 'sdbStreamError'; return Promise.reject(e); },
+        };
+        for (const name of Object.keys(cases)) {
+            const t = load({'./sdb.js': {connect: () => Promise.resolve({}), close: () => {}, exec: cases[name]}});
+            t.provider.start();
+            for (let i = 0; i < 6; i++) await settle();
+            assert.equal(t.context.launching, false, name + ': the lock is released when the dispatch ends');
+            assert.ok(t.context.callbackTimer, name + ': the callback wait is armed');
+            t.provider.stop();
+        }
+        // The dispatch's own timeout fires after the callback wait expired: one retry, after it.
+        {
+            let connects = 0, execs = 0, rejectFirst;
+            const t = load({'./sdb.js': {connect: () => { connects++; return Promise.resolve({}); }, close: () => {},
+                exec: () => { execs++; return execs === 1 ? new Promise((_, reject) => { rejectFirst = reject; }) : new Promise(() => {}); }}});
+            t.provider.start();
+            for (let i = 0; i < 6; i++) await settle();
+            const wait = t.context.callbackTimer;
+            wait.fired = true; wait.fn();
+            assert.equal(connects, 1, 'the expired wait does not start a launch while the dispatch runs');
+            const e = new Error('timeout: appinstall'); e.code = 'sdbTimeout';
+            rejectFirst(e);
+            for (let i = 0; i < 8; i++) await settle();
+            assert.equal(connects, 2, 'one retry once the dispatch timed out');
+            assert.equal(t.context.launchFailures, 1);
+            assert.equal(t.provider.status().rooting.failure.code, 'sdbTimeout', 'the dispatch error is kept, not replaced by agent-timeout');
+            t.provider.stop();
+        }
+        // A dispatch that never settles: the guard gives it up, closes its SDB connection and releases the lock.
+        {
+            let connects = 0, closed = 0;
+            const t = load({'./sdb.js': {connect: () => { connects++; return Promise.resolve({id: connects}); }, close: () => { closed++; },
+                exec: () => new Promise(() => {})}});
+            t.provider.start();
+            for (let i = 0; i < 6; i++) await settle();
+            const guard = t.timers.filter(x => !x.cleared && !x.fired && x.ms === t.context.DISPATCH_GUARD_MS).pop();
+            assert.ok(guard, 'a guard is armed for the dispatch');
+            assert.ok(guard.ms > 60000, 'after the dispatch\'s own 60 s timeout');
+            const wait = t.context.callbackTimer;
+            wait.fired = true; wait.fn();
+            assert.equal(t.context.launching, true);
+            const before = closed;
+            guard.fired = true; guard.fn();
+            for (let i = 0; i < 8; i++) await settle();
+            assert.ok(closed > before, 'the hung SDB connection is closed');
+            assert.equal(connects, 2, 'the deferred retry runs once the guard released the lock');
+            assert.equal(t.context.launchFailures, 1);
+            assert.equal(t.provider.status().rooting.failure.code, 'sdbTimeout');
+            assert.equal(t.provider.retryNow(), false, 'and the new attempt holds the lock in turn');
+            t.provider.stop();
+        }
+        // A guard that fires after the agent connected, or after a stop, does nothing.
+        {
+            const t = load({'./sdb.js': {connect: () => Promise.resolve({}), close: () => {}, exec: () => new Promise(() => {})}});
+            t.provider.start();
+            for (let i = 0; i < 6; i++) await settle();
+            const guard = t.timers.filter(x => !x.cleared && !x.fired && x.ms === t.context.DISPATCH_GUARD_MS).pop();
+            t.agentOptions().onConnect(connected());
+            guard.fn();
+            assert.equal(t.provider.status().rooting.failure, null, 'a connected agent is not reported as a failed launch');
+            t.provider.stop();
+        }
+        console.log('PASS the launch lock is released on answer, error, timeout and a dispatch that never settles, with one retry after it');
+    }
+
+    // --- an agent listener that cannot open is tried again, and stop() cancels that -------------------------
+    {
+        let starts = 0, fail = 3;
+        const t = load({'./root-agent.js': {RootAgentServer: function (o) {
+            this.start = function (cb) { starts++; if (fail-- > 0) { o.onClose(new Error('listen EADDRINUSE')); return; } cb(26202); };
+            this.close = function () {}; this.log = [];
+        }}});
+        t.provider.start();
+        await settle();
+        assert.equal(t.provider.status().running, false);
+        for (let i = 0; i < 3; i++) {
+            const retry = t.timers.filter(x => !x.cleared && !x.fired && x.ms === 5000).pop();
+            assert.ok(retry, 'a new start is armed after the listener failed (' + (i + 1) + ')');
+            retry.fired = true; retry.fn();
+            await settle();
+        }
+        assert.equal(starts, 4, 'the listener is opened again until it works');
+        assert.equal(t.provider.status().running, true);
+        assert.equal(t.provider.status().agentPort, 26202, 'the launch uses the port that opened');
+        t.provider.stop();
+        // stop() cancels a pending retry.
+        const u = load({'./root-agent.js': {RootAgentServer: function (o) {
+            this.start = function () { o.onClose(new Error('listen EADDRINUSE')); }; this.close = function () {}; this.log = [];
+        }}});
+        u.provider.start();
+        await settle();
+        const pending = u.timers.filter(x => !x.cleared && !x.fired && x.ms === 5000).pop();
+        assert.ok(pending);
+        u.provider.stop();
+        assert.equal(pending.cleared, true, 'stop() cancels the retry');
+        // A listener that never opens is not tried for ever.
+        u.provider.start();
+        await settle();
+        let tries = 0;
+        for (;;) {
+            const next = u.timers.filter(x => !x.cleared && !x.fired && x.ms === 5000).pop();
+            if (!next) break;
+            next.fired = true; next.fn(); await settle();
+            if (++tries > 100) break;
+        }
+        assert.ok(tries <= 24, 'the retries stop after two minutes: ' + tries);
+        console.log('PASS an agent listener that cannot open is tried again for two minutes; stop() cancels it');
+    }
+
 })().catch(e => { console.error(e); process.exit(1); });

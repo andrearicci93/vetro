@@ -44,11 +44,11 @@ Tests live in `app/tests`, `rooting/tests` and `dock/tests`. Run them with `node
 
 ### SM-1 Root-agent launch lifecycle
 
-State: `phase` (`stopped`, `preparing`, `preflight`, `sdb-handshake`, `launch-command`, `agent-callback`, `connected`, `retrying`) plus the flags `launching`, `agentConnected`, the counter `launchFailures`, the generation `launchGen` and two timers (relaunch, callback wait).
+State: `phase` (`stopped`, `preparing`, `preflight`, `sdb-handshake`, `launch-command`, `agent-callback`, `connected`, `retrying`) plus the flags `launching`, `agentConnected`, the counter `launchFailures`, the generation `launchGen` and three timers (relaunch, callback wait `callbackTimer`, dispatch guard), and the listener retry.
 
 Invariants:
 
-1. At most one launch attempt owns `launching`. A stale attempt (older `launchGen`) never changes it.
+1. At most one launch attempt owns `launching`. A stale attempt (older `launchGen`) never changes it. An attempt holds it until its launch command settles (answer, error, its own 60 s timeout, or the 75 s dispatch guard), so no caller (start, the TV screen's "try now", the callback timer, the relaunch timer) can start a second attempt meanwhile.
 2. `launching` is false whenever no attempt is in flight. Otherwise nothing can relaunch the agent after a disconnect.
 3. `launchFailures` is zero while the agent is connected and counts consecutive failures otherwise. The delay before the next attempt is `relaunchDelay(launchFailures)`.
 4. The diagnostic files (`/opt/usr/home/owner/share/vetro.jsonl`, `/tmp/vetro.jsonl`) never exceed 256 KiB.
@@ -59,11 +59,14 @@ Invariants:
 | sdb-handshake | SDB connect fails | retrying | `launchFailures++`, relaunch timer `relaunchDelay(n)` |
 | launch-command | exec fails | retrying | same |
 | launch-command | exec ok | agent-callback | callback timer `callbackWait(n)` (≥ 30 s) |
+| launch-command | callback timer fires while the command still runs | launch-command | deferred: the retry runs once the command settles (B41) |
+| launch-command | the command never settles | agent-callback | dispatch guard at 75 s: SDB connection closed, `launching=false`, failure `sdbTimeout` / `vddebugTimeout` |
 | agent-callback | agent connects (`onConnect`) | connected | `launching=false`, `launchFailures=0` |
 | agent-callback | callback timer fires | retrying | `launchFailures++` |
 | any in-flight phase | agent connects | connected | the connect handler wins even if an older attempt is mid-handshake |
 | connected | agent socket closes | retrying | relaunch after `relaunchDelay(0)` = 8 s, or after 2 s when the agent had been connected for 30 s or more (the wake row below) |
 | retrying (after a stable agent was lost) | SDB handshake refused | retrying | tried again every 2 s for 2 minutes of awake time (`process.hrtime`, which stops while the TV is suspended, like libuv's timers); `launchFailures` does not grow and the same failure is not written to the log again; any other failure goes back to the backoff |
+| stopped | the agent listener fails before it opens | stopped | `start()` again after 5 s, at most 24 times in a row (B41) |
 | any | `stop()` | stopped | counters and timers cleared |
 
 Wake (performance pass, 2026-11-17, not tried on a TV): the TV stops sdbd at standby, which ends the agent; the socket close is seen at once (`onClose`). The old path armed an 8 s timer that kept running until the TV suspended and fired after the wake, then backed off (8, 16, 32 s ...) while sdbd was still coming back. The fast window above lets the launch start about 2 s after sdbd answers. `onAgent(fn)` tells the service when the agent comes and goes (the service restores the remote bridge first). `status().timing` (in memory, never in the flash log) has `firstConnect` and `reconnect` (`lostAt`, `connectedFor`, `awakeMs`, `wallMs`, `attempts`, and the stages of the attempt that connected: `handshakeMs`, `preflightMs`, `prepareMs`, `dispatchMs`, `callbackMs`) and `losses`. Not changed, to measure first: the preflight still runs its three probes through `appinstall` injections at every relaunch, a `dotnet` host among them; its answers cannot change without a reboot, so caching them is the next lever once `preflightMs` is known.
@@ -72,6 +75,7 @@ Reachable invalid states found:
 
 - **B1** Fixed 8 s retry forever, and each failure appended the whole adapter state to two files (one on flash, one in RAM). A TV where the agent can never start (Developer Mode off, unsupported .NET runtime) wrote to flash every 8 s for as long as the service ran. Confirmed (`rooting/tests/lifecycle-states.test.cjs`: backoff and bounded log). Fixed: delay 8 s, 16 s, 32 s … up to 5 min; `appendBounded` trims to the newest whole lines.
 - **B2** `launching` stayed true when the agent connected while an older handshake was still failing: the failure handler returned early on the stale generation and never cleared the flag, so after the next disconnect nothing relaunched the agent. Confirmed (same test, "launching flag" block). Fixed: `onConnect` clears it, and the catch handler clears it before the stale-generation return.
+- **B41** (#404, 0.7.6) `launching` was released as soon as the launch command was sent, while the command may run for 60 s and the callback wait starts at 30 s: the callback timer started a second attempt while the first still held the TV's SDB connection (fits the alternating `sdbClosed` / debug-menu errors in the reports). The callback timer was not tracked, so `stop()`, a connecting agent and the TV screen could not cancel it; a listener error before the agent listener opened left the adapter relaunching with no port. Fixed: the lock is held until the command settles and a callback timeout waits for it; `callbackTimer` is cleared by `stop()`, `onConnect()`, `retryNow()` and `relaunch()`; a 75 s guard releases a command that never settles; a listener that cannot open ends the lifecycle and starts it again (5 s, 24 times). Confirmed in `lifecycle-states.test.cjs`, not tried on a TV.
 
 ### SM-2 SDB tunnel and command queue
 
@@ -297,7 +301,7 @@ Impact order within a group. "Test" is the regression test that fails without th
 
 | Group | Issue | Bugs | Priority | Status | Test |
 |---|---|---|---|---|---|
-| G1 Root agent lifecycle | A TV where the agent cannot start writes the whole adapter state to flash every 8 s; `launching` can stay set so the agent is never relaunched | B1, B2 | **P0** (B1, flash wear and RAM growth), P1 (B2) | fixed | `rooting/tests/lifecycle-states.test.cjs` |
+| G1 Root agent lifecycle | A TV where the agent cannot start writes the whole adapter state to flash every 8 s; `launching` can stay set so the agent is never relaunched; a slow launch command let a second launch start beside it | B1, B2, B41 | **P0** (B1, flash wear and RAM growth), P1 (B2, B41) | fixed | `rooting/tests/lifecycle-states.test.cjs` |
 | G2 Service robustness | A throwing handler or a plugin's async error kills the service; boot retries too short | B3, B8, B9, B12 | **P0** (B8, B12, whole service down), P1 (B3, B9) | fixed | `service-states.test.cjs`, `plugin-states.test.cjs` |
 | G5 State files | A cut in the middle of a write loses the Autorun record (Smart Hub never switched back on) or every shortcut | B13 | **P0** (low likelihood, unrecoverable) | fixed | `state-files.test.cjs` |
 | G3 Input bridge | Shortcuts stay dead after a fault, a double click, or a forgotten listening session | B5, B6, B7, B23 | P1 | fixed | `service-states.test.cjs`, `dashboard-client-states.test.cjs` |
