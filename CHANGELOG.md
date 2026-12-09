@@ -15,11 +15,20 @@
 ### Interface
 
 - **Plain words instead of how Vetro works.** Toasts and Session history say *Checked on the TV* for every verified change (they said State read back, Registry confirmed, Service confirmed and five more names); saving a Remapper or Home Assistant rule says *Saved on the TV.*; the firmware switch no longer speaks of masking; the Privacy page, the network line, the app list's source, the Live TV reasons and the "app list could not be read" errors use the person's words. On the TV page the failed launcher tile loses its extra PROBLEM tag, missing TV APIs are named as on the rest of the page, the remote row says On, and Update Vetro says what it does. A test (`ui-copy.test.cjs`) now checks every UI string and style for emoji, marketing words, eyebrows, coloured top borders, violet, pulsing badges and implementation words.
+- **The sidebar speaks only when something is wrong.** The line under the Vetro name is empty while root is connected or on an app-only install, and says *Root not connected* or *Service not reachable* otherwise (it showed a green dot and a status word all the time). The TV page's header says *Dashboard* without the spaced capitals, and the voice tile loses its MIC tag. The TV-Store and Quick boot switches say what they do for the person; the Quick boot measurement moved to the details.
+
+### Domain filter
+
+- **The regional viewing-data (ACR) servers are candidates.** The reported group now has `acr-<region>-prd.samsungcloud.tv` for au, br, ca, eu, in, kr, mx, nz and us, taken from [HaGeZi's Samsung tracker list](https://github.com/hagezi/dns-blocklists). No firmware dump names them (the ACR service gets its servers at run time), so they stay labelled as reported; each is listed by its full name, since the TV's hosts file has no wildcards and the `samsungcloud.tv` apex also serves the update check and TV Plus logos. Compared with that list: it covers 14 of Vetro's other 25 names, and none of the names the TV needs (online check, clock, developer certificate) falls under it. Not tried on a TV.
 
 ### Checks
 
 - The tuner's own tests run in CI with the launcher's. A test keeps every picture in `dock/res` and `tuner/res` identical to its copy in `design/assets/`.
 - The Samsung TV Plus switch is tested in a real shell on three TVs: a "do not start" file the owner made stays (#386), one Vetro noted goes, and one Vetro 0.7.0 put down before it kept a list goes on an upgraded TV. The suite passed with that last case broken.
+
+### Design
+
+- **One design record.** `design/DESIGN.md` now holds every rule for the dashboard, the TV page and the native apps (contrast of control borders, warning colours, type sizes, the phone menu, page layout and device adaptation, where each file lives); `app/design-system/DESIGN.md` points to it.
 
 ## 0.7.5 — 2026-12-07
 
