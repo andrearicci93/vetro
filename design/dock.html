@@ -25,7 +25,7 @@
   .hint img { width: 24px; height: 24px; }
   /* A key hint (All apps, Sources): the remote's keys as pictures, like the cards' footer: 34 px, 2 px between two keys, 8 to their word, 40 between groups; keys at .85 (the words' .9 x .944) */
   .hint.keys { gap: 0; }
-  /* Names under icons (?names=1, the launcher's option): the selected tile's name, SamsungOneUI 26 / 600, white with the soft halo, centred under its icon and kept inside the bar's icon area (Dock.ApplyLabels) */
+  /* Names under icons (?names=1, the launcher's option): the selected tile's name, SamsungOneUI 26 / 600, white with the soft halo, centred under its icon and kept inside the bar's icon area, the apps' part of it beside the pinned pills (Dock.ApplyLabels); the pills and the divider sit in the middle of the taller bar */
   .name { position: absolute; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 26px; font-weight: 600; line-height: 34px; height: 34px; text-shadow: 0 1px 6px rgba(0, 0, 0, .55); pointer-events: none; }
   .hint img.hkey { width: 34px; height: 34px; opacity: .944; }
 </style>
@@ -114,7 +114,11 @@
   function amount(fp, i) { var a = 1 - Math.abs(fp - i); return a < 0 ? 0 : a > 1 ? 1 : a; }
   function top() { return L.raised ? BAR_TOP_RAISED : BAR_TOP; }
   function rowCY() { return top() + PADTOP + FOCUS / 2; }
-  function pillTop(i) { var stackH = L.pinned * PILLH + (L.pinned - 1) * PILLGAP; return rowCY() - stackH / 2 + (i - L.groupStart) * (PILLH + PILLGAP); }
+  // The middle of the bar (Layout.SheetCenterY): the icon row without names, lower with them; the pinned pills and the divider sit here.
+  function sheetCY() { return top() + L.pillH / 2; }
+  function pillTop(i) { var stackH = L.pinned * PILLH + (L.pinned - 1) * PILLGAP; return sheetCY() - stackH / 2 + (i - L.groupStart) * (PILLH + PILLGAP); }
+  // Where names may go (Layout.LabelAreaW): the apps alone beside pinned pills, which reach down into the name row; else the bar's icon area.
+  function labelAreaW() { return L.pinned > 0 ? L.viewportW : L.pillW - 2 * PADX; }
 
   /* ---- build the objects once (the dock creates its objects once and only moves them) ---- */
   function build() {
@@ -188,7 +192,7 @@
     // rings hug the icon (never a pill)
     ringFor(els.ring1, f, 1 - w2, X0, Y0, slide, presence); ringFor(els.ring2, s, w2, X0, Y0, slide, presence);
     // divider
-    if (els.div) { els.div.style.left = (X0 + PADX + L.viewportW + (GROUPGAP - DIVW) / 2) + 'px'; els.div.style.top = (Y0 + rowCY() - DIVH / 2 + slide) + 'px'; els.div.style.opacity = presence; }
+    if (els.div) { els.div.style.left = (X0 + PADX + L.viewportW + (GROUPGAP - DIVW) / 2) + 'px'; els.div.style.top = (Y0 + sheetCY() - DIVH / 2 + slide) + 'px'; els.div.style.opacity = presence; }
     // hint capsule
     var h = els.hint, hw = h.offsetWidth || 90;
     h.style.left = Math.round(960 - hw / 2) + 'px';
@@ -209,9 +213,10 @@
       if (k === 1 && s === f) { e.style.opacity = 0; return; }
       var text = isPinned(i) ? '' : it.n + (P.marked && P.marked[i] ? '  ·  in the row' : '');
       if (e.textContent !== text) e.textContent = text;
-      e.style.maxWidth = (L.pillW - 2 * PADX) + 'px';
-      var w = e.offsetWidth, cx = Math.round(X0 + PADX + itemCenter(i, scroll)), min = X0 + PADX, max = X0 + L.pillW - PADX - w;
-      var x = max < min ? X0 + (L.pillW - w) / 2 : Math.max(min, Math.min(max, cx - w / 2));
+      var area = labelAreaW();
+      e.style.maxWidth = area + 'px';
+      var w = e.offsetWidth, cx = Math.round(X0 + PADX + itemCenter(i, scroll)), min = X0 + PADX, max = X0 + PADX + area - w;
+      var x = max < min ? min + (area - w) / 2 : Math.max(min, Math.min(max, cx - w / 2));
       e.style.left = Math.round(x) + 'px'; e.style.top = y + 'px';
       e.style.opacity = presence * (i === tgt ? smooth((a - 0.5) / 0.5) : smooth((a - 0.7) / 0.3));
     });
