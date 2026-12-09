@@ -98,6 +98,9 @@ var wins = new (require('./quick-wins.js').Wins)(agentExecute, {dns: dnsFilter})
 // for the ledger a 0.7.1 test build left, which its next Off puts back).
 var perfModule = require('./performance-mode.js');
 var perfMode = new perfModule.PerformanceMode(agentExecute, {dock: dock, wins: wins, log: function (s) { console.log('VETRO ' + s); }});
+// Stop apps the TV preloads in the background at startup (Quick settings): the chosen apps are ended after every restart
+// when they are not on screen (boot-cleanup.js). The list to offer is the launcher's All apps list (performance-mode choices).
+var bootCleanup = new (require('./boot-cleanup.js').BootCleanup)(agentExecute, {choices: function () { return perfMode.choices(); }, log: function (s) { console.log('VETRO ' + s); }});
 // Remote key guides: the capsule with a picture of the remote ("Press Volume: Mute", the play/pause wheel) that Samsung's
 // volume-app and tv-viewer show on a key press. Each shows its guide while its own "done" flag is false and then sets it; on
 // Tizen 9 the flags are memory keys (memory/volume-app/key_guide_status, memory/tv-viewer/key_guide_status), cleared at every
@@ -1471,6 +1474,9 @@ var server = http.createServer(function (req, res) {
             var task=Array.isArray(p.keepOpen)?perfMode.setKeepOpen(p.keepOpen):perfMode.apply(p.on);
             task.then(function(d){serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},/already/.test(e.message)?409:400);});
         });
+        if (url === '/boot-cleanup') return readJsonBody(req,res,function(p){
+            bootCleanup.setApps(p.apps).then(function(d){serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},400);});
+        });
         if (url === '/keep-removed') return handleKeepRemoved(req,res);
         if (url === '/restore') return handleRestore(req,res);
         if (url === '/factory-test') return handleFactoryTest(req,res);
@@ -1506,6 +1512,7 @@ var server = http.createServer(function (req, res) {
     if (url === '/keep-removed') return serveJson(res, keepRemoved.summary());
     // The Disable tab's groups also need Samsung's own "do not start" files of their background services (quick-settings.js MARKERS).
     if (url === '/performance') return perfMode.read().then(function(d){serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},503);});
+    if (url === '/boot-cleanup') return bootCleanup.read().then(function(d){serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},503);});
     if (url === '/wins') return wins.read().then(withExtraWins).then(function(d){return quickSettings.readMarkers(agentExecute).then(function(m){d.markers=m;return d;},function(){d.markers=null;return d;});}).then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});
     if (url === '/icon.png') return serveIcon(res);
     if (url === '/factory-test') return handleFactoryTest(req,res);
@@ -1758,7 +1765,7 @@ var dnsRestoreAttempts=0;var dnsRestoreTimer=setInterval(function(){if(++dnsRest
 var lockBootAttempts=0;var lockBootTimer=setInterval(function(){if(++lockBootAttempts>BOOT_RETRIES){clearInterval(lockBootTimer);return}if(platform.status().agent.connected){clearInterval(lockBootTimer);wins.bootLock().catch(function(){})}},5000);if(lockBootTimer.unref)lockBootTimer.unref();
 // Quick wins that need a task after every boot (HbbTV's flag lives in /tmp, AmbientApp is started by the firmware
 // 15 s after boot). Runs once the adapter is connected; the choice was saved by Vetro when the win was switched on.
-var winsBootAttempts=0;var winsBootTimer=setInterval(function(){if(++winsBootAttempts>BOOT_RETRIES){clearInterval(winsBootTimer);return}if(platform.status().agent.connected&&dock.bootSettled()){clearInterval(winsBootTimer);wins.boot(hbbtv).catch(function(){});keyGuides.boot().catch(function(){});tvStoreBoot.tick()}},5000);if(winsBootTimer.unref)winsBootTimer.unref();
+var winsBootAttempts=0;var winsBootTimer=setInterval(function(){if(++winsBootAttempts>BOOT_RETRIES){clearInterval(winsBootTimer);return}if(platform.status().agent.connected&&dock.bootSettled()){clearInterval(winsBootTimer);wins.boot(hbbtv).catch(function(){});keyGuides.boot().catch(function(){});bootCleanup.boot().catch(function(){});tvStoreBoot.tick()}},5000);if(winsBootTimer.unref)winsBootTimer.unref();
 // TV-Store's start-at-boot flag is dropped again at every install of TV-Store: looked at again while the switch is on (a read when it is off costs nothing: no TV call).
 var tvStoreBootTimer=setInterval(function(){if(platform.status().agent.connected&&dock.bootSettled())tvStoreBoot.tick();},require('./tvstore-onboot.js').CHECK_MS);if(tvStoreBootTimer.unref)tvStoreBootTimer.unref();
 

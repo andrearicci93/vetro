@@ -931,6 +931,8 @@ var winCopy={
   detail:'Masks was-background-update (Block firmware and software updates masks it too) and, on TVs that have them (2022 and later), disables the WAS app sync, app update and built-in upgrade apps. Turning this off unmasks the service and enables only the apps Vetro switched off. Idea from samshush.'},
  wifipresence:{title:'Disable Wi-Fi presence',desc:'Stops Samsung\u2019s service that senses phones near the TV over Wi-Fi, now and after every restart. Features that react to someone near the TV may stop working.',
   detail:'Masks com.samsung.tv.wifi-presence and the unit that starts it when a phone sets up the TV. Setting the TV up from a phone, and features that wake or dim the screen when someone is near, may need it. Idea from samshush.'},
+ warmkeep:{title:'Stop apps restarting in the background',desc:'Stops the service that keeps apps loaded in the background and opens them again, so apps you close stay closed. They still open when you choose them, a little slower the first time.',
+  detail:'Masks org.tizen.litewebappservice and disables its app. The Lite Web App Service keeps web apps warm in the background and starts them again after they are closed, and loads some at boot. With this on, a closed app stays closed and is not preloaded at startup; it opens from the beginning when you choose it. The mask is put back at every boot; disabling the app is what keeps the service off across restarts. Turning this off unmasks and starts the service and enables the app again. Some features that rely on the service may change. Verified on a Frame TV (LS03B, Tizen 9): a streaming app was no longer restarted in the background after being closed, and opening it by hand worked as before.'},
  keyguides:{title:'Hide remote key guides',desc:'Stops the picture of the remote that pops up on Vol, Play and other keys (\u201cPress Volume: Mute\u201d), now and after every restart.',
   detail:'Samsung\u2019s volume and TV apps show the guide until they note it was seen; on 2024 and later TVs that note is lost at every power-on. Vetro marks the guides as seen now and after each restart. Switch off to let Samsung show them again.'},
  tvstoreboot:{title:'Keep TV-Store running with the TV',desc:'Some firmware drops TV-Store\u2019s start-at-boot flag at every install, so TV-Store cannot update apps while it is closed. Vetro puts the flag back whenever it finds it off.',
@@ -974,7 +976,7 @@ function winPartial(id,w){
  if(id==='tvstoreboot')return w.installed===false?'TV-Store is not installed':'the flag is off again, tried again soon';
  if(id==='quickboot')return 'the early boot step is not installed';
  if(id==='telemetry')return w.running+' service'+(w.running===1?'':'s')+' started again';
- if(id==='remotesupport'||id==='delivery'||id==='wifipresence')return w.running?'a service is running again':w.masked<w.units?w.masked+' of '+w.units+' services blocked':w.appsOff<w.apps?(w.apps-w.appsOff)+' app'+(w.apps-w.appsOff===1?' is':'s are')+' still on':'not every service is blocked';
+ if(id==='remotesupport'||id==='delivery'||id==='wifipresence'||id==='warmkeep')return w.running?'a service is running again':w.masked<w.units?w.masked+' of '+w.units+' services blocked':w.appsOff<w.apps?(w.apps-w.appsOff)+' app'+(w.apps-w.appsOff===1?' is':'s are')+' still on':'not every service is blocked';
  if(id!=='firmware')return 'Samsung started it again';
  var n=w.masked,m=w.units;
  if(m>0&&n>0&&n<m)return n+' of '+m+' update services blocked';
@@ -1036,14 +1038,40 @@ function setKeepOpen(id,on){
  if(perfBusy||!perfData||perfData.error)return;var list=perfData.keepOpen.filter(function(x){return x!==id});if(on)list.push(id);perfBusy=true;renderQuick();
  return api('/performance',{keepOpen:list}).then(function(d){perfData=d;}).catch(function(e){perfData.error=e.message;}).finally(function(){perfBusy=false;renderQuick();});
 }
+var bootData=null,bootBusy=false;
+function loadBoot(){return api('/boot-cleanup').then(function(d){if(!Array.isArray(d.apps))throw Error('Boot cleanup unreadable');bootData=d;quickReadAt.boot=Date.now();}).catch(function(e){bootData={error:e.message};}).finally(function(){renderQuick();});}
+function bootChoices(d){
+ var seen={},out=[];
+ (d.choices||[]).forEach(function(a){if(!seen[a.appId]){seen[a.appId]=1;out.push({appId:a.appId,name:a.name});}});
+ (d.apps||[]).forEach(function(id){if(!seen[id]){seen[id]=1;out.push({appId:id,name:id});}});
+ return out.sort(function(x,y){return x.name.localeCompare(y.name)});
+}
+function bootItem(){
+ var d=bootData,title='Close apps at boot';
+ var desc='Apps the TV loads in the background at startup are stopped after every restart. They still open when you choose them, a little slower the first time.';
+ if(quickData.root===false)return quickItem('boot-cleanup',title,desc,chip('Root required','partial'),'');
+ if(!d)return quickItem('boot-cleanup',title,desc,chip('Reading…'),'');
+ if(d.error)return quickItem('boot-cleanup',title,desc,chip(d.error,'partial'),'');
+ var n=d.apps.length;
+ var state=n?chip(n+' app'+(n===1?'':'s')+' stopped at boot','on'):chip('No apps chosen');
+ var detail='<details><summary>What this changes</summary><p>The TV keeps some apps warm in the background at startup so they open fast. This ends the ones you tick after every restart, when they are not on screen and not playing sound. An app you open stays open; the TV loads it again the next time you start the TV.</p></details>';
+ var apps=bootChoices(d);
+ var list='<details><summary>Apps to stop at boot ('+n+' chosen)</summary><p>Tick the apps you do not want the TV to load in the background. The app on screen, apps playing sound and the apps of the TV itself are never stopped.</p>'+
+  (apps.length?'<div class="perf-keep">'+apps.map(function(a){return '<label><input type="checkbox" data-boot-app="'+esc(a.appId)+'"'+(d.apps.indexOf(a.appId)>=0?' checked':'')+(bootBusy?' disabled':'')+'> '+esc(a.name)+'</label>'}).join('')+'</div>':'<p class="section-note">The list comes from the All apps page of the launcher: it appears once the launcher has been on.</p>')+'</details>';
+ return quickItem('boot-cleanup',title,desc,state,'',detail+list);
+}
+function setBootApp(id,on){
+ if(bootBusy||!bootData||bootData.error)return;var list=bootData.apps.filter(function(x){return x!==id});if(on)list.push(id);bootBusy=true;renderQuick();
+ return api('/boot-cleanup',{apps:list}).then(function(d){bootData=d;}).catch(function(e){bootData.error=e.message;}).finally(function(){bootBusy=false;renderQuick();});
+}
 function winItem(id){
- var mask=['remotesupport','delivery','wifipresence'].indexOf(id)>=0;
+ var mask=['remotesupport','delivery','wifipresence','warmkeep'].indexOf(id)>=0;
  // A mask switch shows only where the TV has its services (and with root: without it there is nothing to tell).
  if(mask&&(quickData.root===false||winState(id)==='unavailable'||!quickData.wins))return '';
  if(quickData.root===false)return winNoRoot(id);
  var c=winCopy[id],st=winState(id),w=quickData.wins&&quickData.wins.wins[id]||{},busy=quickBusy||winsBusy;
  var state=!quickData.wins?chip(quickData.winsError||'Reading…',quickData.winsError?'partial':''):st==='unknown'?chip(id==='tvstoreboot'?'TV-Store is not installed':'Not available on this TV','partial'):'';
- if(quickData.wins&&st==='on')state=chip(id==='ambient'?'Done · Ambient is stopped':id==='telemetry'?'Done · data-service may still run':id==='airplay'?'Done · AirPlay is stopped':id==='firmware'?'Done · updates are blocked':id==='quickboot'?'Done · boot starts earlier':id==='keyguides'?'Done · the guides count as seen':id==='tvstoreboot'?'Done · TV-Store starts with the TV':id==='remotesupport'?'Done · remote support cannot start':id==='delivery'?'Done · background delivery is blocked':id==='wifipresence'?'Done · Wi-Fi presence is stopped':'Done · Multi View starts when you open it','on');
+ if(quickData.wins&&st==='on')state=chip(id==='ambient'?'Done · Ambient is stopped':id==='telemetry'?'Done · data-service may still run':id==='airplay'?'Done · AirPlay is stopped':id==='firmware'?'Done · updates are blocked':id==='quickboot'?'Done · boot starts earlier':id==='keyguides'?'Done · the guides count as seen':id==='tvstoreboot'?'Done · TV-Store starts with the TV':id==='remotesupport'?'Done · remote support cannot start':id==='delivery'?'Done · background delivery is blocked':id==='wifipresence'?'Done · Wi-Fi presence is stopped':id==='warmkeep'?'Done · apps stay closed':'Done · Multi View starts when you open it','on');
  if(id==='telemetry'&&st==='on'&&w.dnsBlocked===false)state+=chip('Uploads can resume · turn on Enable DNS blocking','partial');
  if(id==='firmware'&&st==='on'&&w.standalone===true)state+=chip('Samsung asked for its update mode · removed again','partial');
  else if(id==='firmware'&&st==='on'&&w.dnsBlocked===false)state+=chip('Update servers reachable · turn on Enable DNS blocking','partial');
@@ -1107,14 +1135,14 @@ function renderQuick(){
   dnsNoDomains?'<div class="quick-actions"><button data-quick-open="dns">Add domains</button></div>':'');
  // Ambient: screend, Samsung’s screen daemon, is stopped around the kill so that it does not start the app again.
  // A group marked onlyInstalled (Vision AI: 2024 and later TVs only) shows only on a TV that has its apps.
- paint($('quickMemory'),hbbtvItem()+winItem('multiscreen')+winItem('ambient')+winItem('airplay')+quickGroups.filter(function(g){return g.section==='memory'&&!(g.onlyInstalled&&quickState(g,inventory).status==='unavailable')}).map(function(g){return groupItem(g)}).join(''));
+ paint($('quickMemory'),hbbtvItem()+winItem('multiscreen')+winItem('warmkeep')+winItem('ambient')+winItem('airplay')+quickGroups.filter(function(g){return g.section==='memory'&&!(g.onlyInstalled&&quickState(g,inventory).status==='unavailable')}).map(function(g){return groupItem(g)}).join(''));
  // Apps you don't use: only the ones on this TV; none on it, no group.
  var appGroups=quickGroups.filter(function(g){return g.section==='apps'&&quickState(g,inventory).status!=='unavailable'});
  $('quickAppsGroup').hidden=!appGroups.length;paint($('quickApps'),appGroups.map(function(g){return groupItem(g,true)}).join(''));
  paint($('quickKeep'),keepItem());
  renderUninstall();
  paint($('quickControl'),winItem('firmware')+winItem('delivery'));
- paint($('quickExperimental'),perfItem()+winItem('quickboot')+winItem('keyguides')+winItem('tvstoreboot'));
+ paint($('quickExperimental'),perfItem()+bootItem()+winItem('quickboot')+winItem('keyguides')+winItem('tvstoreboot'));
  paint($('quickTracking'),winItem('telemetry')+winItem('remotesupport')+winItem('wifipresence')+quickGroups.filter(function(g){return g.section==='tracking'}).map(function(g){return groupItem(g)}).join('')+dns);
  paint($('quickVoice'),quickGroups.filter(function(g){return g.section==='voice'}).map(function(g){return groupItem(g)}).join(''));
  renderCustom();
@@ -1192,8 +1220,8 @@ function setSdbAccess(on){
 // Quick settings reads only what the tab on screen shows (each read runs commands on the TV), and not again within 30 s
 // of a good answer. Refresh buttons and the switches read again at once; force (after Restore) forgets every answer.
 var QUICK_FRESH_MS=30000,quickReadAt={},quickReading={};
-var QUICK_TAB_READS={general:['leftovers','wins','sdb'],privacy:['wins','dns'],voice:[],memory:['hbbtv','wins'],uninstall:['uninstall','keep'],experimental:['wins','perf'],developer:['pairing']};
-var QUICK_READERS={factory:loadFactoryTest,leftovers:loadLeftovers,wins:loadWins,dns:loadQuickDns,hbbtv:loadQuickHbbtv,uninstall:loadUninstall,keep:loadKeep,pairing:loadPairingMode,sdb:loadSdbAccess,perf:loadPerf};
+var QUICK_TAB_READS={general:['leftovers','wins','sdb'],privacy:['wins','dns'],voice:[],memory:['hbbtv','wins'],uninstall:['uninstall','keep'],experimental:['wins','perf','boot'],developer:['pairing']};
+var QUICK_READERS={factory:loadFactoryTest,leftovers:loadLeftovers,wins:loadWins,dns:loadQuickDns,hbbtv:loadQuickHbbtv,uninstall:loadUninstall,keep:loadKeep,pairing:loadPairingMode,sdb:loadSdbAccess,perf:loadPerf,boot:loadBoot};
 function quickRead(k){
  if(quickReading[k]||quickReadAt[k]&&Date.now()-quickReadAt[k]<QUICK_FRESH_MS)return;
  quickReading[k]=true;Promise.resolve(QUICK_READERS[k]()).catch(function(){}).then(function(){quickReading[k]=false});
@@ -1285,6 +1313,7 @@ $('quick').onchange=function(e){var x=e.target,ds=x.dataset||{};
  if(ds.winSwitch!=null)return setWin(ds.winSwitch,x.checked);
  if(ds.perfSwitch!=null)return setPerf(x.checked);
  if(ds.perfKeep!=null)return setKeepOpen(ds.perfKeep,x.checked);
+ if(ds.bootApp!=null)return setBootApp(ds.bootApp,x.checked);
  if(ds.keepSwitch!=null)return setKeep(x.checked?'enable':'disable');
  if(ds.dnsSwitch!=null)return setDns(x.checked);
 };

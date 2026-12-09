@@ -87,6 +87,14 @@
 //                        the TV may stop working.
 //             Ideas from samshush (https://github.com/elithrar/samshush, BSD-3), checked against the Q80A (fw 2310.0, 2026-11-21).
 //
+//   warmkeep  The Lite Web App Service (org.tizen.litewebappservice) keeps web apps warm in the background and starts them again
+//             after they are closed, and loads some at boot. Its unit is masked at runtime and its app disabled (pkgcmd -D, which is
+//             persistent and also ends the running service): a closed app then stays closed and is not preloaded at startup, and opens
+//             from the beginning when chosen, a few seconds slower. The mask is put back at every boot; the disabled app is what keeps
+//             the service off across restarts. Turning the switch off unmasks and starts the unit and enables the app again. Verified on
+//             a Frame TV (LS03B, Tizen 9): a streaming app was no longer restarted in the background after being closed, and opening it
+//             by hand worked as before.
+//
 // HbbTV has its own module (hbbtv.js) because its menu value must be restored exactly.
 var execError = require('./exec-error.js');
 var fs = require('fs');
@@ -194,7 +202,10 @@ var MASK_WINS = {
     remotesupport: {units: ['remote-management.service', 'samsung-easy-support.service', 'remote-shop-care-hub.service'], start: []},
     delivery: {units: ['was-background-update.path', 'was-background-update.service'], start: ['was-background-update.path'],
         apps: ['org.tizen.was-appsync', 'org.tizen.was-appupdate', 'org.tizen.was-builtinupgrade']},
-    wifipresence: {units: ['wifi-presence.path', 'wifi-presence.service'], start: ['wifi-presence.path', 'wifi-presence.service']}
+    wifipresence: {units: ['wifi-presence.path', 'wifi-presence.service'], start: ['wifi-presence.path', 'wifi-presence.service']},
+    // The Lite Web App Service keeps web apps warm in the background and starts them again after they are closed or a boot.
+    // Masking its unit and disabling its app (pkgcmd, persistent) ends that: closed apps stay closed and are not preloaded.
+    warmkeep: {units: ['org.tizen.litewebappservice.service'], apps: ['org.tizen.litewebappservice'], start: ['org.tizen.litewebappservice.service']}
 };
 var MASK_IDS = Object.keys(MASK_WINS);
 var APP_ID_RE = /^[A-Za-z0-9_.-]{1,180}$/;
@@ -250,7 +261,12 @@ var IDS = ['firmware', 'quickboot', 'multiscreen', 'ambient', 'telemetry', 'airp
 // Every unit whose state the read needs: the update lock's, the telemetry masks and the mask switches'.
 var READ_UNITS = FWUNITS.concat(TELEMETRY_MASK).concat(MASK_IDS.reduce(function (all, id) { return all.concat(MASK_WINS[id].units); }, []))
     .filter(function (u, i, a) { return a.indexOf(u) === i; });
-var DELIVERY_APPS_SQL = MASK_WINS.delivery.apps.map(function (id) { return "'" + id + "'"; }).join(',');
+// Every app of every mask switch that disables apps, for the one read that asks the package database for their state.
+var MASK_APP_IDS = MASK_IDS.reduce(function (all, id) {
+    (MASK_WINS[id].apps || []).forEach(function (a) { if (all.indexOf(a) < 0) all.push(a); });
+    return all;
+}, []);
+var MASK_APPS_SQL = MASK_APP_IDS.map(function (a) { return "'" + a + "'"; }).join(',');
 var BOOT_POLL_MS = 10000, BOOT_POLLS = 36, TELEMETRY_RETRY_MS = 45000, FIRMWARE_RETRY_MS = 30000;
 
 function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base64 -d | sh'; }
@@ -270,7 +286,7 @@ var READ = [
     'echo "FWS|$(vconftool get ' + FWSERVICE + ' 2>&1)"',
     'echo "SO|$(vconftool get ' + FW_STANDALONE_OTN + ' 2>&1)"',
     'systemctl show -p Id -p LoadState -p ActiveState ' + READ_UNITS.join(' ') + ' 2>/dev/null | awk -F= \'/^Id=/{id=$2} /^LoadState=/{l=$2} /^ActiveState=/{print "LS|" id "|" l "|" $2}\'',
-    'sqlite3 -readonly ' + PKGDB + ' "SELECT \'DA|\'||app_id||\'|\'||app_disable FROM package_app_info WHERE app_id IN (' + DELIVERY_APPS_SQL + ');" 2>/dev/null',
+    'sqlite3 -readonly ' + PKGDB + ' "SELECT \'DA|\'||app_id||\'|\'||app_disable FROM package_app_info WHERE app_id IN (' + MASK_APPS_SQL + ');" 2>/dev/null',
     '[ -e ' + MULTISCREEN_FLAG + ' ] && echo "MS|1" || echo "MS|0"',
     running(MULTISCREEN_ID) + ' && echo "MR|1" || echo "MR|0"',
     running(AMBIENT_ID) + ' && echo "AR|1" || echo "AR|0"',
@@ -343,6 +359,14 @@ function Wins(execute, options) {
     this.changing = null;
 }
 
+// The apps of a mask switch that Vetro disabled itself (its <id>Apps list): only these are enabled again when the switch is off.
+function appWinApps(o, id) {
+    var w = MASK_WINS[id];
+    if (!w || !w.apps || !w.apps.length) return [];
+    var list = o[id + 'Apps'];
+    return Array.isArray(list) ? list.filter(function (a) { return w.apps.indexOf(a) >= 0; }) : [];
+}
+
 // What Vetro itself switched on, and the values to put back. Plain JSON in the share folder.
 Wins.prototype.load = function () {
     try {
@@ -357,17 +381,17 @@ Wins.prototype.load = function () {
             fwStandaloneOtnPrevious: o.fwStandaloneOtnPrevious === true,
             firmwareBoot: typeof o.firmwareBoot === 'string' ? o.firmwareBoot : null,
             ambientBoot: typeof o.ambientBoot === 'string' ? o.ambientBoot : null,
-            remotesupport: o.remotesupport === true, delivery: o.delivery === true, wifipresence: o.wifipresence === true,
+            remotesupport: o.remotesupport === true, delivery: o.delivery === true, wifipresence: o.wifipresence === true, warmkeep: o.warmkeep === true,
             telemetryDnsWasOn: o.telemetryDnsWasOn === true,
-            // The delivery apps Vetro disabled itself: only these are enabled again when the switch is off.
-            deliveryApps: Array.isArray(o.deliveryApps) ? o.deliveryApps.filter(function (id) { return MASK_WINS.delivery.apps.indexOf(id) >= 0; }) : [],
+            // The apps Vetro disabled itself for each app mask switch: only these are enabled again when the switch is off.
+            deliveryApps: appWinApps(o, 'delivery'), warmkeepApps: appWinApps(o, 'warmkeep'),
             // The update hosts Vetro itself added to the DNS filter's list with the lock: only these are taken out again.
             firmwareDnsAdded: Array.isArray(o.firmwareDnsAdded) ? o.firmwareDnsAdded.filter(function (h) { return FW_DNS_HOSTS.indexOf(h) >= 0; }) : [],
             firmwareDnsWasOn: o.firmwareDnsWasOn === true,
             firmwareRev: Number.isInteger(o.firmwareRev) && o.firmwareRev > 0 ? o.firmwareRev : 0
         };
     } catch (e) { return {hbbtv: false, ambient: false, telemetry: false, telemetryDns: false, airplay: false, firmware: false, quickboot: false, telemetryBoot: null, autoupdatePrevious: null, fwServicePrevious: null, fwStandaloneOtnPrevious: false, firmwareBoot: null, ambientBoot: null,
-        remotesupport: false, delivery: false, wifipresence: false, deliveryApps: [], telemetryDnsWasOn: false, firmwareDnsAdded: [], firmwareDnsWasOn: false, firmwareRev: 0}; }
+        remotesupport: false, delivery: false, wifipresence: false, warmkeep: false, deliveryApps: [], warmkeepApps: [], telemetryDnsWasOn: false, firmwareDnsAdded: [], firmwareDnsWasOn: false, firmwareRev: 0}; }
 };
 Wins.prototype.save = function (patch) {
     var next = Object.assign(this.load(), patch), tmp = this.file + '.tmp';
@@ -864,16 +888,17 @@ Wins.prototype.maskWin = function (id, on) {
             return self.execute(wrap('sqlite3 -readonly ' + PKGDB + ' "SELECT app_id FROM package_app_info WHERE app_disable=\'false\' AND app_id IN (' +
                 (w.apps || []).map(function (a) { return "'" + a + "'"; }).join(',') + ');" 2>/dev/null; true'), 10000).then(function (r) {
                 var ids = (w.apps && w.apps.length ? String(r.stdout || '').split('\n') : []).map(function (x) { return x.trim(); }).filter(function (x) { return w.apps.indexOf(x) >= 0; });
-                if (ids.length) self.save({deliveryApps: mine.deliveryApps.concat(ids).filter(function (a, i, all) { return all.indexOf(a) === i; })});
+                if (ids.length) { var appKey = id + 'Apps', appPatch = {}; appPatch[appKey] = (mine[appKey] || []).concat(ids).filter(function (a, i, all) { return all.indexOf(a) === i; }); self.save(appPatch); }
                 return self.execute(wrap('set +e\n' + maskLines(w.units) + (ids.length ? '\n' + appsCommand(ids, true) : '') + '\nsleep 2\ntrue'), 60000);
             });
         }
         self.save(patch);
         var keep = wantedMasks(self.load(), id), free = w.units.filter(function (u) { return keep.indexOf(u) < 0; });
-        var back = id === 'delivery' ? mine.deliveryApps : [];
-        return self.execute(wrap('set +e\n' + unmaskLines(free, w.start.filter(function (u) { return free.indexOf(u) >= 0; })) +
-            (back.length ? '\n' + appsCommand(back, false) : '') + '\ntrue'), 60000).then(function (r) {
-            if (back.length && !r.exit_code && !r.timed_out) self.save({deliveryApps: []});
+        var back = (w.apps && w.apps.length) ? (mine[id + 'Apps'] || []) : [];
+        // The apps go back before the units are started: a start while the app is still disabled fails and leaves the unit failed.
+        return self.execute(wrap('set +e\n' + (back.length ? appsCommand(back, false) + '\n' : '') +
+            unmaskLines(free, w.start.filter(function (u) { return free.indexOf(u) >= 0; })) + '\ntrue'), 60000).then(function (r) {
+            if (back.length && !r.exit_code && !r.timed_out) { var cleared = {}; cleared[id + 'Apps'] = []; self.save(cleared); }
             return r;
         });
     }).then(function (r) {
