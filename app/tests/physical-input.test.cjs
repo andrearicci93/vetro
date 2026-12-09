@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('assert').strict, net=require('net'), crypto=require('crypto');
-const {Bridge,devices}=require('../service/physical-input.js');
+const {Bridge,devices,busKind}=require('../service/physical-input.js');
 const remote='N: Name="Smart Control"\nH: Handlers=event4\n';
 assert.equal(devices(remote)[0].selectable,true);
 assert.equal(devices(remote+'\n'+remote)[0].unique,false);
@@ -25,6 +25,14 @@ assert.equal(bleParsed[0].unique,true);
 assert.equal(bleParsed[1].selectable,false);
 assert.equal(bleParsed[2].selectable,false);
 assert.equal(bleParsed[3].selectable,false);
+// The bus of each node, for the diagnostics: which kind of remote the interception holds (the Q80A's list, 2026-11-07: the IR receiver's
+// nodes are virtual 0006 and host 0019, the Smart Remote's Bluetooth nodes 0005). The name of a remote never leaves as such.
+const q80a='I: Bus=0006 Vendor=0000 Product=0000 Version=0001\nN: Name="wt61p807 rc device"\nP: Phys=wt61p807/rc\nH: Handlers=kbd event2 \nB: EV=100013\nB: KEY=10001ffe\n\n'+
+ 'I: Bus=0005 Vendor=04e8 Product=2075 Version=0000\nN: Name="Smart Control 2016"\nP: Phys=\nH: Handlers=kbd event5 \nB: EV=3\nB: KEY=10001ffe\n\n'+
+ 'I: Bus=0019 Vendor=0000 Product=0000 Version=0001\nN: Name="sdp-mcirb"\nP: Phys=sdp-mcirb/input0\nH: Handlers=kbd event0 \nB: EV=100013\nB: KEY=1000000 0 0 0 0\n';
+assert.deepEqual(devices(q80a).map(d=>[d.node,d.bus,busKind(d.bus)]),[['/dev/input/event2','0006','virtual'],['/dev/input/event5','0005','bluetooth'],['/dev/input/event0','0019','host']]);
+assert.equal(devices(remote)[0].bus,null,'no I: line, no bus');
+assert.equal(busKind(null),null);assert.equal(busKind('0003'),'usb');assert.equal(busKind('0010'),'other');
 (async function(){
  let socket, bridge, commands=[], got=[], bad=false;
  let authMode='observe';

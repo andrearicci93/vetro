@@ -15,6 +15,7 @@ var FORWARDED_PHYS = 'vetro-forwarded-remote';
 var DEVICE_PHYS_RE = /^P: Phys=(.*)$/m;
 var DEVICE_EV_RE = /^B: EV=([0-9a-f]+)$/mi;
 var DEVICE_KEY_RE = /^B: KEY=(.*)$/m;
+var DEVICE_BUS_RE = /^I: Bus=([0-9a-f]{4})\b/mi;
 var NON_ZERO_HEX_RE = /[1-9a-f]/i;
 var KEY_CODE_RE = /^\d{1,3}$/;
 var MAC_HEX_RE = /^[a-f0-9]{64}$/;
@@ -34,10 +35,14 @@ function devices(text) {
         if (phys && phys[1] === FORWARDED_PHYS) {
             return null;
         }
+        // bus: the kernel's bus type of the node (linux/input.h), as 4 hex digits: 0005 Bluetooth, 0003 USB; on the Q80A the IR receiver's
+        // nodes are 0006 (virtual) and 0019 (host). Which kind of remote the interception holds, for the diagnostics (busKind).
+        var bus = DEVICE_BUS_RE.exec(block);
         return n && node ? {
             name: n[1],
             node: '/dev/input/' + node[0],
-            selectable: REMOTE_NAME_RE.test(n[1]) && !NOT_REMOTE_NAME_RE.test(n[1]) && blockHasKeys(block)
+            selectable: REMOTE_NAME_RE.test(n[1]) && !NOT_REMOTE_NAME_RE.test(n[1]) && blockHasKeys(block),
+            bus: bus ? bus[1].toLowerCase() : null
         } : null;
     }).filter(Boolean).map(function (d, i, all) {
         d.unique = all.filter(function (x) {return (d.selectable ? x.selectable : true) && x.name === d.name;}).length === 1;
@@ -144,4 +149,7 @@ Bridge.prototype.start = function (device, mode, tokens, list) {
         });
     });
 };
-module.exports={Bridge:Bridge,devices:devices};
+// The bus of an input node as a fixed word (the diagnostics never carry a remote's name, which can be personal).
+var BUS_KINDS = {'0003': 'usb', '0005': 'bluetooth', '0006': 'virtual', '0019': 'host'};
+function busKind(bus) { return typeof bus === 'string' ? (Object.prototype.hasOwnProperty.call(BUS_KINDS, bus) ? BUS_KINDS[bus] : 'other') : null; }
+module.exports={Bridge:Bridge,devices:devices,busKind:busKind};

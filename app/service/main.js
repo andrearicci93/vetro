@@ -25,7 +25,7 @@ var hbbtvLink = dockCatalog.hbbtvLink;
 var settings = require('./settings.js');
 var TVSettings = require('./tv-settings.js').Store;
 var AppRegistry = require('./app-registry.js');
-var PhysicalInput = require('./physical-input.js').Bridge;
+var physicalInput = require('./physical-input.js'), PhysicalInput = physicalInput.Bridge;
 // The dashboard page is the largest file of the service: it is loaded when a browser first asks for it, not at every start.
 function renderDashboard() { return require('./dashboard.js')(); }
 var SystemMonitor = require('./system-monitor.js').Monitor;
@@ -436,8 +436,18 @@ function downloadDiagnostics(res, withComponents) {
                 var named = pref.device ? all.filter(function (d) { return d.name === pref.device; }) : null;
                 // Which of the same-name nodes advertise keys (what restoreInput chooses among), and whether the node saved with the choice is
                 // still one of them: a remote whose nodes were renumbered after a reboot, with several keyed ones, cannot be picked again.
-                var keyed = named ? named.filter(function (d) { try { return d.selectable && KEY_CAPABILITY_RE.test(require('fs').readFileSync('/sys/class/input/' + d.node.split('/').pop() + '/device/capabilities/key', 'utf8')); } catch (e) { return false; } }) : null;
+                function keyedNode(d) { try { return d.selectable && KEY_CAPABILITY_RE.test(require('fs').readFileSync('/sys/class/input/' + d.node.split('/').pop() + '/device/capabilities/key', 'utf8')); } catch (e) { return false; } }
+                var keyed = named ? named.filter(keyedNode) : null;
+                // heldBus: the kind of remote the interception holds (Bluetooth; the TV's own IR receiver shows as virtual or host on the
+                // Q80A); unheldKeyNodes: the other selectable input nodes that report keys, unheldBluetoothNodes how many of them are Bluetooth.
+                // Nodes, not remotes: one Bluetooth remote can have two nodes, and the TV's own receivers count too. The interception holds one
+                // node: the keys of every other node reach Samsung as before, so Vol shows Samsung's bar and Guide opens Samsung's guide over
+                // Vetro's (an IR remote held, the Bluetooth Smart Remote beside it not).
+                var heldNode = snap.policy && snap.policy.connected && snap.policy.node || null;
+                var held = heldNode ? all.find(function (d) { return d.node === heldNode; }) : null;
+                var unheld = all.filter(function (d) { return d.node !== heldNode && keyedNode(d); });
                 return {enabled: pref.enabled === true, auto: pref.auto === true, connected: !!(snap.policy && snap.policy.connected),
+                    heldBus: held ? physicalInput.busKind(held.bus) : null, unheldKeyNodes: unheld.length, unheldBluetoothNodes: unheld.filter(function (d) { return d.bus === '0005'; }).length,
                     keyedSameNameCount: keyed ? keyed.length : null, savedNodePresent: named && pref.node ? named.some(function (d) { return d.node === pref.node; }) : null,
                     savedPresent: named ? named.some(function (d) { return d.selectable; }) : null, sameNameCount: named ? named.length : null,
                     selectableCount: all.filter(function (d) { return d.selectable; }).length, volumeKeys: keys.volume, padKey: keys.pad, problem: !!vetroUiInputProblem, failure: inputError || (snap.error || null), helperLog: helperLog, prevHelperLog: prevHelperLog, remoconSubtype: subtype.trim(), remoconNode: remoconNode.trim(), remoconPhys: remoconPhys.trim(), remoconCopy: remoconCopy.trim(), loop: loop, history: history,

@@ -294,7 +294,12 @@ var projectors = {
     // failure: the service's last reason for not holding the remote, as a fixed word; helperError: the input helper's last exception, its type
     // and the operation that failed with the errno ("IOException: EVIOCGRAB failed with errno 16"), device paths cut out; prevHelperError: the
     // same for the helper before it (why a helper that held the remote ended).
+    // heldBus: the kind of remote held, as the kernel's bus word (bluetooth, usb; the Q80A's IR receiver nodes are virtual and host);
+    // unheldKeyNodes / unheldBluetoothNodes: the other input nodes that report keys (not remotes: one can have two), and how many are
+    // Bluetooth. Only one node is held: a second remote (an IR remote held, the Bluetooth Smart Remote not) still shows Samsung's volume
+    // bar and opens Samsung's guide over Vetro's.
     input:function(d){return Object.assign(flags(d,['enabled','auto','connected','savedPresent','savedNodePresent','volumeKeys','padKey','problem']),numbers(d,['sameNameCount','keyedSameNameCount','selectableCount']),
+        {heldBus:choice(d.heldBus,['bluetooth','usb','virtual','host','other']),unheldKeyNodes:intIn(d.unheldKeyNodes,0,99),unheldBluetoothNodes:intIn(d.unheldBluetoothNodes,0,99)},
         {failure:inputErrorCode(d.failure),helperError:helperError(d.helperLog),prevHelperError:helperError(d.prevHelperLog),
             // remoconSubtype: whether the helper made its copy of the remote a Remocon on the TV (set, refused, no tool, no node, failed).
             remoconSubtype:(function(m){return m?m[1].replace(' ','-'):null;})(/^remocon subtype: (set|unsupported|refused|no tool|no node|failed)$/.exec(String(d.remoconSubtype||'').trim())),
