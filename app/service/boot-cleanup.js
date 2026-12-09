@@ -7,8 +7,8 @@
 // that are not on screen and not playing sound. An app the owner opens stays; only the background load is stopped, and
 // the app still opens when it is chosen (a cold start the first time). Nothing is uninstalled or disabled.
 //
-// The pass runs once per boot for a couple of minutes, because an app can be loaded a little after the TV answers (the
-// same polling the Ambient win uses). Which boot this is comes from quick-wins.js currentBoot: the boot id plus the boot
+// The pass runs once per boot for up to ten minutes, because an app can be loaded long after the TV answers — on a Frame
+// (LS03B) Netflix was preloaded about four minutes after boot (the same polling the Ambient win uses). Which boot this is comes from quick-wins.js currentBoot: the boot id plus the boot
 // time from /proc/stat, since the boot id alone came back unchanged after a restart on a QN85A. Saving the list closes
 // the chosen apps right away as well, so the setting does not have to wait for the next boot.
 //
@@ -22,7 +22,7 @@ var currentBoot = require('./quick-wins.js').currentBoot;
 
 var FILE = '/opt/usr/home/owner/share/vetro-boot-cleanup.json';
 var APP_ID_RE = /^[A-Za-z0-9_.-]{1,180}$/;
-var BOOT_POLL_MS = 10000, BOOT_POLLS = 12;   // look for a late load for two minutes
+var BOOT_POLL_MS = 10000, BOOT_POLLS = 60;   // look for a late load for up to ten minutes
 
 function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base64 -d | sh'; }
 
