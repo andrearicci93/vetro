@@ -43,7 +43,7 @@ It starts again by itself after a restart or a crash (back-off from 30 s up to 5
 | Home | The tuner steps aside for the TV's own screen, and comes back when you return to live TV |
 | 123 | The launcher's osd 123 when it is on; otherwise Samsung's own pad opens and the tuner closes what it had open and leaves the keys to it |
 | Digits (remotes that have them) | Open the number pad with the digit; 2 s later it tunes, OK tunes at once |
-| Guide / EPG | Opens and closes the TV guide (remotes that have the key) |
+| Guide / EPG | Opens and closes the TV guide (remotes that have the key). Held for a second, Samsung's Guide key opens Samsung's channel list, as it does without Vetro: the tuner steps aside first |
 | Info | Opens the info panel at the top: programme with times and progress, its description, the clock and date, the tuner and the audio track. Any key closes it (Back and Info only close it); it closes by itself after ten seconds. Remotes that have an Info key; the Smart Control 2016 has none |
 | Teletext (TTX/MIX) | The tuner steps aside and Samsung's teletext opens. While a page is open, CH+ and CH− turn its pages, no key brings the tuner back and the osd 123 types page numbers; the tuner comes back by itself when the page closes. Remotes that have the key ([#369](https://github.com/andrearicci93/vetro/issues/369)) |
 | Subtitles (SUBT, AD/SUBT) | The tuner steps aside and Samsung's subtitle menu opens. While the subtitles are on it stays away until CH+, CH−, Info or Guide, and comes back by itself when they are turned off. Remotes that have the key ([#369](https://github.com/andrearicci93/vetro/issues/369)) |

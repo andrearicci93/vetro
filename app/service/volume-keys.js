@@ -19,7 +19,10 @@ var KEYS = {
     // Guide: Samsung's own guide also opens on this key, a moment after Vetro's own (the tuner reads the remote at the same time as
     // Samsung's TV app). Held back by the bridge it goes to the tuner when the tuner is on screen (key-routing.js keyCommand) and
     // back to Samsung by name when it is not, so Samsung's guide still opens from other apps. `tuner` marks the key's own route.
-    '130': {word: 'guide', native: 'XF86ChannelGuide', tuner: true},
+    // `hold`: what a press held for HOLD_MS becomes. The firmware's keyrouter turns a 1 s Guide hold into XF86ChannelList, Samsung's
+    // channel list (key_config.txt, ALLOW_ALL_DEVICE, in every dump from Tizen 6.0 to 10); a key held back here never reaches that
+    // timer, so the hold is measured here and the channel list key is sent to Samsung, with the tuner stepped aside first (#351).
+    '130': {word: 'guide', native: 'XF86ChannelGuide', tuner: true, hold: 'XF86ChannelList'},
     // The colour keys of a real remote (a Smart Control has none). Red opens the broadcaster's HbbTV page, Blue starts the
     // programme from the beginning: Samsung's live TV app answers them, and so does the tuner's window when it is on screen,
     // which leaves them dead (#369). Held back by the bridge they go the same way as the osd pad's colour keys (TUNER.md):
@@ -33,15 +36,16 @@ var KEYS = {
 };
 var GROUPS = {volume: ['66', '67', '68'], pad: ['140'], guide: ['130'], colour: ['59', '60', '61', '62']};
 var TOKENS = GROUPS.volume.concat(GROUPS.pad, GROUPS.guide, GROUPS.colour);
-// One change per press, never a repeat: mute, the 123 key, Guide and the colour keys.
-var TOGGLES = {'66': true, '140': true, '130': true, '59': true, '60': true, '61': true, '62': true};
+// One change per press, never a repeat: mute, the 123 key and the colour keys. Guide is one press too, sent on its release or as
+// its hold (repeater below).
+var TOGGLES = {'66': true, '140': true, '59': true, '60': true, '61': true, '62': true};
 
 function isVolumeCode(code) { return Object.prototype.hasOwnProperty.call(KEYS, String(code)); }
 
 // The key the remote sent, sent again by name when the dock cannot be reached: only the names of the table above. Going through
 // control.js's list (the shortcuts' keys) left the 123 key dead whenever the dock was down.
 var NATIVE = {};
-Object.keys(KEYS).forEach(function (c) { NATIVE[KEYS[c].native] = true; });
+Object.keys(KEYS).forEach(function (c) { NATIVE[KEYS[c].native] = true; if (KEYS[c].hold) NATIVE[KEYS[c].hold] = true; });
 function reinjectCommand(native) { return NATIVE[native] === true ? '/usr/bin/input_keyevent ' + native : null; }
 
 // Tokens the bridge must hold back, beside the ones the shortcuts ask for (no duplicates).
@@ -66,19 +70,23 @@ function wants(event, flags) {
 
 // opts.write(path, text) -> throws on failure; opts.relay(word) -> Promise, the same word written by the root agent (rejects when
 // the launcher does not read); opts.reinject(nativeKey) -> Promise; opts.route(how, errno) is told which way each key went;
-// opts.state {refused} is kept between keys (the repeater gives one).
-function handle(event, opts) {
+// opts.aside(nativeKey) -> Promise, the key for Samsung with the tuner sent away first (the held Guide); opts.state {refused} is kept
+// between keys (the repeater gives one). held: the press was held for HOLD_MS (only keys with a `hold`).
+function handle(event, opts, held) {
     var key = KEYS[String(event.code)], note = opts.route || function () {}, state = opts.state || {}, err = state.refused ? state.errno || null : null;
+    var name = held && key.hold ? key.hold : key.native;
     // Non-blocking open: a FIFO nobody reads fails at once (ENXIO) instead of freezing the service.
     var write = opts.write || function (p, t) {
         var fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK);
         try { fs.writeSync(fd, t); } finally { fs.closeSync(fd); }
     };
-    function native() { return Promise.resolve(opts.reinject(key.native)).then(function () { note('native', err); return 'native'; }); }
+    function native() { return Promise.resolve(opts.reinject(name)).then(function () { note('native', err); return 'native'; }); }
     // The Guide key: the service's own line decides between the tuner (on screen) and Samsung (by name); no FIFO of the launcher.
+    // Held, it is Samsung's channel list whatever is on screen: the tuner steps aside and the key goes by name.
     if (key.tuner) {
-        if (!opts.tuner) return native();
-        return Promise.resolve(opts.tuner(key.native)).then(function () { note('tuner', null); return 'tuner'; }, native);
+        var route = held && key.hold ? opts.aside : opts.tuner;
+        if (!route) return native();
+        return Promise.resolve(route(name)).then(function () { note('tuner', null); return 'tuner'; }, native);
     }
     if (!state.refused) {
         try { write(opts.fifo || FIFO, key.word + '\n'); note('dock', null); return Promise.resolve('dock'); }
@@ -96,16 +104,48 @@ function handle(event, opts) {
 // repeat: one step at once, then after DELAY_MS a step every INTERVAL_MS until the key is released (or MAX_MS passes,
 // in case a release is lost). Auto-repeat events from the device are ignored while that timer runs.
 var DELAY_MS = 380, INTERVAL_MS = 90, MAX_MS = 8000;
+// A key with a `hold` (Guide) goes out on its release, or as its hold once it has been down HOLD_MS, never both: Samsung's keyrouter
+// does the same with this key (1.0 s timer, e_keyrouter_tv_check_long_key_event; there too a short press reaches the apps on its
+// release). The time runs from the press, not from auto-repeats, which Bluetooth remotes often do not send. The hold is measured
+// here because the tuner gets one pipe word per press and never sees a release (#351 by YounessFkhach).
+var HOLD_MS = 1000;
 
 function repeater(opts) {
-    var timer = null, started = 0, pending = false;
+    var timer = null, started = 0, pending = false, holding = null, holdMs = opts.holdMs || HOLD_MS;
     if (!opts.state) opts.state = {refused: false};
     function stop() { if (timer) { clearTimeout(timer); clearInterval(timer); timer = null; } }
     function send(event) { return handle(event, opts).catch(function () {}); }
+    // The press waiting for its release or its hold. A stop of the bridge ends it with nothing sent: its release will never come,
+    // and the hold must not fire on its own.
+    function stopHold() { if (holding) { clearTimeout(holding.timer); holding = null; } }
+    function stopAll() { stop(); stopHold(); }
+    function hold(event) {
+        var code = String(event.code);
+        if (event.action === 'down') {
+            stopHold();
+            var press = {code: code, event: event, timer: null};
+            press.timer = setTimeout(function () {
+                if (holding !== press) return;
+                holding = null;
+                handle(event, opts, true).catch(function () {});
+            }, holdMs);
+            if (press.timer.unref) press.timer.unref();
+            holding = press;
+            return Promise.resolve();
+        }
+        if (event.action === 'up' && holding && holding.code === code) {
+            var p = holding;
+            stopHold();
+            return send(p.event);
+        }
+        return Promise.resolve();   // auto-repeats, and the release of a press already sent as its hold
+    }
     return {
         event: function (event) {
+            var key = KEYS[String(event.code)];
+            if (key && key.hold) return hold(event);
             if (event.action === 'up') { stop(); return Promise.resolve(); }
-            // Mute, the 123 key, Guide and the colour keys are toggles: one press, one change, never repeated.
+            // Mute, the 123 key and the colour keys are toggles: one press, one change, never repeated.
             if (TOGGLES[String(event.code)]) return event.action === 'down' ? send(event) : Promise.resolve();
             if (event.action === 'repeat' && timer) return Promise.resolve();
             if (event.action === 'down') {
@@ -125,9 +165,10 @@ function repeater(opts) {
             }
             return send(event);
         },
-        stop: stop,
-        active: function () { return !!timer; }
+        stop: stopAll,
+        active: function () { return !!timer; },
+        holding: function () { return !!holding; }
     };
 }
 
-module.exports = {enabled: enabled, repeater: repeater, KEYS: KEYS, GROUPS: GROUPS, TOKENS: TOKENS, FIFO: FIFO, isVolumeCode: isVolumeCode, withTokens: withTokens, wants: wants, handle: handle, reinjectCommand: reinjectCommand};
+module.exports = {enabled: enabled, repeater: repeater, KEYS: KEYS, GROUPS: GROUPS, TOKENS: TOKENS, FIFO: FIFO, HOLD_MS: HOLD_MS, isVolumeCode: isVolumeCode, withTokens: withTokens, wants: wants, handle: handle, reinjectCommand: reinjectCommand};

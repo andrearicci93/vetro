@@ -59,6 +59,14 @@ function keyCommand(nativeKey, inject, flags) {
     return inject;
 }
 
+// A key that is Samsung's whatever is on screen: the tuner on screen steps aside (its window holds the focus and takes no named keys),
+// waits a moment for the focus to pass, as the colour keys do, and the key goes by name. The held Guide uses it for Samsung's channel
+// list (volume-keys.js `hold`): through keyCommand, XF86ChannelList would open the tuner's own list (the Remapper's and /control's key).
+function asideCommand(nativeKey, inject) {
+    if (!inject) return null;
+    return 'if ' + alive(TUNER_PID, TUNER_PIPE) + ' && [ -e ' + TUNER_SHOWN + ' ]; then ' + write(TUNER_PIPE, 'hide') + '; sleep 0.3; fi; ' + inject;
+}
+
 // Home by name: down the launcher's FIFO while the launcher that is running holds the key, by name otherwise.
 function homeCommand(inject) {
     return 'if ' + alive(DOCK_PID, DOCK_FIFO) + ' && [ "$(cat ' + DOCK_CLAIM + ' 2>/dev/null)" = "$p" ]; then ' + write(DOCK_FIFO, 'toggle') + '; else ' + inject + '; fi';
@@ -93,5 +101,5 @@ function channelCommand(number, inject) {
     return 'if ' + alive(TUNER_PID, TUNER_PIPE) + ' && [ -e ' + TUNER_PIPE + '.tv ]; then ' + write(TUNER_PIPE, 'tune ' + number) + '; else ' + keys.join('; ') + '; fi';
 }
 
-module.exports = {channelNumber: channelNumber, channelCommand: channelCommand, keyCommand: keyCommand, homeCommand: homeCommand, rescanCommand: rescanCommand, dockWordCommand: dockWordCommand, TUNER_KEYS: TUNER_KEYS, TUNER_PIPE: TUNER_PIPE,
+module.exports = {channelNumber: channelNumber, channelCommand: channelCommand, keyCommand: keyCommand, asideCommand: asideCommand, homeCommand: homeCommand, rescanCommand: rescanCommand, dockWordCommand: dockWordCommand, TUNER_KEYS: TUNER_KEYS, TUNER_PIPE: TUNER_PIPE,
     DOCK_FIFO: DOCK_FIFO, DOCK_CLAIM: DOCK_CLAIM};

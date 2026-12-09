@@ -25,6 +25,32 @@ assert.ok(kr.keyCommand('XF86Red', control.injectCommand('XF86Red')).includes("t
 ['XF86Green', 'XF86Yellow', 'XF86Blue'].forEach(function (k) {
     assert.ok(kr.keyCommand(k, control.injectCommand(k)).endsWith("echo 'hide' >&3 ); sleep 0.3; fi; /usr/bin/input_keyevent " + k), k + ': the same line');
 });
+// #351: the held Guide is Samsung's channel list whatever is on screen: the tuner on screen steps aside, then the key goes by name.
+// keyCommand keeps sending XF86ChannelList to the tuner's own list (the Remapper's key and /control).
+{
+    const aside = kr.asideCommand('XF86ChannelList', control.injectCommand('XF86ChannelList'));
+    assert.equal(aside, 'if p=$(cat /home/owner/vetro-tuner.pid 2>/dev/null); [ -n "$p" ] && [ -d /proc/$p ] && [ -p /tmp/vetro-tuner.ctl ] && [ -e /tmp/vetro-tuner.ctl.shown ]; then ' +
+        "( exec 3<>/tmp/vetro-tuner.ctl && echo 'hide' >&3 ); sleep 0.3; fi; /usr/bin/input_keyevent XF86ChannelList");
+    assert.equal(kr.asideCommand('XF86ChannelList', null), null, 'no key line, nothing to run');
+    // In a real shell: the tuner on screen gets `hide` and the key still goes by name; with the tuner hidden only the key goes.
+    const fs = require('fs'), os = require('os'), path = require('path'), {execFileSync} = require('child_process');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vetro-aside-'));
+    const pipe = path.join(dir, 'vetro-tuner.ctl'), pidFile = path.join(dir, 'vetro-tuner.pid'), sent = path.join(dir, 'sent');
+    const line = kr.asideCommand('XF86ChannelList', "echo byname > '" + sent + "'").split('/tmp/vetro-tuner.').join(dir + '/vetro-tuner.')
+        .split('/home/owner/vetro-tuner.pid').join(pidFile).split('/proc/$p').join(dir + '/proc/$p');
+    execFileSync('mkfifo', [pipe]);
+    fs.mkdirSync(path.join(dir, 'proc', String(process.pid)), {recursive: true});
+    fs.writeFileSync(pidFile, String(process.pid));
+    const reader = fs.openSync(pipe, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    const run = () => { try { fs.unlinkSync(sent); } catch (e) {} execFileSync('sh', ['-c', line]); const b = Buffer.alloc(64), n = (() => { try { return fs.readSync(reader, b, 0, 64); } catch (e) { return 0; } })();
+        return {pipe: b.slice(0, n).toString(), byName: fs.existsSync(sent)}; };
+    try {
+        fs.writeFileSync(pipe + '.shown', '');
+        assert.deepEqual(run(), {pipe: 'hide\n', byName: true}, 'tuner on screen: away with it, then Samsung\'s key');
+        fs.unlinkSync(pipe + '.shown');
+        assert.deepEqual(run(), {pipe: '', byName: true}, 'tuner hidden: only the key');
+    } finally { fs.closeSync(reader); fs.rmSync(dir, {recursive: true, force: true}); }
+}
 // #184: run the Home line in a real shell, with the launcher's files in a folder of their own.
 {
     const fs = require('fs'), os = require('os'), path = require('path'), {execFileSync} = require('child_process');
