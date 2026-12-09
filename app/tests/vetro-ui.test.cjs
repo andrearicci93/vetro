@@ -109,6 +109,7 @@ class Bridge {
     inventory() { return Promise.resolve(remotes); }
     status() { return {policy: this.current, events: []}; }
     stop() { this.current = {mode: 'off', connected: false}; }
+    retire() { this.stop(); }
     async start(device, mode, tokens) { starts.push({device, mode, tokens}); this.current = {mode, connected: true, device: 'Smart Control', node: device}; return this.status(); }
 }
 function boot() {
@@ -144,7 +145,7 @@ function request(service, method, url, body) {
     const r1 = await service.context.vetroUiInput(); assert.equal(r1, true, String(service.context.vetroUiInputProblem) + " flags " + JSON.stringify(service.context.keyFlags()));
     assert.equal(starts.length, 1); assert.equal(starts[0].mode, 'filter'); assert.equal(starts[0].device, '/dev/input/event5');
     assert.deepEqual(Array.from(starts[0].tokens).sort(), ['66', '67', '68']);
-    assert.deepEqual(JSON.parse(disk).input, {enabled: true, device: 'Smart Control', node: '/dev/input/event5', auto: true});
+    assert.deepEqual(JSON.parse(disk).input, {enabled: true, device: 'all', auto: true});
     let remap = await request(service, 'GET', '/remap');
     assert.deepEqual(remap.reserved.map(k => k.code), ['68', '67', '66']); assert.equal(remap.reserved[0].live, true);
     assert.equal(remap.interception.auto, true); assert.deepEqual(remap.rules, [], 'the held keys are never written into the rules');
@@ -170,11 +171,10 @@ function request(service, method, url, body) {
     service = boot(); await service.tick();
     assert.equal(starts.length, count, 'the user’s off stays off');
 
-    // Two remotes: nothing is guessed, the page gets the reason.
+    // Two remotes: both are held, as the Remapper's switch does.
     remotes = [{name: 'Smart Control', node: '/dev/input/event5', unique: true, selectable: true}, {name: 'RC Device', node: '/dev/input/event6', unique: true, selectable: true}];
-    assert.equal(await service.context.vetroUiInput(), false);
-    assert.equal(starts.length, count);
-    remap = await request(service, 'GET', '/remap');
-    assert.match(remap.interception.problem, /More than one remote/);
-    console.log('PASS Vetro UI: held keys, conflicts, needs; interception on only on a switch, off again when Vetro UI started it, user off kept');
+    assert.equal(await service.context.vetroUiInput(), true);
+    assert.deepEqual(starts.slice(count).map(s => s.device).sort(), ['/dev/input/event5', '/dev/input/event6']);
+    assert.deepEqual(JSON.parse(disk).input, {enabled: true, device: 'all', auto: true});
+    console.log('PASS Vetro UI: held keys, conflicts, needs; interception on only on a switch, off again when Vetro UI started it, user off kept, every remote held');
 })().catch(e => { console.error(e); process.exit(1); });
