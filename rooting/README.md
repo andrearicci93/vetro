@@ -35,7 +35,9 @@ listens. Where the runtime cannot prepare the agent at all —
 `crypto.generateKeyPairSync` needs Node 10.12+ — `start()` records
 `platformUnsupported` once and stops retrying; the dashboard, the app list and
 diagnostics keep working, and the sections that need the agent report
-`no-root-agent`.
+`no-root-agent`. The same holds on a firmware whose debug menu refuses the
+command (1722.x, 1740.x): `launch-command` / `vddebugTaskRefused`, no retry until
+the service starts again.
 
 Before building, install dependencies with `npm ci` in `on-boot-probe`, then set
 `AUTHOR_P12`, `DIST_P12`, `AUTHOR_PW`, `DIST_PW` and optionally `OUT` using your own

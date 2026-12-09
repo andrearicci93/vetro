@@ -396,7 +396,8 @@ function transportCode(error) {
     // The vddebugmenu route's own three (vddebugmenu.js) are kept apart too: folded into sdbError, a report from a firmware that blocks the
     // archive route (1722.x) could not tell a closed menu stream from a timeout or a stream error (#389).
     var codes = ['sdbRefused', 'sdbTimeout', 'sdbReset', 'sdbAuthRequired', 'sdbError',
-        'sdbClosed', 'sdbStreamFailed', 'sdbStreamError', 'vddebugClosed', 'vddebugTimeout', 'vddebugStreamError', 'vddebugDesync'];
+        'sdbClosed', 'sdbStreamFailed', 'sdbStreamError', 'vddebugClosed', 'vddebugTimeout', 'vddebugStreamError', 'vddebugDesync',
+        'vddebugTaskRefused'];
     return error && codes.indexOf(error.code) >= 0 ? error.code : 'sdbError';
 }
 
@@ -659,6 +660,20 @@ function tryVddebugFallback(reason, detail) {
     return true;
 }
 
+// Firmware 1722.x / 1740.x (#223 #319 #389 #397 #411): the debug menu refuses the task name (vddebugmenu.js TASK_REFUSED), so
+// this route can never start the agent on this TV, and on Tizen 6-9 the archive route had already failed before the fallback
+// chose it. The same line gets the same answer every time: Vetro stops trying until the service starts again (the next boot),
+// reports the fixed code and lets go of the TV's single SDB connection. Nothing is saved: a later start costs one attempt.
+function refuseRoute() {
+    state.unsupported = true;
+    rootFailure('launch-command', 'vddebugTaskRefused');
+    rootPhase('unsupported');
+    clearCallbackTimer();
+    if (relaunchTimer) { clearTimeout(relaunchTimer); relaunchTimer = null; }
+    if (launchClient) { try { sdb.close(launchClient); } catch (e) {} launchClient = null; }
+    bootstrapStep('vddebugmenu', 'refused', 'the debug menu refuses the task name on this firmware; not tried again until the service restarts');
+}
+
 function scheduleRelaunch() {
     if (!state.running || state.unsupported || relaunchTimer) return;
     rootPhase('retrying');
@@ -833,6 +848,11 @@ function relaunch() {
             }).catch(function (e) {
                 entry.err = String(e.message || e);
                 bootstrapLog('launch-error', entry.err);
+                if (e.code === 'vddebugTaskRefused' && state.running && gen === launchGen && !agentConnected) {
+                    callbackExpired = false;
+                    refuseRoute();
+                    return;
+                }
                 // The 1722.x/1740 archive fallback tries the paced menu first. If
                 // that fails, the next attempt uses the published one-shot profile
                 // once; a report then says which one the TV accepted.

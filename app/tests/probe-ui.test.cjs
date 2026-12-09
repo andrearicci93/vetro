@@ -181,6 +181,10 @@ async function openDetails(r) {
   assert.ok(old.includes('Not available on this TV') && old.includes('Vetro works with app-only features') && old.includes('Reinstalling will not help'));
   assert.ok(!old.includes('reinstall the root package'), 'an old TV is not told to reinstall');
   assert.ok(old.includes('ROOT N/A old-tv') && old.includes('Running with limits'), 'a warning, not a failure');
+  const firmwareRoot = await rootAs('firmware');
+  assert.ok(firmwareRoot.includes('Not supported on this firmware') && firmwareRoot.includes('blocks the way Vetro gets root access') && firmwareRoot.includes('Restarting or reinstalling will not help'));
+  assert.ok(!firmwareRoot.includes('too old') && !firmwareRoot.includes('reinstall the root package') && !firmwareRoot.includes('Press OK to try again'), 'a firmwareRoot firmware is not called old, and nothing to try is suggested');
+  assert.ok(firmwareRoot.includes('ROOT N/A firmware') && firmwareRoot.includes('Running with limits'), 'a warning, not a failure');
   const sdbDown = await rootAs('sdb', 'sdbClosed');
   assert.ok(sdbDown.includes('Developer Mode is on and Host PC IP is 127.0.0.1') && sdbDown.includes('off at the wall'));
   assert.ok(sdbDown.includes('<em>ROOT DOWN sdbClosed</em>'), 'the connection code is in the support line');

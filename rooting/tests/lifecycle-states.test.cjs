@@ -593,4 +593,69 @@ function settle() { return new Promise(r => setImmediate(r)); }
         console.log('PASS an agent listener that cannot open is tried again for two minutes; stop() cancels it');
     }
 
+    // --- 1722.x / 1740.x: the debug menu refuses the task name, so that route is not retried ------------------
+    // (#223 #319 #389 #397 #411) The archive preflight fails, the fallback opens the menu, the menu answers "Invalid Task Name
+    // (contains forbidden characters)". Every attempt gets the same answer: one attempt, a fixed code, no timer left, the TV's
+    // SDB connection let go, and the TV screen cannot start another. A new service start tries once more.
+    {
+        const refused = () => { const e = new Error('vddebugmenu refused the task name'); e.code = 'vddebugTaskRefused'; return Promise.reject(e); };
+        for (const setup of ['fallback', 'tizen10']) {
+            let runs = 0, connects = 0, closes = 0;
+            const t = load({
+                './root-preflight.js': {checkTarget: () => { const e = new Error('preflight capture failed'); e.code = 'preflight-failed'; return Promise.reject(e); }},
+                './sdb.js': {connect: () => { connects++; return Promise.resolve({id: connects}); }, close: () => { closes++; }, exec: () => Promise.resolve('')},
+                './vddebugmenu.js': {run: () => { runs++; return refused(); }}
+            });
+            if (setup === 'fallback') t.context.state.rootBackendDetection = {backend: 'sdb-archive', source: 'stored-probe', platformVersion: '6.5'};
+            else t.provider.setRootBackend('vddebugmenu', '10.0');
+            t.provider.start();
+            for (let i = 0; i < 12; i++) await settle();
+            const status = t.provider.status();
+            assert.equal(runs, 1, setup + ': the menu is opened once');
+            assert.equal(status.rooting.backend, 'vddebugmenu');
+            assert.equal(status.unsupported, true, setup + ': the route is marked unusable');
+            assert.equal(status.rooting.phase, 'unsupported');
+            assert.deepEqual(JSON.parse(JSON.stringify(status.rooting.failure)), {stage: 'launch-command', code: 'vddebugTaskRefused'});
+            assert.equal(status.bootstrap.step, 'vddebugmenu');
+            assert.equal(status.bootstrap.status, 'refused');
+            assert.equal(t.context.launching, false);
+            assert.equal(t.context.callbackTimer, null, setup + ': no callback wait left');
+            assert.equal(t.context.relaunchTimer, null, setup + ': no relaunch armed');
+            assert.equal(t.context.launchClient, null, setup + ': the SDB connection is let go');
+            assert.equal(t.provider.retryNow(), false, setup + ': the TV screen cannot start another attempt');
+            // Whatever timer is still pending (the tunnel's, a guard) starts no attempt.
+            t.timers.filter(x => !x.cleared && !x.fired).forEach(x => { x.fired = true; x.fn(); });
+            for (let i = 0; i < 6; i++) await settle();
+            assert.equal(runs, 1, setup + ': still one attempt after every timer fired');
+            // A new start of the service (the next boot) tries once more.
+            t.provider.stop();
+            t.provider.start();
+            for (let i = 0; i < 12; i++) await settle();
+            assert.equal(runs, 2, setup + ': a new start tries again once');
+            assert.equal(t.provider.status().rooting.failure.code, 'vddebugTaskRefused');
+            t.provider.stop();
+        }
+        // The refusal arrives after the callback wait expired while the menu was still open: no deferred retry either.
+        {
+            let runs = 0, rejectRun;
+            const t = load({
+                './sdb.js': {connect: () => Promise.resolve({}), close: () => {}, exec: () => Promise.resolve('')},
+                './vddebugmenu.js': {run: () => { runs++; return new Promise((_, reject) => { rejectRun = reject; }); }}
+            });
+            t.provider.setRootBackend('vddebugmenu', '10.0');
+            t.provider.start();
+            for (let i = 0; i < 8; i++) await settle();
+            const wait = t.context.callbackTimer;
+            wait.fired = true; wait.fn();
+            const e = new Error('vddebugmenu refused the task name'); e.code = 'vddebugTaskRefused';
+            rejectRun(e);
+            for (let i = 0; i < 8; i++) await settle();
+            assert.equal(runs, 1, 'the expired wait does not retry a refused route');
+            assert.equal(t.provider.status().rooting.failure.code, 'vddebugTaskRefused');
+            assert.equal(t.context.launchFailures, 0);
+            t.provider.stop();
+        }
+        console.log('PASS 1722/1740: a refused task name stops the debug-menu route after one attempt, with a fixed code and no timer left');
+    }
+
 })().catch(e => { console.error(e); process.exit(1); });

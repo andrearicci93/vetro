@@ -21,6 +21,7 @@ function availableMb(meminfo) {
 // Why root is not connected, from what the root adapter recorded (rooting/service/platform.js), so the TV screen can say
 // what to do instead of always "reinstall" (#99, #91, #75):
 //   unsupported  the runtime cannot run the root agent (Node 4.4 on Tizen 4 and 5.5): app only, reinstalling will not help
+//   firmware     the firmware refuses the way Vetro gets root (1722.x, 1740.x: vddebugTaskRefused): app only, nothing to do on the TV
 //   prepare      the agent files could not be prepared
 //   sdb          the TV refused or closed its local developer connection (the code says how, e.g. sdbClosed)
 //   agent        the helper was started but never called back
@@ -30,7 +31,7 @@ function availableMb(meminfo) {
 function rootReason(p) {
     p = p || {};
     if (p.mode !== 'tv-integration' || (p.agent || {}).connected === true) return null;
-    if (p.unsupported === true) return {reason: 'unsupported', code: null};
+    if (p.unsupported === true) return {reason: ((p.rooting || {}).failure || {}).code === 'vddebugTaskRefused' ? 'firmware' : 'unsupported', code: null};
     if (p.prepareError) return {reason: 'prepare', code: null};
     var launches = (Array.isArray(p.attempts) ? p.attempts : []).filter(function (a) { return a && a.phase === 'launch'; });
     var last = launches[launches.length - 1], m = last && /^fail:([A-Za-z][A-Za-z-]{0,31})$/.exec(last.connect || '');

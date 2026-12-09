@@ -17,6 +17,12 @@ function hasMarkerLine(output, marker) {
     return false;
 }
 
+// Firmware 1722.x and 1740.x (Tizen 6.5, late 2026) check the task name and answer this instead of running it, for any
+// name holding a shell character. Every line Vetro sends at the task prompt holds some, so the same answer comes on every
+// attempt: the run ends at once with its own code (vddebugTaskRefused) instead of a desync or a timeout. Older menus print
+// only "[VDDEBUG] Invalid Task Name" (a name too long or unreadable), never this suffix; our echoed input never holds it.
+var TASK_REFUSED = 'Invalid Task Name (contains forbidden characters)';
+
 // The menu prints its titles and prompts itself; none of these strings can come
 // from echoing our own input, so they prove the menu moved to that stage. The
 // first entry is the top menu: on some builds the password line alone shows the
@@ -140,6 +146,12 @@ function run(client, command, options) {
                 finish(null);
                 return;
             }
+            if (output.indexOf(TASK_REFUSED) >= 0) {
+                var refused = new Error('vddebugmenu refused the task name');
+                refused.code = 'vddebugTaskRefused';
+                finish(refused);
+                return;
+            }
             checkWaiter();
         });
         stream.on('error', function (e) { trace('stream-error', String(e.message || e)); e.code = e.code || 'vddebugStreamError'; finish(e); });
@@ -181,4 +193,4 @@ function run(client, command, options) {
     });
 }
 
-module.exports = {run: run, SENTINEL: SENTINEL};
+module.exports = {run: run, SENTINEL: SENTINEL, TASK_REFUSED: TASK_REFUSED};

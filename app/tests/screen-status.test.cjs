@@ -34,6 +34,11 @@ const why = p => screen.rootReason(Object.assign({mode: 'tv-integration', agent:
 assert.equal(screen.rootReason({mode: 'tv-integration', agent: {connected: true}}), null, 'connected: nothing to explain');
 assert.equal(screen.rootReason({mode: 'app-only', agent: {connected: false}}), null, 'the app-only package has its own message');
 assert.deepEqual(why({unsupported: true, prepareError: 'root agent needs Node 10.12+ (this runtime has v4.4.3)'}), {reason: 'unsupported', code: null});
+// 1722.x / 1740.x: the firmware refuses the debug-menu route; the screen must not call the TV too old.
+assert.deepEqual(why({unsupported: true, rooting: {phase: 'unsupported', failure: {stage: 'launch-command', code: 'vddebugTaskRefused'}},
+    attempts: [{phase: 'launch', connect: 'ok'}, {phase: 'launch', connect: 'fail:sdbClosed'}]}), {reason: 'firmware', code: null});
+assert.deepEqual(why({unsupported: true, rooting: {failure: {stage: 'preparation', code: 'platformUnsupported'}}}), {reason: 'unsupported', code: null});
+assert.deepEqual(why({rooting: {failure: {stage: 'launch-command', code: 'vddebugTaskRefused'}}}), {reason: 'starting', code: null}, 'only a route marked unusable is a verdict');
 assert.deepEqual(why({prepareError: 'EACCES'}), {reason: 'prepare', code: null});
 assert.deepEqual(why({}), {reason: 'starting', code: null}, 'no attempt yet');
 assert.deepEqual(why({attempts: [{phase: 'launch'}]}), {reason: 'starting', code: null}, 'one launch in flight');

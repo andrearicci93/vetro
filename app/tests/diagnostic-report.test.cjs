@@ -79,6 +79,12 @@ const probeStore=require('../service/probe');
  const ra=d.sections.platform.data.rootAttempts;
  assert.equal(ra.count,5);assert.equal(ra.firstConnectSeconds,65);
  assert.deepEqual(ra.last.map(a=>a.result),['sdbClosed','other','preflight-failed','ok','pending'],'root attempts: fixed codes only');
+ // 1722.x / 1740.x: the debug menu refuses the task name. The report says so with its own fixed word, never the menu's text.
+ const refusedRoot=report.projectors.platform({mode:'tv-integration',unsupported:true,rooting:{backend:'vddebugmenu',phase:'unsupported',failure:{stage:'launch-command',code:'vddebugTaskRefused',detail:'[VDDEBUG] Invalid Task Name (contains forbidden characters) '+secret}},
+  bootstrap:{step:'vddebugmenu',status:'refused',detail:secret}});
+ assert.deepEqual(JSON.parse(JSON.stringify(refusedRoot.rooting)),{backend:'vddebugmenu',phase:'unsupported',failure:{stage:'launch-command',code:'vddebugTaskRefused'}},'the refused route is reported as vddebugTaskRefused');
+ assert.deepEqual(refusedRoot.bootstrap,{step:'vddebugmenu',status:'refused'});
+ assert.ok(!JSON.stringify(refusedRoot).includes('Invalid Task')&&!JSON.stringify(refusedRoot).includes(secret),'no menu text leaves the TV');
  assert(ra.last[0].agoSeconds>=119&&ra.last[0].agoSeconds<=121);
  assert.deepEqual(d.sections.performance.data,{on:true,keepOpen:2,closed:3,legacyParts:1,idleMinutes:15},'Extra performance mode: counts only');
  assert.ok(!JSON.stringify(d.sections.performance).includes('com.') && !JSON.stringify(d.sections.performance).includes('Private label'),'no app ids or labels');

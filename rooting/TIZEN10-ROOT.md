@@ -105,10 +105,12 @@ bypass after the kill.
 
 `platform.js` keeps a bounded `bootstrapLog` (80 entries, 1200 chars each) and a `bootstrap` object
 (`step`, `status`, `detail`, `at`). Steps: `service`, `preparation`, `host-bootstrap`, `local-sdb`,
-`preflight` (`bypassed`), `vddebugmenu` (`dispatching`), `agent-listener`, `agent-authentication`.
+`preflight` (`bypassed`), `vddebugmenu` (`dispatching`, `refused`), `agent-listener`, `agent-authentication`.
 `rooting.failure` stays one of the fixed transport/preflight codes used by 0.7.0
 (`sdb-handshake`, `launch-command`, `preparation`, `agent-authentication`, …); the vddebugmenu module adds
-`vddebugTimeout`, `vddebugClosed`, `vddebugStreamError` and (paced only) `vddebugDesync`. The `bootstrapLog`
+`vddebugTimeout`, `vddebugClosed`, `vddebugStreamError`, (paced only) `vddebugDesync`, and `vddebugTaskRefused`: the
+menu answered "Invalid Task Name (contains forbidden characters)" (firmware 1722.x and 1740.x check the task name), so
+the route is marked unusable (`unsupported`, phase `unsupported`) and not retried until the service starts again. The `bootstrapLog`
 line `vddebug-step` events carry the step `label`, and `vddebug-diagnosis` records `paced` plus the marker
 flags, so a report says where the menu stopped. Nothing here contains raw output, addresses or tokens;
 the diagnostic export keeps the allowlist from `app/docs/DIAGNOSTIC-EXPORT.md`.
