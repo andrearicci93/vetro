@@ -268,31 +268,45 @@ function sessionOf(req) {
 }
 
 function body(req, cb) {
-    var data = '', done = false;
+    var chunks = [], size = 0, done = false;
     // A client that never finishes its body is dropped after 10 s (the pairing slot is not held by it).
     var timer = setTimeout(function () { if (!done) { done = true; req.destroy(); } }, BODY_MS);
-    req.on('data', function (c) { data += c; if (data.length > 2048) req.destroy(); });
+    // The limit is in bytes, not characters (#230): 2048 characters of a 3-byte letter are 6 KB. The chunks are joined before
+    // decoding, so a letter cut between two chunks stays whole.
+    req.on('data', function (c) {
+        var b = Buffer.isBuffer(c) ? c : Buffer.from(String(c), 'utf8');
+        size += b.length; chunks.push(b);
+        if (size > 2048) req.destroy();
+    });
     req.on('close', function () { clearTimeout(timer); });
     req.on('end', function () {
-        if (done) return;
+        if (done || size > 2048) return;
         done = true; clearTimeout(timer);
-        var p; try { p = JSON.parse(data || '{}'); } catch (e) { p = {}; }
+        var p; try { p = JSON.parse(Buffer.concat(chunks, size).toString('utf8') || '{}'); } catch (e) { p = {}; }
         cb(p && typeof p === 'object' ? p : {});
     });
 }
 
+// A waiting code is never replaced, not even for the browser that asked for it: that browser resumes it (see /auth/state).
+// Answers 429 and returns true while one is on the TV.
+function codeWaiting(req, res, now) {
+    if (!pending || pending.expires <= now) return false;
+    var left = Math.ceil((pending.expires - now) / 1000);
+    json(res, 429, {error: ownsPending(req, now) ? 'The code is already on the TV screen. Enter it, or wait ' + left + ' seconds for a new one.' :
+        'Another device is pairing right now. Try again in ' + left + ' seconds.', expiresIn: left, mine: ownsPending(req, now)});
+    return true;
+}
+
 function startPair(req, res, onPair) {
     var now = Date.now();
-    // A waiting code is never replaced, not even for the browser that asked for it: that browser resumes it (see /auth/state).
-    if (pending && pending.expires > now) {
-        var left = Math.ceil((pending.expires - now) / 1000);
-        return json(res, 429, {error: ownsPending(req, now) ? 'The code is already on the TV screen. Enter it, or wait ' + left + ' seconds for a new one.' :
-            'Another device is pairing right now. Try again in ' + left + ' seconds.', expiresIn: left, mine: ownsPending(req, now)});
-    }
+    if (codeWaiting(req, res, now)) return;
     if (now - lastPairAt < 10000) return json(res, 429, {error: 'Wait a few seconds and try again'});
     if (live(now).length >= MAX_SESSIONS) return json(res, 409, {error: FULL});
     lastPairAt = now;
     body(req, function (p) {
+        // Checked again once the body is in (#230): another request may have put its code on the TV while this body was still
+        // arriving (a body may take up to 10 s, as long as the wait between two pairings).
+        if (codeWaiting(req, res, Date.now())) return;
         var name = String(p.name || 'Browser').replace(PAIR_NAME_CHARS_RE, '').slice(0, 40) || 'Browser';
         pending = {id: crypto.randomBytes(16).toString('hex'), code: String(1000000 + crypto.randomBytes(4).readUInt32BE(0) % 1000000).slice(1),
             name: name, expires: now + CODE_MS, tries: 0};
@@ -357,8 +371,8 @@ function gate(req, res, url, options) {
     if (url === '/auth/pending' && req.method === 'GET') {
         if (!local) return refuse(req, res, url, 403, {error: 'TV apps only: this request did not come from the TV itself',
             pending: !!(pending && pending.expires > Date.now())});
-        var live = pending && pending.expires > Date.now();
-        return json(res, 200, live ? {code: pending.code, name: pending.name, expiresIn: Math.round((pending.expires - Date.now()) / 1000)} : {code: null},
+        var waiting = pending && pending.expires > Date.now();
+        return json(res, 200, waiting ? {code: pending.code, name: pending.name, expiresIn: Math.round((pending.expires - Date.now()) / 1000)} : {code: null},
             {'Access-Control-Allow-Origin': 'null'}), true;
     }
 
@@ -393,7 +407,8 @@ function gate(req, res, url, options) {
     if (url === '/auth/signout' && req.method === 'POST') return signOut(res, false, s), true;
     if (url === '/auth/signout-all' && req.method === 'POST') return signOut(res, true), true;
     if (url === '/auth/devices' && req.method === 'GET') {
-        return json(res, 200, {devices: sessions.map(function (x) { return {name: x.name, created: x.created, seen: x.seen, current: x === s}; })}), true;
+        // Only keys that still work: an expired one stays in the file until the next pairing tidies it (#230).
+        return json(res, 200, {devices: live(Date.now()).map(function (x) { return {name: x.name, created: x.created, seen: x.seen, current: x === s}; })}), true;
     }
     return false;
 }

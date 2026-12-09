@@ -240,5 +240,51 @@ const tv = {ip: '127.0.0.1', headers: {origin: 'null', host: '127.0.0.1:8099'}};
     auth._bodyTimeout(10000);
   }
 
+  // #230 (swiezaczek): the body limit counts bytes, a code that went up while a body was arriving is not replaced, and the
+  // device list shows only keys that still work.
+  const openReq = () => {
+    const req = new EventEmitter(); req.destroyed = false;
+    Object.assign(req, {method: 'POST', url: '/auth/pair', destroy() { req.destroyed = true; }, socket: {remoteAddress: '192.168.1.20'}, headers: {host: '192.168.1.10:8099'}});
+    const res = {code: 0, body: null, writeHead(c) { res.code = c; }, end(t) { res.body = JSON.parse(t); }};
+    auth.gate(req, res, '/auth/pair', {});
+    return {req, res};
+  };
+  {
+    auth._reset();
+    const big = openReq();
+    big.req.emit('data', Buffer.from(JSON.stringify({name: '€'.repeat(1000)}), 'utf8'));
+    big.req.emit('end');
+    assert.equal(big.req.destroyed, true, '1000 three-byte letters (about 3 KB, 1011 characters) are over the 2 KB limit');
+    assert.equal(big.res.code, 0, 'and no code goes up for them');
+  }
+  {
+    auth._reset();
+    const slow = openReq();
+    auth._unthrottle();
+    const fast = openReq();
+    fast.req.emit('data', JSON.stringify({name: 'Fast'})); fast.req.emit('end');
+    assert.equal(fast.res.code, 200);
+    const code = (await call('GET', '/auth/pending', tv)).body.code;
+    slow.req.emit('data', JSON.stringify({name: 'Slow'})); slow.req.emit('end');
+    assert.equal(slow.res.code, 429, 'a body that finishes after another pairing started does not replace its code');
+    assert.match(slow.res.body.error, /Another device is pairing right now/);
+    const still = (await call('GET', '/auth/pending', tv)).body;
+    assert.equal(still.code, code); assert.equal(still.name, 'Fast');
+  }
+  {
+    auth._reset(); fs.rmSync(process.env.VETRO_AUTH_PATH, {recursive: true, force: true});
+    const realNow = Date.now, t0 = realNow();
+    try {
+      const old = await pairOnce();
+      Date.now = () => t0 + 364 * 86400000;
+      const fresh = await pairOnce();
+      Date.now = () => t0 + 366 * 86400000;
+      assert.equal((await call('GET', '/apps', {headers: {authorization: 'Bearer ' + old.body.token}})).code, 401, 'the first key has expired');
+      const list = (await call('GET', '/auth/devices', {headers: {authorization: 'Bearer ' + fresh.body.token}})).body.devices;
+      assert.equal(list.length, 1, 'an expired key is not listed');
+      assert.equal(list[0].current, true);
+    } finally { Date.now = realNow; }
+  }
+
   console.log('PASS auth: TV widget passes on its routes, TV browser passes (#161), opaque Origin refused on root routes, LAN pairs with a TV-only code, one pairing at a time, cookie/bearer keys (any host name), rebinding and cross-site refused, sign-out, app-only open, 20-key limit, save failures reported, Node 4 fallback');
 })().catch(e => { console.error(e); process.exitCode = 1; });
