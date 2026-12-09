@@ -55,7 +55,7 @@ const provider = context.module.exports;
     assert.equal(links['/tmp/vetro'], dir, 'the short symlink points at the staging dir');
     const launch = files[dir + '/l.sh'];
     assert.ok(launch, 'l.sh is written');
-    assert.ok(launch.indexOf('/usr/bin/dotnet ' + dir + '/SamsungTvRootAgent.dll 127.0.0.1 26202 ' + dir + '/root-agent.token ' + dir) >= 0, 'the full dotnet line lives in the file, not in the menu input');
+    assert.ok(launch.indexOf('DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 /usr/bin/dotnet ' + dir + '/SamsungTvRootAgent.dll 127.0.0.1 26202 ' + dir + '/root-agent.token ' + dir) >= 0, 'the full dotnet line lives in the file with diagnostics disabled, not in the menu input');
     assert.ok(/&\n\s*sleep 3\s*$/.test(launch), 'the agent is backgrounded and the parent stays alive for callback setup');
     assert.ok(files[dir + '/root-agent.token'], 'the token is written');
     const hostCommand = 'cat /tmp/vetro/l.sh|sh';

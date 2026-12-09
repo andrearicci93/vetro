@@ -22,6 +22,7 @@ context.agentExecute = async (command, _timeout, guard) => {
     if (command.includes('echo ICON_')) return {exit_code:0,stdout:'ICON_0\nICON_1\nICON_2\nICON_3\n'};
     if (command.startsWith('buxton2ctl')) return {exit_code:0,stdout:readback()};
     assert.ok(command.includes('/usr/bin/dotnet '), 'input actions must use native app-control, not app_launcher arguments or injected TV keys');
+    assert.ok(command.includes('DOTNET_EnableDiagnostics=0') && command.includes('COMPlus_EnableDiagnostics=0'), 'one-shot input helper disables .NET diagnostics sockets');
     const tail = command.split('/usr/bin/dotnet ')[1];
     const parsed = spawnSync('/bin/sh', ['-c', 'set -- ' + tail + '; printf "%s\\0" "$@"']);
     assert.equal(parsed.status, 0);

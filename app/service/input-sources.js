@@ -231,7 +231,7 @@ function command(item) {
     var n = String(item.sourceType);
     // Use the same app-control API as the launcher. This one-shot mode runs
     // before the dock's instance lock or window setup and works with the dock off.
-    return 'HOME=/home/owner XDG_RUNTIME_DIR=/run /usr/bin/dotnet ' + q(SOURCE_HELPER) +
+    return 'HOME=/home/owner XDG_RUNTIME_DIR=/run DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 /usr/bin/dotnet ' + q(SOURCE_HELPER) +
         ' --switch-source ' + n + ' ' + q(item.label) + ' ' + q(item.sourceIcon);
 }
 function select(execute, type, options) {
