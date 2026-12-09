@@ -48,6 +48,27 @@ function modeFile(text){if(text===null)unlink(auth.MODE_PATH);else fs.writeFileS
  unlink(auth.TV_PATH);reload();
  auth._forgetTv();
  assert.equal(auth.pairingMode().enabled,false);
+ // The Frame 2024 (Tizen 8, #41): its Vetro app sends no Origin at all, only the fetch metadata of a cross-site CORS request
+ // (headers as captured on that TV). Nothing that looks like it but is not the app counts.
+ const frame=extra=>Object.assign({host:'127.0.0.1:8099','sec-fetch-site':'cross-site','sec-fetch-mode':'cors','sec-fetch-dest':'empty',
+  'user-agent':'Mozilla/5.0 (SMART-TV; LINUX; Tizen 8.0) AppleWebKit/537.36 (KHTML, like Gecko) 108.0.5359.1/8.0 TV Safari/537.36'},extra);
+ assert.equal((await callAt('GET','/status',undefined,{local:true,headers:frame({'sec-fetch-site':'same-origin'})})).code,200,'the dashboard open in the TV browser');
+ await callAt('GET','/status',undefined,{local:true,headers:frame({'sec-fetch-mode':'no-cors','sec-fetch-dest':'image'})});
+ await callAt('GET','/status',undefined,{local:true,headers:frame({'sec-fetch-site':'none','sec-fetch-mode':'navigate','sec-fetch-dest':'document'})});
+ await callAt('GET','/status',undefined,{local:true,headers:{host:'127.0.0.1:8099','sec-fetch-mode':'cors'}});
+ await callAt('GET','/status',undefined,{ip:'192.0.2.99',headers:frame()});
+ await callAt('GET','/status',undefined,{local:true,headers:frame({host:'rebound.example:8099'})});
+ await callAt('GET','/status',undefined,{local:true,headers:frame({origin:'http://evil.example'})});
+ await callAt('GET','/pairing-mode',undefined,{local:true,headers:frame()});
+ assert.equal(auth.pairingMode().tvSeen,false,'same-origin, no-cors, navigate, a program, another device, a rebound name, a web site, or a route the app does not call: not the app');
+ assert.equal((await callAt('GET','/status',undefined,{local:true,headers:frame()})).code,200);
+ assert.equal(auth.pairingMode().tvSeen,true,'the app with no Origin, as a cross-site CORS request from the TV, marks the TV as seen');
+ assert.equal(auth.pairingMode().enabled,true);
+ assert.equal((await call('GET','/status')).code,401,'from then on a LAN client must pair');
+ assert.equal((await callAt('GET','/auth/pending',undefined,{local:true,headers:frame()})).code,200,'and this TV app can show the code');
+ unlink(auth.TV_PATH);reload();
+ auth._forgetTv();
+ assert.equal(auth.pairingMode().enabled,false);
  // Turning pairing on needs a paired browser (or the TV), so nobody locks themselves out.
  const refused=await call('POST','/pairing-mode',{enabled:true});
  assert.equal(refused.code,409);assert.equal(refused.data.needPair,true);assert.equal(auth.pairingMode().enabled,false);
