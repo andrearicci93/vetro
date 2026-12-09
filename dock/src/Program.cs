@@ -2581,6 +2581,7 @@ namespace Launcher
             Efl.HideCursor(_win, false);
             Efl.elm_win_raise(_win);
             Efl.elm_win_activate(_win);
+            ScheduleWindowHandoff(DockWindowKind.Dock, DockWindowKind.None);
             ClaimHome();   // once, on the window a real Home press brings up (the claim needs a mapped window)
             StartClock();
             StartAnimator();
@@ -2754,6 +2755,7 @@ namespace Launcher
         private static void HideDock()
         {
             _arrivalDockUntouched = false;
+            CancelWindowHandoff(_tasksOn ? DockWindowKind.Tasks : DockWindowKind.Dock);
             if (_premapTimer != IntPtr.Zero)
             {
                 Efl.ecore_timer_del(_premapTimer);
@@ -2908,6 +2910,12 @@ namespace Launcher
 
         private static void DestroyTaskWindow()
         {
+            Handoff.CancelForDestroyed(DockWindowKind.Tasks);
+            if (!Handoff.Pending && _windowHandoffTimer != IntPtr.Zero)
+            {
+                Efl.ecore_timer_del(_windowHandoffTimer);
+                _windowHandoffTimer = IntPtr.Zero;
+            }
             if (_taskWin == IntPtr.Zero) return;
             try
             {
@@ -3000,11 +3008,79 @@ namespace Launcher
             Efl.HideCursor(_taskWin, false);
             Efl.elm_win_raise(_taskWin);
             Efl.elm_win_activate(_taskWin);
-            Efl.evas_object_hide(_win);
+            ScheduleWindowHandoff(DockWindowKind.Tasks, DockWindowKind.Dock);
             StartAnimator();
             ResetIdle();
             Log("control center: " + string.Join(",", Array.ConvertAll(_cards, k => k.ToString())));
             ProbeHandlerDone();
+        }
+
+        private static readonly WindowHandoff Handoff = new WindowHandoff();
+        private static IntPtr _windowHandoffTimer;
+        private static readonly Efl.TaskCb WindowHandoffCb = OnWindowHandoff;
+
+        private static IntPtr WindowForKind(DockWindowKind kind)
+        {
+            if (kind == DockWindowKind.Dock) return _win;
+            if (kind == DockWindowKind.Tasks) return _taskWin;
+            return IntPtr.Zero;
+        }
+
+        private static void ScheduleWindowHandoff(DockWindowKind incoming, DockWindowKind outgoing)
+        {
+            if (outgoing == DockWindowKind.None) Handoff.BeginActivateOnly(incoming);
+            else Handoff.BeginSwap(incoming, outgoing);
+            if (_windowHandoffTimer != IntPtr.Zero) Efl.ecore_timer_del(_windowHandoffTimer);
+            _windowHandoffTimer = Efl.ecore_timer_add(WindowHandoff.HandoffDelaySeconds, WindowHandoffCb, IntPtr.Zero);
+        }
+
+        private static void CancelWindowHandoff(DockWindowKind keepingVisible)
+        {
+            if (_windowHandoffTimer != IntPtr.Zero)
+            {
+                Efl.ecore_timer_del(_windowHandoffTimer);
+                _windowHandoffTimer = IntPtr.Zero;
+            }
+            DockWindowKind toHide = Handoff.CancelOnClose(keepingVisible);
+            if (toHide != DockWindowKind.None)
+            {
+                IntPtr w = WindowForKind(toHide);
+                if (w != IntPtr.Zero) Efl.evas_object_hide(w);
+                if (toHide == DockWindowKind.Tasks && _taskWin != IntPtr.Zero)
+                    ScheduleTaskWindowRecycle(0.05);
+            }
+        }
+
+        private static byte OnWindowHandoff(IntPtr data)
+        {
+            _windowHandoffTimer = IntPtr.Zero;
+            try
+            {
+                DockWindowKind reactivate, hide;
+                Handoff.Complete(out reactivate, out hide);
+                if (reactivate != DockWindowKind.None && DockActive)
+                {
+                    bool matches = reactivate == DockWindowKind.Tasks ? _tasksOn : !_tasksOn;
+                    IntPtr showWin = matches ? WindowForKind(reactivate) : IntPtr.Zero;
+                    if (showWin != IntPtr.Zero)
+                    {
+                        Efl.elm_win_raise(showWin);
+                        Efl.elm_win_activate(showWin);
+                    }
+                }
+                if (hide != DockWindowKind.None)
+                {
+                    bool canHide = hide == DockWindowKind.Tasks ? !_tasksOn : (_tasksOn || !_dockMapped);
+                    IntPtr hideWin = canHide ? WindowForKind(hide) : IntPtr.Zero;
+                    if (hideWin != IntPtr.Zero)
+                    {
+                        Efl.evas_object_hide(hideWin);
+                        if (hide == DockWindowKind.Tasks) ScheduleTaskWindowRecycle(0.45);
+                    }
+                }
+            }
+            catch (Exception ex) { Log("handoff: " + ex.Message); }
+            return 0;
         }
 
         /// <summary>Back to the apps row (<paramref name="rise"/>: it comes in at once), or put away while hidden.</summary>
@@ -3017,10 +3093,14 @@ namespace Launcher
             _tasksOn = false;
             DropCards();
             ShowCards(false);
-            if (_taskWin != IntPtr.Zero)
+            if (!rise)
             {
-                Efl.evas_object_hide(_taskWin);
-                ScheduleTaskWindowRecycle(rise ? 0.45 : 0.05);
+                CancelWindowHandoff(DockWindowKind.None);
+                if (_taskWin != IntPtr.Zero)
+                {
+                    Efl.evas_object_hide(_taskWin);
+                    ScheduleTaskWindowRecycle(0.05);
+                }
             }
             _dock.SetVisible(true);
             if (rise)
@@ -3031,6 +3111,7 @@ namespace Launcher
                 Efl.HideCursor(_win, false);
                 Efl.elm_win_raise(_win);
                 Efl.elm_win_activate(_win);
+                ScheduleWindowHandoff(DockWindowKind.Dock, _taskWin != IntPtr.Zero ? DockWindowKind.Tasks : DockWindowKind.None);
                 StartAnimator();
                 ResetIdle();
             }
@@ -3157,6 +3238,7 @@ namespace Launcher
                     else Choose(_cardFocus);
                     break;
                 case TaskAction.Back:
+                    if (BackUp.Press(key, Efl.ecore_time_get(), BackReleaseTarget.LeaveTasks)) { StartBackWait(); break; }
                     LeaveTasks(true);
                     break;
                 case TaskAction.Hide:
@@ -3748,6 +3830,7 @@ namespace Launcher
                     ApplyCards();
                     if (LeadCtl.Phase == Phase.Hidden)
                     {
+                        CancelWindowHandoff(DockWindowKind.None);
                         if (_taskWin != IntPtr.Zero) Efl.evas_object_hide(_taskWin);
                         Efl.evas_object_hide(_win);
                         MarkDock(false);
@@ -3811,6 +3894,7 @@ namespace Launcher
                 _dock.Apply(_ctl);
                 if (_ctl.Phase == Phase.Hidden && _dockMapped)
                 {
+                    CancelWindowHandoff(DockWindowKind.None);
                     Efl.evas_object_hide(_win);
                     MarkDock(false);
                     // The fade has already rendered on earlier frames; a slow platform launch cannot freeze it.
@@ -4053,7 +4137,8 @@ namespace Launcher
                 // Evas_Event_Key_Up starts with `const char *keyname` too.
                 string key = Marshal.PtrToStringAnsi(Marshal.ReadIntPtr(eventInfo));
                 if (IsOkKey(key)) { TaskOkUp(); RowOkUp(); }
-                if (BackUp.WindowRelease(key)) { StopBackWait(); HideDock(); }
+                BackReleaseTarget target;
+                if (BackUp.WindowRelease(key, out target)) CompleteBackRelease(target);
             }
             catch (Exception ex) { Log("key up: " + ex); }
         }
@@ -4144,16 +4229,23 @@ namespace Launcher
             if (_backTimer != IntPtr.Zero) { Efl.ecore_timer_del(_backTimer); _backTimer = IntPtr.Zero; }
         }
 
+        private static void CompleteBackRelease(BackReleaseTarget target)
+        {
+            StopBackWait();
+            if (target == BackReleaseTarget.LeaveTasks && _tasksOn) LeaveTasks(true);
+            else HideDock();
+        }
+
         private static byte OnBackTick(IntPtr data)
         {
             try
             {
                 if (!BackUp.Pending) { _backTimer = IntPtr.Zero; return 0; }
-                if (!BackUp.Due(Efl.ecore_time_get())) return 1;
+                BackReleaseTarget target;
+                if (!BackUp.TryTakeDue(Efl.ecore_time_get(), out target)) return 1;
                 _backTimer = IntPtr.Zero;   // returning 0 makes ecore free the timer
-                BackUp.Cancel();
                 Log("back: closed on the remote's release (no window key up)");
-                HideDock();
+                CompleteBackRelease(target);
             }
             catch (Exception ex) { _backTimer = IntPtr.Zero; Log("back: " + ex); }
             return 0;

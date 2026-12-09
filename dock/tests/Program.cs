@@ -2173,6 +2173,8 @@ namespace Launcher.Tests
                 T.True(2 * Design.PanelRadius <= new DockLayout(5, 1920, 1080).PillH, "the bar's corners meet at most in the middle of its sides");
             });
 
+            WindowHandoffTests.Run();
+
             Console.WriteLine();
             LauncherRegressionTests.Run();
             LauncherRegressionTests.RunWallpaperScaleTests();
