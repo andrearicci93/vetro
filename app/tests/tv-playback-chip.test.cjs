@@ -49,7 +49,7 @@ assert.equal(readCommand(RSM).slice(0,READ.indexOf('M=$(')),READ.slice(0,READ.in
  const tool=path.join(dir,'enlightenment_info'),prd=path.join(dir,'prd_info.ini'),irq=path.join(dir,'interrupts'),ran=path.join(dir,'ran');
  fs.writeFileSync(tool,'#!/bin/sh\necho x >> '+ran+'\necho "'+head+'"\n');fs.chmodSync(tool,0o755);
  fs.writeFileSync(irq,'           CPU0       CPU1       CPU2       CPU3\n'+sdp+'\n');
- const decoderPart=c=>c.slice(c.indexOf('esac; ')+6).split('/etc/prd_info.ini').join(prd).split('/proc/interrupts').join(irq).split('/usr/bin/enlightenment_info').join(tool);
+ const decoderPart=c=>c.slice(c.indexOf('esac; ',c.indexOf('TUNER|'))+6).split('/etc/prd_info.ini').join(prd).split('/proc/interrupts').join(irq).split('/usr/bin/enlightenment_info').join(tool);
  const run=c=>{const r=spawnSync('/bin/sh',['-c',decoderPart(c)],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout;};
  const lines=o=>o.split('\n').filter(Boolean);
  fs.writeFileSync(prd,'[Version]\nModel=T-PTMDEUC;\nVersion=T-PTMDEUC-1720.7;\n');
