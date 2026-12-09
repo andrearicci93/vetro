@@ -15,12 +15,14 @@ var FORWARDED_PHYS = 'vetro-forwarded-remote';
 var DEVICE_PHYS_RE = /^P: Phys=(.*)$/m;
 // A kernel that refuses the copy's Phys (#417, QN900A) gets the copy marked by a file instead: COPY_MARK + its sysfs name ("inputN"),
 // holding the pid of the live helper that made it (MarkCopy / IsMarkedCopy in the helper). The inventory lists the marks whose helper
-// still runs after the device list, below COPIES_LINE, so such a copy is not offered as a second remote.
+// still runs after the device list, below COPIES_LINE, so such a copy is not offered as a second remote. The exit status is the
+// device list's alone: a stale mark (a helper killed with -9, which only the next helper cleans up) must not fail the inventory
+// that has to run before that helper can start, and a failed read of the list must still fail it.
 var COPY_MARK = '/tmp/vetro-remote-copy.';
 var COPIES_LINE = '#vetro-remote-copies';
-var INVENTORY_COMMAND = 'cat /proc/bus/input/devices; echo; echo \'' + COPIES_LINE + '\'; for f in ' + COPY_MARK + 'input*; do ' +
+var INVENTORY_COMMAND = 'cat /proc/bus/input/devices && { echo; echo \'' + COPIES_LINE + '\'; for f in ' + COPY_MARK + 'input*; do ' +
     '[ -f "$f" ] || continue; p=$(cat "$f" 2>/dev/null); case "$p" in ""|*[!0-9]*) continue;; esac; ' +
-    'grep -q SamsungTvRemoteInputAgent "/proc/$p/cmdline" 2>/dev/null && echo "${f##*.}"; done';
+    'if grep -q SamsungTvRemoteInputAgent "/proc/$p/cmdline" 2>/dev/null; then echo "${f##*.}"; fi; done; true; }';
 var COPY_NAME_RE = /^input\d{1,6}$/;
 var DEVICE_SYSFS_RE = /^S: Sysfs=.*\/(input\d{1,6})\s*$/m;
 var DEVICE_EV_RE = /^B: EV=([0-9a-f]+)$/mi;
