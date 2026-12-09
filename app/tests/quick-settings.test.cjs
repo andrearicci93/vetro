@@ -42,7 +42,7 @@ function harness(opts){
  h=harness({disabled:alexa});r=await quick.apply('alexa',true,h.deps);assert.deepEqual(r.changed,[]);assert.ok(!h.calls.some(c=>/pkgcmd/.test(c)),'no command when already off');
  await assert.rejects(quick.apply('nope',true,h.deps),/Unknown quick setting/);
  await assert.rejects(quick.apply('alexa','yes',h.deps),/Invalid state/);
- h=harness({disabled:[],registryError:true});await assert.rejects(quick.apply('alexa',true,h.deps),/App registry unavailable/);
+ h=harness({disabled:[],registryError:true});await assert.rejects(quick.apply('alexa',true,h.deps),/app list could not be read/);
 
  // Boot and auto-restart: turning a group off clears them, turning it on restores what was there
  {

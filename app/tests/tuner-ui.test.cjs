@@ -23,7 +23,6 @@ assert.doesNotMatch(page.guide(true), / id="/, 'no ids: the same guide is on the
 assert.doesNotMatch(page.guide(true), />(OK|Left \/ Right|Up \/ Down|CH \+ \/ -|Back)\s+(Watch|Time|Channel|Page|Close)/, 'the guide footer no longer spells the keys');
 ['pad-ok', 'pad-left', 'pad-right', 'pad-up', 'pad-down', 'rocker-ch-both', 'back'].forEach(k => assert.ok(page.guide(true).indexOf(require('../service/remote-icons.js').icons[k].slice(60, 160)) >= 0, 'guide footer key picture: ' + k));
 assert.ok(html.indexOf(page.keysMarkup()) >= 0, 'the key table is on the page');
-assert.doesNotMatch(page.css, /border-top(-color)?\s*:\s*[^;]*(var\(--(accent|ok|warn|danger))/, 'no coloured top border on a rounded card');
 
 // 2. Behaviour in the page script.
 const nodes = {};

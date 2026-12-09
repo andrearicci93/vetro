@@ -78,7 +78,7 @@ vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],sandbox);
  // Samsung Home lives in the Custom launcher tab of the Launcher page, locked while any launcher is on
  sandbox.dockData={installed:true,mode:'off',enabled:false,entries:[],inputs:[]};
  sandbox.launcherEnabled=true;sandbox.renderQuick();assert.match(el('dockCustom').innerHTML,/data-quick-toggle="samsung-home" disabled/);
- assert.match(el('dockCustom').innerHTML,/Turn off the launcher to change Samsung Home/);
+ assert.match(el('dockCustom').innerHTML,/Locked while the Vetro launcher is on/);
  sandbox.launcherEnabled=false;sandbox.renderQuick();assert.doesNotMatch(el('dockCustom').innerHTML,/data-quick-toggle="samsung-home" disabled/);
  sandbox.inventory=[{appId:'hotel.app',packageId:'hotel',role:'unused',area:'commercial'}];sandbox.render();
  assert.doesNotMatch(el('roleFilters').innerHTML,/data-role="unused"/);assert.doesNotMatch(el('appGrid').innerHTML,/Not used at home|role-unused/);

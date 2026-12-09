@@ -12,6 +12,10 @@
 - **The report carries the user's choices.** A new `choices` section is what Save settings would write, cut down to yes/no, fixed words and counts (no app ids, hosts or names): five launcher switches (Close idle Samsung Home, HDMI sources on Home, HDMI source images, Connected sources only, Hide TV on Sources) and the volume bar's edge were in the Settings file but never in a report. A test now fails when a saved choice is missing from the report, or when the launcher or the tuner keeps a new value that is neither saved nor named as a record.
 - **Quick settings' mask switches report what they did.** `quickWins` now has Samsung remote support, background app delivery and Wi-Fi presence (on, off, partial, unavailable; how many of their services the TV has, are masked and still run); they were missing since 0.7.1.
 
+### Interface
+
+- **Plain words instead of how Vetro works.** Toasts and Session history say *Checked on the TV* for every verified change (they said State read back, Registry confirmed, Service confirmed and five more names); saving a Remapper or Home Assistant rule says *Saved on the TV.*; the firmware switch no longer speaks of masking; the Privacy page, the network line, the app list's source, the Live TV reasons and the "app list could not be read" errors use the person's words. On the TV page the failed launcher tile loses its extra PROBLEM tag, missing TV APIs are named as on the rest of the page, the remote row says On, and Update Vetro says what it does. A test (`ui-copy.test.cjs`) now checks every UI string and style for emoji, marketing words, eyebrows, coloured top borders, violet, pulsing badges and implementation words.
+
 ### Checks
 
 - The tuner's own tests run in CI with the launcher's. A test keeps every picture in `dock/res` and `tuner/res` identical to its copy in `design/assets/`.

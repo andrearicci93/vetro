@@ -399,7 +399,7 @@ function apply(groupId, off, deps) {
     var targets = [];
     function registry(refresh) {
         return deps.inventory(refresh).then(function (d) {
-            if (d.registryError) throw new Error('App registry unavailable');
+            if (d.registryError) throw new Error('The TV\u2019s app list could not be read');
             return d;
         });
     }

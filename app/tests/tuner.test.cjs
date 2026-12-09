@@ -63,7 +63,7 @@ const decode = cmd => Buffer.from(cmd.split(' ')[1], 'base64').toString();
     assert.deepEqual((await f.tuner.status()).clientVersions, []);
 
     // This TV cannot run it: refused with the reason, nothing started, nothing saved, and Samsung's tuner is left alone.
-    for (const [opt, re] of [[{client: false}, /TV service client/], [{tvs: false}, /tvs-daemon/], [{dotnet: false}, /\.NET runtime/]]) {
+    for (const [opt, re] of [[{client: false}, /part of Samsung’s live TV/], [{tvs: false}, /tuner is not running/], [{dotnet: false}, /This TV cannot run Vetro’s tuner\.(?: |$)/]]) {
         f = fixture(opt);
         s = await f.tuner.status();
         assert.equal(s.supported, false); assert.match(s.unsupportedReason, re);

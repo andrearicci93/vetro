@@ -141,7 +141,7 @@ function Controls(deps) {
 // The newest update the source offers, checked against what is installed: {phase: none|found|reinstall, version}.
 Controls.prototype.lookUp = function () {
     var up = this.deps.updater, status = up.status();
-    if (!status.configured) return Promise.reject(problem('This build has no update key, so it cannot be updated from here'));
+    if (!status.configured) return Promise.reject(problem('This copy of Vetro cannot update itself: install new versions with Apps2Samsung'));
     return fetchText(status.source, 'update-index.json', INDEX_MAX).then(function (text) {
         var ix;
         try { ix = JSON.parse(text); } catch (e) { throw problem('Unexpected update list', 502); }

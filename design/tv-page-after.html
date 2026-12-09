@@ -385,7 +385,7 @@ function checks(d) {
   root = !!(d && d.root.connected);
   if (!d || !root) out.push(['na', 'Remote input', d ? 'Needs root' : 'Unknown', null, 'input ?']);
   else if (!d.input.enabled) out.push(['off', 'Remote input', 'Off', null, 'input off']);
-  else if (d.input.connected) out.push(['ok', 'Remote input', 'Filtering', null, 'input ok']);
+  else if (d.input.connected) out.push(['ok', 'Remote input', 'On', null, 'input ok']);
   else if (d.input.dropping) out.push(['bad', 'Remote input', 'Keeps dropping', 'Vetro takes the remote and loses it again. Send a diagnostic report from the dashboard.', 'INPUT DROPS', 'bad']);
   else if (d.input.restarting) out.push(['na', 'Remote input', 'Reconnecting', 'Vetro is taking the remote again. If this stays, open this screen again in a minute.', 'input wait']);
   else out.push(['bad', 'Remote input', 'Remote not found', 'The saved remote is not connected. Open Remapper in the dashboard.', 'INPUT LOST', 'bad']);
@@ -493,7 +493,7 @@ function tileView(t) {
   if (!c.canControl) o.na = true;
   if (!s || s.state === 'na') { o.sw = 'off'; o.val = 'Unavailable'; o.cls = 'mute'; o.na = true; o.why = s && s.why; return o; }
   if (t.id === 'launcher' && s.state === 'on' && l && l.running === false) {
-    o.sw = 'part'; o.val = 'Not running'; o.cls = 'bad'; o.tag = 'PROBLEM';
+    o.sw = 'part'; o.val = 'Not running'; o.cls = 'bad';
     o.desc = (l.failures ? 'Failed to start (tried ' + l.failures + (l.failures === 1 ? ' time' : ' times') + '). ' : 'It is not running. ') + 'Press OK to try again.';
     return o;
   }
@@ -509,7 +509,7 @@ function updateView(t, o) {
   o.tag = (c && c.update && c.update.version) || (lastScreen && lastScreen.version) || '';
   o.na = !ok;
   if (!c) { o.btn = 'Check for update'; return o; }
-  if (!c.update || !c.update.configured) { o.desc = 'This build has no update key, so it cannot be updated from here.'; o.btn = 'Check for update'; return o; }
+  if (!c.update || !c.update.configured) { o.desc = 'This copy of Vetro cannot update itself. Install new versions with Apps2Samsung.'; o.btn = 'Check for update'; return o; }
   var p = upd.phase;
   if (p === 'checking') o.btn = 'Checking…';
   else if (p === 'none') { o.desc = 'You have the newest version.'; o.note = 'Up to date'; o.cls = 'ok'; }

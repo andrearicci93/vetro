@@ -62,7 +62,7 @@ Privacy.prototype.read = function () {
                 var i = l.indexOf(':');
                 return { id: l.slice(0, i), agreed: l.slice(i + 1) === '1' };
             }),
-            scope: 'State from vconf (Buxton2) and HomeDataControl. TIFA and Limit Ad Tracking are not accessible from the service.'
+            scope: 'Read from the TV\u2019s settings. Samsung\u2019s advertising identifier (TIFA) and Limit Ad Tracking cannot be read here.'
         };
         self.cached = { ts: Date.now(), data: data };
         return data;

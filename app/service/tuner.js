@@ -208,9 +208,9 @@ Tuner.prototype.runningNow = function () {
 
 // The reason this TV cannot run the tuner, or null when it can.
 function unsupportedReason(p) {
-    if (!p.dotnet) return 'This TV has no .NET runtime for Vetro to use.';
-    if (!p.client) return 'Samsung’s TV service client was not found on this TV.';
-    if (!p.tvs) return 'The TV’s tuner service (tvs-daemon) is not running.';
+    if (!p.dotnet) return 'This TV cannot run Vetro’s tuner.';   // no .NET runtime (the report's tuner.prerequisites says which part is missing)
+    if (!p.client) return 'This TV cannot run Vetro’s tuner: the part of Samsung’s live TV it uses is missing.';
+    if (!p.tvs) return 'The TV’s tuner is not running.';
     return null;
 }
 

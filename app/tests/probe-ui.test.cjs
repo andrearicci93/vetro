@@ -51,7 +51,7 @@ async function run(options) {
     fetch: async () => { if (o.failFetch && o.failFetch.n-- > 0) throw new Error('refused'); if (o.refused) return {status: o.refused.status, json: async () => o.refused.body}; return {status: 200}; },
     tizen: {
       tvinputdevice: {getSupportedKeys: () => [{name: 'VolumeUp'}]},
-      application: {launch: (id, ok) => { launched.push(id); if (!o.hangLaunch) ok(); }, getAppsInfo: ok => { if (!o.hangApps) ok([{id: 'vetrotvapp.app', packageId: 'vetrotvapp'}]); },
+      application: {launch: (id, ok) => { launched.push(id); if (!o.hangLaunch) ok(); }, getAppsInfo: (ok, ko) => { if (o.failApps) ko(new Error('denied')); else if (!o.hangApps) ok([{id: 'vetrotvapp.app', packageId: 'vetrotvapp'}]); },
         getCurrentApplication: () => ({exit: () => exits.push(1), appInfo: {version: o.appVersion}})},
       package: {getPackagesInfo: ok => { if (!o.hangPackages) ok([{id: 'vetrotvapp', version: '0.1.0'}]); }},
       systeminfo: {getPropertyValue: (name, ok) => { if (o.lan && name === 'WIFI_NETWORK') return ok({ipAddress: o.lan}); if (!o.hangBuild) ok({model: 'TV'}); }}
@@ -280,8 +280,12 @@ async function openDetails(r) {
   pk.timers.find(t => t.ms === 30000).f();
   await pk.settle();
   await openDetails(pk);
-  assert.ok(pk.screen.innerHTML.includes('Not available: packages. No answer in time: Package list.'));
+  assert.ok(pk.screen.innerHTML.includes('No answer in time: Package list.'));
   assert.ok(pk.screen.innerHTML.includes('API packages SLOW packages'));
+  // A missing API is named as the person reads it on the TV; the support line keeps the short code.
+  const nw = await run({failApps: true});
+  await nw.settle(); await openDetails(nw);
+  assert.ok(nw.screen.innerHTML.includes('Not available: Installed apps.') && nw.screen.innerHTML.includes('API apps'), 'step names on screen, codes in the support line');
   const pkLast = pk.sent.filter(s => s.method === 'POST').pop().body;
   assert.ok(/^no answer in 30 s/.test(pkLast.probe.packages.error), 'the report says so too');
   // Loopback blocked (The Frame 2025, #122): the page finds the TV's own address and uses it for the report and the pairing poll.
@@ -407,7 +411,7 @@ async function openDetails(r) {
   assert.equal(posted(t).length, 0); assert.equal(t.context.toastText, 'Not available: Needs root access');
   // A launcher that is on but not running is a problem tile, and OK tries again instead of turning it off.
   t = await tilesOf({screen: Object.assign({}, GOOD, {launcher: {installed: true, enabled: true, running: false, failures: 3, hasError: true}})});
-  assert.ok(t.screen.innerHTML.includes('PROBLEM') && t.screen.innerHTML.includes('Failed to start (tried 3 times). Press OK to try again.') && t.screen.innerHTML.includes('Not running'));
+  assert.ok(!t.screen.innerHTML.includes('PROBLEM') && t.screen.innerHTML.includes('Failed to start (tried 3 times). Press OK to try again.') && t.screen.innerHTML.includes('Not running'));
   key(t, 13); assert.deepEqual(posted(t), [{id: 'launcher', on: true}]);
   // The strip opens the details (checks list and support line); Back returns to the tiles; Back again closes.
   t = await tilesOf();

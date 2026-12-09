@@ -103,7 +103,7 @@ function groupMembers(apps) {
 Restore.prototype.plan = function () {
     var d = this.d;
     return Promise.all([
-        attempt(function () { return d.inventory(true).then(function (r) { if (r.registryError) throw new Error('App registry unavailable'); return r.apps; }); }),
+        attempt(function () { return d.inventory(true).then(function (r) { if (r.registryError) throw new Error('The TV\u2019s app list could not be read'); return r.apps; }); }),
         attempt(function () { return d.wins.read(); }),
         attempt(function () { return d.hbbtv.read(); }),
         attempt(function () { return d.dns.status(); }),
@@ -317,7 +317,7 @@ Restore.prototype.runGroups = function () {
     var d = this.d, total = 0, errors = [];
     var deps = {execute: d.execute, inventory: d.inventory, invalidate: d.invalidate};
     return d.inventory(true).then(function (r) {
-        if (r.registryError) throw new Error('App registry unavailable');
+        if (r.registryError) throw new Error('The TV\u2019s app list could not be read');
         var apps = r.apps;
         return quickSettings.GROUPS.reduce(function (chain, g) {
             return chain.then(function () {
@@ -359,7 +359,7 @@ Restore.prototype.runGroups = function () {
 Restore.prototype.runComponents = function () {
     var d = this.d;
     return Promise.all([d.inventory(true), d.execute(ledger.readCommand(), 8000)]).then(function (x) {
-        if (x[0].registryError) throw new Error('App registry unavailable');
+        if (x[0].registryError) throw new Error('The TV\u2019s app list could not be read');
         var led = ledger.parse(out(x[1], 'Ledger read'));
         var groupIds = groupMembers(x[0].apps);
         var ids = provenComponents(x[0].apps, led).filter(function (id) { return groupIds.indexOf(id) < 0; });

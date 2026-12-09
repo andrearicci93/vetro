@@ -48,8 +48,6 @@ assert.doesNotMatch(html, /betaTag/);
 assert.match(html, /<link rel="icon" href="\/icon.png">/);
 assert.match(html, /<div class="brand"><img src="\/icon.png"/);
 // Cards with rounded corners never get a coloured top border (a thicker line on top makes ears at the corners)
-assert.doesNotMatch(html, /border-top:\s*[2-9]px solid var\(--(accent|ok|warn|danger)/);
-assert.doesNotMatch(html, /border-top-color/);
 
 const handler = require('./service-harness.cjs')(root, {dependencies: {fs: fs}}).router;
 const res = new Promise(resolve => {

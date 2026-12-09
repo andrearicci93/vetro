@@ -421,7 +421,7 @@ function checks(d) {
   root = !!(d && d.root.connected);
   if (!d || !root) out.push(['na', 'Remote input', d ? 'Needs root' : 'Unknown', null, 'input ?']);
   else if (!d.input.enabled) out.push(['off', 'Remote input', 'Off', null, 'input off']);
-  else if (d.input.connected) out.push(['ok', 'Remote input', 'Filtering', null, 'input ok']);
+  else if (d.input.connected) out.push(['ok', 'Remote input', 'On', null, 'input ok']);
   // A helper that holds the remote and loses it again and again: a loop to report, not a start to wait for.
   else if (d.input.dropping) out.push(['bad', 'Remote input', 'Keeps dropping', 'Vetro takes the remote and loses it again. Send a diagnostic report from the dashboard.', 'INPUT DROPS', 'bad']);
   // Vetro is taking the remote again (after a start, a wake or a change of keys): a few seconds, not a lost remote.
@@ -436,10 +436,12 @@ function checks(d) {
     (l.failures ? 'Tried ' + esc(l.failures) + ' times. ' : '') + 'In the dashboard, open Vetro UI → Launcher.', 'LAUNCHER FAIL' + (l.failures ? ' x' + l.failures : ''), 'bad']);
   else out.push(['warn', 'Launcher', 'Cannot check', 'Requires root access.', 'LAUNCHER ?', 'warn']);
   // The package list is read after the verdict: not read yet is not missing.
-  ['tizenObject', 'webapisObject', 'apps', 'packages'].forEach(function (k) { if (!probeOk(k) && (k !== 'packages' || report.probe.packages)) apiMissing.push(k.replace('Object', '')); });
+  ['tizenObject', 'webapisObject', 'apps', 'packages'].forEach(function (k) { if (!probeOk(k) && (k !== 'packages' || report.probe.packages)) apiMissing.push(k); });
   slow = slowSteps();
   slowHint = slow.length ? 'No answer in time: ' + esc(slow.map(function (k) { return LABELS[k] || k; }).join(', ')) + '.' : '';
-  if (apiMissing.length) api = ['warn', 'TV APIs', 'Limited', 'Not available: ' + esc(apiMissing.join(', ')) + '.' + (slowHint ? ' ' + slowHint : ''), 'API ' + apiMissing.join('/') + (slow.length ? ' SLOW ' + slow.join('/') : ''), 'warn'];
+  // On screen the steps' names (a step already named as slow is not repeated); the support line keeps the short codes.
+  if (apiMissing.length) api = ['warn', 'TV APIs', 'Limited', [apiMissing.filter(function (k) { return slow.indexOf(k) < 0; }).map(function (k) { return LABELS[k] || k; })].map(function (m) { return m.length ? 'Not available: ' + esc(m.join(', ')) + '.' : ''; }).concat(slowHint ? [slowHint] : []).filter(Boolean).join(' '),
+    'API ' + apiMissing.map(function (k) { return k.replace('Object', ''); }).join('/') + (slow.length ? ' SLOW ' + slow.join('/') : ''), 'warn'];
   // A slow step whose answer Vetro does not need is named, without turning a healthy TV into a warning.
   else if (slow.length) api = ['ok', 'TV APIs', 'Available', 'slow: ' + esc(slow.map(function (k) { return LABELS[k] || k; }).join(', ')), 'api ok, slow ' + slow.join('/')];
   else api = ['ok', 'TV APIs', 'Available', report.probe.packages ? null : 'package list: reading', 'api ok'];
@@ -475,7 +477,7 @@ var TILES = [
   {id: 'launcher', title: 'Vetro launcher', tag: '', on: 'On', off: 'Off', desc: 'Home opens the Vetro launcher.', words: ['Launcher on', 'Launcher off']},
   {id: 'ads', title: 'Disable ads and viewing data', tag: '', on: 'Disabled', off: 'Enabled', desc: 'Stops the ad players, analytics and viewing-data collection.', words: ['Ads and viewing data disabled', 'Ads and viewing data enabled']},
   {id: 'voice', title: 'Disable all voice assistants', tag: 'MIC', on: 'Disabled', off: 'Enabled', desc: 'Alexa, Bixby, Google Assistant and voice search. Turns off the mic.', words: ['Voice assistants disabled', 'Voice assistants enabled']},
-  {id: 'update', title: 'Update Vetro', tag: '', desc: 'Press OK to check GitHub.'}
+  {id: 'update', title: 'Update Vetro', tag: '', desc: 'Shows whether a newer Vetro is out and how to get it.'}
 ];
 // The Diagnostics strip under the tiles takes the focus after the last tile.
 var DIAG_FOCUS = TILES.length;
@@ -532,7 +534,7 @@ function tileView(t) {
   if (!c.canControl) o.na = true;
   if (!s || s.state === 'na') { o.sw = 'off'; o.val = 'Unavailable'; o.cls = 'mute'; o.na = true; return o; }
   if (t.id === 'launcher' && s.state === 'on' && l && l.running === false) {
-    o.sw = 'part'; o.val = 'Not running'; o.cls = 'bad'; o.tag = 'PROBLEM';
+    o.sw = 'part'; o.val = 'Not running'; o.cls = 'bad';
     o.desc = (l.failures ? 'Failed to start (tried ' + l.failures + (l.failures === 1 ? ' time' : ' times') + '). ' : 'It is not running. ') + 'Press OK to try again.';
     return o;
   }
@@ -549,7 +551,7 @@ function updateView(t, o) {
   o.tag = (c && c.update && c.update.version) || (lastScreen && lastScreen.version) || '';
   o.na = !ok;
   if (!c) { o.btn = 'Check for update'; return o; }
-  if (!c.update || !c.update.configured) { o.desc = 'This build has no update key.'; o.btn = 'Check for update'; return o; }
+  if (!c.update || !c.update.configured) { o.desc = 'This copy of Vetro cannot update itself. Install new versions with Apps2Samsung.'; o.btn = 'Check for update'; return o; }
   var p = upd.phase;
   if (p === 'checking') o.btn = 'Checking…';
   else if (p === 'none') { o.desc = 'You have the newest version.'; o.note = 'Up to date'; o.cls = 'ok'; }

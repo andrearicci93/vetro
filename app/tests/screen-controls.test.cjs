@@ -165,8 +165,8 @@ async function tiles() {
   d = fakes({dockInstalled: false}); c = new Controls(d); await c.act({id: 'ui', on: true});
   assert.deepEqual(d.calls, ['tuner.enable']);
   // One part refuses: the others are still switched, the refusal is reported, the tile shows what is left.
-  d = fakes({tunerRefuses: 'The TV’s tuner service (tvs-daemon) is not running.'}); c = new Controls(d);
-  await assert.rejects(c.act({id: 'ui', on: true}), e => e.statusCode === 409 && /tvs-daemon/.test(e.message));
+  d = fakes({tunerRefuses: 'The TV’s tuner is not running.'}); c = new Controls(d);
+  await assert.rejects(c.act({id: 'ui', on: true}), e => e.statusCode === 409 && /tuner is not running/.test(e.message));
   assert.deepEqual(d.calls, ['dock.setKeys true', 'dock.setCards tasks', 'tuner.enable']);
   assert.deepEqual((await c.read(true)).tiles.ui, {state: 'part', left: 1, of: 3});
   // A group the TV does not have.
@@ -240,7 +240,7 @@ async function update() {
     // The updater's own refusal (busy, pending, bad signature) reaches the screen with its status.
     await assert.rejects(new Controls(fakes({source, applyFails: 'An update is already in progress'})).act({id: 'update', step: 'apply'}), e => e.statusCode === 409 && /already in progress/.test(e.message));
     // A build without the key cannot update, and a missing list is said plainly.
-    await assert.rejects(new Controls(fakes({source, updaterStatus: {configured: false}})).act({id: 'update', step: 'check'}), /no update key/);
+    await assert.rejects(new Controls(fakes({source, updaterStatus: {configured: false}})).act({id: 'update', step: 'check'}), /cannot update itself/);
     delete files['/update-index.json'];
     await assert.rejects(new Controls(fakes({source})).act({id: 'update', step: 'check'}), /No update has been published yet/);
     // Too big a bundle is cut off, and a wrong step is refused.
