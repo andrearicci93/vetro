@@ -105,7 +105,7 @@ assert.equal(vol, "p=$(cat /home/owner/tvlauncher.pid 2>/dev/null); [ -n \"$p\" 
 (async function () {
     let socket, connects = [], stops = 0;
     function execute(cmd) {
-        if (cmd === 'cat /proc/bus/input/devices') return Promise.resolve({exit_code: 0, stdout: 'N: Name="Smart Control"\nP: Phys=\nH: Handlers=event4\n'});
+        if (cmd.indexOf('cat /proc/bus/input/devices') === 0) return Promise.resolve({exit_code: 0, stdout: 'N: Name="Smart Control"\nP: Phys=\nH: Handlers=event4\n'});
         const secret = Buffer.from(/printf %s '([^']+)'/.exec(cmd)[1], 'base64');
         const port = Number(/'127.0.0.1' '(\d+)'/.exec(cmd)[1]);
         socket = net.connect(port, '127.0.0.1'); socket.on('error', () => {});

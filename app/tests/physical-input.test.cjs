@@ -36,7 +36,7 @@ assert.equal(busKind(null),null);assert.equal(busKind('0003'),'usb');assert.equa
 (async function(){
  let socket, bridge, commands=[], got=[], bad=false;
  let authMode='observe';
- function execute(cmd){commands.push(cmd);if(cmd==='cat /proc/bus/input/devices')return Promise.resolve({exit_code:0,stdout:inventory});
+ function execute(cmd){commands.push(cmd);if(cmd.indexOf('cat /proc/bus/input/devices')===0)return Promise.resolve({exit_code:0,stdout:inventory});
   const secret=Buffer.from(/printf %s '([^']+)'/.exec(cmd)[1],'base64');
   const port=Number(/'127.0.0.1' '(\d+)'/.exec(cmd)[1]);
   socket=net.connect(port,'127.0.0.1');socket.on('error',()=>{});

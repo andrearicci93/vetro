@@ -13,6 +13,16 @@ var NOT_REMOTE_NAME_RE = /keyboard|mouse|panel/i;
 // Marks Vetro's own forwarding device; must match ForwardedPhys in rooting/payload/SamsungTvRemoteInputAgent.cs.
 var FORWARDED_PHYS = 'vetro-forwarded-remote';
 var DEVICE_PHYS_RE = /^P: Phys=(.*)$/m;
+// A kernel that refuses the copy's Phys (#417, QN900A) gets the copy marked by a file instead: COPY_MARK + its sysfs name ("inputN"),
+// holding the pid of the live helper that made it (MarkCopy / IsMarkedCopy in the helper). The inventory lists the marks whose helper
+// still runs after the device list, below COPIES_LINE, so such a copy is not offered as a second remote.
+var COPY_MARK = '/tmp/vetro-remote-copy.';
+var COPIES_LINE = '#vetro-remote-copies';
+var INVENTORY_COMMAND = 'cat /proc/bus/input/devices; echo; echo \'' + COPIES_LINE + '\'; for f in ' + COPY_MARK + 'input*; do ' +
+    '[ -f "$f" ] || continue; p=$(cat "$f" 2>/dev/null); case "$p" in ""|*[!0-9]*) continue;; esac; ' +
+    'grep -q SamsungTvRemoteInputAgent "/proc/$p/cmdline" 2>/dev/null && echo "${f##*.}"; done';
+var COPY_NAME_RE = /^input\d{1,6}$/;
+var DEVICE_SYSFS_RE = /^S: Sysfs=.*\/(input\d{1,6})\s*$/m;
 var DEVICE_EV_RE = /^B: EV=([0-9a-f]+)$/mi;
 var DEVICE_KEY_RE = /^B: KEY=(.*)$/m;
 var DEVICE_BUS_RE = /^I: Bus=([0-9a-f]{4})\b/mi;
@@ -28,11 +38,13 @@ function blockHasKeys(block) {
     return true;
 }
 function devices(text) {
-    return String(text).split(BLANK_LINE_RE).map(function (block) {
+    var parts = String(text).split(COPIES_LINE), copies = (parts[1] || '').split('\n').map(function (l) { return l.trim(); })
+        .filter(function (l) { return COPY_NAME_RE.test(l); });
+    return parts[0].split(BLANK_LINE_RE).map(function (block) {
         var n = DEVICE_NAME_RE.exec(block), h = DEVICE_HANDLERS_RE.exec(block);
         var node = h && EVENT_NODE_RE.exec(h[1]);
-        var phys = DEVICE_PHYS_RE.exec(block);
-        if (phys && phys[1] === FORWARDED_PHYS) {
+        var phys = DEVICE_PHYS_RE.exec(block), sysfs = DEVICE_SYSFS_RE.exec(block);
+        if ((phys && phys[1] === FORWARDED_PHYS) || (sysfs && copies.indexOf(sysfs[1]) >= 0)) {
             return null;
         }
         // bus: the kernel's bus type of the node (linux/input.h), as 4 hex digits: 0005 Bluetooth, 0003 USB; on the Q80A the IR receiver's
@@ -60,7 +72,7 @@ function Bridge(execute, onEvent, hooks) {
 }
 function callHook(fn, arg){if(typeof fn==='function'){try{fn(arg);}catch(e){}}}
 Bridge.prototype.inventory = function () {
-    return this.execute('cat /proc/bus/input/devices',10000).then(function(r){
+    return this.execute(INVENTORY_COMMAND,10000).then(function(r){
         if (r.exit_code || r.timed_out) throw new Error('input inventory unavailable');
         return devices(r.stdout);
     });
@@ -152,4 +164,4 @@ Bridge.prototype.start = function (device, mode, tokens, list) {
 // The bus of an input node as a fixed word (the diagnostics never carry a remote's name, which can be personal).
 var BUS_KINDS = {'0003': 'usb', '0005': 'bluetooth', '0006': 'virtual', '0019': 'host'};
 function busKind(bus) { return typeof bus === 'string' ? (Object.prototype.hasOwnProperty.call(BUS_KINDS, bus) ? BUS_KINDS[bus] : 'other') : null; }
-module.exports={Bridge:Bridge,devices:devices,busKind:busKind};
+module.exports={Bridge:Bridge,devices:devices,busKind:busKind,INVENTORY_COMMAND:INVENTORY_COMMAND,COPY_MARK:COPY_MARK};

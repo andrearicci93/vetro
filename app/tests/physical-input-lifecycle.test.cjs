@@ -26,7 +26,7 @@ function fixture(options={}){
         clearTimeout(timer){if(timer)timer.cleared=true;}};
     vm.runInNewContext(source,context);
     const bridge=new context.module.exports.Bridge((command,timeout,guard)=>{
-        if(command==='cat /proc/bus/input/devices')return Promise.resolve({exit_code:0,stdout:'N: Name="Smart Control"\nH: Handlers=event4\n'});
+        if(command.indexOf('cat /proc/bus/input/devices')===0)return Promise.resolve({exit_code:0,stdout:'N: Name="Smart Control"\nH: Handlers=event4\n'});
         if(options.deferLaunch)return new Promise((resolve,reject)=>{
             queued.push(()=>{
                 if(!guard || !guard())return reject(Error('dispatch cancelled'));
