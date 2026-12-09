@@ -164,10 +164,13 @@ Bridge.prototype.start = function (device, mode, tokens, list) {
                 // remote grabbed: every new helper then fails EVIOCGRAB with EBUSY and the interception never connects (S95B on 1720.7,
                 // static analysis 2026-11-19). Before a filter start any other filter helper on the same node is ended; helpers holding
                 // other remotes (one per remote, main.js fillFilter) and observers (listen) are left alone.
-                // The pattern does not rely on the argument separators: the Q80A's tr leaves the NULs and the shell drops them, so the
-                // node is followed by "evdev" with or without a space. The node is /dev/input/eventN, so it needs no quoting in the pattern.
+                // The command holds no backslash: the root agent passes each one on doubled (its QuoteArgument escapes them for a parser
+                // that leaves them as they are), so `\ evdev` reached the shell as a syntax error and every helper start failed on the Q80A
+                // (2026-12-09), and `tr '\0'` became a tr of the backslash and the digit 0. The shell drops the NULs between the arguments
+                // ($(...) does, bash 3.2 on the Q80A), so the node is followed by "evdev" at once, and event1 never matches event10's
+                // helper. The node is /dev/input/eventN, so it needs no quoting; bash 4.4 and later warn about the NULs, hence 2>/dev/null.
                 var at='*SamsungTvRemoteInputAgent.dll*@'+selected.node;
-                var stale=mode==='filter'?'for d in /proc/[0-9]*; do [ "$(head -c 15 $d/cmdline 2>/dev/null)" = /usr/bin/dotnet ] || continue; case "$(tr \'\\0\' \' \' < $d/cmdline 2>/dev/null)" in '+at+'evdev*filter*|'+at+'\\ evdev*filter*) kill -9 "${d#/proc/}" 2>/dev/null;; esac; done; ':'';
+                var stale=mode==='filter'?'{ for d in /proc/[0-9]*; do [ "$(head -c 15 $d/cmdline 2>/dev/null)" = /usr/bin/dotnet ] || continue; case "$(cat $d/cmdline 2>/dev/null)" in '+at+'evdev*filter*) kill -9 "${d#/proc/}";; esac; done; } 2>/dev/null; ':'';
                 // Each node's helper writes its own log (/tmp/vetro-input-eventN.log): with one helper per remote, a shared file would be
                 // moved aside by every other start. The last helper's words on that node are kept one start longer (.prev.log): a helper
                 // that ended on its own (the remote went away, an exception) is followed within seconds by a new start, whose log would

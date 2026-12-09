@@ -98,6 +98,12 @@ remapStore.input={enabled:true,device:'all'};`, service.context);
     const projected = report.projectors.input({helperLog: parts[0], prevHelperLog: parts[1], remoconSubtype: parts[2], remoconPhys: parts[4], remoconCopy: parts[5]});
     assert.equal(projected.helperError, 'InvalidOperationException: newest failure', 'the newest helper\'s words come last');
     assert.equal(projected.prevHelperError, 'IOException: remote input device disconnected');
+    // With one helper per remote their errors come joined (main.js fillFilter): the export names the first instead of "other".
+    assert.equal(report.projectors.input({failure: 'input helper launch failed; input helper launch failed; input helper launch failed'}).failure, 'helper-launch-failed', 'several remotes that failed the same way');
+    assert.equal(report.projectors.input({failure: 'input helper disconnected; original keys released'}).failure, 'helper-disconnected', 'a message with "; " of its own');
+    assert.equal(report.projectors.input({failure: 'input helper disconnected; original keys released; input helper launch failed'}).failure, 'helper-disconnected');
+    assert.equal(report.projectors.input({failure: 'something new; input helper launch failed'}).failure, 'other', 'an unknown first error stays other');
+    assert.equal(report.projectors.input({failure: 'input helper launch failed twice; input helper launch failed'}).failure, 'other', 'only a whole known message names it');
     assert.equal(parts[4], 'remocon phys: unset errno 22', 'a current helper\'s line wins over a newer .prev.log');
     assert.equal(parts[5], 'remocon copy: marked');
     // No log at all: every part empty, nothing read from the pipe.

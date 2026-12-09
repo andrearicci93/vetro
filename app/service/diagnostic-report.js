@@ -93,7 +93,14 @@ function inputTurn(e){
     var w=e.why, word=e.kind==='connected'?choice(w,['filter','observe']):e.kind==='lost'||e.kind==='ended'||e.kind==='failed'?inputErrorCode(w)||'other'
         :e.kind==='stop'?choice(w,INPUT_STOPS):e.kind==='agent'?choice(w,['up','down']):e.kind==='request'?choice(w,['filter','observe','off']):e.kind==='restore'?'':null;
     return word===null?null:{secondsAgo:e.secondsAgo,event:e.kind+(word?' '+word:'')};}
-function inputErrorCode(v){return typeof v==='string'&&v?(Object.prototype.hasOwnProperty.call(INPUT_ERRORS,v)?INPUT_ERRORS[v]:'other'):null;}
+// With one helper per remote the errors of several remotes come joined with "; " (main.js fillFilter): the first one names them.
+// The first is matched as a whole known message, since one of them has "; " of its own.
+function inputErrorCode(v){
+    if(typeof v!=='string'||!v)return null;
+    if(Object.prototype.hasOwnProperty.call(INPUT_ERRORS,v))return INPUT_ERRORS[v];
+    var first=Object.keys(INPUT_ERRORS).filter(function(k){return v.indexOf(k+'; ')===0;})[0];
+    return first?INPUT_ERRORS[first]:'other';
+}
 function helperError(text){var lines=String(text||'').split('\n').map(function(l){return l.replace(/\/dev\/input\/[A-Za-z0-9_-]{1,32}/g,'<node>').trim();}).filter(function(l){return HELPER_ERROR_RE.test(l);});
     return lines.length?lines[lines.length-1]:null;}
 var HELPER_ERROR_RE=/^[A-Za-z]{1,40}Exception: [A-Za-z0-9_ .,<>:-]{1,100}$/;   // a comma too: "write returned -1, expected 16
