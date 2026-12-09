@@ -1245,13 +1245,15 @@ var keyRouting=require('./key-routing.js');
 // volumeRoute (diagnostics): which way the last Vol / 123 key went to the launcher (its FIFO opened by the service, or written by the root
 // agent once the service was refused), or back to Samsung, with the service's errno for its own open. In memory only.
 var volumeRoute=null;
-var volumeRepeat=volumeKeys.repeater({reinject:function(key){var c=volumeKeys.reinjectCommand(key);return c?agentExecute(c,5000):Promise.resolve();},
+// keyRouteOpts: how a key Vetro takes from the remote goes on; the remote's repeater and the Shards' one (plugin-keys.js) share it.
+var keyRouteOpts={reinject:function(key){var c=volumeKeys.reinjectCommand(key);return c?agentExecute(c,5000):Promise.resolve();},
     relay:function(word){var c=keyRouting.dockWordCommand(word);return c?agentExecute(c,5000).then(function(r){if(!r||r.exit_code||r.timed_out)throw new Error('launcher not reading');}):Promise.reject(new Error('bad word'));},
     // The Guide key (#340): to the tuner while it is on screen, by name to Samsung otherwise (key-routing.js keyCommand).
     tuner:function(native){var c=keyRouting.keyCommand(native,control.injectCommand(native));return c?agentExecute(c,5000).then(function(r){if(!r||r.exit_code||r.timed_out)throw new Error('guide key not sent');}):Promise.reject(new Error('bad key'));},
     // Guide held for a second (#351): Samsung's channel list, as the firmware's own hold gives, with the tuner sent away first.
     aside:function(native){var c=keyRouting.asideCommand(native,control.injectCommand(native));return c?agentExecute(c,5000).then(function(r){if(!r||r.exit_code||r.timed_out)throw new Error('held key not sent');}):Promise.reject(new Error('bad key'));},
-    route:function(how,errno){volumeRoute={route:how,errno:errno,at:Date.now()};}});
+    route:function(how,errno){volumeRoute={route:how,errno:errno,at:Date.now()};}};
+var volumeRepeat=volumeKeys.repeater(keyRouteOpts);
 // Every stop of the bridge (asked for, or the helper went away on its own) ends a volume repeat: its release will never come.
 // Once a helper holds the remote, its forwarding node is new: the launcher and the tuner are told to watch it now, not at their next 3 s scan.
 // bridgeTiming (GET /status remoteBridge): how long after the root agent connected the remote bridge was listening again,
@@ -1816,7 +1818,8 @@ if (updateConfirmTimer.unref) updateConfirmTimer.unref();
 // Third-party plugins (see docs/plugins.md): loaded from the plugin folder, off until switched on, guarded, safe mode after a failed boot.
 // Bundled plugins ship in this package, are on by default, keep running in safe mode and get ctx.vetro (docs/PLUGIN-ARCHITECTURE.md).
 // The launcher is the first one; MQTT, the remapper and the rest are still Vetro's own code.
-var plugins = new PluginHost({registryKey: require('./plugin-key.js'), developerAllowed: function () { return platform.status().mode !== 'app-only'; }, dir: process.env.VETRO_PLUGIN_DIR || '/opt/usr/home/owner/share/vetro-plugins', execute: agentExecute,
+var pluginKeys = require('./plugin-keys.js').create({execute: agentExecute, flags: keyFlags, repeater: volumeKeys.repeater(keyRouteOpts)});
+var plugins = new PluginHost({registryKey: require('./plugin-key.js'), developerAllowed: function () { return platform.status().mode !== 'app-only'; }, dir: process.env.VETRO_PLUGIN_DIR || '/opt/usr/home/owner/share/vetro-plugins', execute: agentExecute, keys: pluginKeys,
     registry: process.env.VETRO_PLUGIN_REGISTRY || 'https://raw.githubusercontent.com/andrearicci93/vetro-plugins/catalog/index.json',
     services: {agentConnected: function () { return platform.status().agent.connected; }, json: serveJson, readJson: readJsonBody}});
 plugins.register(require('./plugin-launcher.js').definition(dock));

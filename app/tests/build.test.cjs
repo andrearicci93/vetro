@@ -34,7 +34,7 @@ assert.deepEqual(names.filter(name => !name.startsWith('native/dock/res/') && !n
     'service/platform.js',
     'service/plugin-host.js',
     'service/plugin-launcher.js', 'service/disabled-ledger.js', 'service/restore.js',
-    'service/updater.js', 'service/update-key.js', 'service/plugin-key.js',
+    'service/updater.js', 'service/update-key.js', 'service/plugin-key.js', 'service/plugin-keys.js',
     'service/privacy.js', 'service/probe.js', 'service/quick-settings.js', 'service/quick-uninstall.js', 'service/quick-wins.js', 'service/keep-removed.js', 'service/leftovers.js', 'service/remap.js', 'service/remote-icons.js',
     'service/samsung-remote.js', 'service/screen-controls.js', 'service/screen-status.js', 'service/service-metadata.js', 'service/settings.js', 'service/settings-backup.js', 'service/stale-service.js', 'service/system-monitor.js','service/tv-settings.js','service/tvstore-onboot.js'
 ].sort());

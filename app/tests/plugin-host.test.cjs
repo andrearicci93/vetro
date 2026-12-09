@@ -142,6 +142,32 @@ h3.start();
     assert.deepEqual(ctxB.config.get(), {}, 'config is per plugin');
     h3.stop();
 
+    // ctx.keys: remote keys through Vetro's routing (plugin-keys.js), lent with exec like execute; always there, so a Shard can tell a
+    // Vetro that has it; a Shard switched off lets a key it holds go.
+    const sent = [], released = [];
+    let ctxK, ctxN;
+    const keys = { names: ['XF86AudioRaiseVolume', 'Up'], send(name, action, id) { sent.push([name, action, id]); return Promise.resolve({ route: 'dock' }); },
+        release(id) { released.push(id); } };
+    const h4 = new PluginHost({ dir: tmp(), execute: () => Promise.resolve({}), keys })
+        .register(def('keys-yes', { permissions: ['exec'], create(c) { ctxK = c; return {}; } }))
+        .register(def('keys-no', { create(c) { ctxN = c; return {}; } }));
+    h4.start();
+    assert.deepEqual(await ctxK.keys.send('XF86AudioRaiseVolume', 'down'), { route: 'dock' });
+    await assert.rejects(ctxN.keys.send('XF86AudioRaiseVolume'), /no exec permission/);
+    assert.deepEqual(sent, [['XF86AudioRaiseVolume', 'down', 'keys-yes']], 'the host says which Shard sent it');
+    assert.deepEqual(ctxK.keys.names, ['XF86AudioRaiseVolume', 'Up']);
+    ctxK.keys.names.push('XF86PowerOff');
+    assert.deepEqual(keys.names, ['XF86AudioRaiseVolume', 'Up'], 'a Shard gets a copy of the list');
+    h4.setEnabled('keys-yes', false);
+    assert.deepEqual(released, ['keys-yes']);
+    h4.stop();
+    let ctxOld;
+    const h5 = new PluginHost({ dir: tmp(), execute: () => Promise.resolve({}) }).register(def('no-keys', { permissions: ['exec'], create(c) { ctxOld = c; return {}; } }));
+    h5.start();
+    assert.deepEqual(ctxOld.keys.names, []);
+    await assert.rejects(ctxOld.keys.send('Up'), /not available/);
+    h5.stop();
+
     // safe mode: two boots in a row that never reached markStable suspend plugins on the next one; one alone does not
     // (the TV turned off in the first minute after an update)
     const sdir = tmp();

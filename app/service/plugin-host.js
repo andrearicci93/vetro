@@ -133,6 +133,7 @@ function PluginHost(opts) {
     opts = opts || {};
     this.dir = opts.dir;                       // writable root, one sub folder per plugin
     this.execute = opts.execute || null;       // agent command runner, only lent to plugins asking for 'exec'
+    this.keys = opts.keys || null;             // remote keys through Vetro's routing (plugin-keys.js), with 'exec' too
     this.maxErrors = opts.maxErrors || 3;      // consecutive failures before a plugin is switched off
     this.stableMs = opts.stableMs == null ? 60000 : opts.stableMs;
     // Starts in a row that did not stay up for stableMs before the next one comes up in safe mode. One alone is not enough:
@@ -397,6 +398,17 @@ PluginHost.prototype._context = function (entry) {
         execute: function (cmd, timeout) {
             if (!allowed) return Promise.reject(new Error(id + ' has no exec permission'));
             return host.execute(cmd, timeout);
+        },
+        // Remote keys the way the remote sends them (plugin-keys.js): Vol to Vetro's volume bar while it is on, Guide to the tuner, Home
+        // to the launcher. With the exec permission, which can send any key as root already: API 1 has no other permission, and a new one
+        // would stop the Shard loading on an older Vetro. Always there, so a Shard can tell a Vetro that has it from one that has not.
+        keys: {
+            names: host.keys ? host.keys.names.slice() : [],
+            send: function (name, action) {
+                if (!allowed) return Promise.reject(new Error(id + ' has no exec permission'));
+                if (!host.keys) return Promise.reject(new Error('remote keys are not available'));
+                return host.keys.send(name, action, id);
+            }
         }
     };
     // Services of the shell are lent to the plugins that ship with Vetro, not to third parties (docs/PLUGIN-ARCHITECTURE.md).
@@ -451,6 +463,7 @@ PluginHost.prototype._halt = function (entry) {
     delete this.sessions[id];
     var inst = entry.instance;
     entry.instance = null;
+    if (this.keys && this.keys.release) { try { this.keys.release(id); } catch (e) { /* the key repeat ends on its own */ } }
     var stopped = null;
     try { if (inst && inst.stop) stopped = inst.stop(); } catch (e) { /* already failing */ }
     if (inst) this._interceptsChanged(entry);

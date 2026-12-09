@@ -85,6 +85,30 @@ module.exports = function (ctx) {
 `ctx`: `id` · `dir` (your own folder: an update replaces everything in it except `config.json`, so keep your data there) · `config.get()` / `config.set(obj)` (your own `config.json`,
 the only thing kept across updates) · `execute(cmd, timeoutMs)` → Promise (only with the `exec` permission; otherwise it rejects). `timeoutMs` is a whole number of
 milliseconds up to 120000 (default 30000); under 100 it is raised to 100, the shortest the root helper accepts, and any other value rejects without running the command.
+`keys.send(name, action)` → Promise of `{route}` (since 0.7.6, with the `exec` permission; otherwise it rejects) · `keys.names` (the names it takes). An older Vetro has
+no `ctx.keys`: check `ctx.keys && ctx.keys.names.length` before using it.
+
+### Remote keys (`ctx.keys`)
+
+A key sent by name (`input_keyevent`, or the TV's own remote API on port 8002) goes straight to Samsung: Vol shows Samsung's volume bar
+while Vetro's is on, and Guide opens Samsung's guide over Vetro's tuner. `ctx.keys.send` sends it the way Vetro's remote interception does:
+
+- **Vol+, Vol-, Mute, 123** (`XF86AudioRaiseVolume`, `XF86AudioLowerVolume`, `XF86AudioMute`, `XF86More`) go to Vetro's volume bar and
+  123 pad while they are on; **Guide** (`XF86ChannelGuide`) and the colour keys go to Vetro's tuner while it is on.
+- Any other name of `keys.names` (arrows, `Return`, `XF86Back`, `XF86Home`, digits, playback keys…) goes the way of `POST /control`:
+  Home to Vetro's launcher while it holds the key, the tuner's keys to the tuner when it is on screen, everything else by name.
+- `action`: `"press"` (the default), `"down"` or `"up"`. Hold a key with `down` and let it go with `up`: Vol repeats like the remote's
+  (one step, then one every 90 ms after 380 ms, at most 8 s), Mute and 123 change once, Guide held a second opens Samsung's channel
+  list. A key Vetro does not take goes down and up by name, and Samsung repeats it. Switching your Shard off lets go of a key it holds.
+- `route` says which way the key went: `dock` or `agent` (Vetro's launcher), `tuner`, `native` (Samsung), `key` (the `/control`
+  routing), or `null` while a key waits for its release.
+- Names outside `keys.names` reject (letters, `Shift_L`…): send them with `execute` as before.
+
+```js
+// In your route: Vol+ through Vetro when it can, by name on an older Vetro.
+var viaVetro = ctx.keys && ctx.keys.names.indexOf('XF86AudioRaiseVolume') >= 0;
+(viaVetro ? ctx.keys.send('XF86AudioRaiseVolume', 'press') : ctx.execute('/usr/bin/input_keyevent XF86AudioRaiseVolume', 5000));
+```
 
 A bundle is **text only**: up to 20 files, 512 KB in total, file names `a-z A-Z 0-9 . _ -` and `/`.
 `config.json`, dotfiles and `node_modules` are not packed.
@@ -183,7 +207,7 @@ module.exports = function (ctx) {
 
 ### The `exec` permission
 
-`exec` gives `ctx.execute`, which runs shell commands on the TV as root. Declare it if your plugin uses it: the user sees
+`exec` gives `ctx.execute`, which runs shell commands on the TV as root, and `ctx.keys` (remote keys through Vetro's routing). Declare it if your plugin uses it: the user sees
 "says it needs: run commands as root" before installing, and the public list looks at these more closely. It is a
 **label, not a limit**: see the next section.
 
