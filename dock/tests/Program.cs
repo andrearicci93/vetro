@@ -1612,6 +1612,23 @@ namespace Launcher.Tests
                 T.True(Tasks.OkTarget(pressed, other) == null, "OK let go or held after a move acts on nothing (PR #270)");
                 T.True(Tasks.OkTarget(null, other) == null, "no press, no target");
                 T.True(Tasks.OkTarget(pressed, null) == null, "an empty row is no target");
+                // The launcher (not compiled here) must ask OkTarget on both the tap and the hold: read its source.
+                var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+                while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "src", "Program.cs"))) dir = dir.Parent;
+                T.True(dir != null, "the launcher's source is next to the tests");
+                string launcher = dir == null ? "" : System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "src", "Program.cs"));
+                Func<string, string> body = head =>
+                {
+                    int a = launcher.IndexOf(head, StringComparison.Ordinal);
+                    int b = a < 0 ? -1 : launcher.IndexOf("\n        private static ", a + head.Length, StringComparison.Ordinal);
+                    return a < 0 || b < 0 ? "" : launcher.Substring(a, b - a);
+                };
+                string tapBody = body("private static void TaskOkUp()"), holdBody = body("private static byte OnTaskOkHold(IntPtr data)"),
+                    targetBody = body("private static RunningApp OkTarget()");
+                T.True(tapBody.Contains("RunningApp app = OkTarget();") && tapBody.Contains("if (app != null) OpenTaskApp(app);"), "a tap opens only the OK target");
+                T.True(holdBody.Contains("CloseTaskApp(OkTarget());") && !holdBody.Contains("CloseTaskApp(_taskOkApp)"), "a hold closes only the OK target");
+                T.True(targetBody.Contains("FocusedCard != CardKind.Tasks") && targetBody.Contains("Tasks.OkTarget(_taskOkApp, _taskPanel.AppAt(_tasksCtl.Selected))"),
+                    "the target is the selected row of the focused, open Task manager");
                 T.True(!Tasks.IsUserApp("capi-bnr-tv", ui), "backup service (bnr-service) hidden");
                 T.True(!Tasks.IsUserApp("com.samsung.tv.preview-updater", ui), "Home preview updater (IotPreviewd) hidden");
                 T.True(!Tasks.IsUserApp("x.y", new AppInfo { Component = "svcapp" }), "services hidden");
