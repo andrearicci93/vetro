@@ -872,6 +872,33 @@ namespace Launcher.Tests
                 T.Eq(panel.HintTop(30) - down, 30, "back hint follows the slide");
             });
 
+            T.Run("layout: with names under the icons, pills and divider sit in the middle of the sheet", () =>
+            {
+                bool was = DockLayout.NameLabels;
+                try
+                {
+                    DockLayout.NameLabels = false;
+                    var flat = new DockLayout(10, 1920, 1080, 0, false, 8);
+                    T.Eq(flat.SheetCenterY, flat.RowCenterY, "without names the sheet centre is the icon row");
+                    DockLayout.NameLabels = true;
+                    var l = new DockLayout(10, 1920, 1080, 0, false, 8);
+                    var sheet = l.PillBox(0);
+                    int top = l.PillTop(8), bottom = l.PillTop(9) + DockLayout.PillItemH;
+                    T.True(Math.Abs((top - sheet.Y) - (sheet.Y + sheet.H - bottom)) <= 1, "pill stack centred in the sheet");
+                    var d = l.DividerBox(0f, 0);
+                    T.True(Math.Abs((d.Y - sheet.Y) - (sheet.Y + sheet.H - d.Y - d.H)) <= 1, "divider centred in the sheet");
+                    for (int p = 0; p < 8; p++)
+                    {
+                        float sc = l.ScrollFor(p);
+                        int x = l.LabelLeft(p, sc, l.LabelMaxW);
+                        T.True(x + l.LabelMaxW <= d.X, "name stays left of the divider p=" + p);
+                        x = l.LabelLeft(p, sc, 200);
+                        T.True(x + 200 <= d.X, "short name stays left of the divider p=" + p);
+                    }
+                }
+                finally { DockLayout.NameLabels = was; }
+            });
+
             T.Run("layout: divider sits in the gap before the first system entry", () =>
             {
                 var l = new DockLayout(10, 1920, 1080, 0, false, 8);
@@ -882,7 +909,7 @@ namespace Launcher.Tests
                 int gapL = left.X + left.W, gapR = right.X;
                 T.True(d.X >= gapL && d.X + d.W <= gapR, "divider inside the gap: " + d.X + ".." + (d.X + d.W) + " vs " + gapL + ".." + gapR);
                 T.True(Math.Abs((d.X + d.W / 2.0) - (gapL + gapR) / 2.0) <= 1.0, "divider centred in the gap");
-                T.Eq(d.Y + d.H / 2, l.RowCenterY, "divider centred on the icon row");
+                T.Eq(d.Y + d.H / 2, l.SheetCenterY, "divider centred on the sheet");
                 T.True(d.H < DockLayout.Icon, "shorter than an icon");
                 T.Eq(l.DividerBox(0f, 20).Y - l.DividerBox(0f, 0).Y, 20, "divider follows the slide");
                 var many = new DockLayout(30, 1920, 1080, 0, false, 28);
@@ -1234,7 +1261,7 @@ namespace Launcher.Tests
                     T.Eq(on.LabelLeft(0, 0f, 200) >= on.Left + DockLayout.PadX ? 1 : 0, 1, "the first tile's name starts inside the bar");
                     T.Eq(on.LabelLeft(10, 0f, 200) + 200 <= on.Left + on.PillW - DockLayout.PadX ? 1 : 0, 1, "the last tile's name ends inside the bar");
                     T.Eq(on.LabelLeft(5, 0f, w), on.Left + DockLayout.PadX, "a name as wide as the icon area fills it");
-                    T.Eq(w, on.PillW - 2 * DockLayout.PadX, "the widest name is the icon area");
+                    T.Eq(w, on.PinnedCount > 0 ? on.ViewportW : on.PillW - 2 * DockLayout.PadX, "the widest name is the icon area (the apps alone beside the pinned pills)");
                 }
                 finally { DockLayout.NameLabels = was; }
             });
