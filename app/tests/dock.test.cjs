@@ -700,7 +700,81 @@ function fixture(options) {
         assert.equal(idleKills, 2, 'disabled closeIdleHome skips sweeps');
         await ih.dock.setCloseIdleHome(true);
         assert.equal((await ih.dock.status()).closeIdleHome, true);
+    }
 
+    // #41: a TV that starts Samsung Home again within seconds of every close (a 2024 Frame, Tizen 8). Before, Vetro closed it every
+    // ~12 minutes for ever. Now a close the next check finds undone doubles the wait (10, then 20 min), and after two in a row Vetro
+    // stops: no closes and no checks, idle or after a wake, until the switch is turned off and on. A close that holds resets the count.
+    for (const scenario of ['give-up', 'reset-and-wake']) {
+        const rb = fixture({running: true});
+        rb.dock.patchState({enabled: true});
+        rb.dock.serviceStart = 50; rb.dock.uptime = () => 1000;
+        let mode = 'bg:csfs', checks = 0, kills = 0;
+        const orig = rb.dock.execute;
+        rb.dock.execute = async cmd => {
+            if (/^echo (\S+) \| base64 -d \| sh$/.test(cmd)) {
+                const sh = Buffer.from(cmd.split(' ')[1], 'base64').toString();
+                if (sh.includes('current_fullscreen_appid') && sh.includes('preview-updater')) {
+                    checks++;
+                    if (sh.includes('app_launcher -k') && mode === 'bg:csfs') { kills++; return {exit_code: 0, stdout: 'closed:csfs\n'}; }
+                    return {exit_code: 0, stdout: mode + '\n'};
+                }
+            }
+            return orig(cmd);
+        };
+        const tick = async ms => { rb.tv.clock += ms; await rb.dock.supervise(true); };
+        await rb.dock.supervise(true);   // the boot close is done (closeHomeOnce, not counted), the first poll time is set
+        kills = 0;
+        await tick(120000);              // Samsung Home seen in the background: the 10 minute wait starts
+        await tick(600000);
+        assert.equal(kills, 1, scenario + ': first close after 10 minutes in the background');
+        if (scenario === 'give-up') {
+            await tick(120000);          // the next check finds it running again (Samsung started it about 20 s after the close)
+            await tick(600000);
+            assert.equal(kills, 1, 'after a close Samsung undid, 10 minutes are not enough');
+            assert.equal(rb.dock.idleHomeReturns, 1);
+            await tick(600000);
+            assert.equal(kills, 2, 'the next close comes after 20 minutes');
+            await tick(120000);          // running again: two in a row, Vetro gives up
+            assert.equal(rb.dock.idleHomeStopped, true);
+            const st = await rb.dock.status();
+            assert.deepEqual([st.idleHomeClears, st.idleHomeReturns, st.idleHomeStopped], [2, 2, true], 'the status says it gave up');
+            checks = 0;
+            await tick(3600000);
+            rb.dock.noteWake();
+            await tick(30000);
+            await tick(3600000);
+            assert.equal(kills, 2, 'no more closes once given up, idle or after a wake');
+            assert.equal(checks, 0, 'and no more checks either');
+            assert.equal(rb.dock.wakeHomePending, false);
+            await rb.dock.setCloseIdleHome(false);
+            await rb.dock.setCloseIdleHome(true);
+            assert.deepEqual([rb.dock.idleHomeStopped, rb.dock.idleHomeReturns], [false, 0], 'the switch turned off and on tries again');
+            await tick(120000);          // the switch restarts the poll clock
+            await tick(120000);          // Home in the background: the 10 minute wait starts
+            await tick(600000);
+            assert.equal(kills, 3, 'closing again after 10 minutes');
+        } else {
+            await tick(120000);
+            assert.equal(rb.dock.idleHomeReturns, 1, 'running again at the first check after the close');
+            await tick(600000); await tick(600000);
+            assert.equal(kills, 2, 'the second close after 20 minutes');
+            mode = 'off';                // this time the close holds: the count starts again
+            await tick(120000);
+            assert.equal(rb.dock.idleHomeReturns, 0, 'a close that held resets the count');
+            mode = 'bg:csfs';
+            await tick(120000);
+            await tick(600000);
+            assert.equal(kills, 3, 'back to 10 minutes');
+            rb.dock.noteWake();          // a wake sweep that finds Home running again right after a close counts as well
+            await tick(30000);
+            assert.deepEqual([kills, rb.dock.idleHomeReturns], [4, 1]);
+            await tick(120000);
+            assert.equal(rb.dock.idleHomeStopped, true, 'two closes in a row undone, one of them by the wake sweep');
+        }
+    }
+
+    {
         // plugin-launcher forwards standby wake edges to noteWake() only after initial connect, and accepts closeIdleHome actions.
         const plMod = require('../service/plugin-launcher.js');
         let agentUp = true, tickFn = null, notes = 0;

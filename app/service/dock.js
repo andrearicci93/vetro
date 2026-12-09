@@ -60,6 +60,10 @@ var START_WAIT_MS = 15000;
 var BOOT_WAIT_MS = 75000;                             // a start in the first minutes after a TV boot is slow
 var BOOT_WINDOW_S = 300;
 var IDLE_HOME_MS = 600000;                            // close idle Samsung Home after 10 min unused in background
+// #41: some TVs start Samsung Home again about 20 s after every close (a 2024 Frame, Tizen 8; a QN90D, Tizen 8). A close after which the
+// next check finds Home back in the background doubles the wait before the next close (10, then 20 min); after this many such closes in
+// a row Vetro stops closing it, idle or after a wake, until the switch is turned off and on or the service starts again. No new polling.
+var IDLE_HOME_RETURNS_MAX = 2;
 var HOME_CHECK_INTERVAL_MS = 120000;                  // check Samsung Home background presence at most once per 2 min
 var WAKE_HOME_DELAY_MS = 25000;                       // wait 25 s after standby wake so preload settles before one sweep
 var WAKE_GAP_MS = 120000;                             // wall-clock gap fallback if tick missed !agentConnected across suspend
@@ -164,6 +168,9 @@ function Dock(options) {
     this.idleHomeClosed = false;
     this.idleHomeClears = 0;
     this.idleHomeAt = null;
+    this.idleHomeJustClosed = false;   // the last check closed Samsung Home: the next one says whether Samsung started it again at once
+    this.idleHomeReturns = 0;          // closes in a row that Samsung undid before the next check (#41)
+    this.idleHomeStopped = false;      // given up for this run of the service: Samsung keeps starting its Home again
 }
 
 Dock.prototype.installed = function () {
@@ -446,7 +453,7 @@ Dock.prototype.bootSettled = function () {
 Dock.prototype.statusNow = function () {
     var self = this, state = this.readState();
     var base = {installed: this.installed(), enabled: state.enabled, since: state.since, busy: this.busy,
-        error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, volumePill: state.volumePill, volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, autorunSwitchedOff: state.autorunWas === 1,
+        error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, volumePill: state.volumePill, volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, idleHomeReturns: this.idleHomeReturns || 0, idleHomeStopped: !!this.idleHomeStopped, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, autorunSwitchedOff: state.autorunWas === 1,
         mode: state.customApp ? 'custom' : state.enabled ? 'vetro' : 'off', customApp: state.customApp, customSince: state.customSince,
         customHomeDisabled: state.customHomeDisabled,
         entries: this.entries(), inputs: this.inputEntries(), lastShardLaunch: this.lastShardLaunch, bootTimeline: this.timeline,
@@ -1071,6 +1078,10 @@ Dock.prototype.setCloseIdleHome = function (on) {
     this.homeCheckedAt = null;
     this.homeIdleSince = null;
     this.idleHomeClosed = false;
+    // Turning the switch off and on again is the way to try once more on a TV where Vetro gave up (#41).
+    this.idleHomeJustClosed = false;
+    this.idleHomeReturns = 0;
+    this.idleHomeStopped = false;
     if (!on) this.wakeHomePending = false;
     return this.status();
 };
@@ -1361,13 +1372,16 @@ Dock.prototype.noteWake = function () {
 Dock.prototype.maintainIdleHome = function (state) {
     if (!state || !state.enabled || state.customApp || state.closeIdleHome === false) return Promise.resolve();
     if (this.uptime() < BOOT_WINDOW_S) return Promise.resolve();
+    // Given up (#41): Samsung started its Home again right after each of the last closes. No more checks or closes in this run.
+    if (this.idleHomeStopped) { this.wakeHomePending = false; return Promise.resolve(); }
     var now = this.now();
     if (this.homeCheckedAt === null) this.homeCheckedAt = now;
     var wakeDue = !!(this.wakeHomePending && this.wakeSeenAt !== null && now - this.wakeSeenAt >= WAKE_HOME_DELAY_MS);
     var pollDue = now - this.homeCheckedAt >= HOME_CHECK_INTERVAL_MS;
     if (!wakeDue && !pollDue) return Promise.resolve();
     this.homeCheckedAt = now;
-    var idleDue = !this.idleHomeClosed && this.homeIdleSince !== null && now - this.homeIdleSince >= IDLE_HOME_MS;
+    // Each close Samsung undid doubles the wait: 10 min, then 20.
+    var idleDue = !this.idleHomeClosed && this.homeIdleSince !== null && now - this.homeIdleSince >= IDLE_HOME_MS * Math.pow(2, this.idleHomeReturns);
     var allowKill = wakeDue || idleDue;
     var self = this;
     return this.execute(wrap(idleHomeScript(allowKill)), 8000).then(function (r) {
@@ -1375,9 +1389,18 @@ Dock.prototype.maintainIdleHome = function (state) {
         var out = String(r.stdout || '').trim();
         var t = self.now();
         if (wakeDue) self.wakeHomePending = false;
+        // Samsung's Home running again at the first check after a close (in the background, or closed again by a wake sweep) is
+        // Samsung starting it at once, not the user: count it, and stop after IDLE_HOME_RETURNS_MAX in a row.
+        var undone = self.idleHomeJustClosed && (out === 'bg:csfs' || out === 'closed:csfs');
+        self.idleHomeJustClosed = false;
+        if (undone) {
+            self.idleHomeReturns = (self.idleHomeReturns || 0) + 1;
+            if (self.idleHomeReturns >= IDLE_HOME_RETURNS_MAX) self.idleHomeStopped = true;
+        }
         if (out === 'fg' || out === 'off') {
             self.homeIdleSince = null;
             self.idleHomeClosed = false;
+            self.idleHomeReturns = 0;   // Home stayed closed, or the user has it on screen: the count starts again
             return;
         }
         if (out.indexOf('closed') === 0) {
@@ -1385,6 +1408,7 @@ Dock.prototype.maintainIdleHome = function (state) {
             self.homeIdleSince = null;
             self.idleHomeClears = (self.idleHomeClears || 0) + 1;
             self.idleHomeAt = t;
+            self.idleHomeJustClosed = true;
             return;
         }
         if (out === 'bg:csfs') {
