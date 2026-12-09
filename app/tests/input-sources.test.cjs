@@ -65,7 +65,7 @@ function device(options={}) {
         if(cmd.includes('.sourceCache')) return {exit_code:0,stdout:G8_READ};
         if(cmd.includes('echo ICON_')) return {exit_code:0,stdout:options.noIcons?'':'ICON_0\nICON_1\nICON_2\nICON_3\n'};
         if(cmd.includes(' --switch-source ')) return {exit_code:options.failedLaunch?1:0,stdout:''};
-        if(cmd.startsWith('buxton2ctl')) {reads++;return {exit_code:0,stdout:readback(options.stays ?33:reads<2?33:41)};}
+        if(cmd.includes('get memory memory/system/source_type')) {reads++;return {exit_code:0,stdout:readback(options.stays ?33:reads<2?33:41)};}
         throw Error('Unexpected command');
     };
     return {execute,calls};

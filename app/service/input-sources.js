@@ -1,6 +1,7 @@
 'use strict';
 var path = require('path');
 var control = require('./control.js');
+var tvState = require('./tv-state.js');
 var SOURCE_HELPER = path.join(__dirname, '..', 'native', 'dock', 'tvlauncher-dotnet.dll');
 
 // The monitor's physical inputs come from Samsung Home's source inventory. A
@@ -163,12 +164,17 @@ function normalize(caches) {
             present: row.family === 'tv' || (!row.filler && meta.ConnectionState !== false)};
     });
 }
+// The number first; when it holds no input (-1 on HDMI 2-4 of the Frame 2023, #422) the same command reads the text key and the app
+// on screen, which count only while tv-viewer is in front (tv-state.js). vconftool alone (no buxton2ctl) reads the number only.
 function readCurrentCommand() {
-    return 'buxton2ctl get memory memory/system/source_type 2>/dev/null || vconftool get memory/system/source_type 2>/dev/null';
+    return tvState.sourceRead('buxton2ctl') + '; [ -n "$S" ] || vconftool get memory/system/source_type 2>/dev/null';
 }
 function parseCurrent(text) {
     var m = CURRENT_RE.exec(String(text || ''));
-    return m && integer(+m[1]) ? +m[1] : null;
+    var n = m && integer(+m[1]) ? +m[1] : null;
+    if (n !== null && n >= 0) return n;
+    var d = tvState.decodeVconf(text);
+    return d && d.sourceFromText ? d.sourceType : n;
 }
 function resultOk(r, message) {
     if (!r || r.exit_code || r.timed_out) throw new Error(message);

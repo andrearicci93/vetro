@@ -36,7 +36,7 @@ function device(cache,initial=0) {
         commands.push(command);
         if(command.includes('.sourceCache'))return {exit_code:0,stdout:(cache===null?'':'CACHE|'+Buffer.from(JSON.stringify(cache)).toString('base64')+'\n')+selected()};
         if(command.includes('echo ICON_'))return {exit_code:0,stdout:Array.from({length:16},(_,i)=>'ICON_'+i).join('\n')};
-        if(command.startsWith('buxton2ctl'))return {exit_code:0,stdout:selected()};
+        if(command.includes('get memory memory/system/source_type'))return {exit_code:0,stdout:selected()};
         const native=/^\/usr\/bin\/input_keyevent (XF86DiscretSourceTV|XF86DiscretHDMI([1-4]))$/.exec(command);
         if(native){current=native[2]?12+Number(native[2]):0;return {exit_code:0,stdout:''};}
         const source=/ --switch-source (\d+) /.exec(command);

@@ -2,7 +2,12 @@
 // Read-only TV audio/source state for MQTT, independent of the foreground widget. Asked every 10 s while a broker is connected.
 //
 // First choice: four vconf reads with buxton2ctl, about 34 ms on a Q80A (fw 2310.0, measured 2026-11-21), no dotnet process:
-// - memory/system/source_type: the input (0 TV, 13-16 HDMI 1-4, 33 DisplayPort on Samsung's monitors);
+// - memory/system/source_type: the input (0 TV, 13-16 HDMI 1-4, 33 DisplayPort on Samsung's monitors). The Frame 2023
+//   (LS03B, Tizen 6.5, #422) leaves it at -1 on HDMI 2-4 and in Art Mode; then the same read asks for the text key the TV's
+//   own service writes (memory/tvs/sourcetype, "SOURCE_TYPE_HDMI2") and the app on screen, and the text counts only while the
+//   Live TV app (tv-viewer, which shows TV and HDMI) is that app: Samsung's Home decides its own current source the same way,
+//   and the text keeps the last input in Art Mode and under an app. Both keys are in the stock key list of 6.0, 6.5, 9 and 10
+//   (read from the firmware, not tried on a TV);
 // - file/private/sound/volume/Master: the master volume as Samsung's audio library keeps it (libtizen-audio, same key on
 //   6.0, 6.5 and 9); it read 14 when sound_manager_get_master_volume did;
 // - memory/org.tizen.tv-viewer/mute_status: the mute of the TV's own key. The audio API's mute stays false when the TV is
@@ -28,10 +33,18 @@
 var path = require('path');
 // Regular expressions compiled once at module load, not on every call.
 var QUOTE_RE = /'/g;
-var LINE_RE = /^\[(?:memory|system)\] (\S+) = (Int32|Boolean): (\S+)\s*$/;
+var LINE_RE = /^\[(?:memory|system)\] (\S+) = (Int32|Boolean|String): ?(\S*)\s*$/;
 var INT_RE = /^-?\d+$/;
 var KEYS = {source: 'memory/system/source_type', mute: 'memory/org.tizen.tv-viewer/mute_status',
-    volume: 'file/private/sound/volume/Master', apiMute: 'file/private/sound/volume/MasterMuteOn', power: 'memory/pm/state'};
+    volume: 'file/private/sound/volume/Master', apiMute: 'file/private/sound/volume/MasterMuteOn', power: 'memory/pm/state',
+    sourceText: 'memory/tvs/sourcetype', front: 'memory/appfw/current_fullscreen_appid'};
+var VIEWER = 'org.tizen.tv-viewer', HDMI_TEXT_RE = /^SOURCE_TYPE_HDMI([1-4])$/;
+// The shell for one buxton2ctl ($B): the input, and only when it holds no input (a negative number) the two keys of the fallback.
+// On a TV whose number is right this costs nothing; otherwise two more reads of about 10 ms each.
+function sourceRead(b) {
+    return 'S=$(' + b + ' get memory ' + KEYS.source + ' 2>/dev/null); echo "$S"; case "$S" in *"Int32: -"*) ' +
+        b + ' get memory ' + KEYS.sourceText + ' 2>/dev/null; ' + b + ' get memory ' + KEYS.front + ' 2>/dev/null;; esac';
+}
 var TUNER_PID = '/home/owner/vetro-tuner.pid', TUNER_CHANNEL = '/home/owner/vetro-tuner-channel.json';
 // The decoder's interrupt line on each chip, a line whose count is taken off it (ref), and the rate (interrupts/s) from which
 // the difference counts as decoding. The Freestyle (kant-su2e): imvq-mfc-dec alone, 0 when paused, 28 and more when playing.
@@ -71,7 +84,7 @@ var FULL_WIDTH = 0.95;
 // first 30 s after the video plane appears a pause needs 6 s of quiet; after that 1 s, so a real pause shows within 1-2 s.
 var PAUSE_AFTER_MS = 1000, PAUSE_AFTER_START_MS = 6000, START_MS = 30000;
 var READ = 'B=/usr/bin/buxton2ctl; if [ -x $B ]; then ' +
-    '$B get memory ' + KEYS.source + ' 2>/dev/null; $B get memory ' + KEYS.mute + ' 2>/dev/null; ' +
+    sourceRead('$B') + '; $B get memory ' + KEYS.mute + ' 2>/dev/null; ' +
     '$B get system ' + KEYS.volume + ' 2>/dev/null; $B get system ' + KEYS.apiMute + ' 2>/dev/null; ' +
     '$B get memory ' + KEYS.power + ' 2>/dev/null; fi; ' +
     'P=$(cat ' + TUNER_PID + ' 2>/dev/null); case "$P" in ""|*[!0-9]*) ;; *) if [ -d /proc/$P ]; then echo "TUNER|$P"; ' +
@@ -83,6 +96,14 @@ function readCommand(model) { var first = decoderShell(undefined); return READ.s
 var POWER_READ = '[ -x /usr/bin/buxton2ctl ] && /usr/bin/buxton2ctl get memory ' + KEYS.power + ' 2>/dev/null; true';
 var TUNER_RE = /^TUNER\|(\d+)$/m, CHANNEL_RE = /^CHANNEL\|(\{.*\})$/m;
 
+// The input from the text key, as a source type number (TV 0, HDMI 1-4 13-16), or null: only these five names, and only while
+// tv-viewer is the app on screen (#422). Anything else (another input, an empty key, Art Mode, an app) gives no answer, never a guess.
+function sourceFromText(text, front) {
+    if (front !== VIEWER || typeof text !== 'string') return null;
+    if (text === 'SOURCE_TYPE_TV') return 0;
+    var m = HDMI_TEXT_RE.exec(text);
+    return m ? 12 + +m[1] : null;
+}
 function sourceName(type) {
     return type === 0 ? 'TV' : type >= 13 && type <= 16 ? 'HDMI' + (type - 12) : type === 33 ? 'DisplayPort' : type === 41 ? 'USB-C' : null;
 }
@@ -99,14 +120,18 @@ function decodeVconf(text) {
     String(text || '').split('\n').forEach(function (l) {
         var m = LINE_RE.exec(l.trim());
         if (!m) return;
-        v[m[1]] = m[2] === 'Boolean' ? (m[3] === 'True' ? true : m[3] === 'False' ? false : null) : (INT_RE.test(m[3]) ? +m[3] : null);
+        v[m[1]] = m[2] === 'String' ? m[3] : m[2] === 'Boolean' ? (m[3] === 'True' ? true : m[3] === 'False' ? false : null) : (INT_RE.test(m[3]) ? +m[3] : null);
     });
-    var type = Number.isInteger(v[KEYS.source]) ? v[KEYS.source] : null;
+    var type = Number.isInteger(v[KEYS.source]) ? v[KEYS.source] : null, fromText = null;
+    if (type === null || type < 0) fromText = sourceFromText(v[KEYS.sourceText], v[KEYS.front]);
+    if (fromText !== null) type = fromText;
     var volume = Number.isInteger(v[KEYS.volume]) && v[KEYS.volume] >= 0 && v[KEYS.volume] <= 100 ? v[KEYS.volume] : null;
     var mute = typeof v[KEYS.mute] === 'boolean' ? v[KEYS.mute] : null, apiMute = v[KEYS.apiMute] === 1 ? true : v[KEYS.apiMute] === 0 ? false : null;
     var muted = mute === true || apiMute === true ? true : mute === false || apiMute === false ? false : null;
     if (type === null && volume === null && muted === null) return null;
-    return {volume: volume, muted: muted, source: sourceName(type), sourceType: type};
+    var out = {volume: volume, muted: muted, source: sourceName(type), sourceType: type};
+    if (fromText !== null) out.sourceFromText = true;
+    return out;
 }
 
 // deviced's power state (memory/pm/state): 1 normal and 2 dimmed = on, 3 screen off, 4 standby and 5 sleep = standby. Null when
@@ -268,7 +293,8 @@ Store.prototype.read = function () {
         if (!video || !video.plane) self.planeSince = null; else if (self.planeSince === null) self.planeSince = at;
         if (fresh === undefined) self.lastDecoder = video ? {count: video.count, ref: video.ref, at: at} : null;
         return (d ? Promise.resolve(d) : viaDll()).then(function (s) {
-            s.channel = s.source === 'TV' ? channel : null;
+            // Not from the text key: there TV can also be a Samsung TV Plus channel in tv-viewer, where the tuner's file is an old one.
+            s.channel = s.source === 'TV' && !s.sourceFromText ? channel : null;
             s.power = decodePower(r.stdout);
             s.playback = playback;
             return s;
@@ -277,4 +303,5 @@ Store.prototype.read = function () {
     return this.pending;
 };
 module.exports = {Store: Store, decode: decode, decodeVconf: decodeVconf, decodeChannel: decodeChannel, decodePower: decodePower,
-    decodeVideo: decodeVideo, decodePlayback: decodePlayback, decoderCount: decoderCount, decodeModel: decodeModel, readCommand: readCommand, POWER_READ: POWER_READ, sourceName: sourceName, KEYS: KEYS, READ: READ};
+    decodeVideo: decodeVideo, decodePlayback: decodePlayback, decoderCount: decoderCount, decodeModel: decodeModel, readCommand: readCommand, POWER_READ: POWER_READ, sourceName: sourceName,
+    sourceFromText: sourceFromText, sourceRead: sourceRead, KEYS: KEYS, READ: READ};
