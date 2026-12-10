@@ -106,14 +106,16 @@ namespace Launcher.Tests
 
             T.Run("catalog: custom tiles are handed to Vetro", () =>
             {
-                var r = Catalog.Parse("plex\tPlex\ttile:plex\t\t/opt/usr/home/owner/share/vetro-tile-plex.png\t\t\ttile:plex\n" +
+                var r = Catalog.Parse("plex\tPlex\ttile:plex\t\t/opt/usr/home/owner/share/vetro-icon-tile_plex-0123456789ab.png\t\t\ttile:plex\n" +
                     "bad\tBad\ttile:a;reboot\nupper\tUpper\ttile:Plex\nfar\tFar\ttile:far\t\t/opt/usr/home/owner/share/other.png\n");
                 T.Eq(r.Entries.Length, 1, "only the good tile is kept");
                 T.Eq(r.Problems.Length, 3, "a tile id with shell characters, capitals or an icon outside the tile pictures is refused");
                 AppEntry e = r.Entries[0];
                 T.Eq(e.Tile, "plex", "tile id read");
                 T.Eq(e.AppId, null, "a tile has no app of its own");
-                T.Eq(e.IconPath, "/opt/usr/home/owner/share/vetro-tile-plex.png", "its uploaded picture is accepted");
+                T.Eq(e.IconPath, "/opt/usr/home/owner/share/vetro-icon-tile_plex-0123456789ab.png", "its uploaded picture is accepted");
+                T.True(Catalog.ValidIconPath("/opt/usr/home/owner/share/vetro-icon-app_com.netflix.app-0123456789ab.png"), "a picture for an app's tile is accepted");
+                T.True(!Catalog.ValidIconPath("/opt/usr/home/owner/share/vetro-tile-plex.png") && !Catalog.ValidIconPath("/opt/usr/home/owner/share/vetro-icon-../vetro-auth.png"), "nothing else in share/ is");
                 T.Eq(e.RowKey, "tile:plex", "it can be moved and taken out like any tile");
                 T.True(!e.IsSystem, "it sits with the apps, not the pills");
                 T.Eq(ShardLaunch.TileCommand(e, 8099), "( /usr/bin/curl -sf -m 5 -X POST 'http://127.0.0.1:8099/plugins/launcher/api/tile?id=plex' >/dev/null 2>&1 ) &", "the press goes to Vetro, nothing starts here");

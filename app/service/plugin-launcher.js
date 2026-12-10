@@ -18,8 +18,9 @@
 //   POST api/relist   an app was installed or removed: the launcher asks for its lists again (answers 202 at once)
 //   GET  api/tiles      the custom tiles {tiles, maxTiles, maxTileActions}
 //   POST api/tiles      {action: save, tile: {id?, label, actions}} | {action: delete, id}   (the dashboard's Launcher > Tiles)
-//   GET  api/tile-icon  ?id=<tile>  the picture uploaded for a tile
-//   POST api/tile-icon  ?id=<tile>  {png: <base64>} a new picture, or {png: null} to go back to the launcher's letter
+//   GET  api/picture    ?key=<row key>  the picture uploaded for a tile of the row (an app, an input, Live TV or a custom tile)
+//   POST api/picture    ?key=<row key>  {png: <base64>} a new picture, or {png: null} to go back to the tile's own icon
+//   POST api/name       {key, name}  a tile's own name in the launcher, or name null to go back to the app's
 //   POST api/tile       ?id=<tile>  the launcher reports a press of a custom tile; its actions run here (from the TV only; answers 202 at once)
 //
 // Plain ES5, like every module the TV loads.
@@ -28,10 +29,10 @@
 var homeCleanup = require('./home-cleanup.js');
 
 var SLUG_QUERY_RE = /[?&]slug=([^&#]*)/;
-var PLUGIN_QUERY_RE = /[?&]plugin=([^&#]*)/, ROW_QUERY_RE = /[?&]row=([^&#]*)/, ID_QUERY_RE = /[?&]id=([^&#]*)/;
+var PLUGIN_QUERY_RE = /[?&]plugin=([^&#]*)/, ROW_QUERY_RE = /[?&]row=([^&#]*)/, ID_QUERY_RE = /[?&]id=([^&#]*)/, KEY_QUERY_RE = /[?&]key=([^&#]*)/;
 var auth = require('./auth.js');
 // A tile's picture is sent as base64 in JSON: 512 KB of PNG is about 683 KB of text.
-var TILE_ICON_BODY = 768 * 1024;
+var PICTURE_BODY = 768 * 1024;
 function queryOf(re, rawUrl) {
     var m = re.exec(rawUrl || '');
     if (!m) return undefined;
@@ -203,23 +204,30 @@ function definition(dock, options) {
                         });
                         return true;
                     }
-                    if (sub === 'tile-icon' && req.method === 'GET') {
-                        var pic = dock.tileIcon(queryOf(ID_QUERY_RE, req.url));
+                    if (sub === 'picture' && req.method === 'GET') {
+                        var pic = dock.picture(queryOf(KEY_QUERY_RE, req.url));
                         if (!pic) { vetro.json(res, { error: 'icon unavailable' }, 404); return true; }
                         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store', 'content-length': pic.length, 'X-Content-Type-Options': 'nosniff' });
                         res.end(pic);
                         return true;
                     }
-                    if (sub === 'tile-icon' && req.method === 'POST') {
-                        var iconId = queryOf(ID_QUERY_RE, req.url);
+                    if (sub === 'picture' && req.method === 'POST') {
+                        var pictureKey = queryOf(KEY_QUERY_RE, req.url);
                         vetro.readJson(req, res, function (p) {
                             var png = null;
                             if (p.png !== null) {
                                 if (typeof p.png !== 'string' || !/^[A-Za-z0-9+\/]+={0,2}$/.test(p.png)) return vetro.json(res, { ok: false, error: 'The picture must be a PNG file' }, 400);
                                 png = Buffer.from(p.png, 'base64');
                             }
-                            dock.setTileIcon(iconId, png).then(function (d) { vetro.json(res, d); }).catch(function (e) { vetro.json(res, { ok: false, error: e.message }, 409); });
-                        }, TILE_ICON_BODY);
+                            dock.setPicture(pictureKey, png).then(function (d) { vetro.json(res, d); }).catch(function (e) { vetro.json(res, { ok: false, error: e.message }, 409); });
+                        }, PICTURE_BODY);
+                        return true;
+                    }
+                    if (sub === 'name' && req.method === 'POST') {
+                        vetro.readJson(req, res, function (p) {
+                            if (p.name !== null && typeof p.name !== 'string') return vetro.json(res, { ok: false, error: 'Invalid name' }, 400);
+                            dock.setName(p.key, p.name).then(function (d) { vetro.json(res, d); }).catch(function (e) { vetro.json(res, { ok: false, error: e.message }, 409); });
+                        });
                         return true;
                     }
                     // The launcher hands over a press of a custom tile (appId tile:<id> in its list). Only the TV itself may ask: the actions

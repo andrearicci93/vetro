@@ -116,7 +116,8 @@ function Dock(options) {
     this.dir = options.dir || path.join(__dirname, '..', 'native', 'dock');
     this.stateFile = options.stateFile || STATE_FILE;
     this.appsFile = options.appsFile || APPS_FILE;
-    this.tileIconFile = options.tileIconFile || catalog.tileIconPath;   // where a custom tile's picture is kept (tests: a temp folder)
+    // Where the pictures the user uploads for tiles are kept (catalog.picturePath; tests: a temp folder).
+    this.pictureDir = options.pictureDir || path.dirname(catalog.PICTURE_PREFIX);
     this.customAppsFile = options.customAppsFile || CUSTOM_APPS_FILE;
     // Custom mode needs two things from the shell: appCheck(appId) -> {ok, label|reason} for the chosen app (rejects
     // when the registry cannot be read now), and home {restore()} to put Samsung's Home back when an earlier build
@@ -212,9 +213,9 @@ function cleanRow(r) {
     return {order: keys(r.order).slice(0, MAX_ROW), hidden: keys(r.hidden), labels: labels};
 }
 // Custom tiles: {id, label, actions, icon}. The actions are the Remapper's (remap.validateAction: a key such as KEY_HDMI1, an app to open,
-// an MQTT message) and run in the service when the tile is pressed; icon says whether the user uploaded a picture (tileIconFile).
+// an MQTT message) and run in the service when the tile is pressed. Its picture is the one of its row key tile:<id> (looks, below).
 var MAX_TILES = 20, MAX_TILE_ACTIONS = 5;
-var TILE_ICON_MAX_BYTES = 512 * 1024, TILE_ICON_MIN_SIDE = 32, TILE_ICON_MAX_SIDE = 1024;
+var PICTURE_MAX_BYTES = 512 * 1024, PICTURE_MIN_SIDE = 32, PICTURE_MAX_SIDE = 1024, MAX_LOOKS = 60;
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 // A tile runs only what its editor offers: a key, an app, an MQTT message. The Remapper's other actions (Do nothing, Turn off screen, a
 // condition) answer a key press and mean nothing on a tile.
@@ -231,7 +232,7 @@ function cleanTile(t) {
         if (actions.length >= MAX_TILE_ACTIONS) return;
         try { actions.push(validateTileAction(a)); } catch (e) { /* a saved action this build does not know is left out */ }
     });
-    return label && actions.length ? {id: t.id, label: label, actions: actions, icon: t.icon === true} : null;
+    return label && actions.length ? {id: t.id, label: label, actions: actions} : null;
 }
 function cleanTiles(list) {
     var out = [], seen = {};
@@ -245,11 +246,26 @@ function newTileId(label, tiles) {
     return id;
 }
 // A PNG the launcher can draw: the file's own signature and its IHDR size, read here so a wrong file is refused at upload, not on the TV.
-function checkTileIcon(png) {
+function checkPicture(png) {
     if (!Buffer.isBuffer(png) || png.length < 33 || !png.slice(0, 8).equals(PNG_SIGNATURE) || png.toString('ascii', 12, 16) !== 'IHDR') throw new Error('The picture must be a PNG file');
-    if (png.length > TILE_ICON_MAX_BYTES) throw new Error('The picture must be at most ' + (TILE_ICON_MAX_BYTES / 1024) + ' KB');
+    if (png.length > PICTURE_MAX_BYTES) throw new Error('The picture must be at most ' + (PICTURE_MAX_BYTES / 1024) + ' KB');
     var w = png.readUInt32BE(16), h = png.readUInt32BE(20);
-    if (w < TILE_ICON_MIN_SIDE || h < TILE_ICON_MIN_SIDE || w > TILE_ICON_MAX_SIDE || h > TILE_ICON_MAX_SIDE) throw new Error('The picture must be between ' + TILE_ICON_MIN_SIDE + ' and ' + TILE_ICON_MAX_SIDE + ' pixels on each side');
+    if (w < PICTURE_MIN_SIDE || h < PICTURE_MIN_SIDE || w > PICTURE_MAX_SIDE || h > PICTURE_MAX_SIDE) throw new Error('The picture must be between ' + PICTURE_MIN_SIDE + ' and ' + PICTURE_MAX_SIDE + ' pixels on each side');
+}
+// The name and picture the user gave a tile of the row, by row key (app:, live:, source:, tile:): {name} and/or {picture: <12 hex, the
+// file's hash>}. Kept apart from the row, so Use Samsung's row again keeps them. A custom tile's name is its own (saveTile).
+function cleanLooks(o) {
+    var out = {}, n = 0;
+    if (!o || typeof o !== 'object') return out;
+    Object.keys(o).forEach(function (k) {
+        var v = o[k], look = {};
+        if (n >= MAX_LOOKS || !catalog.ROW_KEY.test(k) || !v || typeof v !== 'object') return;
+        var name = k.indexOf('tile:') === 0 ? '' : catalog.cleanLabel(v.name, '');
+        if (name) look.name = name;
+        if (typeof v.picture === 'string' && catalog.PICTURE_HASH.test(v.picture) && catalog.iconPathOk(catalog.picturePath(k, v.picture))) look.picture = v.picture;
+        if (look.name || look.picture) { out[k] = look; n++; }
+    });
+    return out;
 }
 // Before the Control center there was one switch, the Task manager: it reads as that card alone.
 // The row the user left (keys in order) over Samsung's row: their order, and every Samsung tile they left out as taken out.
@@ -282,7 +298,7 @@ Dock.prototype.readState = function () {
     try {
         var s = this.readStateFile();
         return {enabled: s && s.enabled === true, since: typeof s.since === 'number' ? s.since : null, fixTizenTube: s && s.fixTizenTube === true,
-            noMotion: s && s.noMotion === true, nameLabels: s && s.nameLabels === true, volumePill: s && s.volumePill === true, volumeEdge: s && VOLUME_EDGES.indexOf(s.volumeEdge) >= 0 ? s.volumeEdge : 'left', numberPad: s && s.numberPad === true, taskManager: stateCards(s).indexOf('tasks') >= 0, cards: stateCards(s), closeIdleHome: s && typeof s.closeIdleHome === 'boolean' ? s.closeIdleHome : true, row: cleanRow(s && s.row), tiles: cleanTiles(s && s.tiles), autorunWas: s && s.autorunWas === 1 ? 1 : null,
+            noMotion: s && s.noMotion === true, nameLabels: s && s.nameLabels === true, volumePill: s && s.volumePill === true, volumeEdge: s && VOLUME_EDGES.indexOf(s.volumeEdge) >= 0 ? s.volumeEdge : 'left', numberPad: s && s.numberPad === true, taskManager: stateCards(s).indexOf('tasks') >= 0, cards: stateCards(s), closeIdleHome: s && typeof s.closeIdleHome === 'boolean' ? s.closeIdleHome : true, row: cleanRow(s && s.row), tiles: cleanTiles(s && s.tiles), looks: cleanLooks(s && s.looks), autorunWas: s && s.autorunWas === 1 ? 1 : null,
             customApp: s && typeof s.customApp === 'string' && APP_ID_RE.test(s.customApp) ? s.customApp : null,
             customSince: s && typeof s.customSince === 'number' ? s.customSince : null,
             customHomeDisabled: s && s.customHomeDisabled === true,
@@ -301,7 +317,7 @@ Dock.prototype.readState = function () {
             hideTvSource: s && s.hideTvSource === true,
             // The store pill of All apps: TV-Store when it is installed (the default), or Samsung's store.
             appStore: s && s.appStore === 'samsung' ? 'samsung' : 'tvstore'};
-    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], autorunWas: null, customApp: null, customSince: null, customHomeDisabled: false,
+    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, autorunWas: null, customApp: null, customSince: null, customHomeDisabled: false,
         showHomeSources: this.legacy('home'), useSourceImages: this.legacy('images'), connectedSourcesOnly: false, hideTvSource: false, appStore: 'tvstore'}; }
 };
 
@@ -498,7 +514,7 @@ Dock.prototype.statusNow = function () {
         error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, volumePill: state.volumePill, volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, idleHomeReturns: this.idleHomeReturns || 0, idleHomeStopped: !!this.idleHomeStopped, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, autorunSwitchedOff: state.autorunWas === 1,
         mode: state.customApp ? 'custom' : state.enabled ? 'vetro' : 'off', customApp: state.customApp, customSince: state.customSince,
         customHomeDisabled: state.customHomeDisabled,
-        tiles: state.tiles, maxTiles: MAX_TILES, maxTileActions: MAX_TILE_ACTIONS, lastTilePress: this.lastTilePress || null,
+        tiles: state.tiles, looks: state.looks, maxTiles: MAX_TILES, maxTileActions: MAX_TILE_ACTIONS, lastTilePress: this.lastTilePress || null,
         entries: this.entries(), inputs: this.inputEntries(), lastShardLaunch: this.lastShardLaunch, bootTimeline: this.timeline,
         runningCheck: this.cheapBroken ? 'full' : 'cheap'};   // which check the supervision uses (see runningNow)
     return this.probe().then(function (p) {
@@ -612,7 +628,7 @@ Dock.prototype.writeCatalog = function () {
 // launcher that left the store choice out would put TV-Store back on a TV where the user chose Samsung's store).
 Dock.prototype.catalogOptions = function (state, row) {
     return {fixTizenTube: state.fixTizenTube, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource,
-        intercepted: this.shards ? this.shards.intercepted() : {}, row: row === undefined ? state.row : row, appStore: state.appStore, tiles: state.tiles};
+        intercepted: this.shards ? this.shards.intercepted() : {}, row: row === undefined ? state.row : row, appStore: state.appStore, tiles: state.tiles, looks: state.looks};
 };
 // Writes the three lists the launcher reads. Returns true when one of them is not what was there before.
 Dock.prototype.saveLists = function (c) {
@@ -1264,7 +1280,7 @@ Dock.prototype.saveTile = function (input) {
         tiles.forEach(function (t, i) { if (t.id === input.id) at = i; });
         if (at < 0) return Promise.reject(new Error('No tile with that id'));
     } else if (tiles.length >= MAX_TILES) return Promise.reject(new Error('At most ' + MAX_TILES + ' tiles'));
-    var tile = {id: at >= 0 ? tiles[at].id : newTileId(label, tiles), label: label, actions: actions, icon: at >= 0 ? tiles[at].icon : false};
+    var tile = {id: at >= 0 ? tiles[at].id : newTileId(label, tiles), label: label, actions: actions};
     if (at >= 0) tiles[at] = tile; else tiles.push(tile);
     try { this.patchState({tiles: tiles}); } catch (e) { return Promise.reject(e); }
     return this.tilesChanged().then(function () { return {ok: true, tile: tile, tiles: self.readState().tiles}; });
@@ -1275,29 +1291,65 @@ Dock.prototype.deleteTile = function (id) {
     if (!state.tiles.some(function (t) { return t.id === id; })) return Promise.reject(new Error('No tile with that id'));
     var row = state.row ? {order: state.row.order.filter(function (k) { return k !== key; }), hidden: state.row.hidden.filter(function (k) { return k !== key; }), labels: Object.assign({}, state.row.labels)} : null;
     if (row) delete row.labels[key];
-    try { this.patchState({tiles: state.tiles.filter(function (t) { return t.id !== id; }), row: row}); } catch (e) { return Promise.reject(e); }
-    try { fs.unlinkSync(this.tileIconFile(id)); } catch (e) { /* it had none */ }
+    var looks = Object.assign({}, state.looks), old = looks[key];
+    delete looks[key];
+    try { this.patchState({tiles: state.tiles.filter(function (t) { return t.id !== id; }), row: row, looks: looks}); } catch (e) { return Promise.reject(e); }
+    if (old && old.picture) this.removePicture(key, old.picture);
     return this.tilesChanged().then(function () { return {ok: true, tiles: self.readState().tiles}; });
 };
-// A tile's picture (a PNG Buffer), or null to go back to the launcher's letter.
-Dock.prototype.setTileIcon = function (id, png) {
-    var self = this, state = this.readState(), tiles = state.tiles.slice(), at = -1;
-    tiles.forEach(function (t, i) { if (t.id === id) at = i; });
-    if (at < 0) return Promise.reject(new Error('No tile with that id'));
+// --- names and pictures of the row's tiles (Launcher > Tiles) ----------------------------------------------------------------------------
+Dock.prototype.picturePath = function (key, hash) { return path.join(this.pictureDir, catalog.pictureName(key, hash)); };
+Dock.prototype.removePicture = function (key, hash) { try { fs.unlinkSync(this.picturePath(key, hash)); } catch (e) { /* already gone */ } };
+// A tile of the row the user can give a name or a picture: any row key; a custom tile only while it exists.
+function lookKeyError(state, key) {
+    if (typeof key !== 'string' || !catalog.ROW_KEY.test(key)) return 'No tile with that key';
+    if (key.indexOf('tile:') === 0 && !state.tiles.some(function (t) { return 'tile:' + t.id === key; })) return 'No tile with that id';
+    return null;
+}
+Dock.prototype.patchLook = function (state, key, change) {
+    var looks = Object.assign({}, state.looks), look = Object.assign({}, looks[key] || {}, change);
+    Object.keys(look).forEach(function (k) { if (look[k] === null || look[k] === undefined) delete look[k]; });
+    if (look.name || look.picture) {
+        if (!looks[key] && Object.keys(looks).length >= MAX_LOOKS) throw new Error('At most ' + MAX_LOOKS + ' tiles can have their own name or picture');
+        looks[key] = look;
+    } else delete looks[key];
+    this.patchState({looks: looks});
+};
+// A tile's picture (a PNG Buffer), or null to go back to its own icon (a custom tile: the launcher's letter). The file is named after
+// the picture's hash, so the launcher, which keeps what it has drawn by path, shows a new picture at once.
+Dock.prototype.setPicture = function (key, png) {
+    var self = this, state = this.readState(), bad = lookKeyError(state, key), old = state.looks[key] && state.looks[key].picture, hash = null;
+    if (bad) return Promise.reject(new Error(bad));
     try {
-        if (png) { checkTileIcon(png); atomicFile.write(fs, this.tileIconFile(id), png); }
-        else { try { fs.unlinkSync(this.tileIconFile(id)); } catch (e) { /* it had none */ } }
-    } catch (e) { return Promise.reject(e.code ? new Error('The picture could not be saved: ' + e.message) : e); }
-    tiles[at] = Object.assign({}, tiles[at], {icon: !!png});
-    try { this.patchState({tiles: tiles}); } catch (e) { return Promise.reject(e); }
-    return this.tilesChanged().then(function () { return {ok: true, tiles: self.readState().tiles}; });
+        if (png) {
+            checkPicture(png);
+            hash = crypto.createHash('sha1').update(png).digest('hex').slice(0, 12);
+            atomicFile.write(fs, this.picturePath(key, hash), png);
+        }
+        this.patchLook(state, key, {picture: hash});
+    } catch (e) {
+        if (hash && hash !== old) this.removePicture(key, hash);
+        return Promise.reject(e.code ? new Error('The picture could not be saved: ' + e.message) : e);
+    }
+    if (old && old !== hash) this.removePicture(key, old);
+    return this.tilesChanged().then(function () { return self.statusTiles(); }).then(function (st) { st.ok = true; return st; });
 };
-Dock.prototype.tileIcon = function (id) {
-    var tile = this.readState().tiles.filter(function (t) { return t.id === id; })[0];
-    if (!tile || !tile.icon) return null;
-    try { var png = fs.readFileSync(this.tileIconFile(id)); return png.slice(0, 8).equals(PNG_SIGNATURE) ? png : null; } catch (e) { return null; }
+// A tile's own name in the launcher, or null (or '') to go back to the app's. A custom tile is renamed in its editor (saveTile).
+Dock.prototype.setName = function (key, name) {
+    var self = this, state = this.readState(), bad = lookKeyError(state, key);
+    if (bad) return Promise.reject(new Error(bad));
+    if (key.indexOf('tile:') === 0) return Promise.reject(new Error('Rename a custom tile in its editor'));
+    var clean = name === null || name === undefined ? '' : catalog.cleanLabel(name, '');
+    if (name && !clean) return Promise.reject(new Error('That name cannot be shown'));
+    try { this.patchLook(state, key, {name: clean || null}); } catch (e) { return Promise.reject(e); }
+    return this.tilesChanged().then(function () { return self.statusTiles(); }).then(function (st) { st.ok = true; return st; });
 };
-Dock.prototype.statusTiles = function () { return {tiles: this.readState().tiles, maxTiles: MAX_TILES, maxTileActions: MAX_TILE_ACTIONS, lastTilePress: this.lastTilePress || null}; };
+Dock.prototype.picture = function (key) {
+    var look = typeof key === 'string' ? this.readState().looks[key] : null;
+    if (!look || !look.picture) return null;
+    try { var png = fs.readFileSync(this.picturePath(key, look.picture)); return png.slice(0, 8).equals(PNG_SIGNATURE) ? png : null; } catch (e) { return null; }
+};
+Dock.prototype.statusTiles = function () { var st = this.readState(); return {tiles: st.tiles, looks: st.looks, maxTiles: MAX_TILES, maxTileActions: MAX_TILE_ACTIONS, lastTilePress: this.lastTilePress || null}; };
 // The actions of the tile the launcher reports pressed (null for a tile that is gone). runActions (main.js) carries them out.
 Dock.prototype.tilePressed = function (id) {
     var tile = this.readState().tiles.filter(function (t) { return t.id === id; })[0];
@@ -1661,5 +1713,5 @@ Dock.prototype.checkCustomApp = function (appId) {
     }, function () { return null; });
 };
 
-module.exports = {MAX_TILES: MAX_TILES, checkTileIcon: checkTileIcon, cleanTiles: cleanTiles, HOME_PICTURE_SCRIPT: HOME_PICTURE_SCRIPT, HOME_ON_SCREEN_AWK: HOME_ON_SCREEN_AWK, idleHomeScript: idleHomeScript, parseAudio: parseAudio, rowAfter: rowAfter, cleanRow: cleanRow, Dock: Dock, runningCheck: runningCheck, parseCheck: parseCheck, STATE_FILE: STATE_FILE, APPS_FILE: APPS_FILE, CUSTOM_APPS_FILE: CUSTOM_APPS_FILE,
+module.exports = {MAX_TILES: MAX_TILES, MAX_LOOKS: MAX_LOOKS, checkPicture: checkPicture, cleanTiles: cleanTiles, cleanLooks: cleanLooks, HOME_PICTURE_SCRIPT: HOME_PICTURE_SCRIPT, HOME_ON_SCREEN_AWK: HOME_ON_SCREEN_AWK, idleHomeScript: idleHomeScript, parseAudio: parseAudio, rowAfter: rowAfter, cleanRow: cleanRow, Dock: Dock, runningCheck: runningCheck, parseCheck: parseCheck, STATE_FILE: STATE_FILE, APPS_FILE: APPS_FILE, CUSTOM_APPS_FILE: CUSTOM_APPS_FILE,
     customCandidate: customCandidate, customAppCheck: customAppCheck, hexLabel: hexLabel, LOG_FILE: LOG_FILE, shardCardText: shardCardText, cleanCards: cleanCards};

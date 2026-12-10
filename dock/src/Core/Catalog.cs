@@ -162,7 +162,7 @@ namespace Launcher.Core
             "/opt/share/webappservice/apps_icon/", "/opt/usr/apps/", "/usr/apps/",
             // Samsung's pictures of the devices it recognises on an input (consoles, boxes): an HDMI tile with Samsung's images (#297).
             "/usr/share/canalysis/Icon/",
-            "/opt/usr/home/owner/share/vetro-tile-"   // a custom tile's picture, uploaded in the dashboard (dock-catalog.js tileIconPath)
+            "/opt/usr/home/owner/share/vetro-icon-"   // a picture the user uploaded for a tile of the row, in the dashboard (dock-catalog.js picturePath)
         };
 
         /// <summary>

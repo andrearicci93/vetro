@@ -75,13 +75,17 @@ var ICON_ROOT = '/opt/share/webappservice/apps_icon/all/';
 var MIN_PACKAGES = 20;         // fewer package rows than this means the read failed, not that the TV has no apps
 var MAX_ENTRIES = 40;          // the dock refuses more
 var APP_ID = /^[A-Za-z0-9_.-]{1,120}$/;
-var ICON_FILE = /^(?:\/opt\/share\/webappservice\/apps_icon|\/opt\/usr\/apps|\/usr\/apps)\/[A-Za-z0-9_.\/-]{1,160}\.png$|^\/opt\/usr\/home\/owner\/share\/vetro-tile-[a-z0-9-]{1,24}\.png$/;
+var ICON_FILE = /^(?:\/opt\/share\/webappservice\/apps_icon|\/opt\/usr\/apps|\/usr\/apps)\/[A-Za-z0-9_.\/-]{1,160}\.png$|^\/opt\/usr\/home\/owner\/share\/vetro-icon-[A-Za-z0-9_.-]{1,150}\.png$/;
 // Custom tiles (the dashboard's Launcher > Tiles): a name, a picture the user uploaded and actions Vetro runs when the tile is pressed.
-// The picture is kept next to Vetro's other launcher files; the launcher rounds and sizes it like an app's icon. The launcher (Catalog.cs)
-// accepts the same place.
-var TILE_ICON_PREFIX = '/opt/usr/home/owner/share/vetro-tile-';
 var TILE_ID = /^[a-z0-9-]{1,24}$/;
-function tileIconPath(id) { return TILE_ICON_PREFIX + id + '.png'; }
+// A picture the user uploaded for a tile of the row (an app, an input, Live TV or a custom tile), kept next to Vetro's other launcher files
+// and named after the tile's row key and the picture's own hash: a new picture is a new file, so the launcher never shows an old one it
+// kept. The launcher rounds and sizes it like an app's icon, and accepts the same place (Catalog.cs IconRoots). A row key has one colon
+// after its kind (app, live, source, tile), none of which holds an underscore, so the file name maps back to one key only.
+var PICTURE_PREFIX = '/opt/usr/home/owner/share/vetro-icon-';
+var PICTURE_HASH = /^[0-9a-f]{12}$/;
+function pictureName(key, hash) { return 'vetro-icon-' + String(key).replace(':', '_') + '-' + hash + '.png'; }
+function picturePath(key, hash) { return PICTURE_PREFIX.slice(0, PICTURE_PREFIX.length - 'vetro-icon-'.length) + pictureName(key, hash); }
 var VIEWER = 'org.tizen.tv-viewer';
 // Fix TizenTube: TizenTube is a sideloaded app that stands in for YouTube. Samsung's own YouTube
 // (a Cobalt process) has to be closed before TizenTube starts, and the tile borrows the icon
@@ -372,7 +376,7 @@ function build(parsed, options) {
     (Array.isArray(options.tiles) ? options.tiles : []).forEach(function (t) {
         if (!t || !TILE_ID.test(t.id) || !cleanLabel(t.label, '')) return;
         if (entries.length >= MAX_ENTRIES - SYSTEM_ROWS.length) { skipped.push({item: 'tile:' + t.id, reason: 'The dock holds ' + MAX_ENTRIES + ' entries'}); return; }
-        add(slugify(t.label), cleanLabel(t.label, t.id), 'tile:' + t.id, t.icon && iconOk(tileIconPath(t.id)) ? tileIconPath(t.id) : null, 'tile:' + t.id);
+        add(slugify(t.label), cleanLabel(t.label, t.id), 'tile:' + t.id, null, 'tile:' + t.id);
     });
     // Every app the user can put in the row (the All apps page): Samsung's row as it is, then each visible app of the registry
     // that Samsung's own Apps screen would list (app_featured 1 or 2, installed, not hidden, not Vetro), one entry per key.
@@ -419,6 +423,19 @@ function build(parsed, options) {
     }
     var labels = row && row.labels && typeof row.labels === 'object' ? row.labels : {};
     poolList.concat(sourceTiles).forEach(function (e) { if (typeof labels[e.key] === 'string' && cleanLabel(labels[e.key], '')) e.label = cleanLabel(labels[e.key], e.label); });
+    // The names and pictures the user gave tiles in the dashboard (Launcher > Tiles), by row key, over everything above. A custom tile keeps
+    // its own name (its editor changes it). The tile's own icon stays the one used when the picture file is gone.
+    var looks = options.looks && typeof options.looks === 'object' ? options.looks : {};
+    poolList.concat(sourceTiles).forEach(function (e) {
+        var look = e.key && Object.prototype.hasOwnProperty.call(looks, e.key) ? looks[e.key] : null;
+        if (!look || typeof look !== 'object') return;
+        if (typeof look.name === 'string' && cleanLabel(look.name, '') && e.key.indexOf('tile:') !== 0) e.label = cleanLabel(look.name, e.label);
+        if (typeof look.picture === 'string' && PICTURE_HASH.test(look.picture) && iconOk(picturePath(e.key, look.picture))) {
+            if (e.icon && !e.altIcon) e.altIcon = e.icon;
+            e.icon = picturePath(e.key, look.picture);
+            delete e.iconTwins;
+        }
+    });
     // A plugin that claims an app (manifest "intercepts") takes over its tile: the dock asks Vetro to start it instead of
     // starting it itself. Only the flag goes into the list, never anything the plugin wrote. The viewer is Live TV, not an app.
     var claimed = options.intercepted || {};
@@ -511,5 +528,5 @@ function load(execute, options) {
     });
 }
 
-module.exports = {TILE_ID: TILE_ID, tileIconPath: tileIconPath, MY_CONTENTS: MY_CONTENTS, hbbtvLink: hbbtvLink, ROW_KEY: ROW_KEY, TV_STORE: TV_STORE, APP_STORES: APP_STORES, allAppsTsv: allAppsTsv, sourceEntries: sourceEntries, inputsTsv: inputsTsv, iconPathOk: iconOk, COBALT_YOUTUBE: COBALT_YOUTUBE, WRAPPER_YOUTUBE: WRAPPER_YOUTUBE, shardTargetAppId: shardTargetAppId, load: load, parse: parse, build: build, tsv: tsv, script: script, homeStoresScript: homeStoresScript, rowFromStores: rowFromStores, slugify: slugify, cleanLabel: cleanLabel};
+module.exports = {TILE_ID: TILE_ID, PICTURE_PREFIX: PICTURE_PREFIX, PICTURE_HASH: PICTURE_HASH, pictureName: pictureName, picturePath: picturePath, MY_CONTENTS: MY_CONTENTS, hbbtvLink: hbbtvLink, ROW_KEY: ROW_KEY, TV_STORE: TV_STORE, APP_STORES: APP_STORES, allAppsTsv: allAppsTsv, sourceEntries: sourceEntries, inputsTsv: inputsTsv, iconPathOk: iconOk, COBALT_YOUTUBE: COBALT_YOUTUBE, WRAPPER_YOUTUBE: WRAPPER_YOUTUBE, shardTargetAppId: shardTargetAppId, load: load, parse: parse, build: build, tsv: tsv, script: script, homeStoresScript: homeStoresScript, rowFromStores: rowFromStores, slugify: slugify, cleanLabel: cleanLabel};
 

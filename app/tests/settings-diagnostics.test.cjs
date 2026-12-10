@@ -67,7 +67,7 @@ const RECORDS = {
     launcher: {
         enabled: 'saved as launcher.mode', customApp: 'saved as launcher.customApp', taskManager: 'derived from cards',
         since: 'when it was switched on', customSince: 'when the custom launcher was chosen', customHomeDisabled: 'what Vetro did, to undo',
-        row: 'the Home row Vetro keeps, TV-specific', autorunWas: 'what Vetro changed, to put back', build: 'the build that started it',
+        row: 'the Home row Vetro keeps, TV-specific', tiles: 'custom tiles, TV-specific like the row', looks: 'names and pictures of tiles; pictures are files, TV-specific like the row', autorunWas: 'what Vetro changed, to put back', build: 'the build that started it',
         buildPid: 'the process it started', dllStamp: 'the installed launcher file', shownCards: 'what the running launcher was started with',
         lastCards: 'the cards to bring back, a record of cards'},
     tuner: {since: 'when it was switched on', build: 'the build that started it', buildPid: 'the process it started'}};

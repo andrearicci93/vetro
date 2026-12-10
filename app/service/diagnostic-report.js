@@ -218,6 +218,8 @@ function channel(d){var c=d.channel||{},secs=function(ms){return typeof ms==='nu
 // file shows up here by itself, and no free text leaves (app/tests/settings-diagnostics.test.cjs).
 var CHOICE_WORDS={'launcher.mode':['off','vetro','custom'],'launcher.volumeEdge':['left','right','top','bottom','hidden'],'launcher.appStore':['tvstore','samsung'],
     'mqtt.keyEvents.mode':['off','selected','all']};
+// How many tiles have a name (or a picture) of the user's own (dock.js looks): a count, nothing of what they are.
+function looksCount(o,f){return o&&typeof o==='object'?Object.keys(o).filter(function(k){return o[k]&&typeof o[k]==='object'&&!!o[k][f];}).length:null;}
 function choices(o,at){var out={};Object.keys(o&&typeof o==='object'?o:{}).slice(0,64).forEach(function(k){var v=o[k],p=at?at+'.'+k:k;
     out[k]=v===null||v===undefined?null:typeof v==='boolean'?v:Array.isArray(v)?Math.min(v.length,9999):typeof v==='object'?choices(v,p):
         CHOICE_WORDS[p]&&CHOICE_WORDS[p].indexOf(v)>=0?v:v!=='';});return out;}
@@ -254,7 +256,9 @@ var projectors = {
         tizenTubeTile:Array.isArray(d.entries)?d.entries.some(function(e){return LAUNCHER_RE.test(String(e.appId));}):null},
         flags(d,['installed','enabled','running','samsungHome','busy','fixTizenTube','noMotion','nameLabels','autorunSwitchedOff','customHomeDisabled']),
         {mode:['off','vetro','custom'].indexOf(d.mode)>=0?d.mode:null,customApp:boolean(!!d.customApp),volumeBar:boolean(d.volumePill),numberPad:boolean(d.numberPad),
-         cardCount:Array.isArray(d.cards)?d.cards.length:null,homePictureClears:numeric(d.homePictureClears),homePictureAgoSeconds:numeric(d.homePictureAgoSeconds),
+         cardCount:Array.isArray(d.cards)?d.cards.length:null,
+         // Custom tiles and the names and pictures given to tiles (#290): counts only, never a name, an action or a picture.
+         tileCount:Array.isArray(d.tiles)?d.tiles.length:null,tileNames:looksCount(d.looks,'name'),tilePictures:looksCount(d.looks,'picture'),lastTilePressFailed:d.lastTilePress&&typeof d.lastTilePress==='object'?!!d.lastTilePress.error:null,homePictureClears:numeric(d.homePictureClears),homePictureAgoSeconds:numeric(d.homePictureAgoSeconds),
          // Close idle Samsung Home (#41): how often it closed Home, how many closes in a row Samsung undid at once, and whether Vetro gave up.
          idleHomeClears:numeric(d.idleHomeClears),idleHomeReturns:numeric(d.idleHomeReturns),idleHomeStopped:boolean(d.idleHomeStopped),appStore:choice(d.appStore,['samsung','tvstore']),events:dockEvents(d.keyLog),
          bootTimeline:d.bootTimeline&&typeof d.bootTimeline==='object'?numbers(d.bootTimeline,['serviceStart','agentSeen','shownAtPowerOn']):null,

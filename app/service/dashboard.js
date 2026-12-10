@@ -1685,10 +1685,12 @@ function renderCustom(){
  paint(box,'<div class="stack"><section class="quick-group">'+main+'</section>'+home+'</div>');
 }
 // Launcher > Tiles: custom tiles of the user's own (dock.js saveTile). Each runs the Remapper's actions when it is pressed in the launcher.
-var tileEdit=null,tileAsk=null,tileBusy=false,tileNote=null,tileIconRev=0;
+var tileEdit=null,tileAsk=null,tileBusy=false,tileNote=null,tileIconRev=0,lookEdit=null;
 var TILE_ACTIONS=[['key','Switch input or press a key'],['launch','Open an app'],['mqtt','Send an MQTT message']];
 var TILE_KEY_OPTIONS=${JSON.stringify(keyOptions())},TILE_KEY_LABELS=${JSON.stringify(sendKeyLabels)};
-function tileIconUrl(t){return '/plugins/launcher/api/tile-icon?id='+encodeURIComponent(t.id)+'&v='+tileIconRev}
+// Names and pictures are kept by the tile's row key (app:, live:, source:, tile:), so the same upload serves an app, an input or a custom tile.
+function pictureUrl(key){return '/plugins/launcher/api/picture?key='+encodeURIComponent(key)+'&v='+tileIconRev}
+function lookOf(key){return dockData&&dockData.looks&&dockData.looks[key]||{}}
 function tileActionText(a){return a.type==='key'?(TILE_KEY_LABELS[a.key]||a.key):a.type==='launch'?'Open '+customName(a.appId):'MQTT to '+a.topic}
 function tileActionRow(a,i,count){
  var type='<select data-tile-action-type="'+i+'" aria-label="Action '+(i+1)+'">'+TILE_ACTIONS.map(function(t){return '<option value="'+t[0]+'"'+(a.type===t[0]?' selected':'')+'>'+t[1]+'</option>'}).join('')+'</select>';
@@ -1715,9 +1717,10 @@ function renderTiles(){
  var note=tileNote?'<p class="quick-callout" role="status">'+esc(tileNote)+'</p>':'';
  var head='<div class="quick-item" data-quick-item="tiles"><div><h3>Custom tiles</h3><p>A tile of your own in the launcher’s row, with a name, a picture and up to '+maxA+' actions: switch to an HDMI input, open an app, send an MQTT message to Home Assistant. A new tile joins the end of the row. On the TV, hold OK on it to move or remove it; a removed tile stays in All apps.</p><div class="quick-state">'+chip(tiles.length===1?'1 tile':tiles.length+' tiles',tiles.length?'on':'')+'</div>'+off+note+'<div class="quick-actions"><button data-tile-new'+(dis||tileEdit||tiles.length>=max?' disabled':'')+'>New tile</button></div></div></div>';
  var list=tiles.map(function(t){
-  var pic=t.icon?'<img class="tile-pic" alt="" src="'+esc(tileIconUrl(t))+'">':'<span class="tile-pic" aria-hidden="true">'+esc(t.label.charAt(0).toUpperCase())+'</span>';
+  var tkey='tile:'+t.id,hasPic=!!lookOf(tkey).picture;
+  var pic=hasPic?'<img class="tile-pic" alt="" src="'+esc(pictureUrl(tkey))+'">':'<span class="tile-pic" aria-hidden="true">'+esc(t.label.charAt(0).toUpperCase())+'</span>';
   var ask=tileAsk===t.id?'<div class="inline-confirm" role="group" aria-label="Confirm delete"><p><strong>Delete '+esc(t.label)+'?</strong> The tile leaves the launcher and its picture is deleted.</p><div class="row"><button data-tile-cancel>Cancel</button><button class="primary" data-tile-delete-confirm="'+esc(t.id)+'">Delete tile</button></div></div>':'';
-  return '<div class="quick-item tile-item" data-quick-item="tile-'+esc(t.id)+'">'+pic+'<div><h3>'+esc(t.label)+'</h3><p>'+t.actions.map(function(a){return esc(tileActionText(a))}).join(' · ')+'</p><div class="quick-actions"><button data-tile-edit="'+esc(t.id)+'"'+dis+'>Edit</button>'+(t.icon?'<button data-tile-icon-remove="'+esc(t.id)+'"'+dis+'>Remove picture</button>':'')+'<button data-tile-delete="'+esc(t.id)+'"'+dis+'>Delete</button></div><label class="file-pick">Picture (PNG, square, 32 to 1024 px, up to 512 KB) <input type="file" accept="image/png" data-tile-icon="'+esc(t.id)+'"'+dis+'></label>'+ask+'</div></div>'}).join('');
+  return '<div class="quick-item tile-item" data-quick-item="tile-'+esc(t.id)+'">'+pic+'<div><h3>'+esc(t.label)+'</h3><p>'+t.actions.map(function(a){return esc(tileActionText(a))}).join(' · ')+'</p><div class="quick-actions"><button data-tile-edit="'+esc(t.id)+'"'+dis+'>Edit</button>'+(hasPic?'<button data-picture-remove="'+esc(tkey)+'"'+dis+'>Remove picture</button>':'')+'<button data-tile-delete="'+esc(t.id)+'"'+dis+'>Delete</button></div><label class="file-pick">Picture (PNG, square, 32 to 1024 px, up to 512 KB) <input type="file" accept="image/png" data-picture="'+esc(tkey)+'"'+dis+'></label>'+ask+'</div></div>'}).join('');
  var editor='';
  if(tileEdit){
   editor='<section class="quick-group tile-editor" aria-labelledby="tileEditTitle"><h2 class="section-title" id="tileEditTitle">'+(tileEdit.id?'Edit '+esc(tileEdit.label||'tile'):'New tile')+'</h2>'+
@@ -1728,7 +1731,19 @@ function renderTiles(){
    '<div class="row"><button data-tile-edit-cancel>Cancel</button><button class="primary" data-tile-save'+dis+'>Save tile</button></div>'+
    (tileEdit.id?'':'<p class="section-note">Add a picture once the tile is saved.</p>')+'</section>';
  }
- paint(box,'<div class="stack"><section class="quick-group">'+head+list+'</section>'+editor+'</div>');
+ // Every other tile of the row (an app, Live TV, an input) can get a name and a picture of the user's own; the list is the launcher's.
+ var rowTiles=(Array.isArray(d.entries)?d.entries:[]).filter(function(e){return e.key&&e.slug&&!/^tile:/.test(e.key)});
+ var looksHead='<div class="quick-item" data-quick-item="looks"><div><h3>Names and pictures</h3><p>Give any tile in the launcher’s row a name or a picture of your own: an app, Live TV or an input. Remove them to get the original back.</p>'+(rowTiles.length?'':'<p class="quick-callout">The row’s tiles are listed here once the Vetro launcher has run.</p>')+'</div></div>';
+ var looksList=rowTiles.map(function(e){
+  // The saved name and picture first: the launcher's lists follow them only once they are written again.
+  var look=lookOf(e.key),editing=lookEdit===e.key,name=look.name||e.label;
+  var pic='<img class="tile-pic" alt="" data-letter="'+esc(name.charAt(0).toUpperCase())+'" src="'+esc(look.picture?pictureUrl(e.key):'/dock/icon?slug='+encodeURIComponent(e.slug)+'&v='+tileIconRev)+'">';
+  var chips=(look.name?chip('Your name','on'):'')+(look.picture?chip('Your picture','on'):'');
+  var nameRow=editing?'<div class="row tile-action"><input data-look-name aria-label="Name for '+esc(name)+'" maxlength="40" value="'+esc(name)+'"><button data-look-name-cancel>Cancel</button><button class="primary" data-look-name-save="'+esc(e.key)+'"'+dis+'>Save name</button></div>':'';
+  return '<div class="quick-item tile-item" data-quick-item="look-'+esc(e.key)+'">'+pic+'<div><h3>'+esc(name)+'</h3>'+(chips?'<div class="quick-state">'+chips+'</div>':'')+nameRow+'<div class="quick-actions">'+(editing?'':'<button data-look-rename="'+esc(e.key)+'"'+dis+'>Rename</button>')+(look.name?'<button data-look-name-reset="'+esc(e.key)+'"'+dis+'>Use the original name</button>':'')+(look.picture?'<button data-picture-remove="'+esc(e.key)+'"'+dis+'>Remove picture</button>':'')+'</div><label class="file-pick">Picture (PNG, square, 32 to 1024 px, up to 512 KB) <input type="file" accept="image/png" data-picture="'+esc(e.key)+'"'+dis+'></label></div></div>'}).join('');
+ paint(box,'<div class="stack"><section class="quick-group">'+head+list+'</section>'+editor+'<section class="quick-group">'+looksHead+looksList+'</section></div>');
+ // A tile with no icon file (the launcher draws its letter then): the same letter here, not a broken picture.
+ if(box.querySelectorAll)Array.prototype.forEach.call(box.querySelectorAll('img[data-letter]'),function(img){img.onerror=function(){var sp=document.createElement('span');sp.className='tile-pic';sp.setAttribute('aria-hidden','true');sp.textContent=img.dataset.letter||'?';if(img.parentNode)img.parentNode.replaceChild(sp,img)}});
  if(tileEdit&&box.querySelector)tileEdit.actions.forEach(function(a,i){
   var k=box.querySelector('[data-tile-key="'+i+'"]');if(k)k.value=a.key||'';
   var p=box.querySelector('[data-tile-app="'+i+'"]');if(p)p.value=a.appId||'';
@@ -1739,10 +1754,10 @@ function tileCall(label,body,url){
  if(tileBusy)return;tileBusy=true;tileNote=null;renderTiles();
  return runUiOperation('tiles',label,'Launcher',null,function(mark){return api(url||'/plugins/launcher/api/tiles',body).then(function(d){
   if(!d||d.ok!==true||!Array.isArray(d.tiles))throw Error(d&&d.error||'The tile change was not confirmed');
-  if(dockData)dockData.tiles=d.tiles;
-  var message=label+': done.'+(dockData&&dockData.mode==='vetro'?' The launcher shows it the next time it opens.':'');
-  mark(message,'Service confirmed');return {state:'success',resultLabel:'Service confirmed',message:message};
- })}).then(function(ok){if(ok){tileEdit=null;tileAsk=null}else tileNote='The change was not saved. See the activity log for why.';return ok}).finally(function(){tileBusy=false;renderTiles()});
+  if(dockData){dockData.tiles=d.tiles;if(d.looks)dockData.looks=d.looks}
+  var message=label+': saved on the TV.'+(dockData&&dockData.mode==='vetro'?' The launcher shows it the next time it opens.':'');
+  mark(message,'Saved');return {state:'success',resultLabel:'Saved',message:message};
+ })}).then(function(ok){if(ok){tileEdit=null;tileAsk=null;lookEdit=null;tileIconRev++;loadDock()}else tileNote='The change was not saved. See the activity log for why.';return ok}).finally(function(){tileBusy=false;renderTiles()});
 }
 function saveTileForm(){
  tileFormRead();var t=tileEdit;if(!t)return;
@@ -1752,11 +1767,11 @@ function saveTileForm(){
  var body={action:'save',tile:{label:t.label.trim(),actions:t.actions}};if(t.id)body.tile.id=t.id;
  return tileCall(t.id?'Save tile '+t.label.trim():'Add tile '+t.label.trim(),body);
 }
-function uploadTileIcon(id,file){
+function uploadPicture(key,file){
  if(!file)return;
  if(file.size>524288){tileNote=file.name+' is larger than 512 KB.';return renderTiles()}
  var rd=new FileReader();
- rd.onload=function(){var url=String(rd.result),comma=url.indexOf(',');tileIconRev++;tileCall('Change the tile picture',{png:comma>=0?url.slice(comma+1):''},'/plugins/launcher/api/tile-icon?id='+encodeURIComponent(id))};
+ rd.onload=function(){var url=String(rd.result),comma=url.indexOf(',');tileCall('Change the picture',{png:comma>=0?url.slice(comma+1):''},'/plugins/launcher/api/picture?key='+encodeURIComponent(key))};
  rd.onerror=function(){tileNote='Could not read '+file.name+'.';renderTiles()};
  rd.readAsDataURL(file);
 }
@@ -2123,7 +2138,7 @@ $('plugins').onclick=function(e){var t=e.target,ds=t.dataset||{};
  if(e.target.dataset&&e.target.dataset.pluginResume!=null){if(pluginBusy)return;pluginBusy=true;renderPlugins();api('/plugins/resume',{}).then(function(){pluginBusy=false;return loadPlugins(true)}).catch(function(err){pluginBusy=false;pluginError=err.message;renderPlugins()})}};
 setInterval(function(){var a=document.activeElement;if(currentPanel==='plugins'&&!document.hidden&&!pluginBusy&&!(a&&a.dataset&&a.dataset.pluginFile!=null))loadPlugins()},5000);
 $('dock').onchange=function(e){var x=e.target;if(!x.dataset)return;
- if(x.dataset.tileIcon!=null){var tf=x.files&&x.files[0];x.value='';return uploadTileIcon(x.dataset.tileIcon,tf)}
+ if(x.dataset.picture!=null){var tf=x.files&&x.files[0];x.value='';return uploadPicture(x.dataset.picture,tf)}
  if(x.dataset.tileActionType!=null){tileFormRead();return renderTiles()}
  if(x.dataset.quickToggle!=null)return $('quick').onchange(e);
  if(x.dataset.customApp!=null){customChoice=x.value;customConfirm=false;renderCustom();return}
@@ -2150,7 +2165,11 @@ $('dock').onclick=function(e){var b=e.target.closest?e.target.closest('button'):
  if(ds.tileDelete!=null){tileAsk=ds.tileDelete;return renderTiles()}
  if(ds.tileCancel!=null){tileAsk=null;return renderTiles()}
  if(ds.tileDeleteConfirm!=null)return tileCall('Delete a tile',{action:'delete',id:ds.tileDeleteConfirm});
- if(ds.tileIconRemove!=null){tileIconRev++;return tileCall('Remove the tile picture',{png:null},'/plugins/launcher/api/tile-icon?id='+encodeURIComponent(ds.tileIconRemove))}
+ if(ds.pictureRemove!=null)return tileCall('Remove the picture',{png:null},'/plugins/launcher/api/picture?key='+encodeURIComponent(ds.pictureRemove));
+ if(ds.lookRename!=null){lookEdit=ds.lookRename;tileNote=null;renderTiles();var ln=document.querySelector('[data-look-name]');if(ln){ln.focus();if(ln.select)ln.select()}return}
+ if(ds.lookNameCancel!=null){lookEdit=null;return renderTiles()}
+ if(ds.lookNameSave!=null){var lv=document.querySelector('[data-look-name]'),nv=lv?lv.value.trim():'';if(!nv){tileNote='Give the tile a name, or use the original one.';return renderTiles()}return tileCall('Rename '+nv,{key:ds.lookNameSave,name:nv},'/plugins/launcher/api/name')}
+ if(ds.lookNameReset!=null)return tileCall('Use the original name',{key:ds.lookNameReset,name:null},'/plugins/launcher/api/name');
  if(ds.launcherSwitch!=null){launcherSwitchAsk=ds.launcherSwitch;renderDock();var q=document.querySelector('[data-launcher-switch-confirm]');if(q)q.focus();return}
  if(ds.launcherSwitchCancel!=null){launcherSwitchAsk=null;renderDock();return}
  if(ds.launcherSwitchConfirm!=null)return switchLauncher(launcherSwitchAsk);

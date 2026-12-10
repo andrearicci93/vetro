@@ -46,7 +46,7 @@ const ALLOW = [
   ['spacing', 'app/index.html', 'letter-spacing:.2em', 'the six PIN digits, read from the sofa'],
   ['spacing', 'app/service/auth.js', 'letter-spacing:8px', 'pairing-code input'],
 ];
-const ACRONYMS = new Set(('TV OK PIN CPU RSS PID RAM ROM USB HDMI MQTT DNS SDB LAN TLS PEM MAC DHCP ACR EPG HTTP HTTPS JSON API IP ' +
+const ACRONYMS = new Set(('TV OK PIN CPU RSS PID RAM ROM USB HDMI MQTT PNG DNS SDB LAN TLS PEM MAC DHCP ACR EPG HTTP HTTPS JSON API IP ' +
   'MB KB GB TB MiB KiB GiB ID IDs UI OSD AI CH VOL HD UHD SD DVB EU UK US AV ARC eARC BT CEC IR UDP TCP SSH URL PC QR SVT ' +
   'WGT CA SWU OTN OTA WAS EMP VD KPI ADB AT-HUB IPv4 IPv6 VLAN CDN NAS RTL USB-C SHA-256 MIT FAQ HbbTV DPMS HDR LED QBE NOW README MTU').split(' '));
 
