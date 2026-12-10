@@ -22,9 +22,10 @@ function fixture() {
     const execute = async function (cmd) {
         tv.scripts.push(cmd);
         const script = /^echo \S+ \| base64 -d \| sh$/.test(cmd) ? Buffer.from(cmd.split(' ')[1], 'base64').toString() : cmd;
+        // The app list read first: that one script asks the TV for its Home row, its app registry and (for the TV Plus tile) a few vconf values.
+        if (script.includes('.appLayerCache')) return { exit_code: 0, stdout: HOME_DATA };
         if (script.includes('vconftool get')) return { exit_code: 0, stdout: 'x, value = 0 (Int32)\n' };
         if (script.includes('vconftool set')) return { exit_code: 0, stdout: '' };
-        if (script.includes('.appLayerCache')) return { exit_code: 0, stdout: HOME_DATA };
         if (script.includes('setsid nohup')) { tv.starts++; tv.running = true; return { exit_code: 0, stdout: 'started\n' }; }
         if (script.includes('kill -9') && !script.includes('echo "dock=')) { tv.running = false; return { exit_code: 0, stdout: '' }; }
         if (script.includes('echo "dock=')) return { exit_code: 0, stdout: (tv.running ? 'dock=4242' : 'dock=') + '\nhome=0\nlog:\n\n' };
