@@ -149,7 +149,7 @@ const tick = async (n) => { for (let i = 0; i < (n || 4); i++) await new Promise
     assert.match(cards, /aria-label="The launcher’s Control center/);
     sandbox.dockData = Object.assign({}, sandbox.dockData, {taskManager: true, cards: ['tasks']}); sandbox.renderDock();
     launcher = el('dockRow').innerHTML;
-    assert.match(launcher, /Task manager<svg/, 'one card: its own name under the bar');
+    assert.match(launcher, /Running apps<svg/, 'one card: its title on the TV under the bar');
     sandbox.dockData = Object.assign({}, sandbox.dockData, {cards: ['tasks', 'audio']}); sandbox.renderDock();
     assert.match(el('dockRow').innerHTML, /Control center<svg/, 'two cards: Control center under the bar');
     assert.deepEqual(Array.from(sandbox.cardsWith({cards: ['audio'], cardChoices: ['tasks', 'audio']}, 'tasks', true)), ['audio', 'tasks'], 'a card turned on joins on the right, keeping existing order');

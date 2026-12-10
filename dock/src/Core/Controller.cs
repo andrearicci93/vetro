@@ -34,6 +34,8 @@ namespace Launcher.Core
         // Seconds since the cascade started, and whether the cascade applies (it does not when a page opens inside a visible dock).
         private double _enter;
         private bool _cascade;
+        // The scroll the cascade's turns were counted at (the row as it opens; the focus is kept from the last time).
+        private float _rankScroll;
 
         /// <summary>True: the selection moves at constant speed over <see cref="Design.FocusSeconds"/>; false: the damped spring.</summary>
         public bool Linear { get; set; }
@@ -92,25 +94,32 @@ namespace Launcher.Core
 
         public bool IsActive { get { return Phase == Phase.Shown || Phase == Phase.Showing; } }
 
-        /// <summary>Seconds the whole entrance lasts: the bar's fade plus the delay of the last item.</summary>
-        private double CascadeSeconds { get { return ShowSeconds + (_layout.Count - 1) * StaggerSeconds; } }
+        /// <summary>Seconds the whole entrance lasts: the bar's fade plus the delay of the last item in view.</summary>
+        private double CascadeSeconds { get { return ShowSeconds + (_layout.CascadeLength(_rankScroll) - 1) * StaggerSeconds; } }
 
         /// <summary>
         /// Vertical offset of the bar, shadow and divider, in pixels (0 when fully shown). While the cascade runs they
-        /// only fade; the items rise one after the other (<see cref="ItemSlide"/>).
+        /// only fade, also when a hide cuts the entrance short (it slid 24 px in one frame from there); the items rise one
+        /// after the other (<see cref="ItemSlide"/>).
         /// </summary>
-        public int Slide { get { return Instant ? 0 : _cascade && Phase == Phase.Showing ? 0 : (int)Math.Round((1f - Ease(Presence)) * DockLayout.SlideDistance); } }
+        public int Slide { get { return Instant || _cascade ? 0 : (int)Math.Round((1f - Ease(Presence)) * DockLayout.SlideDistance); } }
+
+        /// <summary>0..1: how far item <paramref name="i"/> is through its turn of the cascade (1 when there is none).</summary>
+        private float CascadeOf(int i)
+        {
+            double t = (_enter - _layout.CascadeRank(i, _rankScroll) * StaggerSeconds) / ShowSeconds;
+            return t <= 0 ? 0f : (t >= 1 ? 1f : (float)t);
+        }
 
         /// <summary>0..1: how far item <paramref name="i"/> has come in. It follows the bar's own presence once the cascade is over (and when hiding).</summary>
         public float ItemPresence(int i)
         {
             if (Instant) return Presence;
-            double t = (_enter - i * StaggerSeconds) / ShowSeconds;
-            float c = t <= 0 ? 0f : (t >= 1 ? 1f : (float)t);
-            return Math.Min(Presence, c);
+            return Math.Min(Presence, CascadeOf(i));
         }
 
-        public int ItemSlide(int i) { return Instant ? 0 : (int)Math.Round((1f - Ease(ItemPresence(i))) * DockLayout.SlideDistance); }
+        /// <summary>The bar's slide, plus what is left of the item's own rise (<see cref="DockLayout.ItemRise"/>, inside the bar) while it cascades in.</summary>
+        public int ItemSlide(int i) { return Instant ? 0 : Slide + (int)Math.Round((1f - Ease(CascadeOf(i))) * DockLayout.ItemRise); }
 
         public static float Ease(float t)
         {
@@ -123,9 +132,10 @@ namespace Launcher.Core
         {
             if (Phase == Phase.Shown || Phase == Phase.Showing) return false;
             if (Instant) { Phase = Phase.Shown; Presence = 1f; _cascade = false; _enter = CascadeSeconds; SetFocus(FocusTarget); return true; }
-            // From hidden the items cascade in; turning back from a half-finished hide there is nothing left to stagger.
-            _cascade = Phase == Phase.Hidden;
-            _enter = _cascade ? 0 : CascadeSeconds;
+            // From hidden the items cascade in; turning back from a half-finished hide there is nothing left to stagger, unless that hide
+            // cut an entrance short: the cascade then goes on from where it stopped.
+            if (Phase == Phase.Hidden) { _cascade = true; _enter = 0; _rankScroll = Scroll; }
+            else if (!_cascade) _enter = CascadeSeconds;
             Phase = Phase.Showing;
             return true;
         }
@@ -248,7 +258,7 @@ namespace Launcher.Core
                     Presence += (float)(dt / ShowSeconds);
                     if (Presence > 1f) Presence = 1f;
                     if (_enter < CascadeSeconds) { _enter += dt; if (_enter > CascadeSeconds) _enter = CascadeSeconds; }
-                    if (Presence >= 1f && _enter >= CascadeSeconds) Phase = Phase.Shown;
+                    if (Presence >= 1f && _enter >= CascadeSeconds) { Phase = Phase.Shown; _cascade = false; }
                     break;
                 case Phase.Hiding:
                     Presence -= (float)(dt / HideSeconds);

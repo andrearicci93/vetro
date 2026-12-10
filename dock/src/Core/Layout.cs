@@ -48,6 +48,12 @@ namespace Launcher.Core
         public const int MaxPillW = 1808;      // the bar is never wider than this
         public const int HighlightPad = 32;      // reach of the soft glow around the focused icon (spread * 1.95, rounded up)
         public const int SlideDistance = 48;
+        /// <summary>
+        /// How far each item rises while the dock comes in (the cascade; the bar only fades). At most the room between the focused
+        /// icon's ring and the bar's bottom edge (18 px): from 48 px the icons hung below the bar and crossed the line under it,
+        /// through "Source" (frame by frame in the preview, 2026-12-10). Show and hide of the whole dock still slide by <see cref="SlideDistance"/>.
+        /// </summary>
+        public const int ItemRise = 16;
         // The apps clipper is wider than the app viewport by this much on both sides, so the enlarged focused
         // icon and its ring are never cut at the first and last app. (The glow is not clipped: it always fits in the padding.)
         public const int ClipPad = (FocusIcon - Icon) / 2 + Design.RingW;
@@ -82,12 +88,18 @@ namespace Launcher.Core
         /// <summary>Shift of this page's pill inside a window made for a wider page (0 for the widest).</summary>
         public readonly int OffsetX;
         /// <summary>
-        /// True for the panel page: its pill sits <see cref="HintH"/> higher than the apps pill, and the
-        /// freed band underneath holds the back hint. The window is the same height for both pages.
+        /// True for a panel page (Sources, All apps). With the band under the bar (<see cref="BelowBand"/>) it sits on the apps
+        /// bar's line and writes its keys in that band, so the three bars never jump and the clock stays above them; without the
+        /// band it is <see cref="Lifted"/>.
         /// </summary>
         public readonly bool Raised;
         /// <summary>
-        /// True when the window has a second hint band under the apps pill (for the "Task manager" hint). The pill keeps
+        /// True for a panel page in a window without the band under the bar: its pill sits <see cref="HintH"/> higher than the
+        /// apps pill and the freed band underneath holds its keys. The window is the same height for every page.
+        /// </summary>
+        public bool Lifted { get { return Raised && !BelowBand; } }
+        /// <summary>
+        /// True when the window has a second hint band under the apps pill (for the Control center hint). The pill keeps
         /// its place from the window top; the window is <see cref="HintH"/> taller, so on screen the bar sits higher.
         /// Both pages of the shared window must agree on it, or they would get different window heights.
         /// </summary>
@@ -196,6 +208,39 @@ namespace Launcher.Core
             return s < 0f ? 0f : (s > max ? max : s);
         }
 
+        /// <summary>The apps at least partly in view at <paramref name="scroll"/>: <paramref name="first"/>..<paramref name="last"/>.</summary>
+        public void AppsInView(float scroll, out int first, out int last)
+        {
+            if (!Scrolls) { first = 0; last = AppCount - 1; return; }
+            first = (int)Math.Floor(scroll / Pitch);
+            if (scroll - first * Pitch >= Icon) first++;                       // only the gap after it shows
+            last = (int)Math.Ceiling((scroll + ViewportW) / Pitch) - 1;
+            if (first < 0) first = 0;
+            if (last > AppCount - 1) last = AppCount - 1;
+            if (last < first) last = first;
+        }
+
+        /// <summary>
+        /// Item <paramref name="i"/>'s turn in the entrance cascade at <paramref name="scroll"/>: the apps in view from the left, then the
+        /// pinned pills. Apps out of view take the turn of the nearest one in view, so a long row (or one opened scrolled to the
+        /// focus) neither waits for the hidden icons nor brings the pills in after a pause.
+        /// </summary>
+        public int CascadeRank(int i, float scroll)
+        {
+            int first, last;
+            AppsInView(scroll, out first, out last);
+            if (i >= AppCount) return last - first + 1 + (i - AppCount);
+            return i < first ? 0 : (i > last ? last - first : i - first);
+        }
+
+        /// <summary>The number of turns in the cascade at <paramref name="scroll"/> (the last item's rank plus one).</summary>
+        public int CascadeLength(float scroll)
+        {
+            int first, last;
+            AppsInView(scroll, out first, out last);
+            return last - first + 1 + PinnedCount;
+        }
+
         /// <summary>0..1: how strongly item <paramref name="i"/> is focused while the focus is at <paramref name="focusPos"/>.</summary>
         public static float Amount(float focusPos, int i)
         {
@@ -204,7 +249,7 @@ namespace Launcher.Core
         }
 
         /// <summary>Window-relative y of the pill's top edge (without the slide).</summary>
-        public int Top { get { return Margin + (Raised ? 0 : HintH); } }
+        public int Top { get { return Margin + (Lifted ? 0 : HintH); } }
 
         public int RowCenterY { get { return Top + PadTop + FocusIcon / 2; } }
         /// <summary>Middle of the sheet: the icon row without a name row, lower with one (the pinned pills and the divider sit here).</summary>
@@ -329,7 +374,7 @@ namespace Launcher.Core
         public int HintTop(int slide)
         {
             int gap = HintH - CapsuleH;
-            return (Raised ? Top + PillH + gap : Top - gap - CapsuleH) + slide;
+            return (Lifted ? Top + PillH + gap : Top - gap - CapsuleH) + slide;
         }
 
         /// <summary>
@@ -346,7 +391,7 @@ namespace Launcher.Core
         /// <summary>Window-relative x of the clock of width <paramref name="w"/>: above the pinned pills, ending where the hints under the bar end
         /// (<see cref="ClockOnRight"/>), or above the first icon.</summary>
         public int ClockX(int w) { return ClockOnRight ? HintRight - w : NameLeft; }
-        /// <summary>Window-relative y of the clock: in the band above the bar, centred like a hint capsule there. Only for a page that is not <see cref="Raised"/>.</summary>
+        /// <summary>Window-relative y of the clock: in the band above the bar, centred like a hint capsule there. Only for a page that is not <see cref="Lifted"/>.</summary>
         public int ClockTop(int slide) { return HintTop(slide) + (CapsuleH - LabelH) / 2; }
         /// <summary>...and the hints (Source, Control center, the keys of Sources and All apps) end at its right, where the last entry ends.</summary>
         public int HintRight { get { return Left + PillW - PadX; } }

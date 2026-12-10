@@ -1528,12 +1528,14 @@ var sampleRow=[{slug:'sample-1',label:'Netflix'},{slug:'sample-2',label:'YouTube
 // The Control center's cards. An older service has only the Task manager switch: it reads as that card alone.
 // A Shard's card is named "shard:<plugin id>"; its name is the label the Shard gave (cardShards, from the service).
 function cardInfo(c,d){d=d||dockData||{};if(CARD_INFO[c])return CARD_INFO[c];var l=d.cardShards&&d.cardShards[c];return l?{name:l,text:'A Shard adds this card. Press OK to choose a row. If the Shard does not respond, the card says “Not available”.'}:{name:c,text:''}}
-var CARD_INFO={tasks:{name:'Task manager',text:'Apps sorted by memory. Press OK to switch, hold OK to close. By zabique.'},audio:{name:'Audio output',text:'Press OK to choose TV speakers or paired Bluetooth audio.'},picture:{name:'Picture mode',text:'Press OK to change Picture mode for this source. Locked in Game mode.'},sleep:{name:'Sleep timer',text:'Samsung’s timer: off, 30, 60, 120 or 180 minutes. The TV warns a minute before.'}};
+var CARD_INFO={tasks:{name:'Task manager',tv:'Running apps',text:'Apps sorted by memory. Press OK to switch, hold OK to close. By zabique.'},audio:{name:'Audio output',text:'Press OK to choose TV speakers or paired Bluetooth audio.'},picture:{name:'Picture mode',text:'Press OK to change Picture mode for this source. Locked in Game mode.'},sleep:{name:'Sleep timer',text:'Samsung’s timer: off, 30, 60, 120 or 180 minutes. The TV warns a minute before.'}};
 function dockCards(d){var c=d&&Array.isArray(d.cards)?d.cards:(d&&d.taskManager?['tasks']:[]);if(c.length)keepCards(c);return c}
 // The Overview has one switch for the whole Control center: off sends no cards, and on must bring back the cards that were
 // chosen (in the Launcher tab), not only the Task manager. The last choice is kept here and in the browser.
 var lastCards=null;
 function keepCards(c){var t=c.join(',');if(lastCards===t)return;lastCards=t;try{localStorage.setItem('vetro.cards',t)}catch(e){}}
+// The name the TV writes under the bar for one card: its title there (the Task manager's card reads Running apps).
+function cardTitle(c,d){var i=cardInfo(c,d);return i.tv||i.name}
 function rememberedCards(){var t=lastCards;if(t===null){try{t=localStorage.getItem('vetro.cards')}catch(e){}}var ch=dockData&&dockData.cardChoices||[],c=String(t||'').split(',').filter(function(x){return CARD_INFO[x]||ch.indexOf(x)>=0});return c.length?c:['tasks']}
 var cardsDraft=null,cardsPick=null,cardsDrag=null,cardsTouch=null,cardsTouchSkipClick=0;
 function cardsWith(d,card,on){
@@ -1572,7 +1574,7 @@ function clockText(mode,t){var h=t.getHours(),m=('0'+t.getMinutes()).slice(-2);r
 function lpMarkup(d,extra,id){
  var real=(d.entries||[]).length>0,all=real?d.entries:sampleRow,apps=all.filter(function(e){return !e.system}),sys=all.filter(function(e){return e.system});
  var row=apps.map(function(e,i){return previewTile(e,i===0&&!d.noMotion?112:92,false,i===0,d.useSourceImages)}).join('')+(sys.length?'<i class="lp-divider"></i>'+'<div class="lp-stack">'+sys.map(function(e){return previewTile(e,92,true,false,d.useSourceImages)}).join('')+'</div>':'');
- var cards=dockCards(d),tasks=cards.length>0,hint=cards.length===1?cardInfo(cards[0],d).name:'Control center';
+ var cards=dockCards(d),tasks=cards.length>0,hint=cards.length===1?cardTitle(cards[0],d):'Control center';
  // Under the bar, a band like the dock's: the selected name at the left (Names under icons), Source and the Control center at the right.
  // With none of the three the band is not there and the bar sits lower, as on the TV.
  var first=d.nameLabels&&apps[0]?apps[0]:null,hints=(d.sourcesPage===false?'':'<span class="lp-hint">Source'+RS_UP+'</span>')+(tasks&&d.controlCenterHint!==false?'<span class="lp-hint lp-hint-below">'+esc(hint)+RS_DOWN+'</span>':'');
@@ -1713,7 +1715,7 @@ function rowStripMarkup(d,keys,info,lock){
  var sys=(Array.isArray(d.entries)?d.entries:[]).filter(function(e){return e.system}).map(function(e){return e.label});if(!sys.length)sys=['All apps','Samsung Home'];
  var tiles=keys.map(function(k,i){var name=rowName(k,info),e=info[k]||{key:k,label:k,slug:''};return '<li><button type="button" class="rs-tile'+(k===rowSel?' is-sel':'')+(lock?'':' rs-drag')+'" draggable="false" data-row-select="'+esc(k)+'" aria-pressed="'+(k===rowSel)+'" aria-label="'+esc(name)+', '+(i+1)+' of '+keys.length+'" title="'+esc(name)+'">'+rowIcon(e)+'</button></li>'}).join('');
  var add='<li><button type="button" class="rs-add" data-row-add-open aria-pressed="'+(!!rowAdd)+'" aria-label="Add tile" title="Add tile"'+(keys.length>=MAX_ROW_TILES?' disabled':lock)+'>+</button></li>';
- var cards=dockCards(d),hints=(d.sourcesPage===false?'':'<span>Source'+RS_UP+'</span>')+(cards.length&&d.controlCenterHint!==false?'<span>'+esc(cards.length===1?cardInfo(cards[0],d).name:'Control center')+RS_DOWN+'</span>':'');
+ var cards=dockCards(d),hints=(d.sourcesPage===false?'':'<span>Source'+RS_UP+'</span>')+(cards.length&&d.controlCenterHint!==false?'<span>'+esc(cards.length===1?cardTitle(cards[0],d):'Control center')+RS_DOWN+'</span>':'');
  var clock=d.clock==='12'||d.clock==='24'?clockText(d.clock,new Date()):'';
  return '<div class="rs"><div class="rs-top" aria-hidden="true">'+esc(clock)+'</div><div class="rs-bar"><ol class="rs-row" aria-label="The launcher’s row">'+tiles+add+'</ol><span class="rs-sep" aria-hidden="true"></span><span class="rs-pills" aria-hidden="true">'+sys.map(function(s){return '<span>'+(s==='All apps'?RS_GRID:s==='Samsung Home'?RS_BACK:'')+esc(s)+'</span>'}).join('')+'</span></div><div class="rs-band" aria-hidden="true"><span>'+(d.nameLabels&&rowSel&&keys.indexOf(rowSel)>=0?esc(rowName(rowSel,info)):'')+'</span><span class="rs-hints">'+hints+'</span></div></div>';
 }

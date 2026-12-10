@@ -78,7 +78,7 @@ namespace Launcher.Ui
             if (keyHint != null) _hint = new NavHint(keyHint, hintUp);
         }
 
-        /// <param name="hintBelow">Word of a second hint under the pill, with a down chevron ("Task manager"), or null.
+        /// <param name="hintBelow">Word of a second hint under the pill, with a down chevron ("Control center", or the one card's title), or null.
         /// Only used with an up hint, and the layout needs <see cref="DockLayout.BelowBand"/> to have room for it.</param>
         public Dock(IntPtr win, DockLayout layout, AppEntry[] items, string assetsDir, Action<string> log, string hint, bool hintUp, string hintBelow)
         {
@@ -156,8 +156,8 @@ namespace Launcher.Ui
                     Efl.evas_object_show(_label[k]);
                 }
 
-            // The clock above the bar (Clock option): on the apps row only; Sources and All apps raise their bar into that band.
-            if (DockLayout.ClockMode != 0 && !_layout.Raised)
+            // The clock above the bar (Clock option): on every page whose bar sits on the apps bar's line (a lifted bar takes that band).
+            if (DockLayout.ClockMode != 0 && !_layout.Lifted)
             {
                 _topClock = Efl.evas_object_text_add(_evas);
                 Efl.evas_object_text_font_set(_topClock, Font, 26);

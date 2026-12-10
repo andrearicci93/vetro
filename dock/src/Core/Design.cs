@@ -67,7 +67,7 @@ namespace Launcher.Core
         public static readonly bool ShowLabels = false;
         public static readonly bool ShowClock = false;
         public const string HintText = "Source";
-        public const string TasksHintText = "Task manager";
+        public const string TasksHintText = "Running apps";
 
         // ---- The two pills ----
         public const float PillBorderAlpha = 0.75f;

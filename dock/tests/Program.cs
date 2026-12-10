@@ -1355,6 +1355,55 @@ namespace Launcher.Tests
                 T.True(warm.ItemPresence(5) == warm.Presence, "at the bar's own faint opacity");
             });
 
+            T.Run("controller: the entrance, frame by frame, stays inside the bar and counts only what is in view", () =>
+            {
+                // Every item starts its rise inside the bar: no icon, ring or pill hangs below the bar's bottom edge or over the line under it.
+                foreach (int[] k in new[] { new[] { 13, 11 }, new[] { 6, -1 }, new[] { 30, 28 } })
+                {
+                    var l = new DockLayout(k[0], 1920, 1080, 0, false, k[1], true);
+                    int bottom = l.PillBox(0).Y + l.PillBox(0).H;
+                    for (int i = 0; i < l.Count; i++)
+                    {
+                        Box icon = l.IconBox(i, 0f, 0f, DockLayout.ItemRise), ring = l.RingBox(i, i, 0f, DockLayout.ItemRise);
+                        T.True(icon.Y + icon.H <= bottom, k[0] + " items: item " + i + " starts inside the bar");
+                        if (!l.IsPinned(i)) T.True(ring.Y + ring.H <= bottom, k[0] + " items: item " + i + "'s ring, focused, starts inside the bar");
+                    }
+                }
+                // A hide that cuts the entrance short fades the bar where it is (it used to jump 24 px down in one frame).
+                DockLayout l6; var c = NewController(6, out l6);
+                c.Show(); Run(c, Controller.ShowSeconds / 2);
+                int before = c.ItemSlide(2);
+                c.Hide(); c.Tick(1 / 60.0);
+                T.Eq(c.Slide, 0, "cut short: the bar does not jump");
+                T.Eq(c.ItemSlide(2), before, "nor do the items");
+                c.Show(); c.Tick(1 / 60.0);
+                T.True(c.ItemSlide(2) <= before && c.Slide == 0, "shown again: the cascade goes on from where it stopped");
+                int guard = 0; while (c.Tick(1 / 60.0) && guard++ < 200) { }
+                T.Eq(c.Phase, Phase.Shown, "and ends");
+                c.Hide(); Run(c, Controller.HideSeconds / 2);
+                T.True(c.Slide > 0, "a hide after the entrance slides as before");
+                // A long row: the pills come in right after the last icon in view, not after the hidden ones.
+                var row = new DockLayout(32, 1920, 1080, 0, false, 30, true);
+                T.True(row.Scrolls, "the 30-app row scrolls");
+                int first, last;
+                row.AppsInView(0f, out first, out last);
+                T.True(first == 0 && last < 29, "at the start only the first apps are in view");
+                T.Eq(row.CascadeRank(30, 0f), last + 1, "the first pill's turn follows the last app in view");
+                T.Eq(row.CascadeRank(29, 0f), last, "an app out of view takes the turn of the last one in view");
+                // Opened scrolled to the focus (the focus is kept between two shows): the first app in view starts at once.
+                var far = new Controller(row);
+                far.SetFocus(25);
+                float scroll = row.ScrollFor(25);
+                row.AppsInView(scroll, out first, out last);
+                T.True(first > 0, "scrolled: the first apps are out of view");
+                far.Show(); far.Tick(1 / 60.0);
+                T.True(far.ItemPresence(first) > 0f, "the first app in view starts with the bar");
+                T.Eq(far.ItemPresence(30), 0f, "the pills wait their turn");
+                Run(far, Controller.ShowSeconds + (last - first + 2) * Controller.StaggerSeconds + 0.02);
+                T.Eq(far.ItemPresence(31), 1f, "and are in once the apps in view are");
+                T.Eq(far.Phase, Phase.Shown, "the entrance does not wait for the hidden apps");
+            });
+
             T.Run("controller: linear focus moves at constant speed and restarts from where it is", () =>
             {
                 DockLayout l; var c = NewController(10, out l);
@@ -1911,7 +1960,10 @@ namespace Launcher.Tests
                 T.Eq(below, above, "same gap below the pill as above it");
                 T.True(apps.HintBelowTop(0) + DockLayout.CapsuleH <= apps.WinH - DockLayout.Margin, "below hint inside the window, clear of the bottom margin");
                 T.Eq(apps.HintBelowTop(30) - apps.HintBelowTop(0), 30, "below hint follows the slide");
-                T.Eq(panel.HintTop(0), new DockLayout(5, 1920, 1080, apps.WinW, true, -1).HintTop(0), "panel page and its back hint unchanged inside the window");
+                T.Eq(panel.Top, apps.Top, "with the band the panel page's bar sits on the apps bar's line");
+                T.Eq(panel.HintBelowTop(0), apps.HintBelowTop(0), "and its keys on the apps page's line under the bar");
+                var lifted = new DockLayout(5, 1920, 1080, apps.WinW, true, -1);
+                T.Eq(lifted.HintTop(0), lifted.HintBelowTop(0), "without the band it is lifted, its keys in the freed band under it");
 
                 var tl = new TaskLayout(1920, 1080, apps.WinW, DockLayout.HintH);
                 Box p = tl.Panel(TaskLayout.MaxRows, 0), bar = apps.PillBox(0);
@@ -1936,6 +1988,11 @@ namespace Launcher.Tests
                         T.True(Math.Abs(2 * (inputs.WinX + inputs.Left) + inputs.PillW - 1920) <= 1, "Sources bar centred on the screen: " + what);
                         T.Eq(apps.GroupStart, k[1] > 0 && k[1] < k[0] ? k[1] : -1, "apps page keeps its group: " + what);
                         T.True(inputs.Raised && !apps.Raised, "Sources is the raised page: " + what);
+                        // With the band under the bar Sources stays on the apps bar's line (its keys go in that band, the clock stays above);
+                        // without it Sources rises into the band above and writes its keys under the bar.
+                        T.Eq(inputs.Lifted, !band, "Sources lifted only without the band under the bar: " + what);
+                        T.Eq(inputs.Top, band ? apps.Top : apps.Top - DockLayout.HintH, "Sources bar's top: " + what);
+                        T.True(inputs.HintBelowTop(0) + DockLayout.CapsuleH <= inputs.WinH, "Sources' keys inside the window: " + what);
                     }
                 DockLayout a, s;
                 DockLayout.Pages(13, 11, 5, 1920, 1080, true, out a, out s);
@@ -2008,7 +2065,7 @@ namespace Launcher.Tests
                 T.Eq(names(ControlCenter.Parse("audio,tasks", false)), "Audio,Tasks", "the order given");
                 T.Eq(names(ControlCenter.Parse(" tasks , radio,audio,tasks", true)), "Tasks,Audio", "unknown and repeated names skipped; --cards wins over --no-tasks");
                 T.Eq(names(ControlCenter.Parse("", false)), "", "an empty list: no card");
-                T.Eq(ControlCenter.HintText(new[] { CardKind.Tasks }), "Task manager", "one card: its own name under the bar");
+                T.Eq(ControlCenter.HintText(new[] { CardKind.Tasks }), "Running apps", "one card: its title under the bar");
                 T.Eq(ControlCenter.HintText(new[] { CardKind.Audio }), "Audio output", "the Audio output alone");
                 T.Eq(ControlCenter.HintText(new[] { CardKind.Tasks, CardKind.Audio }), "Control center", "two or more: Control center");
                 T.True(ControlCenter.HintText(new CardKind[0]) == null, "no card: no hint");
@@ -2103,6 +2160,7 @@ namespace Launcher.Tests
                 DockLayout a, i, all;
                 DockLayout.Pages(5, 3, 5, 30, 28, 1920, 1080, true, out a, out i, out all);
                 T.True(a.WinW == i.WinW && i.WinW == all.WinW && all.Raised && all.GroupStart == 28, "All apps shares the window, raised, with its pills");
+                T.True(a.Top == i.Top && i.Top == all.Top && !all.Lifted, "with the band under the bar the three bars share one line");
             });
 
             T.Run("row: sources added from the Sources page, taken out, marked; older lists", () =>

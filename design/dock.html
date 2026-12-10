@@ -10,7 +10,7 @@
   the dock icons keep their ice ring + glow. Bars centred on x 960.
   The bar never grows: under it runs one line (Dock.ApplyHint / ApplyLabels), the selected tile's name at its left (?names) and every hint at
   its right ("Source ˄" and "Control center ˅" on the apps row, the keys on Sources and All apps, the move keys while a tile moves), all on
-  one baseline. Above the bar there is only the optional clock (?clock=12|24, apps row only).
+  one baseline. Above the bar there is only the optional clock (?clock=12|24, on every page: the three bars share one line).
   URL: ?still (no entrance, no auto-hide, no toolbar: screenshots); ?view=sources|allapps|tasks|volume|pad123; ?store=samsung (All apps ends with Samsung's App store instead of TV-Store); ?cards=tasks,audio,picture,sleep,shard,shardoff (the Control center's cards, at most four, three on screen at once, default tasks,audio; shard: a Shard's card, "Demo lights", shardoff: the same Shard not available); ?focus=N (dock item); ?names (Names under icons); ?clock=12|24; ?move (start moving the focused tile, as after holding OK on it); ?bd=video|black|light|grid.
   Keys: Left / Right move · Up: Sources · Down: Control center (Left / Right between its cards) · Esc: back · Enter: launch · hold Enter on an app: move it (Left / Right, Down takes it out, Enter done, Esc cancel) ·
   + / - / M: Volume bar · N: osd 123 (digits, Left / Right, Enter) · R: replay the entrance · H: the toolbar.
@@ -51,10 +51,10 @@
 
   /* ---- geometry: dock/src/Core/Layout.cs and Design.cs ---- */
   var ICON = 92, FOCUS = 112, GAP = 18, PADX = 26, PADTOP = 16, PADBOTTOM = 16, MARGIN = 40, HINTH = 46, CAPH = 36, GROUPGAP = 56,
-      PILLW = 232, PILLH = 48, PILLGAP = 8, DIVW = 2, DIVH = 72, HLPAD = 32, PILLGLOWPAD = 32, LIFT = 4, RINGW = 2, SLIDE = 48,
+      PILLW = 232, PILLH = 48, PILLGAP = 8, DIVW = 2, DIVH = 72, HLPAD = 32, PILLGLOWPAD = 32, LIFT = 4, RINGW = 2, SLIDE = 48, RISE = 16,
       FOCUS_S = 0.30, ENTER_S = 0.30, STAGGER_S = 0.024, ICON_DIM = 0.94, PILL_DIM = 0.88, MAXPILL = 1808, RADIUS = 40;
   var LABELH = 34;
-  var BAR_TOP = 850, BAR_TOP_RAISED = 804;   // the apps bar ends at y 994 (the Control center's bottom line), with the 46 px line under it; Sources and All apps are raised 46
+  var BAR_TOP = 850;   // every bar ends at y 994 (the Control center's bottom line), with the 46 px line under it; Sources and All apps on the same line (0.7.6)
   var SW = 1920, SH = 1080;
 
   /* ---- the line under the bar (Dock.ArrangeHints / ApplyHint / ApplyLabels) ---- */
@@ -127,7 +127,7 @@
   function barX(L) { return Math.round((SW - L.pillW) / 2); }   // every bar centred on x 960 (the code's Pages(): both pages share the window)
 
   var page = 'apps', P = PAGES.apps, L = LA;
-  var pos = 0, target = 0, last = {}, scroll = 0, t0 = performance.now(), enter = 0;
+  var pos = 0, target = 0, last = {}, scroll = 0, t0 = performance.now(), enter = 0, cascadeIn = true;   // cascadeIn: the dock coming in (Controller.Show), else a page opening inside it
   var glowOf = {}, els = {};
   var moving = -1, moveBefore = null;   // the tile being moved (hold OK) and the row as it was (Back puts it back)
 
@@ -138,9 +138,19 @@
     return s < 0 ? 0 : s > max ? max : s;
   }
   function isPinned(i) { return L.groupStart >= 0 && i >= L.groupStart; }
+  // Layout.AppsInView / CascadeRank: the entrance counts the apps in view from the left, then the pills; an app out of view takes
+  // the turn of the nearest one in view, so a long row neither waits for hidden icons nor brings the pills in after a pause.
+  function appsInView(sc) {
+    if (!L.scrolls) return [0, L.appCount - 1];
+    var pitch = ICON + GAP, first = Math.floor(sc / pitch), last;
+    if (sc - first * pitch >= ICON) first++;
+    last = Math.min(L.appCount - 1, Math.ceil((sc + L.viewportW) / pitch) - 1);
+    return [Math.max(0, first), Math.max(first, last)];
+  }
+  function cascadeRank(i, v) { return i >= L.appCount ? v[1] - v[0] + 1 + (i - L.appCount) : i < v[0] ? 0 : i > v[1] ? v[1] - v[0] : i - v[0]; }
   function itemCenter(i, sc) { return isPinned(i) ? L.viewportW + GROUPGAP + PILLW / 2 : centerOf(i) - sc; }
   function amount(fp, i) { var a = 1 - Math.abs(fp - i); return a < 0 ? 0 : a > 1 ? 1 : a; }
-  function top() { return L.raised ? BAR_TOP_RAISED : BAR_TOP; }
+  function top() { return BAR_TOP; }
   function rowCY() { return top() + PADTOP + FOCUS / 2; }
   // The middle of the bar (Layout.SheetCenterY): the icon row's middle (the bar has no name row); the pinned pills and the divider sit here.
   function sheetCY() { return top() + L.pillH / 2; }
@@ -231,7 +241,7 @@
     // the two name labels (LabelFader): the name of the tile being left and of the one being reached, both at the line's left
     els.names = NAMES ? [0, 1].map(function () { var e = Tv.mk(C, 'name halo'); e.style.opacity = 0; return e; }) : null;
     // the clock above the bar, apps row only (Sources and All apps raise their bar into that band)
-    els.clock = CLOCK && !L.raised ? Tv.mk(C, 't l1 halo', 0, 0, null, null, { 'font-size': '26px', 'overflow': 'visible' }) : null;
+    els.clock = CLOCK ? Tv.mk(C, 't l1 halo', 0, 0, null, null, { 'font-size': '26px', 'overflow': 'visible' }) : null;
     // the hints, made last so they sit above everything (Dock.Build): the page's own, the one under the apps row, the move keys (hidden until a tile moves)
     els.hint = makeHint(P.hint, !!P.up);
     els.below = P.below ? makeHint(P.below, false) : null;
@@ -250,40 +260,46 @@
     // linear motion: one item takes FOCUS_S seconds
     if (pos !== target) { var step = dt / FOCUS_S; pos = Math.abs(target - pos) <= step ? target : pos + Math.sign(target - pos) * step; }
     enter += dt;
-    var slideF = Math.min(1, enter / ENTER_S), slide = Math.round(SLIDE * (1 - slideF)), presence = slideF;
+    // Controller: coming in, the bar only fades and each item rises RISE px on its turn (the apps in view, then the pills: Layout.CascadeRank);
+    // a page opened inside the dock (AdoptVisibility, from 0.55) rises whole by SLIDE.
+    var presence = Math.min(1, enter / ENTER_S), slide = cascadeIn ? 0 : Math.round(SLIDE * (1 - presence));
+    var inView = appsInView(scroll);
+    function cas(i) { return cascadeIn ? Math.max(0, Math.min(1, (enter - cascadeRank(i, inView) * STAGGER_S) / ENTER_S)) : 1; }
+    function iSlide(i) { return slide + Math.round(RISE * (1 - cas(i))); }
+    function iPres(i) { return Math.min(presence, cas(i)); }
     scroll = scrollFor(pos);
     var X0 = barX(L), Y0 = 0;
     // the bar: rim + slate body, radius 40, no shadow
     els.bar.move(X0, Y0 + top() + slide, L.pillW, L.pillH); els.bar.rim.style.opacity = els.bar.body.style.opacity = presence;
     // glow: lit on the item being left and the one being reached, cross-fading
     var p = Math.max(0, Math.min(L.count - 1, pos)), f = Math.floor(p), s = f < L.count - 1 ? f + 1 : f, w2 = s === f ? 0 : p - f;
-    glow(els.glow1, f, 1 - w2, X0, Y0, slide, presence); glow(els.glow2, s, w2, X0, Y0, slide, presence);
+    glow(els.glow1, f, 1 - w2, X0, Y0, iSlide(f), iPres(f)); glow(els.glow2, s, w2, X0, Y0, iSlide(s), iPres(s));
     // items
     P.items.forEach(function (it, i) {
       var e = els.items[i], cx = Math.round(X0 + PADX + itemCenter(i, scroll)), a = amount(pos, i);
-      var delay = Math.max(0, Math.min(1, (enter - i * STAGGER_S) / ENTER_S));
+      var delay = iPres(i), isl = iSlide(i);
       if (isPinned(i)) {
-        place(e, cx - PILLW / 2, Y0 + pillTop(i) + slide, PILLW, PILLH);
+        place(e, cx - PILLW / 2, Y0 + pillTop(i) + isl, PILLW, PILLH);
         e.style.opacity = (PILL_DIM + (1 - PILL_DIM) * a) * delay;
         e.style.background = a > 0.5 ? 'var(--vetro-tv-focus-ink)' : '#fff';           // on the ice capsule the pill's outline and word are slate
-        if (a > 0.5) { Tv.placeCap(els.pcap, cx - PILLW / 2, Y0 + pillTop(i) + slide, PILLW, PILLH); els.pcap.style.display = ''; els.pcap.style.opacity = presence; }
+        if (a > 0.5) { Tv.placeCap(els.pcap, cx - PILLW / 2, Y0 + pillTop(i) + isl, PILLW, PILLH); els.pcap.style.display = ''; els.pcap.style.opacity = delay; }
       } else {
         var size = ICON + 2 * Math.round((FOCUS - ICON) / 2 * a);
-        place(e, cx - size / 2, Y0 + rowCY() - size / 2 - Math.round(LIFT * a) + slide, size, size);
+        place(e, cx - size / 2, Y0 + rowCY() - size / 2 - Math.round(LIFT * a) + isl, size, size);
         e.style.opacity = (ICON_DIM + (1 - ICON_DIM) * a) * delay;
         if (e.className === 'tile') e.style.fontSize = Math.round(size * .38) + 'px';
         var vis = cx + ICON / 2 > X0 + PADX - 1 && cx - ICON / 2 < X0 + PADX + L.viewportW + 1 || a > 0;
         e.style.display = vis ? '' : 'none';
         var bd = els.badges && els.badges[i];
         if (bd) {   // 8 px over the corner, 4 on the focused (bigger) tile so it never reaches the next one
-          var inset = 8 - Math.round((size - ICON) * 4 / (FOCUS - ICON)), ex = cx + size / 2, ey = Y0 + rowCY() - size / 2 - Math.round(LIFT * a) + slide;
+          var inset = 8 - Math.round((size - ICON) * 4 / (FOCUS - ICON)), ex = cx + size / 2, ey = Y0 + rowCY() - size / 2 - Math.round(LIFT * a) + isl;
           place(bd, ex - 32 + inset, ey - inset, 32, 32); bd.style.opacity = e.style.opacity; bd.style.display = e.style.display;
         }
       }
     });
     if (!isPinned(Math.round(pos))) els.pcap.style.display = 'none';
     // rings hug the icon (never a pill)
-    ringFor(els.ring1, f, 1 - w2, X0, Y0, slide, presence); ringFor(els.ring2, s, w2, X0, Y0, slide, presence);
+    ringFor(els.ring1, f, 1 - w2, X0, Y0, iSlide(f), iPres(f)); ringFor(els.ring2, s, w2, X0, Y0, iSlide(s), iPres(s));
     // divider
     if (els.div) { els.div.style.left = (X0 + PADX + L.viewportW + (GROUPGAP - DIVW) / 2) + 'px'; els.div.style.top = (Y0 + sheetCY() - DIVH / 2 + slide) + 'px'; els.div.style.opacity = presence; }
     // every hint is on the line under the bar, at its right; nothing is above the bar but the clock
@@ -335,7 +351,7 @@
   /* ---- pages and keys ---- */
   function open(name, startIdx) {
     page = name; P = PAGES[name]; L = name === 'apps' ? LA : name === 'allapps' ? LALL : LI;
-    pos = target = startIdx || 0; enter = STILL ? 99 : 0; build(); C.style.display = '';
+    pos = target = startIdx || 0; cascadeIn = false; enter = STILL ? 99 : 0.55 * ENTER_S; build(); C.style.display = '';
   }
   function txt(par, s, x, y, size, a, wt, maxW, right) { var e = Tv.text(par, s, x, y, size, wt && wt !== 500 ? 'w' + wt : '', maxW || 600, right); if (a !== 1) e.style.color = a === 'ink' ? 'var(--vetro-tv-focus-ink)' : 'rgba(255, 255, 255, ' + a + ')'; return e; }
   function stand(par, n, g, x, y, size) {   // a stand-in app icon (the TV draws the app's own)
@@ -375,8 +391,8 @@
   /* The hint under the apps row (ControlCenter.HintText): one card says its own title, two or more "Control center" */
   function cardsHint() {
     var c = parseCards();
-    var names = { tasks: 'Task manager', audio: 'Audio output', picture: 'Picture mode', sleep: 'Sleep timer', shard: 'Demo lights', shardoff: 'Demo lights' };
-    return c.length > 1 ? 'Control center' : names[c[0]] || 'Task manager';
+    var names = { tasks: 'Running apps', audio: 'Audio output', picture: 'Picture mode', sleep: 'Sleep timer', shard: 'Demo lights', shardoff: 'Demo lights' };
+    return c.length > 1 ? 'Control center' : names[c[0]] || 'Running apps';
   }
   var CARDS = parseCards();
   var tcard = 0, tsel = [0, 0, 0, 0], tscroll = [0, 0, 0, 0], MAXROWS = 5;   // TaskLayout.MaxRows
@@ -559,7 +575,7 @@
     else if (k === 'ArrowUp' && page === 'apps') open('inputs', 0);
     else if (k === 'ArrowDown' && page === 'apps') openTasks();
     else if (k === 'ArrowDown' || k === 'Escape' || k === 'Backspace') { if (page === 'inputs' || page === 'allapps') open('apps', 0); }
-    else if (k === 'r' || k === 'R') { enter = 0; }
+    else if (k === 'r' || k === 'R') { cascadeIn = true; enter = 0; }
     else return;
     e.preventDefault();
   });
@@ -605,7 +621,7 @@
   Tv.fit();
   Tv.ready(function () {
     var qf = /[?&]focus=(\d+)/.exec(location.search), f0 = qf ? +qf[1] : 2, v = /[?&]view=(\w+)/.exec(location.search);
-    open('apps', f0); pos = target = f0; last.t = performance.now();
+    open('apps', f0); pos = target = f0; cascadeIn = true; enter = 0; last.t = performance.now();
     if (STILL) enter = 99;   // ?still: no entrance animation (for screenshots)
     TL.style.display = VL.style.display = NL.style.display = 'none';
     if (v && v[1] === 'sources') open('inputs', 0);
