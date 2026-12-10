@@ -240,14 +240,15 @@ function keysMarkup() {
 }
 
 // The tuner's screens for the slideshow at the top of the Live TV tab (the dashboard draws and turns them), by the screens' names.
+// A caption says only what the picture cannot: how the screen is used. No list of what the picture already shows.
 function slides() {
     return [
-        {title: 'Banner', keys: caps('CH +', 'CH \u2212'), text: 'Number, name and what’s on.', svg: banner()},
-        {title: 'TV guide', keys: caps('\u25b2'), text: 'Seven channels, three hours.', svg: guide()},
-        {title: 'Channel list', keys: caps('OK'), text: 'Every channel, in order.', svg: channelList()},
-        {title: 'Channel pad', keys: caps('\u25b6'), text: 'See the channel before you tune.', svg: numberPad()},
-        {title: 'Info', keys: caps('Info'), text: 'Programme, description, clock and audio.', svg: info()},
-        {title: 'Audio toast', keys: caps('\u25c0'), text: 'Up or Down to select Audio or Subtitles, OK to change.', svg: audioToast()}
+        {title: 'Banner', keys: caps('CH +', 'CH \u2212'), text: '', svg: banner()},
+        {title: 'TV guide', keys: caps('\u25b2'), text: '', svg: guide()},
+        {title: 'Channel list', keys: caps('OK'), text: '', svg: channelList()},
+        {title: 'Channel pad', keys: caps('\u25b6'), text: '', svg: numberPad()},
+        {title: 'Info', keys: caps('Info'), text: '', svg: info()},
+        {title: 'Audio toast', keys: caps('\u25c0'), text: 'Up and Down choose Audio or Subtitles. OK changes it.', svg: audioToast()}
     ];
 }
 

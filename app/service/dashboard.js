@@ -1921,15 +1921,14 @@ function picturesRun(items,label,after){
 }
 function packPanelMarkup(d,dis){
  var many=iconLibPacks>1,pick=many?'<div class="row icon-lib-packs"><span>Pack</span>'+packSelect('data-pack-choice',packChosen(),false,dis)+'</div>':'';
- var intro='<p>Gives each tile on the row, and each input, the icon of the same name from '+(many?'one pack':'the <a href="https://github.com/andrearicci93/vetro-icons" target="_blank" rel="noopener">Vetro icon library</a>')+'. You see the list first.</p>';
+ var intro='<p>Gives each tile on the row, and each input, the icon of the same name from '+(many?'one pack':'the <a href="https://github.com/andrearicci93/vetro-icons" target="_blank" rel="noopener">Vetro icon library</a>')+'.</p>';
  var body;
  if(packFinding)body='<p class="section-note">Reading the library…</p>';
  else if(!packPlan)body=(iconLibError&&!iconLib?'<p class="quick-callout">'+esc(iconLibError)+'</p>':'')+'<div class="quick-actions"><button data-pack-find'+dis+'>Find icons</button></div>';
  else if(!packPlan.items.length)body='<p class="section-note">No tile matches an icon in '+(many?esc(packNameOf(packPlan.pack)):'the library')+'.</p><div class="quick-actions"><button data-pack-cancel'+dis+'>Close</button></div>';
  else{
-  var base=iconLibUrl(),info=rowTileInfo(d),n=packPlan.items.filter(function(x){return x.on}).length,own=packPlan.items.some(function(x){return lookOf(x.key).picture});
+  var base=iconLibUrl(),info=rowTileInfo(d),n=packPlan.items.filter(function(x){return x.on}).length;
   body='<ul class="pack-plan">'+packPlan.items.map(function(x,i){return '<li><label><input type="checkbox" data-pack-item="'+i+'"'+(x.on?' checked':'')+dis+' aria-label="'+esc('Use the '+x.icon.label+' icon for '+x.name)+'">'+rowIcon(info[x.key]||{key:x.key})+'<span class="pack-arrow" aria-hidden="true">→</span><img class="tile-pic pack-new" alt="" src="'+esc(base+x.icon.file)+'"><span class="pack-name">'+esc(x.name)+'<small>'+esc(x.icon.label)+(lookOf(x.key).picture?' · has its own picture':'')+'</small></span></label></li>'}).join('')+'</ul>'+
-   (own?'<p class="section-note">Tiles with a picture of their own are unticked.</p>':'')+
    '<div class="quick-actions"><button class="primary" data-pack-apply'+(dis||!n?' disabled':'')+'>'+(n?'Use '+n+(n===1?' icon':' icons'):'Use the icons')+'</button><button data-pack-cancel'+dis+'>Cancel</button></div>';
  }
  return '<section class="quick-group" aria-labelledby="rowIconsTitle"><h2 class="section-title" id="rowIconsTitle">${sectionIcon('icons')}Icon library</h2><div class="quick-item" data-quick-item="icon-pack"><div><h3>'+(many?'One pack for every tile':'Icons for every tile')+'</h3>'+intro+pick+body+(packNote?'<p class="quick-callout">'+esc(packNote)+'</p>':'')+'</div></div>'+packPicturesMarkup(dis)+'</section>';
@@ -2051,7 +2050,7 @@ var showState={},uiShowKey=null;
 function showreel(id,slides,label){
  var st=showState[id]||(showState[id]={i:0,paused:false,at:Date.now()});if(st.i>=slides.length)st.i=0;
  return '<div class="tshow" data-show="'+id+'" data-count="'+slides.length+'" role="group" aria-roledescription="slideshow" aria-label="'+esc(label)+'"><div class="tshow-stage">'+slides.map(function(sl,i){
-  return '<figure class="tuner-shot tshow-slide'+(i===st.i?' is-on':'')+'" data-ms="'+(sl.ms||6000)+'"'+(i===st.i?'':' aria-hidden="true"')+'>'+sl.svg+'<figcaption><strong>'+esc(sl.title)+'</strong>'+(sl.keys?'<span class="tuner-opens">'+sl.keys+'</span>':'')+'<span>'+esc(sl.text)+'</span></figcaption></figure>'}).join('')+
+  return '<figure class="tuner-shot tshow-slide'+(i===st.i?' is-on':'')+'" data-ms="'+(sl.ms||6000)+'"'+(i===st.i?'':' aria-hidden="true"')+'>'+sl.svg+'<figcaption><strong>'+esc(sl.title)+'</strong>'+(sl.keys?'<span class="tuner-opens">'+sl.keys+'</span>':'')+(sl.text?'<span>'+esc(sl.text)+'</span>':'')+'</figcaption></figure>'}).join('')+
   '</div><div class="tshow-bar"><button type="button" class="tshow-pause" data-show-pause aria-pressed="'+(st.paused?'true':'false')+'" aria-label="'+(st.paused?'Play':'Pause')+' the slideshow">'+(st.paused?'<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg>':'<svg viewBox="0 0 16 16"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/></svg>')+'</button>'+
   slides.map(function(sl,i){return '<button type="button" class="tshow-dot" data-show-go="'+i+'" aria-label="'+esc(sl.title)+'" aria-current="'+(i===st.i?'true':'false')+'"></button>'}).join('')+'</div></div>';
 }
@@ -2129,16 +2128,16 @@ function audioOutputNote(d){
  return {text:'Sound goes to '+name+'. Vetro’s bar changes the TV’s own level; whether '+name+' follows it has not been tried. If Vol stops working, turn the Volume bar off.'};
 }
 function audioOutputMarkup(d){var n=audioOutputNote(d);return n?'<p class="notice" data-audio-note>'+esc(n.text)+'</p>':''}
-function edgeText(edge){return edge==='hidden'?'Hidden: Vol changes the level, no bar.':'On the '+edge+' edge.'}
+function edgeText(edge){return edge==='hidden'?'Hidden: Vol changes the level, no bar.':''}
 // The Overview's slideshow: what each part puts on the screen, with the key that brings it up.
 function overviewSlides(d){
  var edge=d&&d.volumeEdge||'left';
  return [
-  {title:'Vetro launcher',keys:remoteKey('home','Home'),text:(d&&d.sourcesPage===false)?'Your apps in one row.':'Your apps in one row. Up opens Sources.',svg:lpMarkup(d||{},'lp-rise'),ms:6500},
-  {title:'TV guide',keys:remoteKey('pad-up','Up'),text:'Up, while watching live TV.',svg:UI_GUIDE_SCENE,ms:8000},
+  {title:'Vetro launcher',keys:remoteKey('home','Home'),text:(d&&d.sourcesPage===false)?'':'Up opens Sources.',svg:lpMarkup(d||{},'lp-rise'),ms:6500},
+  {title:'TV guide',keys:remoteKey('pad-up','Up'),text:'On live TV.',svg:UI_GUIDE_SCENE,ms:8000},
   {title:'Volume bar',keys:remoteKey('rocker-vol-up','Vol +'),text:edgeText(edge),svg:osdVolumePreview(edge,62)},
-  {title:'Number pad',keys:remoteKey('color-123','123'),text:'Pick a channel by number.',svg:osdPadPreview()},
-  {title:'Control center',keys:remoteKey('pad-down','Down'),text:'Running apps and audio output from the Dock.',svg:osdTasksPreview()}
+  {title:'Number pad',keys:remoteKey('color-123','123'),text:'',svg:osdPadPreview()},
+  {title:'Control center',keys:remoteKey('pad-down','Down'),text:'From the launcher.',svg:osdTasksPreview()}
  ];
 }
 function renderOverview(){
@@ -2223,8 +2222,8 @@ function renderOsd(){
  if(osdShowKey===edge&&box.firstChild&&$('osdParts')){paint($('osdParts'),vol+pad);paint($('osdNeeds'),needs);return}
  osdShowKey=edge;
  var slides=[{title:'Volume bar',keys:remoteKey('rocker-vol-up','Vol +')+remoteKey('rocker-vol-down','Vol −')+remoteKey('rocker-vol-press','Mute: press VOL'),text:edgeText(edge),svg:osdVolumePreview(edge,35)},
-  {title:'Number pad',keys:remoteKey('color-123','123'),text:'One row at the bottom.',svg:osdPadPreview()}];
- box.innerHTML='<div class="dock-layout ui-osd"><div class="dock-left panel"><h3>Preview</h3><p class="section-note">The bar follows the position you choose.</p>'+showreel('osd',slides,'The on-screen displays')+'</div><div class="quick-group" id="osdParts">'+vol+pad+'</div><div id="osdNeeds">'+needs+'</div></div>';
+  {title:'Number pad',keys:remoteKey('color-123','123'),text:'',svg:osdPadPreview()}];
+ box.innerHTML='<div class="dock-layout ui-osd"><div class="dock-left panel"><h3>Preview</h3>'+showreel('osd',slides,'The on-screen displays')+'</div><div class="quick-group" id="osdParts">'+vol+pad+'</div><div id="osdNeeds">'+needs+'</div></div>';
 }
 var pluginData=null,pluginError=null,pluginBusy=false;
 var pluginView=null;
