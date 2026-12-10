@@ -12,7 +12,7 @@ const GOOD = {version: '0.3.5', port: 8099, address: '192.168.1.42', root: {mode
 // screen: the /screen body (null: the service answers nothing); probeResponse: the /probe reply.
 async function run(options) {
   const o = Object.assign({probeResponse: {ok: true, persisted: true}, screen: GOOD, failFetch: null, appVersion: '0.3.5', hangLaunch: false, pending: {code: null}}, options || {});
-  const sent = [], timers = [], intervals = [], listeners = {}, windowListeners = {}, exits = [], launched = [];
+  const sent = [], timers = [], intervals = [], listeners = {}, windowListeners = {}, exits = [], launched = [], controlled = [];
   const screen = {innerHTML: ''}, stage = {style: {}};
   function XHR() {}
   XHR.prototype.open = function (method, url) { this.method = method; this.url = url; };
@@ -51,7 +51,9 @@ async function run(options) {
     fetch: async () => { if (o.failFetch && o.failFetch.n-- > 0) throw new Error('refused'); if (o.refused) return {status: o.refused.status, json: async () => o.refused.body}; return {status: 200}; },
     tizen: {
       tvinputdevice: {getSupportedKeys: () => [{name: 'VolumeUp'}]},
-      application: {launch: (id, ok) => { launched.push(id); if (!o.hangLaunch) ok(); }, getAppsInfo: (ok, ko) => { if (o.failApps) ko(new Error('denied')); else if (!o.hangApps) ok([{id: 'vetrotvapp.app', packageId: 'vetrotvapp'}]); },
+      ApplicationControl: function (operation) { this.operation = operation; },
+      application: {launch: (id, ok, ko) => { launched.push(id); if (o.failLaunch) return ko(new Error(o.failLaunch)); if (!o.hangLaunch) ok(); },
+        launchAppControl: (control, id, ok, ko) => { controlled.push([control.operation, id]); if (o.failAppControl) return ko(new Error(o.failAppControl)); ok(); }, getAppsInfo: (ok, ko) => { if (o.failApps) ko(new Error('denied')); else if (!o.hangApps) ok([{id: 'vetrotvapp.app', packageId: 'vetrotvapp'}]); },
         getCurrentApplication: () => ({exit: () => exits.push(1), appInfo: {version: o.appVersion}})},
       package: {getPackagesInfo: ok => { if (!o.hangPackages) ok([{id: 'vetrotvapp', version: '0.1.0'}]); }},
       systeminfo: {getPropertyValue: (name, ok) => { if (o.lan && name === 'WIFI_NETWORK') return ok({ipAddress: o.lan}); if (!o.hangBuild) ok({model: 'TV'}); }}
@@ -63,7 +65,7 @@ async function run(options) {
   // run() is not awaited by the page: let its promise chain settle.
   for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
   const settle = async () => { for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r)); };
-  const r = {settle, intervals, sent, timers, exits, launched, listeners, windowListeners, screen, stage, context};
+  const r = {settle, intervals, sent, timers, exits, launched, controlled, listeners, windowListeners, screen, stage, context};
   // The tiles are the main view; the checks list and the support line are behind Details. Most checks below read those.
   if (o.details !== false) await openDetails(r);
   return r;
@@ -92,19 +94,31 @@ async function openDetails(r) {
   const noReturn = await run({Service: function () { this.start = () => {}; }});
   assert.equal(noReturn.sent.find(s => s.method === 'POST').body.probe.serviceLaunch.ok, true);
   assert.equal(noReturn.launched.length, 0);
+  assert.equal(noReturn.controlled.length, 0);
+  // A start() that fails (#427) is followed by the service AppControl, then application.launch.
+  const started427 = r => r.sent.find(s => s.method === 'POST').body.probe.serviceLaunch;
+  const SERVICE = ['http://tizen.org/appcontrol/operation/service', 'vetrotvapp.svc'];
   for (const synchronous of [false, true]) {
-    const refused = await run({screen: null, Service: function () {
+    const Service = function () {
       this.start = () => { if (synchronous) throw new Error('refused <start>'); return Promise.reject(new Error('refused <start>')); };
-    }});
-    assert.equal(refused.launched.length, 0);
-    assert.equal(refused.sent.find(s => s.method === 'POST').body.probe.serviceLaunch.error, 'launch failed (wrt:service: refused <start>)');
-    assert.ok(refused.screen.innerHTML.includes('launch failed (wrt:service: refused &lt;start&gt;)'));
+    };
+    const viaControl = await run({Service});
+    assert.deepEqual(viaControl.controlled, [SERVICE]);
+    assert.equal(viaControl.launched.length, 0);
+    assert.equal(started427(viaControl).ok, true);
+    const viaLaunch = await run({Service, failAppControl: 'no control'});
+    assert.deepEqual(viaLaunch.launched, ['vetrotvapp.svc']);
+    assert.equal(started427(viaLaunch).ok, true);
+    const refused = await run({screen: null, Service, failAppControl: 'no control', failLaunch: 'no launch'});
+    assert.equal(started427(refused).error, 'launch failed (wrt:service: refused <start>; appcontrol: no control; launch: no launch)');
+    assert.ok(refused.screen.innerHTML.includes('launch failed (wrt:service: refused &lt;start&gt;; appcontrol: no control'));
   }
   // Missing/unsupported module on an older runtime leaves the legacy launcher available.
   const older = await run({readyState: 'loading'});
   older.listeners.DOMContentLoaded();
   await older.settle();
   assert.deepEqual(older.launched, ['vetrotvapp.svc']);
+  assert.equal(older.controlled.length, 0);
   // Healthy TV: the probe report is still sent, and the screen says so.
   const good = await run();
   const posts = good.sent.filter(s => s.method === 'POST');

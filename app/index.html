@@ -165,16 +165,29 @@ function attempt(name, fn, limit) {
     } catch (e) { finish({ok: false, error: String(e && e.message || e)}); }
   });
 }
-// A public-level certificate may not get the on-boot start honored, so the page starts the service itself.
+// A public-level certificate may not get the on-boot start honored, so the page starts the service itself. On some
+// Tizen 6.0 TVs wrt:service is there and its start() fails: the service AppControl and then application.launch are
+// tried. Found and tried on a Q60A by agarridob (#427). Both need the application.launch privilege in config.xml,
+// which a self-update does not bring. A start() that never answers (Tizen 10) is left alone.
 function launchService() {
   return cb(function (ok, ko) {
-    function failed(e) { ko(new Error('launch failed (wrt:service: ' + (e && e.message || e) + ')')); }
-    if (typeof window.a2sService === 'function') {
-      try { Promise.resolve(new window.a2sService('vetrotvapp.svc').start()).then(ok, failed); }
-      catch (e) { failed(e); }
-      return;
+    if (typeof window.a2sService !== 'function') return tizen.application.launch('vetrotvapp.svc', ok, ko);
+    var why = [];
+    function note(step, e) { why.push(step + ': ' + (e && e.message || e)); }
+    function launch() {
+      function failed(e) { note('launch', e); ko(new Error('launch failed (' + why.join('; ') + ')')); }
+      try { tizen.application.launch('vetrotvapp.svc', ok, failed); } catch (e) { failed(e); }
     }
-    tizen.application.launch('vetrotvapp.svc', ok, ko);
+    function appControl(e) {
+      note('wrt:service', e);
+      function failed(e2) { note('appcontrol', e2); launch(); }
+      try {
+        tizen.application.launchAppControl(new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/service'),
+          'vetrotvapp.svc', ok, failed);
+      } catch (e2) { failed(e2); }
+    }
+    try { Promise.resolve(new window.a2sService('vetrotvapp.svc').start()).then(ok, appControl); }
+    catch (e) { appControl(e); }
   });
 }
 // Some TVs (The Frame 2025, Tizen 9) do not let apps reach a local service over loopback: 127.0.0.1 never answers (#122).

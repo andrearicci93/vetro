@@ -2,6 +2,10 @@
 
 ## 0.7.6 — unreleased
 
+### TV screen
+
+- **The TV screen has two more ways to start the service** ([#427](https://github.com/andrearicci93/vetro/issues/427), reported and fixed by [agarridob](https://github.com/agarridob), Q60A on Tizen 6.0). There `wrt:service` is present but its start fails, so the screen said *Service: Not answering* with `launch failed (wrt:service: vetrotvapp.svc)`, and nothing else was tried (the same line is in [#202](https://github.com/andrearicci93/vetro/issues/202); [#371](https://github.com/andrearicci93/vetro/issues/371) may be related). Vetro now falls back to the service AppControl and then `application.launch`, and the error lists what each one answered. The package asks for one more public privilege, `application.launch`, which **an update from inside Vetro does not add**: on an affected TV, install this version again with Apps2Samsung. Tried by the reporter on 0.7.3 with their own patch; this code is not tried on a TV.
+
 ### Root access
 
 - **The debug-menu fallback also tries the one-shot profile once.** When the archive route fails and the paced `vddebugmenu` attempt on Tizen 6-9 ends with a `vddebug*` failure (other than the task-name refusal below) or does not connect, the next attempt sends the published one-shot sequence; the status and the report say which profile ran. It does not claim root on any new set. Covered by the rooting tests, not tried on a TV.
