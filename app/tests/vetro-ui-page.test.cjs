@@ -165,7 +165,7 @@ const tick = async (n) => { for (let i = 0; i < (n || 4); i++) await new Promise
     // A Shard's card: a switch of its own, named by the Shard, off until chosen; a saved one whose Shard is off is shown as paused (and keeps the choice).
     const ha = {cardShards: {'shard:home-assistant': 'Home Assistant'}, cardChoices: ['tasks', 'audio', 'picture', 'sleep', 'shard:home-assistant']};
     sandbox.dockData = Object.assign({}, dock, ha, {enabled: true, mode: 'vetro', cards: ['tasks'], maxCards: 4, visibleCards: 3, cardsPaused: []}); sandbox.renderDock();
-    assert.match(el('dockCards').innerHTML, /3 fit on screen; Left and Right move and bring the next one in/, 'Control center describes 3 visible cards at once');
+    assert.match(el('dockCards').innerHTML, /up to 4 cards, 3 at a time; Left and Right move between them/, 'Control center describes 3 visible cards at once');
     assert.match(el('dockCards').innerHTML, /data-quick-item="card-shard:home-assistant"[\s\S]*Home Assistant[\s\S]*A Shard adds this card[\s\S]*data-dock-card="shard:home-assistant"/);
     assert.deepEqual(Array.from(sandbox.cardsWith(sandbox.dockData, 'shard:home-assistant', true)), ['tasks', 'shard:home-assistant'], 'turned on, it joins the others');
     sandbox.dockData = Object.assign({}, sandbox.dockData, {cards: ['tasks', 'shard:home-assistant']}); sandbox.renderDock();

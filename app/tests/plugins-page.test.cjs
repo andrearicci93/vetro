@@ -64,7 +64,7 @@ assert.doesNotMatch(shardsNav,/M9 3v4M15 3v4/,'plug icon replaced');
 assert.match(html,/plugins:\['Vetro Shards','Plugins written by other people/);
 assert.match(html,/<summary>Full notice<\/summary>/,'the long notice sits behind the page\'s sentence');
 assert.match(html,/id="pluginInstalledTitle">Installed'/);assert.match(html,/id="pluginCatalogTitle">Catalog<\/h2>/);
-assert.match(html,/data-shard-memory>Every Shard that is on runs inside Vetro and uses some of the TV’s memory/,'the Installed list warns that every Shard on uses the TV’s memory');
+assert.match(html,/data-shard-memory>Each Shard that is on uses some of the TV’s memory/,'the Installed list warns that every Shard on uses the TV’s memory');
 
 // A Shard that intercepts an app says so, on its card, in the catalog and in the install question.
 {

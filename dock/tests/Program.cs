@@ -1296,7 +1296,11 @@ namespace Launcher.Tests
                     T.Eq(DockLayout.LabelRow, 0, "no clock row inside the bar");
                     T.Eq(on.PillH, off.PillH, "the bar keeps its height");
                     T.Eq(on.WinH, off.WinH, "and so does the window");
-                    T.Eq(on.ClockX(80), on.NameLeft, "above the first icon, where the name starts under the bar");
+                    T.Eq(on.ClockX(80), on.HintRight - 80, "top right, above the pinned pills, ending where the hints under the bar end");
+                    T.True(on.ClockX(80) > on.Left + on.PillW / 2, "on the bar's right half");
+                    DockLayout.ClockOnRight = false;
+                    T.Eq(on.ClockX(80), on.NameLeft, "the other side: above the first icon, where the name starts");
+                    DockLayout.ClockOnRight = true;
                     T.True(on.ClockTop(0) >= 0, "inside the window");
                     T.True(on.ClockTop(0) + DockLayout.LabelH <= on.Top, "above the bar");
                     T.Eq(on.ClockTop(0) + DockLayout.LabelH / 2, on.HintTop(0) + DockLayout.CapsuleH / 2, "centred in the band above the bar");
@@ -1309,7 +1313,7 @@ namespace Launcher.Tests
                     T.Eq(ClockFormat.Text(t, 12), "9:05 PM", "12-hour, AM/PM in English whatever the culture");
                     T.Eq(ClockFormat.Text(new DateTime(2026, 12, 10, 0, 7, 0), 12), "12:07 AM", "midnight in 12-hour");
                 }
-                finally { DockLayout.ClockMode = was; }
+                finally { DockLayout.ClockMode = was; DockLayout.ClockOnRight = true; }
             });
 
             T.Run("controller: the cascade brings the items in one after the other", () =>

@@ -1154,7 +1154,7 @@ Dock.prototype.setSourcesPage = function (on) {
     return this.refreshOr(function () { self.patchState({sourcesPage: state.sourcesPage}); });
 };
 
-// Clock above the bar ('off', '12' or '24'): the time at the bar's top left (--clock 12|24). A start argument like Names under icons.
+// Clock above the bar ('off', '12' or '24'): the time at the bar's top right, above the pinned pills (--clock 12|24). A start argument like Names under icons.
 Dock.prototype.setClock = function (mode) {
     var self = this;
     if (CLOCKS.indexOf(mode) < 0) return Promise.reject(new Error('Invalid value'));

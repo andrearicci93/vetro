@@ -37,8 +37,9 @@ namespace Launcher.Core
         /// top corner on <see cref="ClockOnRight"/>'s side, so the bar keeps its height. Not the old clock inside the bar (<see cref="Design.ShowClock"/>).
         /// </summary>
         public static int ClockMode;
-        /// <summary>Which top corner the clock takes: false, the left one, above the first icon (where the name starts under the bar). Apps row only.</summary>
-        public static bool ClockOnRight = false;
+        /// <summary>Which top corner the clock takes: true (the owner's choice), the right one, above the pinned pills, its right edge on the
+        /// hints' under the bar; false, the left one, above the first icon. Apps row only.</summary>
+        public static bool ClockOnRight = true;
         /// <summary>Height of the clock row inside the bar; none when the look shows no clock. Names never make the bar taller.</summary>
         public static int LabelRow { get { return Design.ShowClock ? LabelGap + LabelH : 0; } }
         public const int Margin = 40;          // room for the focus glow and the rim on every side (also: pill bottom to screen bottom)
@@ -342,8 +343,9 @@ namespace Launcher.Core
 
         /// <summary>The band under the bar: the focused tile's name starts at its left, where the first icon starts...</summary>
         public int NameLeft { get { return Left + PadX; } }
-        /// <summary>Window-relative x of the clock of width <paramref name="w"/>: above the first icon, or at the bar's right end with <see cref="ClockOnRight"/>.</summary>
-        public int ClockX(int w) { return ClockOnRight ? Left + PillW - PadX - w : NameLeft; }
+        /// <summary>Window-relative x of the clock of width <paramref name="w"/>: above the pinned pills, ending where the hints under the bar end
+        /// (<see cref="ClockOnRight"/>), or above the first icon.</summary>
+        public int ClockX(int w) { return ClockOnRight ? HintRight - w : NameLeft; }
         /// <summary>Window-relative y of the clock: in the band above the bar, centred like a hint capsule there. Only for a page that is not <see cref="Raised"/>.</summary>
         public int ClockTop(int slide) { return HintTop(slide) + (CapsuleH - LabelH) / 2; }
         /// <summary>...and the hints (Source, Control center, the keys of Sources and All apps) end at its right, where the last entry ends.</summary>
