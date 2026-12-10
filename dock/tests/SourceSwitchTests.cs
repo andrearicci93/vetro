@@ -12,6 +12,9 @@ namespace Launcher.Tests
         private const string PcIcon = ResourceRoot + "VD_ICONS/i_icon_device_m_pc.svg";
         private const string HdmiFallback = ResourceRoot + "org.tizen.menu/Settings_Popup/device_icon/r_icon_device_s_hdmi1.png";
         private const string HdmiFallbackWebp = ResourceRoot + "org.tizen.menu/Settings_Popup/device_icon/r_icon_device_s_hdmi1.webp";
+        private const string TvIcon = ResourceRoot + "org.tizen.menu/Settings_Popup/device_icon/r_icon_device_s_tv.png";
+        // A real service id of the TV's own channel database (SRV.srvId): signed 64-bit, negative on the test TV.
+        private const string SvcId = "-8646911284551352320";
 
         private static string Line(string source, string icon, string artwork = "")
         {
@@ -70,6 +73,79 @@ namespace Launcher.Tests
                 T.Eq(api.Calls.Count, 0, "invalid or missing icons never reach the API");
                 api = new Control { FailAt = 9 };
                 T.Eq(SourceSwitch.RunCommand(new[] { "--switch-source", "41", "USB-C", PcIcon }, p => true, api, output), 1, "a rejected native launch cannot look successful to the service");
+            });
+
+            T.Run("live TV: the TV source names the channel to tune only when the TV is already on it", () =>
+            {
+                // Vetro's list gives the TV source the antenna channel to land on (eleventh column).
+                var live = Catalog.Parse(string.Join("\t", new[] { "livetv", "Live TV", "source:0", "", "", "", "", "live:RF", "", "", SvcId }));
+                T.Eq(live.Problems.Length, 0, "the channel column is accepted");
+                T.Eq(live.Entries.Length, 1, "one Live TV tile");
+                var tv = live.Entries[0];
+                T.Eq(tv.SourceType, 0, "Live TV switches to the TV source");
+                T.Eq(tv.SourceSvcId, SvcId, "a signed 64-bit service id survives the list unchanged");
+                T.Eq(Catalog.Parse(string.Join("\t", new[] { "livetv", "Live TV", "source:0", "", "", "", "", "live:RF", "", "", "9223372036854775807" })).Entries[0].SourceSvcId, "9223372036854775807", "the largest id the column can hold is kept");
+
+                // Only the one case Samsung's app ignores: the TV is already on the TV source (a TV Plus channel plays inside it).
+                T.Eq(SourceSwitch.TuneTo(tv, 0), SvcId, "already on the TV source: the request names the channel as well");
+                T.Eq(SourceSwitch.TuneTo(tv, -1), null, "from an app the plain request already switches, so nothing is added");
+                T.Eq(SourceSwitch.TuneTo(tv, 13), null, "from HDMI 1 either");
+                T.Eq(SourceSwitch.TuneTo(null, 0), null, "no entry, no channel");
+                var hdmi = Catalog.Parse(Line("source:13", HdmiIcon)).Entries[0];
+                T.Eq(SourceSwitch.TuneTo(hdmi, 0), null, "an HDMI input has no channel to tune");
+                T.Eq(SourceSwitch.TuneTo(Catalog.Parse("livetv\tLive TV\tsource:0").Entries[0], 0), null, "a list without the column switches source exactly as before");
+
+                // The native request: the two extra pairs are added, everything else is what it has always been.
+                var api = new Control();
+                T.Eq(SourceSwitch.Send(0, "TV", TvIcon, p => p == TvIcon, api, SvcId), 0, "the request with a channel is accepted");
+                T.Eq(string.Join("|", api.Calls), "create|app=org.tizen.tv-viewer|change_source=0|sourceType=0|sourceName=TV|sourceIcon=" + TvIcon +
+                    "|mbrIndex=-2|__K_EX_LAUNCH_REQUESTOR=user|change_source_with_svcid=1|svcid=" + SvcId + "|send|destroy", "tv-viewer is asked for the source and the channel");
+                var plain = new Control();
+                T.Eq(SourceSwitch.Send(0, "TV", TvIcon, p => p == TvIcon, plain, null), 0, "without a channel the request still goes");
+                T.Eq(string.Join("|", plain.Calls), "create|app=org.tizen.tv-viewer|change_source=0|sourceType=0|sourceName=TV|sourceIcon=" + TvIcon +
+                    "|mbrIndex=-2|__K_EX_LAUNCH_REQUESTOR=user|send|destroy", "no channel: byte for byte the request Vetro always sent");
+                var legacy = new Control();
+                SourceSwitch.Send(0, "TV", TvIcon, p => p == TvIcon, legacy);
+                T.Eq(string.Join("|", legacy.Calls), string.Join("|", plain.Calls), "a caller that knows nothing of channels is unaffected");
+
+                // Anything that is not a plain signed number, and any other source, sends the request unchanged.
+                foreach (string bad in new[] { "", " 12", "12 ", "12x", "0x10", "+12", "1,2", "9223372036854775808", "99999999999999999999", "1;id", "-", "1 2" })
+                {
+                    var one = new Control();
+                    T.Eq(SourceSwitch.Send(0, "TV", TvIcon, p => true, one, bad), 0, "an unusable service id does not stop the switch: " + bad);
+                    T.True(!string.Join("|", one.Calls).Contains("svcid"), "an unusable service id never reaches tv-viewer: " + bad);
+                    T.Eq(Catalog.ServiceId(bad), null, "an unusable service id has no value: " + bad);
+                }
+                // In the list such a value is reported and dropped; the tile stays, because a dead Live TV tile is worse than a plain switch.
+                foreach (string bad in new[] { "12x", "0x10", "+12", "1,2", "9223372036854775808", "1;id", "-" })
+                {
+                    var one = Catalog.Parse(string.Join("\t", new[] { "livetv", "Live TV", "source:0", "", "", "", "", "live:RF", "", "", bad }));
+                    T.Eq(one.Entries.Length, 1, "the tile survives an unusable id: " + bad);
+                    T.Eq(one.Entries[0].SourceSvcId, null, "and switches without one: " + bad);
+                    T.Eq(one.Problems.Length, 1, "which is reported: " + bad);
+                }
+                var other = new Control();
+                SourceSwitch.Send(13, "HDMI 1", HdmiIcon, p => true, other, SvcId);
+                T.True(!string.Join("|", other.Calls).Contains("svcid"), "only the TV source carries a channel");
+                var wrongSource = Catalog.Parse(string.Join("\t", new[] { "in-hdmi1", "HDMI 1", "source:13", "", "", "", "", "source:13", "", "", SvcId }));
+                T.Eq(wrongSource.Entries.Length, 0, "a channel on an input that has none is refused");
+                T.Eq(wrongSource.Problems.Length, 1, "and reported");
+                T.Eq(Catalog.Parse(string.Join("\t", new[] { "netflix", "Netflix", "org.tizen.netflix-app", "", "", "", "", "app:org.tizen.netflix-app", "", "", SvcId })).Entries.Length, 0, "an ordinary app cannot carry one either");
+            });
+
+            T.Run("built-in list: Live TV switches to the TV source, as the Sources page does", () =>
+            {
+                var built = new Dictionary<string, AppEntry>();
+                foreach (AppEntry e in Catalog.BuiltIn()) built[e.Slug] = e;
+                T.True(built.ContainsKey("livetv"), "the built-in list still has Live TV");
+                T.Eq(built["livetv"].SourceType, 0, "with no list from Vetro, Live TV still switches to the TV source");
+                T.Eq(built["livetv"].SourceSvcId, null, "the built-in list knows no channel: the request is the plain one");
+                T.Eq(SourceSwitch.FallbackKey(built["livetv"]), "XF86DiscretSourceTV", "and falls back to the TV key where the firmware has no icon");
+                AppEntry inputTv = null;
+                foreach (AppEntry e in Catalog.BuiltInInputs()) if (e.Slug == "in-tv") inputTv = e;
+                T.Eq(built["livetv"].SourceType, inputTv.SourceType, "Live TV and the Sources page's TV entry ask for the same thing");
+                // The TV Plus tile has no app id of its own to fall back to: Vetro's own list names the standalone app (dock-catalog.js).
+                T.Eq(built["tvplus"].AppId, "org.tizen.tv-viewer", "the built-in TV Plus tile stays Samsung's live TV app; no app id is ever hard-coded");
             });
 
             T.Run("monitor sources: USB-C retains its source icon independently of artwork", () =>
