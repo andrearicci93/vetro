@@ -12,6 +12,10 @@ namespace Launcher.Core
     /// </summary>
     internal static class RowEdit
     {
+        /// <summary>The hint while a tile moves: Left / Right carry it (words: the remote's arrows have no picture in the dock), Down takes it
+        /// out, OK keeps it, Back puts the row back. Keys are pictures, as on the cards' footers.</summary>
+        public static readonly string[] MoveKeys = { "\u2039 \u203a move", "|", "key_down", "take out", "|", "key_ok", "done", "|", "key_back", "cancel" };
+
         /// <summary>Where the pinned pills start (the apps end), or the whole length when there are none.</summary>
         public static int AppsEnd(AppEntry[] row)
         {

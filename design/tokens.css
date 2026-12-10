@@ -183,7 +183,7 @@
   --vetro-tv-dock-pad-x: 26px;
   --vetro-tv-dock-pad-y: 16px;
   --vetro-tv-dock-group-gap: 56px;
-  --vetro-tv-dock-bottom: 40px;          /* bar to screen bottom (the window margin) */
+  --vetro-tv-dock-bottom: 86px;          /* bar to screen bottom: the 40 px window margin and the 46 px line under the bar */
   --vetro-tv-dock-icon-radius: 16%;      /* of the icon's side: ring and glow follow it; 15 px at 92 */
   --vetro-tv-dock-icon-rim: .20;
   --vetro-tv-dock-icon-dim: .94;         /* unselected icons */

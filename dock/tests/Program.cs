@@ -1280,6 +1280,10 @@ namespace Launcher.Tests
                     T.Eq(on.NameTop(0) + DockLayout.LabelH / 2, on.HintBelowTop(0) + DockLayout.CapsuleH / 2, "on the hints' line");
                     var raised = new DockLayout(6, 1920, 1080, 0, true, -1, true);
                     T.True(raised.HintBelowTop(0) + DockLayout.CapsuleH <= raised.WinH, "Sources and All apps have the band too");
+                    // Moving a tile: the remote's keys as pictures, as on Sources, All apps and the cards; Back cancels.
+                    var mk = new System.Collections.Generic.List<string>(RowEdit.MoveKeys);
+                    T.True(mk.Contains("key_down") && mk.Contains("key_ok") && mk.Contains("key_back"), "the move hint draws Down, OK and Back as keys");
+                    T.True(!mk.Exists(w => w.Contains("Down") || w.Contains("OK")), "and never writes a key's name in words");
                 }
                 finally { DockLayout.NameLabels = was; }
             });

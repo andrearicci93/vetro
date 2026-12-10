@@ -36,6 +36,11 @@ namespace Launcher.Ui
         // an optional second one below the apps pill.
         private NavHint _hint;
         private readonly NavHint _hintBelow;
+        // Moving a tile: its own key hint takes the line under the bar (the page's hints step aside meanwhile). Set before Build.
+        private NavHint _moveHint;
+        /// <summary>The words and keys of the hint while a tile moves (<see cref="RowEdit.MoveKeys"/>); set before <see cref="Build"/>.</summary>
+        public string[] MoveHint { set { _moveHint = value == null ? null : new NavHint(value, false); } }
+
         private Box _dividerBox;
         private int _dividerAlpha = -1;
         private readonly IntPtr[] _icon;
@@ -175,8 +180,19 @@ namespace Launcher.Ui
 
             if (_hint != null) BuildHint(_hint);
             if (_hintBelow != null) BuildHint(_hintBelow);
+            if (_moveHint != null) { _moveHint.Hidden = true; BuildHint(_moveHint); }
+            if (DockLayout.NameLabels) _nameDy = BandBase - AscentOf(Efl.evas_object_text_vert_advance_get(_label[0])) - 1 - (DockLayout.CapsuleH - DockLayout.LabelH) / 2;
             ArrangeHints();
         }
+
+        /// <summary>
+        /// The line under the bar has one baseline, <see cref="BandBase"/> px under the hints' top: the name (26 px) and the hints' words
+        /// (24 px) both stand on it, never each centred by its own box (they were 4 px apart). As on the cards (CardChrome.HeaderBase).
+        /// </summary>
+        private const int BandBase = 25;
+        private int _nameDy;
+        /// <summary>How far under its top a text's baseline is: 0.775 of its line height in the TV's font (CardChrome.AscentOf).</summary>
+        private static int AscentOf(int lineHeight) { return (int)Math.Round(lineHeight * 0.775); }
 
         /// <summary>
         /// The band under the bar: the hints end at its right ("Source" then "Control center", or a page's keys), the name starts at its left
@@ -187,12 +203,12 @@ namespace Launcher.Ui
             // Under a narrow bar (Sources with a few inputs) the band runs on past the bar's right end, inside the window, so a name keeps
             // NameRoom beside the keys and still starts under the first icon.
             int hintsW = 0;
-            foreach (NavHint h in new[] { _hintBelow, _hint }) if (h != null && h.W > 0) hintsW += (hintsW > 0 ? HintGroup : 0) + h.W;
+            foreach (NavHint h in new[] { _moveHint, _hintBelow, _hint }) if (h != null && h.W > 0) hintsW += (hintsW > 0 ? HintGroup : 0) + h.W;
             int left = _layout.NameLeft, right = _layout.HintRight;
             int need = (DockLayout.NameLabels ? NameRoom + HintGroup : 0) + hintsW, extra = need - (right - left);
             if (extra > 0) right = Math.Min(_layout.WinW - DockLayout.Margin, left + need);
             _nameLeft = left;
-            foreach (NavHint h in new[] { _hintBelow, _hint })
+            foreach (NavHint h in new[] { _moveHint, _hintBelow, _hint })
             {
                 if (h == null) continue;
                 h.X = right - h.W;
@@ -211,8 +227,9 @@ namespace Launcher.Ui
 
         private const int HintChev = 24, HintGap = 4;
         // A key hint's parts, as in the Control center cards' footer (CardChrome): keys 34 px, 2 px between two keys, 8 between a key and its
-        // word, 40 between two groups. Keys at 85% and words at 90%, the dock's other hints' strength.
-        private const int HintKey = 34, HintKeyGap = 2, HintInner = 8, HintGroup = 40;
+        // word, 40 between two groups. Keys at 85% and words at 90%, the dock's other hints' strength. Words at 24 px, the label size:
+        // at 22 they faded over a light picture.
+        private const int HintKey = 34, HintKeyGap = 2, HintInner = 8, HintGroup = 40, HintWord = 24;
 
         /// <summary>
         /// The parts of a key hint for Sources and All apps: hold OK adds the entry to the row or takes it out. The way back (Down or Back)
@@ -247,7 +264,7 @@ namespace Launcher.Ui
             public readonly List<HintPart> Parts = new List<HintPart>();
             public HintPart Lead;            // the first word: it carries a word said for a while
             public int W, X, Alpha = -1, Y = int.MinValue;
-            public bool ShowChev, Override;
+            public bool ShowChev, Override, Hidden;
             public NavHint(string[] spec, bool up)
             {
                 Spec = spec; Up = up;
@@ -259,7 +276,7 @@ namespace Launcher.Ui
             /// <summary>True for a hint with no words of its own: only a word said for a while shows.</summary>
             public bool Idle { get { return Spec.Length == 1 && Spec[0].Length == 0; } }
 
-            public bool Shown(HintPart p) { return !Override || p == Lead; }
+            public bool Shown(HintPart p) { return !Hidden && (!Override || p == Lead); }
 
             public IEnumerable<IntPtr> Objects()
             {
@@ -273,13 +290,15 @@ namespace Launcher.Ui
                 int w = 0, last = -1;
                 for (int i = 0; i < Parts.Count; i++) if (Shown(Parts[i])) last = i;
                 for (int i = 0; i <= last; i++) if (Shown(Parts[i])) w += Parts[i].W + (i < last && !Override ? Parts[i].Gap : 0);
-                if (ShowChev) w += HintGap + HintChev;
-                W = w;
+                if (ShowChev && !Hidden) w += HintGap + HintChev;
+                W = Hidden ? 0 : w;
                 X = layout.HintLeft(w);
             }
         }
 
-        private const int ShadowAlpha = 150;
+        // Every text of the dock stands on the video with no panel under it: a darker halo keeps the clock, the name and the hints
+        // readable over a light picture (150 was too faint there).
+        private const int ShadowAlpha = 200;
 
         /// <summary>Text opacity (0..255). The shadow has its own colour and must fade with the text, or a faded or
         /// vanished name would leave its shadow behind as a halo.</summary>
@@ -318,12 +337,12 @@ namespace Launcher.Ui
                 else
                 {
                     p.Obj = Efl.evas_object_text_add(_evas);
-                    Efl.evas_object_text_font_set(p.Obj, Font, 22);
+                    Efl.evas_object_text_font_set(p.Obj, Font, HintWord);
                     Efl.evas_object_text_text_set(p.Obj, s);
                     // No backing shape: a soft dark shadow keeps the word readable over bright video.
                     SoftShadow(p.Obj);
                     p.W = Efl.evas_object_text_horiz_advance_get(p.Obj);
-                    p.Dy = (DockLayout.CapsuleH - Efl.evas_object_text_vert_advance_get(p.Obj)) / 2 - 1;
+                    p.Dy = BandBase - AscentOf(Efl.evas_object_text_vert_advance_get(p.Obj)) - 1;   // on the line's baseline
                     if (h.Lead == null) h.Lead = p;
                 }
                 Efl.evas_object_show(p.Obj);
@@ -353,7 +372,7 @@ namespace Launcher.Ui
         public void SetVisible(bool visible)
         {
             var top = new List<IntPtr> { _rim, _pill, _clip, _label[0], _label[1], _clock, _topClock };
-            foreach (NavHint h in new[] { _hint, _hintBelow }) if (h != null) top.AddRange(h.Objects());
+            foreach (NavHint h in new[] { _hint, _hintBelow, _moveHint }) if (h != null) top.AddRange(h.Objects());
             foreach (IntPtr o in top)
             {
                 if (o == IntPtr.Zero) continue;
@@ -369,6 +388,20 @@ namespace Launcher.Ui
         {
             SetHint(_hint, main, chevron);
             SetHint(_hintBelow, below, true);
+            ArrangeHints();
+        }
+
+        /// <summary>Moving a tile (true): the move hint takes the line under the bar and the page's hints step aside; false puts them back.</summary>
+        public void SetMoving(bool on)
+        {
+            if (_moveHint == null) return;
+            foreach (NavHint h in new[] { _hint, _hintBelow, _moveHint })
+            {
+                if (h == null) continue;
+                h.Hidden = h == _moveHint ? !on : on;
+                h.Measure(_layout);
+                h.Y = int.MinValue; h.Alpha = -1;   // placed and tinted again on the next frame
+            }
             ArrangeHints();
         }
 
@@ -452,7 +485,7 @@ namespace Launcher.Ui
             var all = new List<IntPtr> { _rim, _pill, _highlight, _highlight2, _ring, _ring2, _divider, _label[0], _label[1], _clock, _topClock, _appsClip, _clip };
             all.AddRange(_icon); all.AddRange(_initials);
             if (_badge != null) { all.AddRange(_badge); all.AddRange(_badgeBg); }
-            foreach (NavHint h in new[] { _hint, _hintBelow }) if (h != null) all.AddRange(h.Objects());
+            foreach (NavHint h in new[] { _hint, _hintBelow, _moveHint }) if (h != null) all.AddRange(h.Objects());
             foreach (IntPtr x in all) if (x != IntPtr.Zero) Efl.evas_object_del(x);
         }
 
@@ -796,6 +829,7 @@ namespace Launcher.Ui
             // Every hint is on the line under the bar, in its right corner (the name has the left one): the bar itself never grows.
             if (_hint != null && _hint.Parts.Count > 0) ApplyHint(_hint, _layout.HintBelowTop(slide), presence);
             if (_hintBelow != null && _hintBelow.Parts.Count > 0) ApplyHint(_hintBelow, _layout.HintBelowTop(slide), presence);
+            if (_moveHint != null && _moveHint.Parts.Count > 0) ApplyHint(_moveHint, _layout.HintBelowTop(slide), presence);
         }
 
         private static void ApplyHint(NavHint h, int y, int presence)
@@ -818,7 +852,7 @@ namespace Launcher.Ui
             {
                 h.Alpha = presence;
                 int a = presence * 9 / 10, ka = presence * 85 / 100;
-                if (h.Chev != IntPtr.Zero) Tint(h.Chev, h.ShowChev ? a : 0);
+                if (h.Chev != IntPtr.Zero) Tint(h.Chev, h.ShowChev && !h.Hidden ? a : 0);
                 foreach (HintPart p in h.Parts)
                 {
                     if (p.Key) Tint(p.Obj, h.Shown(p) ? ka : 0);
@@ -835,8 +869,8 @@ namespace Launcher.Ui
                 _topClockX = x; _topClockY = y;
                 Efl.evas_object_move(_topClock, x, y);
             }
-            // As quiet as the hints: there to be glanced at.
-            int a = presence * 8 / 10;
+            // As quiet as the hints: there to be glanced at (90%, the hints' words; 80% faded over a light picture).
+            int a = presence * 9 / 10;
             if (a != _topClockAlpha) { _topClockAlpha = a; TintText(_topClock, a); }
         }
 
@@ -858,7 +892,7 @@ namespace Launcher.Ui
         private void ApplyLabels(Controller c, int slide, int presence, float scroll)
         {
             _fader.Update(c.FocusTarget, c.FocusPos);
-            int y = _layout.NameTop(slide);
+            int y = _layout.NameTop(slide) + _nameDy;   // on the line's baseline, with the hints' words
             bool moveY = y != _labelY, box = _nameBoxDirty;
             _labelY = y; _nameBoxDirty = false;
             for (int k = 0; k < 2; k++)

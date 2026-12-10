@@ -61,7 +61,9 @@ namespace Launcher
         private static TaskLayout _taskLayout;
         private static CardSpec[] _cards = new CardSpec[0];
         private static int _cardFocus;
-        private const double CardScrollSeconds = 0.18;
+        // 0: the Control center's carousel moves at once, with the focus (DESIGN.md). Sliding showed the cards cut by straight edges
+        // through their round corners, and the focus capsule on a half-cut card.
+        private const double CardScrollSeconds = 0;
         private static float _cardScroll, _cardScrollFrom;
         private static int _cardScrollTarget;
         private static double _cardScrollT;
@@ -552,7 +554,7 @@ namespace Launcher
             foreach (TaskController c in _cardCtl) more |= c.Tick(dt);
             if (_cardScroll != _cardScrollTarget)
             {
-                if (Controller.Instant)
+                if (Controller.Instant || CardScrollSeconds <= 0)
                 {
                     _cardScroll = _cardScrollTarget;
                     _cardScrollFrom = _cardScrollTarget;
@@ -1124,7 +1126,7 @@ namespace Launcher
                         if (nextScroll != _cardScrollTarget)
                         {
                             _cardScrollTarget = nextScroll;
-                            if (Controller.Instant) { _cardScroll = nextScroll; _cardScrollFrom = nextScroll; _cardScrollT = 0; }
+                            if (Controller.Instant || CardScrollSeconds <= 0) { _cardScroll = nextScroll; _cardScrollFrom = nextScroll; _cardScrollT = 0; }
                             else { _cardScrollFrom = _cardScroll; _cardScrollT = 0; }
                         }
                         ApplyCards();
@@ -1340,6 +1342,7 @@ namespace Launcher
         {
             // Sources off (--no-sources): no "Source" word, but the hint stays, empty, for the words said while a tile moves.
             _appsDock = new Dock(_win, _appsLayout, _apps, _res, Log, _noSources ? "" : Design.HintText, true, _noCardsHint ? "" : ControlCenter.HintText(_cards));
+            _appsDock.MoveHint = RowEdit.MoveKeys;
             _appsDock.Build();
         }
 
@@ -1490,7 +1493,6 @@ namespace Launcher
         }
 
         // Moving a tile: Left / Right carry it, Down takes it out of the row, OK keeps it there, Back puts the row back as it was.
-        private const string MoveHint = "\u2039 \u203a move  \u00b7  Down take out  \u00b7  OK done";
         private static int _moveIndex = -1;
         private static AppEntry[] _moveBefore;
 
@@ -1501,7 +1503,7 @@ namespace Launcher
             _moveIndex = index;
             _moveBefore = (AppEntry[])_apps.Clone();
             _appsDock.MovingIndex = index;
-            _appsDock.SetHints(MoveHint, "Take out", false);   // Down takes the tile out now, not to the Control center
+            _appsDock.SetMoving(true);   // keys as pictures; Down takes the tile out now, not to the Control center
             Log("row: moving " + _apps[index].RowKey);
             StartAnimator();
             ResetIdle();
@@ -1568,7 +1570,7 @@ namespace Launcher
             _moveIndex = -1;
             _moveBefore = null;
             _appsDock.MovingIndex = -1;
-            _appsDock.SetHints(null, null, true);
+            _appsDock.SetMoving(false);
             StartAnimator();
             if (changed) SendRow();
         }
