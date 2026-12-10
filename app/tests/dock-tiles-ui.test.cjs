@@ -1,6 +1,6 @@
 'use strict';
-// The dashboard's Launcher > Tiles tab: lists the custom tiles, adds, edits and deletes them, and changes their picture; gives any other
-// tile of the row its own name and picture.
+// The dashboard's Launcher > Row and All apps tabs: the row as the TV draws it, a panel for the selected tile (name, picture, the icon
+// library, place in the row), Add tile (apps, inputs, custom tiles: new, edit, delete), and what All apps lists.
 const assert = require('assert').strict;
 const vm = require('vm');
 const html = require('../service/dashboard.js')();
@@ -56,114 +56,139 @@ const lastCall = () => calls.filter(c => c.url !== '/dock').slice(-1)[0];
 const click = async ds => { await el('dock').onclick({target: {closest: () => ({dataset: ds})}}); await tick(); await tick(); };
 
 (async () => {
-    assert.match(html, /id="dockTiles" role="tabpanel" aria-labelledby="dtab-tiles" hidden/, 'the Tiles panel, closed at first');
+    const row = () => el('dockRow').innerHTML;
+    assert.match(html, /id="dockRow" role="tabpanel" aria-labelledby="dtab-row">/, 'the Row panel, open first');
+    assert.match(html, /id="dockApps" role="tabpanel" aria-labelledby="dtab-apps" hidden/);
     await sandbox.loadDock(); await tick();
     await click({dockTab: 'tiles'});
-    assert.equal(el('dockTiles').hidden, false); assert.equal(el('dockBody').hidden, true);
-    let box = el('dockTiles').innerHTML;
-    assert.match(box, /<h3>Plex<\/h3><p>HDMI 1 · MQTT to vetro<\/p>/, 'each tile with what it does');
-    assert.match(box, /src="\/plugins\/launcher\/api\/picture\?key=tile%3Aplex&amp;v=0"/, 'its picture, by row key');
-    assert.match(box, /data-picture="tile:plex"/, 'a picture can be chosen');
-    assert.match(box, /<h3>Names and pictures<\/h3>/, 'every other tile of the row gets a name and a picture');
-    assert.match(box, /data-quick-item="look-app:org.example.netflix"><img class="tile-pic" alt="" data-letter="N" src="\/dock\/icon\?slug=netflix&amp;v=0">/, 'an app of the row, with its icon as the launcher draws it');
-    assert.doesNotMatch(box, /data-quick-item="look-tile:plex"/, 'a custom tile is edited above, not twice');
+    assert.equal(el('dockRow').hidden, false, 'the old Tiles link opens Row');
+    // The strip: a button per tile; the first one's panel is open.
+    let box = row();
+    assert.match(box, /data-row-select="app:org.example.netflix" aria-pressed="true" aria-label="Netflix, 1 of 2"/);
+    assert.match(box, /data-row-select="tile:plex"[^>]*><img class="tile-pic" alt="" data-letter="P" src="\/plugins\/launcher\/api\/picture\?key=tile%3Aplex&amp;v=0">/, 'a custom tile with its picture, by row key');
+    assert.match(box, /<h3 id="tilePanelTitle">Netflix<\/h3><p class="section-note">App<\/p>/);
+    assert.match(box, /data-look-name aria-label="Name for Netflix"/); assert.match(box, /data-look-name-save="app:org.example.netflix"/);
+    assert.match(box, /data-picture="app:org.example.netflix"/, 'a picture can be uploaded'); assert.match(box, /data-look-library="app:org.example.netflix"/, 'or chosen from the library');
+    assert.match(box, /data-row-pos aria-label="Position of Netflix"/);
+    // A custom tile's panel: what it does, Edit and Delete instead of a name field.
+    await click({rowSelect: 'tile:plex'});
+    box = row();
+    assert.match(box, /<h3 id="tilePanelTitle">Plex<\/h3><p class="section-note">Custom tile · HDMI 1 · MQTT to vetro<\/p>/, 'what it does');
+    assert.match(box, /data-tile-edit="plex"/); assert.match(box, /data-tile-delete="plex"/); assert.doesNotMatch(box, /data-look-name /);
+    assert.match(box, /data-picture-remove="tile:plex"[^>]*>Remove picture</);
+    await click({rowSelectClose: ''});
+    assert.doesNotMatch(row(), /tilePanelTitle/, 'Close: no panel');
+    assert.match(row(), /Select a tile to change its name, picture or place\./);
 
-    // a new tile: the editor, then Save sends the name and the actions
+    // A new custom tile, from Add tile: the editor, then Save sends the name and the actions.
+    await click({rowAddOpen: ''});
+    assert.match(row(), /<h3 id="addTileTitle">Add tile<\/h3>/); assert.match(row(), /data-row-add-kind="apps" aria-pressed="true"/);
+    await click({rowAddKind: 'tiles'});
+    assert.match(row(), /data-name="plex"[^]*On the row · HDMI 1 · MQTT to vetro[^]*data-tile-edit="plex"[^]*data-tile-delete="plex"/, 'the custom tiles, each with Edit and Delete');
     await click({tileNew: ''});
-    assert.match(el('dockTiles').innerHTML, /data-tile-name/); assert.match(el('dockTiles').innerHTML, /data-tile-save/);
-    assert.match(el('dockTiles').innerHTML, /New tile<\/button>/); assert.match(el('dockTiles').innerHTML, /data-tile-new disabled/, 'one editor at a time');
+    assert.match(row(), /New custom tile<\/h3>/); assert.match(row(), /data-tile-name/); assert.match(row(), /data-tile-save/);
     sandbox.tileEdit.label = '';
     await click({tileSave: ''});
-    assert.match(el('dockTiles').innerHTML, /Give the tile a name/); assert.equal(calls.filter(c => c.body && c.body.action === 'save').length, 0, 'nothing sent without a name');
+    assert.match(row(), /Give the tile a name/); assert.equal(calls.filter(c => c.body && c.body.action === 'save').length, 0, 'nothing sent without a name');
     sandbox.tileEdit.label = 'Xbox'; sandbox.tileEdit.actions = [{type: 'key', key: ''}];
     await click({tileSave: ''});
-    assert.match(el('dockTiles').innerHTML, /needs a key, an app or an MQTT topic/);
+    assert.match(row(), /needs a key, an app or an MQTT topic/);
     sandbox.tileEdit.actions = [{type: 'key', key: 'KEY_HDMI4'}];
     await click({tileSave: ''});
     assert.deepEqual(calls.filter(c => c.body && c.body.action === 'save').map(c => c.body), [{action: 'save', tile: {label: 'Xbox', actions: [{type: 'key', key: 'KEY_HDMI4'}]}}]);
     assert.equal(sandbox.tileEdit, null, 'the editor closes once saved');
-    assert.match(el('dockTiles').innerHTML, /<h3>Xbox<\/h3>/);
+    assert.match(row(), /data-name="xbox"[^]*data-row-add="tile:xbox"/, 'back in Add tile, the new tile listed');
 
     // editing keeps the id
     await click({tileEdit: 'plex'});
     assert.equal(sandbox.tileEdit.id, 'plex'); sandbox.tileEdit.label = 'Plex on the Shield';
     await click({tileSave: ''});
     assert.equal(lastCall().body.tile.id, 'plex');
+    // deleting asks first
+    await click({tileDelete: 'xbox'});
+    assert.match(row(), /Delete Xbox\?/);
+    const before = calls.length;
+    await click({tileCancel: ''});
+    assert.equal(calls.length, before, 'Cancel sends nothing'); assert.doesNotMatch(row(), /Delete Xbox\?/);
+    await click({tileDelete: 'xbox'}); await click({tileDeleteConfirm: 'xbox'});
+    assert.deepEqual(lastCall().body, {action: 'delete', id: 'xbox'});
+    assert.doesNotMatch(row(), /data-name="xbox"/);
+    await click({rowAddClose: ''});
 
-    // removing the picture, then deleting asks first
+    // removing a picture
+    await click({rowSelect: 'tile:plex'});
     await click({pictureRemove: 'tile:plex'});
     assert.deepEqual(lastCall(), {url: '/plugins/launcher/api/picture?key=tile%3Aplex', body: {png: null}});
-    assert.doesNotMatch(el('dockTiles').innerHTML, /api\/picture\?key=tile%3Aplex/, 'the letter again');
+    assert.doesNotMatch(row(), /api\/picture\?key=tile%3Aplex/, 'the letter again');
 
-    // an app of the row: rename, back to its name
-    await click({lookRename: 'app:org.example.netflix'});
-    assert.match(el('dockTiles').innerHTML, /data-look-name aria-label="Name for Netflix"/);
-    assert.match(el('dockTiles').innerHTML, /data-look-name-save="app:org.example.netflix"/);
+    // an app of the row: a name of the user's, then the original again
+    await click({rowSelect: 'app:org.example.netflix'});
     sandbox.document.querySelector = sel => sel === '[data-look-name]' ? {value: '  Films ', focus() {}} : null;
     await click({lookNameSave: 'app:org.example.netflix'});
     assert.deepEqual(lastCall(), {url: '/plugins/launcher/api/name', body: {key: 'app:org.example.netflix', name: 'Films'}});
-    assert.match(el('dockTiles').innerHTML, /Your name/);
-    assert.match(el('dockTiles').innerHTML, /data-look-name-reset="app:org.example.netflix"/);
+    assert.match(row(), /<h3 id="tilePanelTitle">Films<\/h3><p class="section-note">App · originally Netflix<\/p>/);
+    assert.match(row(), /data-look-name-reset="app:org.example.netflix"/);
     sandbox.document.querySelector = () => null;
     await click({lookNameReset: 'app:org.example.netflix'});
     assert.deepEqual(lastCall(), {url: '/plugins/launcher/api/name', body: {key: 'app:org.example.netflix', name: null}});
-    assert.doesNotMatch(el('dockTiles').innerHTML, /Your name/);
-    await click({tileDelete: 'xbox'});
-    assert.match(el('dockTiles').innerHTML, /Delete Xbox\?/);
-    const before = calls.length;
-    await click({tileCancel: ''});
-    assert.equal(calls.length, before, 'Cancel sends nothing');
-    await click({tileDelete: 'xbox'}); await click({tileDeleteConfirm: 'xbox'});
-    assert.deepEqual(lastCall().body, {action: 'delete', id: 'xbox'});
-    assert.doesNotMatch(el('dockTiles').innerHTML, /<h3>Xbox<\/h3>/);
+    assert.doesNotMatch(row(), /originally Netflix/);
 
     // The icon library: suggestions by whole words of the name, the longest match first; a chosen icon goes to the TV as an upload.
     assert.deepEqual(Array.from(sandbox.iconSuggestions('HDMI 1 - PlayStation 5', LIBRARY.icons.slice(0, 3)), e => e.id), ['playstation-5', 'playstation']);
     assert.deepEqual(Array.from(sandbox.iconSuggestions('Nintendo Switcher', LIBRARY.icons.slice(0, 3)), e => e.id), [], 'whole words only');
-    assert.match(el('dockTiles').innerHTML, /data-look-library="app:org.example.netflix"/, 'every tile of the row can open the library');
     await click({lookLibrary: 'app:org.example.netflix'}); await tick();
-    let lib = el('dockTiles').innerHTML;
+    let lib = row();
     assert.match(lib, /src="https:\/\/icons.example\/lib\/packs\/vetro\/icons\/playstation-5.png"/, 'the icons, from the library');
     assert.doesNotMatch(lib, /evil|ghost|Xbox/i, 'an entry with a strange id, an unlisted pack or a file outside its pack is left out');
     assert.doesNotMatch(lib, /Matches “Netflix”/, 'no match: no suggestions, the whole library by group');
     assert.match(lib, /<h4>Vetro: Consoles<\/h4>[\s\S]*<h4>Neon: Consoles<\/h4>/, 'with several packs, each group says its pack, the packs in the list’s order');
     assert.match(lib, /data-library-pick="neon\/playstation-5"[^>]* title="PlayStation 5 \(Neon\)"/, 'the same id in two packs stays two icons');
     await click({libraryClose: ''});
-    assert.doesNotMatch(el('dockTiles').innerHTML, /class="icon-lib"/, 'Close');
+    assert.doesNotMatch(row(), /class="icon-lib"/, 'Close');
     sandbox.dockData.looks = Object.assign({}, sandbox.dockData.looks, {'app:org.example.netflix': {name: 'My PS5'}});
     await click({lookLibrary: 'app:org.example.netflix'});
-    assert.match(el('dockTiles').innerHTML, /Matches “My PS5”<\/h4><div class="icon-lib-grid"><button class="icon-lib-pick" data-library-pick="vetro\/playstation"/, 'the name the user gave counts too');
+    assert.match(row(), /Matches “My PS5”<\/h4><div class="icon-lib-grid"><button class="icon-lib-pick" data-library-pick="vetro\/playstation"/, 'the name the user gave counts too');
     await click({libraryPick: 'neon/playstation-5', libraryKey: 'app:org.example.netflix'}); await tick(); await tick();
     assert.deepEqual(lastCall(), {url: '/plugins/launcher/api/picture?key=app%3Aorg.example.netflix', body: {png: 'iVBORw=='}}, 'the PNG, as an upload of that tile');
-    assert.doesNotMatch(el('dockTiles').innerHTML, /class="icon-lib"/, 'the library closes once the picture is saved');
+    assert.doesNotMatch(row(), /class="icon-lib"/, 'the library closes once the picture is saved');
 
-    // The row editor: moves and take-outs stay in the page until Save, which sends the whole row; Cancel goes back to the TV's row.
-    let tabHtml = el('dockTiles').innerHTML;
-    assert.match(tabHtml, /<h2 class="section-title" id="rowEditTitle">Row<\/h2>/);
-    assert.match(tabHtml, /data-row-up="0"[^>]* disabled/, 'the first tile cannot move left');
-    assert.doesNotMatch(tabHtml, /data-row-save/, 'nothing to save yet');
+    // The row: moves and removals stay in the page until Save, which sends the whole row; Cancel goes back to the TV's row.
+    const first = () => (row().match(/data-row-select="([^"]+)"/) || [])[1];
+    await click({rowSelect: 'app:org.example.netflix'});
+    assert.match(row(), /data-row-up="0"[^>]* disabled/, 'the first tile cannot move earlier');
+    assert.doesNotMatch(row(), /data-row-save/, 'nothing to save yet');
     const sent = calls.length;
     await click({rowDown: '0'});
-    assert.match(el('dockTiles').innerHTML, /<span class="row-pos">1<\/span> Plex/, 'moved in the page');
-    assert.equal(calls.length, sent, 'not sent yet');
+    assert.equal(first(), 'tile:plex', 'moved in the page'); assert.equal(calls.length, sent, 'not sent yet');
+    assert.match(row(), /Unsaved row/); assert.match(row(), /role="status">[^<]* moved to position 2\.</, 'the move is said');
     await click({rowCancel: ''});
-    assert.match(el('dockTiles').innerHTML, /<span class="row-pos">1<\/span> Netflix/, 'Cancel: the TV\'s row again');
+    assert.equal(first(), 'app:org.example.netflix', 'Cancel: the TV\'s row again');
     await click({rowDown: '0'}); await click({rowUp: '1'});
-    assert.doesNotMatch(el('dockTiles').innerHTML, /data-row-save/, 'back where it was: nothing to save');
-    // Add from All apps, take one out, save.
-    assert.match(el('dockTiles').innerHTML, /data-row-add="app:org.example.stremio"/, 'an app off the row can be added');
-    assert.doesNotMatch(el('dockTiles').innerHTML, /data-row-add="app:org.example.netflix"/, 'one on the row cannot');
+    assert.doesNotMatch(row(), /data-row-save/, 'back where it was: nothing to save');
+    // The position list moves a tile in one step.
+    await el('dock').onchange({target: {dataset: {rowPos: ''}, value: '1'}}); await tick();
+    assert.equal(first(), 'tile:plex'); await click({rowCancel: ''});
+    // Add an app from Add tile, take one out, save.
+    await click({rowAddOpen: ''});
+    assert.match(row(), /data-row-add="app:org.example.stremio"/, 'an app off the row can be added');
+    assert.doesNotMatch(row(), /data-row-add="app:org.example.netflix"/, 'one on the row cannot');
     await click({rowAdd: 'app:org.example.stremio'}); await click({rowOut: '0'});
     await click({rowSave: ''}); await tick();
     assert.deepEqual(calls.filter(c => c.body).slice(-1)[0], {url: '/dock', body: {action: 'row', row: ['tile:plex', 'app:org.example.stremio']}});
-    assert.match(el('dockTiles').innerHTML, /<span class="row-pos">1<\/span> Plex/, 'the saved row');
-    assert.doesNotMatch(el('dockTiles').innerHTML, /data-row-save/, 'the draft is gone once saved');
-    // Hide from All apps and show again: the whole hidden list each time.
-    await click({appHide: 'app:org.example.netflix'}); await tick();
+    assert.equal(first(), 'tile:plex', 'the saved row');
+    assert.doesNotMatch(row(), /data-row-save/, 'the draft is gone once saved');
+
+    // All apps: a switch per app; off hides it there, the whole hidden list each time.
+    await click({dockTab: 'apps'});
+    let apps = el('dockApps').innerHTML;
+    assert.match(apps, /data-app-visible="app:org.example.netflix" checked aria-label="Show Netflix in All apps"/);
+    await el('dock').onchange({target: {dataset: {appVisible: 'app:org.example.netflix'}, checked: false}}); await tick(); await tick();
     assert.deepEqual(calls.filter(c => c.body).slice(-1)[0].body, {action: 'allAppsHidden', keys: ['app:org.example.netflix']});
-    assert.match(el('dockTiles').innerHTML, /Hidden from All apps/);
-    assert.match(el('dockTiles').innerHTML, /data-app-show="app:org.example.netflix"/);
-    await click({appShow: 'app:org.example.netflix'}); await tick();
+    apps = el('dockApps').innerHTML;
+    assert.match(apps, /<small>Hidden<\/small>/); assert.match(apps, /data-apps-filter="hidden" aria-pressed="false">Hidden \(1\)</);
+    await click({appsFilter: 'hidden'});
+    assert.equal((el('dockApps').innerHTML.match(/data-app-visible=/g) || []).length, 1, 'Hidden: only the hidden ones');
+    await el('dock').onchange({target: {dataset: {appVisible: 'app:org.example.netflix'}, checked: true}}); await tick(); await tick();
     assert.deepEqual(calls.filter(c => c.body).slice(-1)[0].body, {action: 'allAppsHidden', keys: []});
-    console.log('PASS launcher tiles UI: list, add, edit, picture, delete with confirmation; names and pictures for the row; the icon library; the row editor and All apps');
+    console.log('PASS launcher Row and All apps: the strip and the selected tile, custom tiles added, edited and deleted, names and pictures, the icon library, the row\'s order, All apps');
 })().catch(e => { console.error(e); process.exitCode = 1; });

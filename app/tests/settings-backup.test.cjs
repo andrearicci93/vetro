@@ -63,8 +63,8 @@ const p = b.plan(b.parse(withSamsungHome), curOf(fresh, {shards: {}, quick: {ale
 const at = label => p.steps.findIndex(s => s.label === label);
 assert.equal(p.steps[0].label, 'Extra performance mode off', 'turning Performance mode off comes first: it undoes what it turned on');
 assert.ok(at('Reduce motion on') < at('Turn on the Vetro launcher'), 'switches before the launcher starts with them');
-assert.ok(at('Names under icons on') < at('Turn on the Vetro launcher'), 'the names option too, so the launcher starts once');
-assert.equal(file.sections.launcher.nameLabels, true, 'the Settings file keeps Names under icons');
+assert.ok(at('Name of the selected tile on') < at('Turn on the Vetro launcher'), 'the names option too, so the launcher starts once');
+assert.equal(file.sections.launcher.nameLabels, true, 'the Settings file keeps the name of the selected tile');
 assert.equal(file.sections.launcher.sourcesPage, true, 'and the Sources page, on unless it was turned off');
 assert.equal(file.sections.launcher.clock, '24', 'and the clock above the bar');
 assert.deepEqual(p.steps.find(s => s.label === 'Clock: 24-hour').body, {action: 'clock', clock: '24'}, 'loading sets the clock');
@@ -92,7 +92,7 @@ assert.deepEqual(backToVetro, ['disableCustom', 'enable']);
 // 5. Without root: what needs it is blocked, the rest still loads
 const q = b.plan(b.parse(text), Object.assign(curOf(Object.assign({}, fresh, {root: false, quickOff: undefined, dns: undefined, multiscreen: undefined})), {root: false, hbbtvValue: null}));
 assert.ok(q.steps.length && q.steps.every(s => !s.root));
-['Turn on the Vetro launcher', 'Block firmware and software updates on', 'HbbTV off', 'Quick settings', 'DNS blocking', 'Disable Multi View autostart off', 'HDMI source images off']
+['Turn on the Vetro launcher', 'Block firmware and software updates on', 'HbbTV off', 'Quick settings', 'DNS blocking', 'Disable Multi View autostart off', 'Samsung’s pictures for HDMI tiles off']
     .forEach(l => assert.ok(q.blocked.some(x => x.label === l), 'blocked without root: ' + l));
 assert.ok(q.steps.some(s => s.path === '/remap') && q.steps.some(s => s.path === '/mqtt') && q.steps.some(s => s.label === 'Fix TizenTube on'));
 

@@ -14,15 +14,9 @@ function node(id) {
   Object.defineProperty(n, 'innerHTML', {configurable: true, get() { return this._h; }, set(v) { writes[id] = (writes[id] || 0) + 1; this._h = v; this.firstChild = {}; }});
   return n;
 }
-// The launcher's box gets the shape the page relies on: the layout (preview + switches) and the Customization section.
-function dockBox() {
-  const n = node('dockBody');
-  Object.defineProperty(n, 'innerHTML', {get() { return this._h; }, set(v) { writes.dockBody = (writes.dockBody || 0) + 1; this._h = v; this.firstChild = {lastChild: node('dockGroup')}; this.lastChild = node('dockLook'); }});
-  return n;
-}
-const el = id => nodes[id] || (nodes[id] = id === 'dockBody' ? dockBox() : node(id));
+const el = id => nodes[id] || (nodes[id] = node(id));
 const calls = [], intervals = [];
-let failLeftovers = 0, dock = {installed: true, enabled: false, running: false, mode: 'off', entries: [{slug: 'netflix', label: 'Netflix', appId: 'org.tizen.netflix-app', system: false}], apps: null, log: ''};
+let failLeftovers = 0, dock = {installed: true, enabled: false, running: false, mode: 'off', entries: [{key: 'app:org.tizen.netflix-app', slug: 'netflix', label: 'Netflix', appId: 'org.tizen.netflix-app', system: false}], apps: null, log: ''};
 const doc = {getElementById: el, querySelectorAll: s => { doc.asked.push(s); return []; }, querySelector: () => null, addEventListener() {}, hidden: false, asked: []};
 const sandbox = {document: doc, console, setTimeout() { return 1; }, clearTimeout() {}, setInterval(f, ms) { intervals.push({f, ms}); return intervals.length; }, localStorage: {getItem: () => null, setItem() {}},
   fetch: async (url, opts) => {
@@ -86,18 +80,18 @@ const since = n => calls.slice(n).filter(u => u !== '/status');
   // A write by another path (textContent) is noticed: the next redraw writes again
   el('quickStorage').firstChild = {}; w0 = count(); sandbox.renderQuick(); assert.equal(count().quickStorage, w0.quickStorage + 1);
 
-  // The launcher: the preview is drawn once; a busy switch redraws the switches beside it, not the pictures
+  // The launcher: the row (its pictures) is drawn once; a read that changes nothing does not draw it again, a switch draws Settings
   sandbox.switchPanel('vetroui'); await settle();
-  const box = el('dockBody'), d0 = writes.dockBody;
-  assert.ok(d0 >= 1 && /lp-tile/.test(box.innerHTML), 'the preview is drawn');
-  const group = box.firstChild.lastChild, look = box.lastChild;
-  await el('dock').onchange({target: {dataset: {dockFix: ''}, checked: true}}); await settle();
-  assert.equal(writes.dockBody, d0, 'the switch, busy and done, did not draw the preview again');
-  assert.ok((writes.dockGroup || 0) + (writes.dockLook || 0) >= 2 && /data-dock-fix checked/.test(look.innerHTML), 'the switches beside it are drawn with the new state');
-  assert.equal(box.firstChild.lastChild, group, 'same layout');
-  dock = Object.assign({}, dock, {entries: dock.entries.concat([{slug: 'youtube', label: 'YouTube', appId: 'yt', system: false}])});
+  const row = el('dockRow'), r0 = writes.dockRow;
+  assert.ok(r0 >= 1 && /data-row-select="app:org.tizen.netflix-app"/.test(row.innerHTML), 'the row is drawn');
   await sandbox.loadDock(); await settle();
-  assert.equal(writes.dockBody, d0 + 1, 'a new app in the row draws the preview again');
+  assert.equal(writes.dockRow, r0, 'the same row is not drawn again');
+  await el('dock').onchange({target: {dataset: {dockFix: ''}, checked: true}}); await settle();
+  assert.ok(/data-dock-fix checked/.test(el('dockSettings').innerHTML), 'the switch is drawn with the new state');
+  const r1 = writes.dockRow;
+  dock = Object.assign({}, dock, {entries: dock.entries.concat([{key: 'app:yt', slug: 'youtube', label: 'YouTube', appId: 'yt', system: false}])});
+  await sandbox.loadDock(); await settle();
+  assert.ok(writes.dockRow > r1 && /data-row-select="app:yt"/.test(row.innerHTML), 'a new app in the row draws the row again');
 
   // Timers: the slideshows are looked at only on Vetro UI and while the page shows; the live countdown not while hidden
   const show = intervals.find(i => i.ms === 500), second = intervals.find(i => i.ms === 1000);
@@ -112,7 +106,7 @@ const since = n => calls.slice(n).filter(u => u !== '/status');
   assert.doesNotMatch(html, /<img[^>]*src="data:image\/jpeg/);
 
   await tvPage();
-  console.log('PASS page performance: Quick reads per tab and 30 s reuse, unchanged sections not written, launcher preview kept, timers idle off-page and hidden, TV focus move changes two classes');
+  console.log('PASS page performance: Quick reads per tab and 30 s reuse, unchanged sections not written, launcher row kept, timers idle off-page and hidden, TV focus move changes two classes');
 })().catch(e => { console.error(e); process.exitCode = 1; });
 
 // ---- TV page ---------------------------------------------------------------------------------------------------------

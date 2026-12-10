@@ -23,7 +23,7 @@ var WIN_LABELS = {firmware: 'Block firmware and software updates', quickboot: 'Q
     telemetry: 'Stop viewing-data collection', airplay: 'Disable AirPlay', remotesupport: 'Disable Samsung remote support', delivery: 'Disable background app delivery',
     wifipresence: 'Disable Wi-Fi presence'};
 var DOCK_LABELS = {fixTizenTube: 'Fix TizenTube', closeIdleHome: 'Close idle Samsung Home', volumePill: 'Volume bar', numberPad: 'Number pad',
-    noMotion: 'Reduce motion', nameLabels: 'Names under icons', sourcesPage: 'Sources page', controlCenterHint: 'Control center name under the bar', useSourceImages: 'HDMI source images', connectedSourcesOnly: 'Connected sources only', hideTvSource: 'Hide TV on Sources'};
+    noMotion: 'Reduce motion', nameLabels: 'Name of the selected tile', sourcesPage: 'Sources page', controlCenterHint: '“Control center” under the bar', useSourceImages: 'Samsung’s pictures for HDMI tiles', connectedSourcesOnly: 'Only connected inputs', hideTvSource: 'Hide TV'};
 var MQTT_FIELDS = ['enabled', 'host', 'port', 'tls', 'ca', 'username', 'topicPrefix', 'deviceName', 'keyEvents'];
 // Groups loading never switches off: Samsung Home has its own warning (the TV may not start without it).
 var QUICK_NEVER = ['samsung-home'];
