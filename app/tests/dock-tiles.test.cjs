@@ -47,6 +47,14 @@ function png(w, h, extra) {
     const looked = catalog.build(parsed, {looks: {'app:org.example.netflix': {picture: 'abcdefabcdef'}}});
     assert.equal(looked.entries[0].label, 'Netflix', 'a picture alone keeps the app\'s name');
 
+    // an input's name and picture also reach the Sources page's own list
+    const withSources = catalog.parse(HOME + '\nS|' + Buffer.from(JSON.stringify({HDMI1: {DetectedName: 'Console'}})).toString('base64'));
+    const src = catalog.build(withSources, {looks: {'source:13': {name: 'PS5', picture: 'abcdefabcdef'}}});
+    const line = catalog.inputsTsv(src).split('\n').filter(l => /\tsource:13\t/.test(l))[0];
+    assert.ok(line, 'HDMI 1 is on the Sources page');
+    assert.equal(line.split('\t')[1], 'PS5', 'with the user\'s name');
+    assert.equal(line.split('\t')[4], '/opt/usr/home/owner/share/vetro-icon-source_13-abcdefabcdef.png', 'and picture');
+
     // the user's own row places them like any tile, and one they took out stays out
     const row = catalog.build(parsed, {tiles, row: {order: ['tile:xbox', 'app:org.example.netflix'], hidden: ['tile:plex'], labels: {}}});
     assert.deepEqual(row.entries.map(e => e.key), ['tile:xbox', 'app:org.example.netflix']);

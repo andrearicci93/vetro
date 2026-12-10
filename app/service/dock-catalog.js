@@ -426,10 +426,14 @@ function build(parsed, options) {
     // The names and pictures the user gave tiles in the dashboard (Launcher > Tiles), by row key, over everything above. A custom tile keeps
     // its own name (its editor changes it). The tile's own icon stays the one used when the picture file is gone.
     var looks = options.looks && typeof options.looks === 'object' ? options.looks : {};
-    poolList.concat(sourceTiles).forEach(function (e) {
+    // The Sources page's own list (inputs) gets them too, so an input named "PS5" with its picture reads the same on both pages.
+    poolList.concat(sourceTiles, inputs).forEach(function (e) {
         var look = e.key && Object.prototype.hasOwnProperty.call(looks, e.key) ? looks[e.key] : null;
         if (!look || typeof look !== 'object') return;
-        if (typeof look.name === 'string' && cleanLabel(look.name, '') && e.key.indexOf('tile:') !== 0) e.label = cleanLabel(look.name, e.label);
+        if (typeof look.name === 'string' && cleanLabel(look.name, '') && e.key.indexOf('tile:') !== 0) {
+            e.label = cleanLabel(look.name, e.label);
+            if (e.inputLabel) e.inputLabel = e.label;
+        }
         if (typeof look.picture === 'string' && PICTURE_HASH.test(look.picture) && iconOk(picturePath(e.key, look.picture))) {
             if (e.icon && !e.altIcon) e.altIcon = e.icon;
             e.icon = picturePath(e.key, look.picture);

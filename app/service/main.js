@@ -66,7 +66,10 @@ var dockModule = require('./dock.js');
 // What tells one build of Vetro from another: the launcher and the tuner run in units of their own and outlive the service,
 // so each remembers which build started it.
 var nativeBuild = buildInfo.version + (buildInfo.sourceRevision ? '+' + buildInfo.sourceRevision : '');
-var dock = new dockModule.Dock({execute: agentExecute, build: nativeBuild, port: function () { return PORT; },
+// The icon library (github.com/andrearicci93/vetro-icons): the dashboard reads its index.json and PNGs in the browser and hands a chosen one
+// to the TV as an upload (api/picture), so the TV never fetches it. VETRO_ICON_LIBRARY points it elsewhere (the preview: a local copy).
+var ICON_LIBRARY = process.env.VETRO_ICON_LIBRARY || 'https://raw.githubusercontent.com/andrearicci93/vetro-icons/main/';
+var dock = new dockModule.Dock({execute: agentExecute, build: nativeBuild, port: function () { return PORT; }, iconLibrary: ICON_LIBRARY,
     // Vol/123 switched, or the launcher mode changed: the bridge restarts with the new key list, and Vetro UI turns the
     // remote interception on (or back off, if it had turned it on itself) when its keys need it.
     onVolumeChange: function () { stopInput('keys'); return vetroUiInput(); },
