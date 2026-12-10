@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace Launcher.Core
 {
@@ -68,6 +69,15 @@ namespace Launcher.Core
         /// </summary>
         public readonly string SourceIcon;
 
+        /// <summary>
+        /// The service id of an antenna channel to land on when switching to the TV source (eleventh column; Vetro reads it from the TV's own
+        /// channel database, app/service/dock-catalog.js), or null. Samsung's own live TV app answers "switch to source 0" with nothing at all
+        /// while it is already on that source with a Samsung TV Plus channel playing ("Invalid source type or same source"), so the request
+        /// carries change_source_with_svcid and this id to tune the tuner as well. Used only with <see cref="SourceType"/> 0; a signed 64-bit
+        /// value, as the database holds it (SRV.srvId).
+        /// </summary>
+        public readonly string SourceSvcId;
+
         public AppEntry(string slug, string label, string appId, string fallbackAppId)
             : this(slug, label, appId, fallbackAppId, null) { }
 
@@ -92,10 +102,10 @@ namespace Launcher.Core
         public AppEntry(string slug, string label, string appId, string fallbackAppId, string key, int sourceType, string panel, bool systemApp, string iconPath, string killFirst, bool viaShard, string rowKey)
             : this(slug, label, appId, fallbackAppId, key, sourceType, panel, systemApp, iconPath, killFirst, viaShard, rowKey, null) { }
 
-        public AppEntry(string slug, string label, string appId, string fallbackAppId, string key, int sourceType, string panel, bool systemApp, string iconPath, string killFirst, bool viaShard, string rowKey, string hbbtvLink, string sourceIcon = null)
+        public AppEntry(string slug, string label, string appId, string fallbackAppId, string key, int sourceType, string panel, bool systemApp, string iconPath, string killFirst, bool viaShard, string rowKey, string hbbtvLink, string sourceIcon = null, string sourceSvcId = null)
         {
             Slug = slug; Label = label; AppId = appId; FallbackAppId = fallbackAppId; Key = key;
-            SourceType = sourceType; Panel = panel; SystemApp = systemApp; IconPath = iconPath; KillFirst = killFirst; ViaShard = viaShard; RowKey = rowKey; HbbtvLink = hbbtvLink; SourceIcon = sourceIcon;
+            SourceType = sourceType; Panel = panel; SystemApp = systemApp; IconPath = iconPath; KillFirst = killFirst; ViaShard = viaShard; RowKey = rowKey; HbbtvLink = hbbtvLink; SourceIcon = sourceIcon; SourceSvcId = sourceSvcId;
         }
     }
 
@@ -111,7 +121,8 @@ namespace Launcher.Core
     /// <c>slug TAB label TAB appId [TAB fallbackAppId [TAB iconPath [TAB killFirstAppId [TAB hbbtvLink]]]]</c>, where the third field may also be
     /// <c>key:XF86Menu</c> (inject that remote key; the fourth field is then an app to open if the
     /// key tool is missing), <c>source:13</c> (switch to that input) or <c>panel:inputs</c> (open
-    /// that dock page) or <c>sys:appId</c> (launch that app, drawn as a system control); blank lines and lines starting with '#' are ignored. Bad lines are skipped and reported, never fatal: a launcher
+    /// that dock page) or <c>sys:appId</c> (launch that app, drawn as a system control); the tenth field is a source icon and the eleventh the
+    /// service id the TV source lands on. Blank lines and lines starting with '#' are ignored. Bad lines are skipped and reported, never fatal: a launcher
     /// that refuses to start because of one typo would leave the TV without a home.
     /// </summary>
     internal static class Catalog
@@ -180,6 +191,28 @@ namespace Launcher.Core
             return true;
         }
         private static bool IsAppId(string s) { return Chars(s, 120, true, true); }
+
+        /// <summary>
+        /// A channel service id as the TV's channel database holds it (SRV.srvId): a signed 64-bit number, so an optional minus sign and
+        /// digits only, and nothing that a native extra-data value or a log line could not carry. It is never put on a command line, but it
+        /// comes from a file other software can write, so it is parsed as a number and formatted back from one.
+        /// </summary>
+        public static bool TryServiceId(string s, out long value)
+        {
+            value = 0;
+            if (s == null || s.Length == 0 || s.Length > 20) return false;
+            if (s[0] == '+') return false;      // as the source number only takes plain digits: no leading plus, so one id has one text
+            // long.TryParse with AllowLeadingSign: no thousands separators, no white space, no hexadecimal; the sign keeps the
+            // negative ids the firmware really uses (the column is signed, never cast to an unsigned value here).
+            return long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
+        }
+
+        /// <summary>The service id written back as plain digits (with its sign), or null when the text is not one.</summary>
+        public static string ServiceId(string s)
+        {
+            long value;
+            return TryServiceId(s, out value) ? value.ToString(CultureInfo.InvariantCulture) : null;
+        }
 
         /// <summary>
         /// A row key as Vetro writes it: <c>app:</c> and an app id, <c>live:</c> and capitals, or <c>source:</c> and digits. It goes into a
@@ -262,6 +295,7 @@ namespace Launcher.Core
                 string rowKey = f.Length > 7 ? f[7].Trim() : "";  // the row key; a bad one only means this tile cannot be edited
                 string hbbtvLink = f.Length > 8 ? f[8].Trim() : ""; // #200: the HbbTV link of an app that is only a doorway (SVT Play)
                 string sourceIcon = f.Length > 9 ? f[9].Trim() : ""; // Samsung's source icon, independent of dock artwork
+                string sourceSvcId = f.Length > 10 ? f[10].Trim() : ""; // the antenna channel the TV source lands on (source 0 only)
                 string key = null, panel = null;
                 int sourceType = -1;
                 bool special = false, systemApp = false;
@@ -300,11 +334,16 @@ namespace Launcher.Core
                 if (killFirst.Length > 0 && !IsAppId(killFirst)) { problems.Add("line " + (n + 1) + ": bad kill-first app id"); continue; }
                 if (hbbtvLink.Length > 0 && (special || systemApp || !ValidHbbtvLink(hbbtvLink))) { problems.Add("line " + (n + 1) + ": bad HbbTV link"); continue; }
                 if (sourceIcon.Length > 0 && (sourceType < 0 || !ValidSourceIconPath(sourceIcon))) { problems.Add("line " + (n + 1) + ": bad source icon path"); continue; }
+                // Only the TV source has channels: an id on any other line is a mistake, and an unusable one is dropped (the tile still
+                // switches, exactly as it did before the column existed) rather than taking the line, and with it the tile, away.
+                if (sourceSvcId.Length > 0 && sourceType != 0) { problems.Add("line " + (n + 1) + ": a service id belongs to the TV source only"); continue; }
+                string svcId = sourceSvcId.Length > 0 ? ServiceId(sourceSvcId) : null;
+                if (sourceSvcId.Length > 0 && svcId == null) problems.Add("line " + (n + 1) + ": bad service id, the TV source switches without one");
                 if (!seen.Add(slug)) { problems.Add("line " + (n + 1) + ": duplicate slug " + slug); continue; }
                 if (entries.Count >= MaxEntries) { problems.Add("line " + (n + 1) + ": more than " + MaxEntries + " entries, ignored"); continue; }
                 bool viaShard = via == "shard" && !special && !systemApp && appId.Length > 0;   // a plain app tile only
                 entries.Add(new AppEntry(slug, label, appId.Length > 0 ? appId : null, fallback.Length > 0 ? fallback : null, key, sourceType, panel, systemApp, icon.Length > 0 ? icon : null, killFirst.Length > 0 ? killFirst : null, viaShard,
-                    ValidRowKey(rowKey) ? rowKey : null, hbbtvLink.Length > 0 ? hbbtvLink : null, sourceIcon.Length > 0 ? sourceIcon : null));
+                    ValidRowKey(rowKey) ? rowKey : null, hbbtvLink.Length > 0 ? hbbtvLink : null, sourceIcon.Length > 0 ? sourceIcon : null, svcId));
             }
             return new CatalogResult(entries.ToArray(), problems.ToArray());
         }
@@ -348,8 +387,13 @@ namespace Launcher.Core
         {
             return new[]
             {
+                // Samsung TV Plus: the standalone TV Plus app has an id of its own, which is different on every region and account, so
+                // only Vetro's own list can name it (app/service/dock-catalog.js resolves it from the firmware's
+                // db/tvplus/equivalent_appid_mapping). Without that list the tile is Samsung's live TV app, as before.
                 new AppEntry("tvplus", "Samsung TV Plus", "org.tizen.tv-viewer", null),
-                new AppEntry("livetv", "Live TV", "org.tizen.tv-viewer", null),
+                // Live TV is the TV source, as the TV entry of the Sources page is (BuiltInInputs): asking for Samsung's live TV app by
+                // its id only brings it to the front, which does nothing at all while it is already the app in front.
+                new AppEntry("livetv", "Live TV", null, null, null, 0, null),
                 new AppEntry("netflix", "Netflix", "org.tizen.netflix-app", null),
                 new AppEntry("prime", "Prime Video", "org.tizen.primevideo", null),
                 new AppEntry("appletv", "Apple TV", "com.samsung.tv.aria-video", null),
