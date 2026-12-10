@@ -139,9 +139,14 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.match(el('dockBody').innerHTML, /The launcher did not start\./);
     dock=Object.assign({},dock,{error:null,showHomeSources:false,useSourceImages:false});
     await sandbox.loadDock();
-    assert.match(el('dockBody').innerHTML,/HDMI sources on Home/);
-    assert.doesNotMatch(el('dockBody').innerHTML,/Restore original choice|data-dock-source-restore/);
-    assert.match(el('dockBody').innerHTML,/HDMI source images/);
+    // Launcher > Customize holds every look switch beside its own preview; Behaviour stays on the Vetro launcher tab.
+    assert.match(el('dockLook').innerHTML,/HDMI sources on Home/);
+    assert.doesNotMatch(el('dockBody').innerHTML,/HDMI sources on Home|data-dock-names|data-dock-sources-page/,'the look switches are not on the Vetro launcher tab');
+    assert.match(el('dockBody').innerHTML,/Close idle Samsung Home/); assert.match(el('dockBody').innerHTML,/Fix TizenTube/);
+    assert.doesNotMatch(el('dockLook').innerHTML,/Restore original choice|data-dock-source-restore/);
+    assert.match(el('dockLook').innerHTML,/HDMI source images/);
+    assert.match(el('dockLook').innerHTML,/<h2 class="section-title" id="lookBarTitle">[^]*Bar<\/h2>[^]*<h2 class="section-title" id="lookSourcesTitle">[^]*Sources page<\/h2>[^]*<h2 class="section-title" id="lookRowTitle">[^]*Row<\/h2>/,'Bar, Sources page, Row');
+    assert.match(el('dockLook').innerHTML,/class="lp" role="img"/,'its own preview'); assert.match(el('dockLook').innerHTML,/data-dock-tab="tiles"/,'and the way to Tiles');
     await el('dock').onchange({target:{dataset:{dockSourceOption:'showHomeSources'},checked:true}}); await tick();
     assert.deepEqual(calls.filter(c=>c.body).pop().body,{action:'showHomeSources',on:true});
     await el('dock').onchange({target:{dataset:{dockSourceOption:'useSourceImages'},checked:true}}); await tick();
@@ -155,8 +160,8 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.match(sandbox.previewMarkup({entries:[source],useSourceImages:true}),/slug=in-hdmi1&images=1/,'source artwork choice invalidates the preview image cache');
 
     // Names under icons: its own switch, the request, and the preview writes the first tile's name under it.
-    assert.match(el('dockBody').innerHTML,/Names under icons/);
-    assert.match(el('dockBody').innerHTML,/data-dock-names/);
+    assert.match(el('dockLook').innerHTML,/Names under icons/);
+    assert.match(el('dockLook').innerHTML,/data-dock-names/);
     await el('dock').onchange({target:{dataset:{dockNames:''},checked:true}}); await tick();
     assert.deepEqual(calls.filter(c=>c.body).pop().body,{action:'nameLabels',on:true});
     const row=[{slug:'netflix',label:'Netflix',appId:'org.example.netflix'},{slug:'plex',label:'Plex',appId:'org.example.plex'}];
@@ -166,11 +171,18 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.doesNotMatch(sandbox.previewMarkup({entries:row,nameLabels:true}),/lp-names \.lp-pill|height:188px/,'the bar keeps its height');
 
     // Sources page: its own switch, the request, and the preview drops the Source hint (and the band, with nothing else in it).
-    assert.match(el('dockBody').innerHTML,/data-dock-sources-page/);
+    assert.match(el('dockLook').innerHTML,/data-dock-sources-page/);
     await el('dock').onchange({target:{dataset:{dockSourcesPage:''},checked:false}}); await tick();
     assert.deepEqual(calls.filter(c=>c.body).pop().body,{action:'sourcesPage',on:false});
     assert.doesNotMatch(sandbox.previewMarkup({entries:row,sourcesPage:false}),/lp-hint|lp-band/,'off and nothing else under the bar: no band');
     assert.match(sandbox.previewMarkup({entries:row,sourcesPage:false,nameLabels:true}),/<span class="lp-hints"><\/span>/,'with a name the band stays, without the hint');
+
+    // Control center name under the bar: its own switch; off, the preview leaves the name out and the cards stay.
+    assert.match(el('dockLook').innerHTML,/data-dock-cards-hint/);
+    await el('dock').onchange({target:{dataset:{dockCardsHint:''},checked:false}}); await tick();
+    assert.deepEqual(calls.filter(c=>c.body).pop().body,{action:'controlCenterHint',on:false});
+    assert.match(sandbox.previewMarkup({entries:row,cards:['tasks','audio']}),/Control center ˅/);
+    assert.doesNotMatch(sandbox.previewMarkup({entries:row,cards:['tasks','audio'],controlCenterHint:false}),/Control center ˅/);
 
     // The Custom launcher tab: the user's own app on the Home key.
     const reload = async () => { await el('dock').onclick({target: {closest: () => ({dataset: {dockReload: ''}})}}); await tick(); await tick(); };
@@ -183,7 +195,7 @@ const tick = () => new Promise(r => setImmediate(r));
         {appId: 'org.example.hidden', name: 'Hidden Tool', system: false, removable: true, show: false, disabled: false},
         {appId: 'org.example.off', name: 'Switched Off', system: false, removable: true, show: true, disabled: true}];
     sandbox.renderDock();
-    assert.match(html, /role="tab" id="dtab-vetro" data-dock-tab="vetro"[^>]*>Vetro launcher<\/button><button type="button" role="tab" id="dtab-cards" data-dock-tab="cards"[^>]*>Control center<\/button><button type="button" role="tab" id="dtab-tiles" data-dock-tab="tiles"[^>]*>Tiles<\/button><button type="button" role="tab" id="dtab-custom" data-dock-tab="custom"[^>]*>Custom launcher<\/button>/, 'four sub-tabs on the Launcher tab: the Vetro launcher, its Control center, custom tiles, or another app');
+    assert.match(html, /role="tab" id="dtab-vetro" data-dock-tab="vetro"[^>]*>Vetro launcher<\/button><button type="button" role="tab" id="dtab-look" data-dock-tab="look"[^>]*>Customize<\/button><button type="button" role="tab" id="dtab-cards" data-dock-tab="cards"[^>]*>Control center<\/button><button type="button" role="tab" id="dtab-tiles" data-dock-tab="tiles"[^>]*>Tiles<\/button><button type="button" role="tab" id="dtab-custom" data-dock-tab="custom"[^>]*>Custom launcher<\/button>/, 'four sub-tabs on the Launcher tab: the Vetro launcher, its Control center, custom tiles, or another app');
     assert.equal(el('dockCustom').hidden, true, 'the Vetro launcher tab is the one open first');
     el('dock').onclick({target: {closest: () => ({dataset: {dockTab: 'custom'}})}});
     assert.equal(el('dockCustom').hidden, false); assert.equal(el('dockBody').hidden, true);

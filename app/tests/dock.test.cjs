@@ -113,6 +113,11 @@ function fixture(options) {
     assert.equal((await f.dock.setSourcesPage(true)).sourcesPage, true);
     assert.ok(!f.tv.started.includes('--no-sources'));
     await assert.rejects(f.dock.setSourcesPage(1), /Invalid value/);
+    assert.equal(f.dock.readState().controlCenterHint, true, 'the Control center name is under the bar by default');
+    assert.equal((await f.dock.setControlCenterHint(false)).controlCenterHint, false);
+    assert.ok(f.tv.started.includes(' --no-cards-hint'), 'off: the dock is started without it');
+    assert.equal((await f.dock.setControlCenterHint(true)).controlCenterHint, true);
+    assert.ok(!f.tv.started.includes('--no-cards-hint'));
     f.tv.neverStarts = true;
     await assert.rejects(f.dock.setNameLabels(true), /did not start/);
     assert.equal(f.dock.readState().nameLabels, false, 'failed restart restores the choice');

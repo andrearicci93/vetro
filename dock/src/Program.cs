@@ -1190,11 +1190,14 @@ namespace Launcher
         /// <summary>--no-sources: the launcher has no Sources page (the dashboard's "Sources page" switch off). Up does nothing on the row.</summary>
         private static bool _noSources;
 
+        /// <summary>--no-cards-hint: the Control center's name is not written under the bar (the dashboard's switch off). Down still opens it.</summary>
+        private static bool _noCardsHint;
+
         /// <summary>The three pages' layouts for the current lists (one window, as wide as the widest page); the controllers start on them.</summary>
         private static DockLayout PageLayouts()
         {
             // The band under the bar holds the name (bottom left) and the hints (bottom right): there whenever one of them is.
-            bool band = _cards.Length > 0 || !_noSources || DockLayout.NameLabels;
+            bool band = (_cards.Length > 0 && !_noCardsHint) || !_noSources || DockLayout.NameLabels;
             DockLayout apps;
             DockLayout.Pages(_apps.Length, Catalog.GroupStart(_apps), _inputs.Length, _allApps.Length, Catalog.GroupStart(_allApps), _screenW, _screenH, band,
                 out apps, out _inputsLayout, out _allLayout);
@@ -1219,7 +1222,7 @@ namespace Launcher
         private static void BuildAppsPage()
         {
             // Sources off (--no-sources): no "Source" word, but the hint stays, empty, for the words said while a tile moves.
-            _appsDock = new Dock(_win, _appsLayout, _apps, _res, Log, _noSources ? "" : Design.HintText, true, ControlCenter.HintText(_cards));
+            _appsDock = new Dock(_win, _appsLayout, _apps, _res, Log, _noSources ? "" : Design.HintText, true, _noCardsHint ? "" : ControlCenter.HintText(_cards));
             _appsDock.Build();
         }
 
@@ -2814,6 +2817,7 @@ namespace Launcher
             // --name-labels (Names under icons): the focused tile's name is written under it, and the bar is one row taller.
             if (Flag(args, "--name-labels")) DockLayout.NameLabels = true;
             if (Flag(args, "--no-sources")) _noSources = true;
+            if (Flag(args, "--no-cards-hint")) _noCardsHint = true;
             _dir = ResolveDir(args);
             _logPath = Path.Combine(_dir, "tvlauncher.log");
             _pidPath = Path.Combine(_dir, "tvlauncher.pid");

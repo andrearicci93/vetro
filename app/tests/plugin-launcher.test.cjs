@@ -19,6 +19,7 @@ const dock = {
     setNoMotion: on => { log.push('motion:' + on); return Promise.resolve({ noMotion: on }); },
     setNameLabels: on => { log.push('names:' + on); return Promise.resolve({ nameLabels: on }); },
     setSourcesPage: on => { log.push('sources:' + on); return Promise.resolve({ sourcesPage: on }); },
+    setControlCenterHint: on => { log.push('cchint:' + on); return Promise.resolve({ controlCenterHint: on }); },
     setFixTizenTube: on => { log.push('fix:' + on); return Promise.resolve({ fix: on }); },
     iconFile: slug => slug === 'known' ? Buffer.from('PNG') : null,
     supervise: up => { log.push('supervise:' + up); return Promise.resolve(); }
@@ -43,7 +44,7 @@ const post = (body) => { const r = res(); host.dispatch('launcher', { method: 'P
     // status, actions, icon: the answers the old routes gave
     const st = get('status'); await nextTick(1);
     assert.deepEqual(st.body, { enabled: false, preview: true });
-    for (const [body, entry] of [['{"action":"enable"}', 'enable'], ['{"action":"disable"}', 'disable'], ['{"action":"refresh"}', 'refresh'], ['{"action":"fixTizenTube","on":true}', 'fix:true'], ['{"action":"noMotion","on":true}', 'motion:true'], ['{"action":"noMotion","on":false}', 'motion:false'], ['{"action":"nameLabels","on":true}', 'names:true'], ['{"action":"sourcesPage","on":false}', 'sources:false']]) {
+    for (const [body, entry] of [['{"action":"enable"}', 'enable'], ['{"action":"disable"}', 'disable'], ['{"action":"refresh"}', 'refresh'], ['{"action":"fixTizenTube","on":true}', 'fix:true'], ['{"action":"noMotion","on":true}', 'motion:true'], ['{"action":"noMotion","on":false}', 'motion:false'], ['{"action":"nameLabels","on":true}', 'names:true'], ['{"action":"sourcesPage","on":false}', 'sources:false'], ['{"action":"controlCenterHint","on":false}', 'cchint:false']]) {
         const before = log.length;
         post(body); await nextTick(1);
         assert.equal(log[before], entry);
