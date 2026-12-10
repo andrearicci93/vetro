@@ -64,7 +64,7 @@ namespace Launcher.Core
         public const int PillItemW = 232;
         public const int PillItemH = 48;
         public const int PillItemGap = 8;
-        /// <summary>Reach of the capsule glow around a focused pill (same spread as the icons' glow).</summary>
+        /// <summary>Reach of the old capsule glow around a focused pill: only tools/make-glass.cjs still draws dock_glow_pill.png (the dock puts the ice capsule under a pill).</summary>
         public const int PillGlowPad = 32;
         /// <summary>Smallest space kept between the label and the clock; with less, the clock is not drawn.</summary>
         public const int ClockGap = 16;
@@ -317,11 +317,11 @@ namespace Launcher.Core
         /// <summary>True for the pinned system entries after the divider (the oval pills).</summary>
         public bool IsPinned(int i) { return GroupStart >= 0 && i >= GroupStart; }
 
-        /// <summary>Box of the glow around item <paramref name="i"/> (its final size; only its opacity changes).</summary>
+        /// <summary>Box of the glow around item <paramref name="i"/> (its final size; only its opacity changes); for a pinned pill, the pill's own box (the ice capsule).</summary>
         public Box GlowBox(int i, float scroll, int slide)
         {
             bool pill = IsPinned(i);
-            int pad = pill ? PillGlowPad : HighlightPad;
+            int pad = pill ? 0 : HighlightPad;   // a pill's light is the ice capsule, exactly under it
             int iconSide = Grow ? FocusIcon : Icon;   // without growth the glow hugs the icon as it is
             int w = (pill ? PillItemW : iconSide) + 2 * pad;
             int h = (pill ? PillItemH : iconSide) + 2 * pad;

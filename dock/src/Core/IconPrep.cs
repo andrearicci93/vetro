@@ -98,6 +98,36 @@ namespace Launcher.Core
             return ((int)Math.Round(r / wt) << 16) | ((int)Math.Round(g / wt) << 8) | (int)Math.Round(b / wt);
         }
 
+        /// <summary>The least colour (max - min channel, 0..255) an icon needs for a glow of its own; below it the glow is the ice one.</summary>
+        public const int GlowMinChroma = 40;
+        /// <summary>The glow's lightness range (HSL) and its most saturation: a glow is a light, never darker than the bar.</summary>
+        public const double GlowMinL = 0.55, GlowMaxL = 0.72, GlowMaxS = 0.75;
+
+        /// <summary>
+        /// The glow colour for an icon's dominant colour (<see cref="DominantColor"/>), or -1 for the ice glow. The plain average of a
+        /// dark icon gave a glow darker than the slate bar (the TV icon's #2B3848, TV Plus's grey #5A5E66: a smudge, not a light, preview
+        /// 2026-12-10). Greys and near-greys take the ice glow; a colour keeps its hue and is lifted into a light's range.
+        /// </summary>
+        public static int GlowLight(int rgb)
+        {
+            if (rgb < 0) return -1;
+            int ri = (rgb >> 16) & 0xFF, gi = (rgb >> 8) & 0xFF, bi = rgb & 0xFF;
+            int mx = Math.Max(ri, Math.Max(gi, bi)), mn = Math.Min(ri, Math.Min(gi, bi));
+            if (mx - mn < GlowMinChroma) return -1;
+            double r = ri / 255.0, g = gi / 255.0, b = bi / 255.0, max = mx / 255.0, min = mn / 255.0, d = max - min;
+            double l = (max + min) / 2, s = d / (1 - Math.Abs(2 * l - 1)), h;
+            if (max == r) h = 60 * (((g - b) / d) % 6);
+            else if (max == g) h = 60 * ((b - r) / d + 2);
+            else h = 60 * ((r - g) / d + 4);
+            if (h < 0) h += 360;
+            l = Math.Max(GlowMinL, Math.Min(GlowMaxL, l));
+            s = Math.Min(GlowMaxS, s);
+            double c = (1 - Math.Abs(2 * l - 1)) * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = l - c / 2, rr, gg, bb;
+            if (h < 60) { rr = c; gg = x; bb = 0; } else if (h < 120) { rr = x; gg = c; bb = 0; } else if (h < 180) { rr = 0; gg = c; bb = x; }
+            else if (h < 240) { rr = 0; gg = x; bb = c; } else if (h < 300) { rr = x; gg = 0; bb = c; } else { rr = c; gg = 0; bb = x; }
+            return ((int)Math.Round((rr + m) * 255) << 16) | ((int)Math.Round((gg + m) * 255) << 8) | (int)Math.Round((bb + m) * 255);
+        }
+
         /// <summary>
         /// Blends a thin white line (<paramref name="alpha"/>) over the inside of the rounded edge. It follows the
         /// same rounded rectangle the corners were cut with, so it bends with the corners instead of ending at them.

@@ -940,7 +940,7 @@ namespace Launcher.Tests
                 T.Eq(new DockLayout(5, 1920, 1080, 0, false, -3).GroupStart, -1, "negative is no group");
                 T.True(!l.IsPinned(7) && l.IsPinned(8) && l.IsPinned(9), "the system entries after the divider are the pills");
                 T.Eq(l.IconBox(8, 8f, 0f, 0).W, DockLayout.PillItemW, "a focused pill does not grow");
-                T.Eq(l.GlowBox(8, 0f, 0).W, DockLayout.PillItemW + 2 * DockLayout.PillGlowPad, "its glow is the capsule size");
+                T.True(l.GlowBox(8, 0f, 0).Equals(l.IconBox(8, 8f, 0f, 0)), "its light is the ice capsule, exactly under the pill");
                 var p1 = l.IconBox(8, 0f, 0f, 0); var p2 = l.IconBox(9, 0f, 0f, 0);
                 T.Eq(p1.X, p2.X, "the pills are one column");
                 T.Eq(p2.Y - (p1.Y + p1.H), DockLayout.PillItemGap, "stacked with the small gap");
@@ -1353,6 +1353,25 @@ namespace Launcher.Tests
                 var warm = NewController(6, out l); warm.HoldFaint(0.012f);
                 T.True(warm.ItemPresence(5) > 0f, "the warm-up pass draws the last item too");
                 T.True(warm.ItemPresence(5) == warm.Presence, "at the bar's own faint opacity");
+            });
+
+            T.Run("glow: a light in the icon's hue, the ice glow for a grey", () =>
+            {
+                // Dominant colours read in the preview, 2026-12-10: TV Plus, the TV icon, a dark indigo, teal, vivid blue, amber, pink.
+                T.Eq(IconPrep.GlowLight(0x5A5E66), -1, "a grey icon (TV Plus) takes the ice glow");
+                T.Eq(IconPrep.GlowLight(0x2B3848), -1, "the slate TV icon too");
+                T.Eq(IconPrep.GlowLight(-1), -1, "no colour: ice");
+                foreach (int c in new[] { 0x0C5A60, 0x0D5171, 0x0D7CFF, 0xE5A00D, 0xF5A6AA, 0x565CEC, 0x76D3F0 })
+                {
+                    int g = IconPrep.GlowLight(c);
+                    int r = (g >> 16) & 0xFF, gg = (g >> 8) & 0xFF, b = g & 0xFF, mx = Math.Max(r, Math.Max(gg, b)), mn = Math.Min(r, Math.Min(gg, b));
+                    double l = (mx + mn) / 510.0;
+                    T.True(g >= 0 && l >= IconPrep.GlowMinL - 0.01 && l <= IconPrep.GlowMaxL + 0.01, c.ToString("X6") + ": lifted into a light (L " + l.ToString("0.00") + ")");
+                    int cr = (c >> 16) & 0xFF, cg = (c >> 8) & 0xFF, cb = c & 0xFF;
+                    int dom = cr >= cg && cr >= cb ? 0 : cg >= cb ? 1 : 2, gdom = r >= gg && r >= b ? 0 : gg >= b ? 1 : 2;
+                    T.Eq(gdom, dom, c.ToString("X6") + ": keeps its hue's strongest channel");
+                }
+                T.True(((IconPrep.GlowLight(0x0C5A60) >> 16) & 0xFF) < 128, "a dark teal stays teal, lighter (no red added)");
             });
 
             T.Run("controller: the entrance, frame by frame, stays inside the bar and counts only what is in view", () =>

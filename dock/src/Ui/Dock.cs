@@ -51,6 +51,7 @@ namespace Launcher.Ui
 
         private readonly Box[] _iconBox;
         private readonly int[] _iconAlpha;
+        private readonly int[] _iconInk;   // the colour a pinned pill is tinted with (white, slate on the ice capsule)
         private Box _rimBox, _pillBox, _hlBox, _hlBox2, _ringBox, _ringBox2;
         private int _chromeAlpha = -1, _hlAlpha = -1, _hlAlpha2 = -1, _clockAlpha = -1, _ringAlpha = -1, _ringAlpha2 = -1;
         private int _hlRgb = -1, _hlRgb2 = -1;
@@ -93,6 +94,7 @@ namespace Launcher.Ui
             _iconKey = new string[items.Length];
             _iconBox = new Box[items.Length];
             _iconAlpha = new int[items.Length];
+            _iconInk = new int[items.Length];
             _glowRgb = new int[items.Length];
             for (int i = 0; i < items.Length; i++) { _iconBox[i].W = -1; _iconAlpha[i] = -1; _glowRgb[i] = Design.GlowColor; }
             _rimBox.W = _pillBox.W = _hlBox.W = _hlBox2.W = _ringBox.W = _ringBox2.W = -1;
@@ -226,6 +228,9 @@ namespace Launcher.Ui
         private bool _nameBoxDirty = true;
 
         private const int HintChev = 24, HintGap = 4;
+        // chev_up / chev_down leave 2 px empty at their right: the hints end that much further right, so the chevron's tip stands on
+        // the bar's right edge like the clock's last digit and the pills (it stood 3 px short, preview 2026-12-10).
+        private const int ChevInset = 2;
         // A key hint's parts, as in the Control center cards' footer (CardChrome): keys 34 px, 2 px between two keys, 8 between a key and its
         // word, 40 between two groups. Keys at 85% and words at 90%, the dock's other hints' strength. Words at 24 px, the label size:
         // at 22 they faded over a light picture.
@@ -290,7 +295,7 @@ namespace Launcher.Ui
                 int w = 0, last = -1;
                 for (int i = 0; i < Parts.Count; i++) if (Shown(Parts[i])) last = i;
                 for (int i = 0; i <= last; i++) if (Shown(Parts[i])) w += Parts[i].W + (i < last && !Override ? Parts[i].Gap : 0);
-                if (ShowChev && !Hidden) w += HintGap + HintChev;
+                if (ShowChev && !Hidden) w += HintGap + HintChev - ChevInset;
                 W = Hidden ? 0 : w;
                 X = layout.HintLeft(w);
             }
@@ -510,11 +515,19 @@ namespace Launcher.Ui
             _clockX = int.MinValue;   // re-place on the next frame: the width may have changed
         }
 
+        /// <summary>
+        /// What the light behind the focus is: the soft glow behind an icon, or under a pinned pill the ice capsule (pill_cap nine-sliced
+        /// to the pill, as in the osd 123 and the Control center: "one focus", DESIGN.md). The pill's own outline and word turn slate on it.
+        /// Until 2026-12-10 a pill had a white glow whose middle showed through the outline as a grey fill.
+        /// </summary>
         private void GlowShape(IntPtr img, ref bool round, bool wantRound)
         {
             if (round == wantRound) return;
             round = wantRound;
-            Efl.evas_object_image_file_set(img, Path.Combine(_assets, (round ? "dock_glow_pill" : "dock_glow") + ".png"), null);
+            Efl.evas_object_image_file_set(img, Path.Combine(_assets, (round ? "pill_cap" : "dock_glow") + ".png"), null);
+            int border = round ? Design.CapSlice : 0;
+            Efl.evas_object_image_border_set(img, border, border, border, border);
+            Efl.evas_object_image_border_scale_set(img, round ? DockLayout.PillItemH / 2.0 / Design.CapSlice : 1.0);
         }
 
         /// <summary>The focus ring image: a white outline that is scaled to the icon's box, so its corners keep the icon's proportions.</summary>
@@ -588,7 +601,7 @@ namespace Launcher.Ui
                 string why;
                 PreparedIcon p = PutRegistryIcon(img, e.IconPath, IconPrep.MaxSide, true, out _iconKey[idx], out why);
                 if (p == null) { _log("registry icon " + why + ": " + e.Slug); return false; }
-                if (p.Hue >= 0) _glowRgb[idx] = p.Hue;
+                if (p.Hue >= 0) _glowRgb[idx] = GlowFor(p.Hue);
                 if (DumpIconsTo != null) _log("dump " + e.Slug + ": " + (Efl.evas_object_image_save(img, Path.Combine(DumpIconsTo, e.Slug + ".png"), null, "compress=5") ? "ok" : "failed"));
                 return true;
             }
@@ -668,14 +681,23 @@ namespace Launcher.Ui
                 IntPtr data = Efl.evas_object_image_data_get(img, false);
                 if (data == IntPtr.Zero) return;
                 int hue = IconPrep.DominantColor(ReadPixels(data, Efl.evas_object_image_stride_get(img), w, h), w, h);
-                if (hue >= 0) _glowRgb[idx] = hue;
+                if (hue >= 0) _glowRgb[idx] = GlowFor(hue);
             }
             catch (Exception ex) { _log("glow colour unavailable (" + _items[idx].Slug + "): " + ex.Message); }
         }
 
+        /// <summary>The glow for an icon's dominant colour: lifted into a light (<see cref="IconPrep.GlowLight"/>), the ice glow for a grey.</summary>
+        private static int GlowFor(int dominant)
+        {
+            int light = IconPrep.GlowLight(dominant);
+            return light >= 0 ? light : Design.GlowColor;
+        }
+
+        /// <summary>The colour of the light behind item <paramref name="i"/>: the ice capsule under a pinned pill, else the icon's glow.</summary>
         private int GlowRgb(int i)
         {
-            return i < 0 || _layout.IsPinned(i) || !DockLayout.GlowFromIcon ? Design.GlowColor : _glowRgb[i];
+            if (i >= 0 && _layout.IsPinned(i)) return Design.RingColor;
+            return i < 0 || !DockLayout.GlowFromIcon ? Design.GlowColor : _glowRgb[i];
         }
 
         internal static uint[] ReadPixels(IntPtr data, int stride, int w, int h)
@@ -722,6 +744,17 @@ namespace Launcher.Ui
         /// <summary>Premultiplied white at the given opacity (0..255).</summary>
         private static void Tint(IntPtr o, int a) { Efl.evas_object_color_set(o, a, a, a, a); }
 
+        /// <summary>0xRRGGBB from <paramref name="from"/> to <paramref name="to"/> at <paramref name="t"/> (0..1).</summary>
+        private static int Mix(int from, int to, float t)
+        {
+            if (t <= 0f) return from;
+            if (t >= 1f) return to;
+            int r = (int)Math.Round(((from >> 16) & 0xFF) + (((to >> 16) & 0xFF) - ((from >> 16) & 0xFF)) * t);
+            int g = (int)Math.Round(((from >> 8) & 0xFF) + (((to >> 8) & 0xFF) - ((from >> 8) & 0xFF)) * t);
+            int b = (int)Math.Round((from & 0xFF) + ((to & 0xFF) - (from & 0xFF)) * t);
+            return (r << 16) | (g << 8) | b;
+        }
+
         /// <summary>Premultiplied colour (0xRRGGBB) at the given opacity: tints a white image.</summary>
         private static void TintRgb(IntPtr o, int a, int rgb)
         {
@@ -764,16 +797,18 @@ namespace Launcher.Ui
             Place(_highlight, ref _hlBox, _layout.GlowBox(g1, scroll, c.ItemSlide(g1)));
             Place(_highlight2, ref _hlBox2, _layout.GlowBox(g2, scroll, c.ItemSlide(g2)));
             int ga1 = (int)Math.Round(255f * c.ItemPresence(g1) * (1f - w2)), ga2 = (int)Math.Round(255f * c.ItemPresence(g2) * w2);
+            int ca1 = pin1 ? (int)Math.Round(ga1 * Design.FocusFillAlpha) : ga1, ca2 = pin2 ? (int)Math.Round(ga2 * Design.FocusFillAlpha) : ga2;
             int gc1 = GlowRgb(g1), gc2 = GlowRgb(g2);
-            if (ga1 != _hlAlpha || gc1 != _hlRgb) { _hlAlpha = ga1; _hlRgb = gc1; TintRgb(_highlight, ga1, gc1); }
-            if (ga2 != _hlAlpha2 || gc2 != _hlRgb2) { _hlAlpha2 = ga2; _hlRgb2 = gc2; TintRgb(_highlight2, ga2, gc2); }
+            if (ca1 != _hlAlpha || gc1 != _hlRgb) { _hlAlpha = ca1; _hlRgb = gc1; TintRgb(_highlight, ca1, gc1); }
+            if (ca2 != _hlAlpha2 || gc2 != _hlRgb2) { _hlAlpha2 = ca2; _hlRgb2 = gc2; TintRgb(_highlight2, ca2, gc2); }
 
             // The focus ring hugs the selected icon (never a pill) and grows with it, so it keeps the icon's own corner radius.
             Place(_ring, ref _ringBox, _layout.RingBox(g1, fp, scroll, c.ItemSlide(g1)));
             Place(_ring2, ref _ringBox2, _layout.RingBox(g2, fp, scroll, c.ItemSlide(g2)));
             int ra1 = pin1 ? 0 : ga1, ra2 = pin2 ? 0 : ga2;
-            if (ra1 != _ringAlpha) { _ringAlpha = ra1; TintRgb(_ring, ra1, Design.RingColor); }
-            if (ra2 != _ringAlpha2) { _ringAlpha2 = ra2; TintRgb(_ring2, ra2, Design.RingColor); }
+            // dock_ring.png is already drawn in the ring's ice (make-glass.cjs): tinted white, or the two multiply to #CCE6FF.
+            if (ra1 != _ringAlpha) { _ringAlpha = ra1; Tint(_ring, ra1); }
+            if (ra2 != _ringAlpha2) { _ringAlpha2 = ra2; Tint(_ring2, ra2); }
 
             for (int i = 0; i < _icon.Length; i++)
             {
@@ -785,10 +820,12 @@ namespace Launcher.Ui
                 float amount = DockLayout.Amount(fp, i);
                 float dim = _layout.IsPinned(i) ? Design.PillDim : Design.IconDim;
                 int a = (int)Math.Round(255f * c.ItemPresence(i) * (dim + (1f - dim) * amount));
-                if (a != _iconAlpha[i])
+                // A pinned pill on the ice capsule: its white outline and word turn slate as the focus reaches it.
+                int ink = _layout.IsPinned(i) ? Mix(0xFFFFFF, Design.ShellColor, amount) : 0xFFFFFF;
+                if (a != _iconAlpha[i] || ink != _iconInk[i])
                 {
-                    _iconAlpha[i] = a;
-                    Tint(_icon[i], a);
+                    _iconAlpha[i] = a; _iconInk[i] = ink;
+                    TintRgb(_icon[i], a, ink);
                     if (_initials[i] != IntPtr.Zero) Efl.evas_object_color_set(_initials[i], a, a, a, a);
                 }
                 // The letters follow their tile: moved only when the tile moved (Swap forgets the tile's box, so a swapped tile moves them too).
