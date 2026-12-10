@@ -1187,16 +1187,19 @@ namespace Launcher
         // The hint of All apps, and of Sources when its inputs can be put in the row (a Sources list of an older Vetro has no row keys: only
         // the way back), drawn with the remote's keys like the Control center cards' footer (Dock.KeyHint).
         private static bool _sourcesEditable;
+        /// <summary>--no-sources: the launcher has no Sources page (the dashboard's "Sources page" switch off). Up does nothing on the row.</summary>
+        private static bool _noSources;
 
         /// <summary>The three pages' layouts for the current lists (one window, as wide as the widest page); the controllers start on them.</summary>
         private static DockLayout PageLayouts()
         {
-            bool band = _cards.Length > 0;
+            // The band under the bar holds the name (bottom left) and the hints (bottom right): there whenever one of them is.
+            bool band = _cards.Length > 0 || !_noSources || DockLayout.NameLabels;
             DockLayout apps;
             DockLayout.Pages(_apps.Length, Catalog.GroupStart(_apps), _inputs.Length, _allApps.Length, Catalog.GroupStart(_allApps), _screenW, _screenH, band,
                 out apps, out _inputsLayout, out _allLayout);
             _appsLayout = apps;
-            _appsCtl = new Controller(apps) { PanelEnabled = true, TasksEnabled = band };
+            _appsCtl = new Controller(apps) { PanelEnabled = !_noSources, TasksEnabled = _cards.Length > 0 };
             _inputsCtl = new Controller(_inputsLayout, PageKind.Panel);
             _allCtl = new Controller(_allLayout, PageKind.Panel);
             _ctl = _appsCtl;
@@ -1215,7 +1218,8 @@ namespace Launcher
         /// <summary>The apps row's objects, shown (a new Dock is visible until hidden).</summary>
         private static void BuildAppsPage()
         {
-            _appsDock = new Dock(_win, _appsLayout, _apps, _res, Log, Design.HintText, true, ControlCenter.HintText(_cards));
+            // Sources off (--no-sources): no "Source" word, but the hint stays, empty, for the words said while a tile moves.
+            _appsDock = new Dock(_win, _appsLayout, _apps, _res, Log, _noSources ? "" : Design.HintText, true, ControlCenter.HintText(_cards));
             _appsDock.Build();
         }
 
@@ -2809,6 +2813,7 @@ namespace Launcher
             if (Flag(args, "--no-motion")) { Controller.Instant = true; DockLayout.Grow = false; DockLayout.GlowFromIcon = false; PadMotion.Instant = true; VolumeFade.Instant = true; }
             // --name-labels (Names under icons): the focused tile's name is written under it, and the bar is one row taller.
             if (Flag(args, "--name-labels")) DockLayout.NameLabels = true;
+            if (Flag(args, "--no-sources")) _noSources = true;
             _dir = ResolveDir(args);
             _logPath = Path.Combine(_dir, "tvlauncher.log");
             _pidPath = Path.Combine(_dir, "tvlauncher.pid");
@@ -2852,17 +2857,16 @@ namespace Launcher
                 _usbSysPath = Arg(args, "--usb-sys") ?? _usbSysPath;
                 _inputs = LoadInputs();
                 // One window for both pages: as wide as the wider of the two, the other is centred in it.
-                // With the task manager on, the apps page also shows a "Task manager" hint under the bar: both pages
-                // get the extra band so the shared window keeps one height, and the task panel ends where the bar does.
+                // The line under the bar (the selected name at the left, Source and the Control center at the right) is on every page
+                // when anything is written on it, so the shared window keeps one height and the task panel ends where the bar does.
                 // --cards tasks,audio: the Control center's cards, in that order (Vetro writes it from the dashboard); without it the older
                 // switch: the Task manager alone unless --no-tasks. No cards: Down does nothing and there is no hint under the bar.
                 _cards = ControlCenter.Parse(Arg(args, "--cards"), Flag(args, "--no-tasks"));
-                bool tasks = _cards.Length > 0;
                 _allApps = LoadList(_allAppsPath, Catalog.BuiltInAllApps);
                 _screenW = screenW; _screenH = screenH;
                 _res = Path.Combine(AppContext.BaseDirectory, "res");
                 DockLayout layout = PageLayouts();
-                int band = tasks ? DockLayout.HintH : 0;
+                int band = layout.BelowBand ? DockLayout.HintH : 0;
                 _taskLayout = new TaskLayout(screenW, screenH, layout.WinW, band, Math.Max(1, _cards.Length), 0);
                 _tasksCtl = new TaskController();
                 _audioCtl = new TaskController();

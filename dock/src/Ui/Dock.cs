@@ -144,7 +144,7 @@ namespace Launcher.Ui
                     Efl.evas_object_text_font_set(_label[k], FontBold, 26);
                     // 0.0 keeps the start of a name wider than the bar and ends it in "…" (1.0 keeps the end: "…uTube" on the Q80A, 2026-12-04).
                     Efl.evas_object_text_ellipsis_set(_label[k], 0.0);
-                    Efl.evas_object_resize(_label[k], _layout.LabelMaxW, DockLayout.LabelH);
+                    Efl.evas_object_resize(_label[k], _nameMaxW, DockLayout.LabelH);
                     SoftShadow(_label[k]);
                     TintText(_label[k], 0);
                     Efl.evas_object_show(_label[k]);
@@ -162,7 +162,38 @@ namespace Launcher.Ui
 
             if (_hint != null) BuildHint(_hint);
             if (_hintBelow != null) BuildHint(_hintBelow);
+            ArrangeHints();
         }
+
+        /// <summary>
+        /// The band under the bar: the hints end at its right ("Source" then "Control center", or a page's keys), the name starts at its left
+        /// and may reach up to the hints, ending in "…" when longer. Run after any hint changes its words.
+        /// </summary>
+        private void ArrangeHints()
+        {
+            // Under a narrow bar (Sources with a few inputs) the band runs on past the bar's right end, inside the window, so a name keeps
+            // NameRoom beside the keys and still starts under the first icon.
+            int hintsW = 0;
+            foreach (NavHint h in new[] { _hintBelow, _hint }) if (h != null && h.W > 0) hintsW += (hintsW > 0 ? HintGroup : 0) + h.W;
+            int left = _layout.NameLeft, right = _layout.HintRight;
+            int need = (DockLayout.NameLabels ? NameRoom + HintGroup : 0) + hintsW, extra = need - (right - left);
+            if (extra > 0) right = Math.Min(_layout.WinW - DockLayout.Margin, left + need);
+            _nameLeft = left;
+            foreach (NavHint h in new[] { _hintBelow, _hint })
+            {
+                if (h == null) continue;
+                h.X = right - h.W;
+                h.Y = int.MinValue;      // placed again on the next frame
+                if (h.W > 0) right = h.X - HintGroup;
+            }
+            int nameW = Math.Max(1, right - left);
+            if (nameW != _nameMaxW) { _nameMaxW = nameW; _nameBoxDirty = true; }
+            _labelX[0] = _labelX[1] = int.MinValue;
+        }
+        /// <summary>The least room a name keeps beside the hints, in pixels.</summary>
+        private const int NameRoom = 360;
+        private int _nameMaxW = 1, _nameLeft;
+        private bool _nameBoxDirty = true;
 
         private const int HintChev = 24, HintGap = 4;
         // A key hint's parts, as in the Control center cards' footer (CardChrome): keys 34 px, 2 px between two keys, 8 between a key and its
@@ -206,8 +237,12 @@ namespace Launcher.Ui
             {
                 Spec = spec; Up = up;
                 foreach (string s in spec) if (s.StartsWith("key_", StringComparison.Ordinal)) HasKeys = true;
-                ShowChev = !HasKeys;
+                // An empty word (the apps page with Sources off): nothing shown until a word is said for a while (moving a tile).
+                ShowChev = !HasKeys && !Idle;
             }
+
+            /// <summary>True for a hint with no words of its own: only a word said for a while shows.</summary>
+            public bool Idle { get { return Spec.Length == 1 && Spec[0].Length == 0; } }
 
             public bool Shown(HintPart p) { return !Override || p == Lead; }
 
@@ -319,6 +354,7 @@ namespace Launcher.Ui
         {
             SetHint(_hint, main, chevron);
             SetHint(_hintBelow, below, true);
+            ArrangeHints();
         }
 
         private void SetHint(NavHint h, string word, bool chevron)
@@ -328,7 +364,7 @@ namespace Launcher.Ui
             h.Lead.W = Efl.evas_object_text_horiz_advance_get(h.Lead.Obj);
             // A key hint says the other words alone: its keys and its other words step aside until its own words come back.
             h.Override = word != null && (h.HasKeys || h.Parts.Count > 1);
-            h.ShowChev = !h.HasKeys && (word == null || chevron);
+            h.ShowChev = !h.HasKeys && (word == null ? !h.Idle : chevron);
             h.Measure(_layout);
             h.Y = int.MinValue; h.Alpha = -1;   // placed and tinted again on the next frame
         }
@@ -735,7 +771,8 @@ namespace Launcher.Ui
 
             if (DockLayout.NameLabels) ApplyLabels(c, slide, presence, scroll);
             if (Design.ShowClock) ApplyClock(slide, presence);
-            if (_hint != null && _hint.Parts.Count > 0) ApplyHint(_hint, _layout.HintTop(slide), presence);
+            // Every hint is on the line under the bar, in its right corner (the name has the left one): the bar itself never grows.
+            if (_hint != null && _hint.Parts.Count > 0) ApplyHint(_hint, _layout.HintBelowTop(slide), presence);
             if (_hintBelow != null && _hintBelow.Parts.Count > 0) ApplyHint(_hintBelow, _layout.HintBelowTop(slide), presence);
         }
 
@@ -786,13 +823,13 @@ namespace Launcher.Ui
         private void ApplyLabels(Controller c, int slide, int presence, float scroll)
         {
             _fader.Update(c.FocusTarget, c.FocusPos);
-            int y = _layout.LabelTop(slide);
-            bool moveY = y != _labelY;
-            _labelY = y;
+            int y = _layout.NameTop(slide);
+            bool moveY = y != _labelY, box = _nameBoxDirty;
+            _labelY = y; _nameBoxDirty = false;
             for (int k = 0; k < 2; k++)
             {
                 int idx = _fader.Index[k];
-                if ((_fader.Dirty & (1 << k)) != 0 && idx >= 0)
+                if (((_fader.Dirty & (1 << k)) != 0 || box) && idx >= 0)
                 {
                     // A pill carries its own name; nothing is written under it.
                     string text = _layout.IsPinned(idx) ? "" : idx == _moving ? "\u2039  " + _items[idx].Label + "  \u203a" : idx == _current ? _items[idx].Label + "  \u00b7  current" : _marked != null && _marked.Contains(idx) ? _items[idx].Label + "  \u00b7  in the row" : _items[idx].Label;
@@ -800,14 +837,15 @@ namespace Launcher.Ui
                     // The box keeps the bar's inner width: an ellipsised text is cut at its box, and Evas sizes a text object to its text on every
                     // set, so without this the next, longer name was cut to the last one's width (Q80A, 2026-12-04). Set again after each text, like
                     // the cards' rows. _labelW is where the letters end, for centring.
-                    Efl.evas_object_resize(_label[k], _layout.LabelMaxW, DockLayout.LabelH);
-                    _labelW[k] = Math.Min(Efl.evas_object_text_horiz_advance_get(_label[k]), _layout.LabelMaxW);
+                    Efl.evas_object_resize(_label[k], _nameMaxW, DockLayout.LabelH);
+                    _labelW[k] = Math.Min(Efl.evas_object_text_horiz_advance_get(_label[k]), _nameMaxW);
                     _labelX[k] = int.MinValue;   // placed again below
                 }
                 int a = idx < 0 ? 0 : (int)Math.Round(presence * _fader.Weight[k]);
                 if (idx >= 0)
                 {
-                    int x = _layout.LabelLeft(idx, scroll, _labelW[k]);
+                    // Always the bar's bottom left corner: the name no longer follows its icon, so a long name never meets the hints.
+                    int x = _nameLeft;
                     if (x != _labelX[k] || moveY) { _labelX[k] = x; Efl.evas_object_move(_label[k], x, y); }
                 }
                 if (a != _labelAlpha[k]) { _labelAlpha[k] = a; TintText(_label[k], a); }

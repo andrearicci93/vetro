@@ -27,12 +27,13 @@ namespace Launcher.Core
         public const int LabelH = 34;
         public const int PadBottom = 16;
         /// <summary>
-        /// True: the focused tile's name is written under it (the launcher's "Names under icons" option, <c>--name-labels</c>).
-        /// Set once at start, before any layout is built; the design's own default is <see cref="Design.ShowLabels"/>.
+        /// True: the focused tile's name is written under the bar, in its bottom left corner where the first icon starts (the launcher's
+        /// "Names under icons" option, <c>--name-labels</c>). The bar keeps its height: the name sits in the band under it, the hints in the
+        /// opposite corner. Set once at start, before any layout is built; the design's own default is <see cref="Design.ShowLabels"/>.
         /// </summary>
         public static bool NameLabels = Design.ShowLabels;
-        /// <summary>Height of the name/clock row under the icons; none when the look shows neither.</summary>
-        public static int LabelRow { get { return NameLabels || Design.ShowClock ? LabelGap + LabelH : 0; } }
+        /// <summary>Height of the clock row inside the bar; none when the look shows no clock. Names never make the bar taller.</summary>
+        public static int LabelRow { get { return Design.ShowClock ? LabelGap + LabelH : 0; } }
         public const int Margin = 40;          // room for the focus glow and the rim on every side (also: pill bottom to screen bottom)
         public const int BottomGap = 0;        // window bottom to screen bottom
         public const int ScreenSideGap = 12;   // pill never closer than this to the screen edge
@@ -331,6 +332,13 @@ namespace Launcher.Core
 
         /// <summary>Window-relative x of a hint capsule of the given width: centred on the pill.</summary>
         public int HintLeft(int capsuleW) { return Left + (PillW - capsuleW) / 2; }
+
+        /// <summary>The band under the bar: the focused tile's name starts at its left, where the first icon starts...</summary>
+        public int NameLeft { get { return Left + PadX; } }
+        /// <summary>...and the hints (Source, Control center, the keys of Sources and All apps) end at its right, where the last entry ends.</summary>
+        public int HintRight { get { return Left + PillW - PadX; } }
+        /// <summary>Window-relative y of the name in the band under the bar, on the hints' line.</summary>
+        public int NameTop(int slide) { return HintBelowTop(slide) + (CapsuleH - LabelH) / 2; }
 
         /// <summary>The hairline between the apps and the pinned system entries, centred in the group gap. It never scrolls.</summary>
         public Box DividerBox(float scroll, int slide)

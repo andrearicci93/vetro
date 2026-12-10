@@ -106,6 +106,13 @@ function fixture(options) {
     assert.equal((await f.dock.setNameLabels(false)).nameLabels, false);
     assert.ok(!f.tv.started.includes(' --name-labels'), 'and without it once it is off');
     await assert.rejects(f.dock.setNameLabels('true'), /Invalid value/);
+    assert.equal(f.dock.readState().sourcesPage, true, 'the Sources page is on by default');
+    assert.ok(!f.tv.started.includes('--no-sources'));
+    assert.equal((await f.dock.setSourcesPage(false)).sourcesPage, false);
+    assert.ok(f.tv.started.includes(' --no-sources'), 'off: the dock is started without its Sources page');
+    assert.equal((await f.dock.setSourcesPage(true)).sourcesPage, true);
+    assert.ok(!f.tv.started.includes('--no-sources'));
+    await assert.rejects(f.dock.setSourcesPage(1), /Invalid value/);
     f.tv.neverStarts = true;
     await assert.rejects(f.dock.setNameLabels(true), /did not start/);
     assert.equal(f.dock.readState().nameLabels, false, 'failed restart restores the choice');

@@ -65,6 +65,7 @@ assert.equal(p.steps[0].label, 'Extra performance mode off', 'turning Performanc
 assert.ok(at('Reduce motion on') < at('Turn on the Vetro launcher'), 'switches before the launcher starts with them');
 assert.ok(at('Names under icons on') < at('Turn on the Vetro launcher'), 'the names option too, so the launcher starts once');
 assert.equal(file.sections.launcher.nameLabels, true, 'the Settings file keeps Names under icons');
+assert.equal(file.sections.launcher.sourcesPage, true, 'and the Sources page, on unless it was turned off');
 assert.ok(at('Turn on Vetro TV Tuner') > at('Turn on the Vetro launcher'));
 assert.deepEqual(p.steps.filter(s => s.section === 'quickSettings').map(s => [s.body.id, s.confirm]), [['alexa', true], ['tvplus', true]], 'partial groups are switched off again, each needs the confirmation');
 assert.ok(!p.steps.some(s => s.path === '/quick' && s.body.off !== true), 'loading never switches a group back on');

@@ -92,7 +92,7 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.match(page, /<i class="lp-divider"><\/i>[^]*lp-oval[^]*slug=settings/, 'Settings is an oval pill after the divider');
     assert.match(page, /class="lp-tile lp-sel"[^>]*><img alt="Netflix" src="\/dock\/icon\?slug=netflix"/, 'the first app is the selected one');
     assert.doesNotMatch(page, /lp-label/, 'no name or clock row: the design shows none');
-    assert.match(page, /<div class="lp-hint">Source/, 'the hint over the bar');
+    assert.match(page, /<span class="lp-hint">Source/, 'the hint in the band under the bar, at its right');
     assert.match(sandbox.operationEntries[0].message, /Launcher on and running\. Press Home on the remote to open it\./, 'recorded in Actions');
 
     // Turning it off needs no warning.
@@ -162,8 +162,15 @@ const tick = () => new Promise(r => setImmediate(r));
     const row=[{slug:'netflix',label:'Netflix',appId:'org.example.netflix'},{slug:'plex',label:'Plex',appId:'org.example.plex'}];
     assert.doesNotMatch(sandbox.previewMarkup({entries:row}),/lp-name/,'off: the preview is as before');
     assert.match(sandbox.previewMarkup({entries:row,nameLabels:true}),/lp-names/);
-    assert.match(sandbox.previewMarkup({entries:row,nameLabels:true}),/<div class="lp-name" style="width:112px"><span>Netflix<\/span>/,'the selected (first) tile is named');
-    assert.match(sandbox.previewMarkup({entries:row,nameLabels:true,noMotion:true}),/class="lp-name" style="width:92px"/,'Reduce motion: the icon keeps its size');
+    assert.match(sandbox.previewMarkup({entries:row,nameLabels:true}),/<div class="lp-band"><span class="lp-name">Netflix<\/span><span class="lp-hints"><span class="lp-hint">Source/,'the selected (first) tile is named at the left of the band, the hints at its right');
+    assert.doesNotMatch(sandbox.previewMarkup({entries:row,nameLabels:true}),/lp-names \.lp-pill|height:188px/,'the bar keeps its height');
+
+    // Sources page: its own switch, the request, and the preview drops the Source hint (and the band, with nothing else in it).
+    assert.match(el('dockBody').innerHTML,/data-dock-sources-page/);
+    await el('dock').onchange({target:{dataset:{dockSourcesPage:''},checked:false}}); await tick();
+    assert.deepEqual(calls.filter(c=>c.body).pop().body,{action:'sourcesPage',on:false});
+    assert.doesNotMatch(sandbox.previewMarkup({entries:row,sourcesPage:false}),/lp-hint|lp-band/,'off and nothing else under the bar: no band');
+    assert.match(sandbox.previewMarkup({entries:row,sourcesPage:false,nameLabels:true}),/<span class="lp-hints"><\/span>/,'with a name the band stays, without the hint');
 
     // The Custom launcher tab: the user's own app on the Home key.
     const reload = async () => { await el('dock').onclick({target: {closest: () => ({dataset: {dockReload: ''}})}}); await tick(); await tick(); };
