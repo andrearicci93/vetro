@@ -112,6 +112,18 @@ function png(w, h, extra) {
     await dock.setPicture('tile:plex', null);
     assert.equal(dock.picture('tile:plex'), null); assert.deepEqual(pictures(), [], 'removed from disk');
     assert.deepEqual(dock.readState().looks, {}, 'nothing left of it in the state');
+    // a picture from the icon library remembers which icon it is; the user's own upload forgets it
+    const sha = 'a'.repeat(64);
+    r = await dock.setPicture('tile:plex', png(256, 256), {library: 'vetro/playstation', librarySha: sha});
+    assert.equal(r.looks['tile:plex'].library, 'vetro/playstation'); assert.equal(r.looks['tile:plex'].librarySha, sha);
+    assert.equal(dock.readState().looks['tile:plex'].library, 'vetro/playstation', 'kept in the saved state');
+    r = await dock.setPicture('tile:plex', png(128, 128), {library: '../x', librarySha: sha});
+    assert.equal(r.looks['tile:plex'].library, undefined, 'a bad reference is not kept');
+    r = await dock.setPicture('tile:plex', png(256, 256), {library: 'playstation', librarySha: sha});
+    assert.equal(r.looks['tile:plex'].library, 'playstation', 'a version 1 list has no pack');
+    r = await dock.setPicture('tile:plex', png(64, 64));
+    assert.deepEqual(Object.keys(r.looks['tile:plex']), ['picture'], 'an upload of your own forgets the library icon');
+    await dock.setPicture('tile:plex', null);
     await assert.rejects(dock.setPicture('tile:gone', png(64, 64)), /No tile/, 'a custom tile that does not exist');
     await assert.rejects(dock.setPicture('app:a;b', png(64, 64)), /No tile/, 'a key that is not a row key');
 

@@ -1786,7 +1786,7 @@ function renderRow(d){
   optItem('name-labels','Name of the selected tile','Under the bar, at the left.','data-dock-names',!!d.nameLabels,bdis)+
   optItem('reduce-motion','Reduce motion','Turns off the launcher’s animations.','data-dock-still',!!d.noMotion,bdis)+
   (d.rowCustomised?'<div class="quick-item" data-quick-item="app-row"><div><h3>Samsung’s order</h3><p>Puts the row back as on Samsung Home. Your names, pictures and custom tiles stay.</p><div class="quick-actions"><button data-dock-reset-row'+(dockBusy?' disabled':'')+'>Use Samsung’s row again</button></div></div></div>':'')+'</section>';
- replaceControls(box,'<div class="stack">'+status+editor+'<div class="row-cols'+(side?'':' row-cols-one')+'">'+side+'<div class="stack">'+bar+(iconLibUrl()?packPanelMarkup(d,dis):'')+'</div></div></div>',['data-row-select','data-row-add-open','data-row-add-kind','data-row-add','data-row-pos','data-row-save','data-row-cancel','data-row-select-close','data-row-add-close','data-look-library','data-library-pick','data-library-pack','data-pack-choice','data-pack-find','data-pack-item','data-pack-apply','data-pack-cancel','data-tile-edit','data-dock-clock-on','data-dock-clock','data-dock-names','data-dock-still']);
+ replaceControls(box,'<div class="stack">'+status+editor+'<div class="row-cols'+(side?'':' row-cols-one')+'">'+side+'<div class="stack">'+bar+(iconLibUrl()?packPanelMarkup(d,dis):'')+'</div></div></div>',['data-row-select','data-row-add-open','data-row-add-kind','data-row-add','data-row-pos','data-row-save','data-row-cancel','data-row-select-close','data-row-add-close','data-look-library','data-library-pick','data-library-pack','data-pack-choice','data-pack-find','data-pack-item','data-pack-apply','data-pack-cancel','data-pack-check','data-pack-update','data-pack-reset','data-tile-edit','data-dock-clock-on','data-dock-clock','data-dock-names','data-dock-still']);
  if(tileEdit&&box.querySelector)tileEdit.actions.forEach(function(a,i){
   var k=box.querySelector('[data-tile-key="'+i+'"]');if(k)k.value=a.key||'';
   var p=box.querySelector('[data-tile-app="'+i+'"]');if(p)p.value=a.appId||'';
@@ -1826,7 +1826,7 @@ function loadIconLib(){
   if(iconLibPack&&!names.hasOwnProperty(iconLibPack))iconLibPack='';if(packPick&&!names.hasOwnProperty(packPick))packPick='';
   iconLib=d.icons.filter(function(e){if(!e||!ICON_ID_RE.test(e.id)||typeof e.label!=='string'||!e.label||!Array.isArray(e.keywords))return false;
    if(d.version===1)return e.file==='icons/'+e.id+'.png';
-   return names.hasOwnProperty(e.pack)&&e.file==='packs/'+e.pack+'/icons/'+e.id+'.png'}).map(function(e){return {ref:(d.version===2?e.pack+'/':'')+e.id,pack:d.version===2?e.pack:'',packName:names[e.pack]||'',id:e.id,label:e.label,group:e.group,file:e.file,sha256:e.sha256,keywords:e.keywords}});
+   return names.hasOwnProperty(e.pack)&&e.file==='packs/'+e.pack+'/icons/'+e.id+'.png'}).map(function(e){return {ref:(d.version===2?e.pack+'/':'')+e.id,pack:d.version===2?e.pack:'',packName:names[e.pack]||'',id:e.id,label:e.label,group:e.group,file:e.file,sha256:typeof e.sha256==='string'&&/^[0-9a-f]{64}$/.test(e.sha256)?e.sha256:'',keywords:e.keywords,apps:(Array.isArray(e.apps)?e.apps:[]).filter(function(a){return typeof a==='string'&&/^[A-Za-z0-9._-]{1,100}$/.test(a)}).slice(0,20)}});
  }).catch(function(e){iconLibError='Could not read the icon library: '+e.message}).finally(function(){iconLibLoading=false;if(packFinding){packFinding=false;if(iconLib&&!iconLibError)packPlanBuild()}renderTiles()});
 }
 // The icons of one pack ('' for all of them, and for a version 1 list, which has one set).
@@ -1838,10 +1838,11 @@ function packSelect(attr,value,all,dis){
 }
 // Words of a name, lowercase, so "HDMI 1 - PlayStation 5" matches "playstation 5" and not "station".
 function iconWords(s){return ' '+String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()+' '}
-// The library's icons for a tile's name: those whose keywords appear in it as whole words, the longest match first.
-function iconSuggestions(name,icons){
- var w=iconWords(name);
- return (icons||[]).map(function(e,i){var best=0;e.keywords.forEach(function(k){var kw=iconWords(k);if(kw.length>2&&w.indexOf(kw)>=0&&kw.length>best)best=kw.length});return {e:e,score:best,i:i}})
+// The library's icons for a tile: first those that list its app (an icon's "apps", Tizen app ids, for an app tile whatever its name),
+// then those whose keywords appear in its name as whole words, the longest match first.
+function iconSuggestions(name,icons,key){
+ var w=iconWords(name),app=typeof key==='string'&&key.indexOf('app:')===0?key.slice(4):null;
+ return (icons||[]).map(function(e,i){var best=app&&e.apps&&e.apps.indexOf(app)>=0?1000:0;e.keywords.forEach(function(k){var kw=iconWords(k);if(kw.length>2&&w.indexOf(kw)>=0&&kw.length>best)best=kw.length});return {e:e,score:best,i:i}})
   .filter(function(x){return x.score>0}).sort(function(a,b){return b.score-a.score||a.i-b.i}).map(function(x){return x.e});
 }
 function iconLibMarkup(key,name,dis,also){
@@ -1850,7 +1851,7 @@ function iconLibMarkup(key,name,dis,also){
  if(iconLibLoading||(!iconLib&&!iconLibError))return head+'<p class="section-note">Reading the library…</p></div>';
  if(iconLibError)return head+'<p class="quick-callout">'+esc(iconLibError)+'</p><div class="quick-actions"><button data-library-retry>Try again</button></div></div>';
  var many=iconLibPacks>1&&!iconLibPack,pick=function(e){var t=e.label+(many&&e.packName?' ('+e.packName+')':'');return '<button class="icon-lib-pick" data-library-pick="'+esc(e.ref)+'" data-library-key="'+esc(key)+'"'+dis+' title="'+esc(t)+'"><img alt="" src="'+esc(base+e.file)+'"><span>'+esc(e.label)+'</span></button>'};
- var icons=iconsOfPack(iconLibPack),sugg=iconSuggestions(name+' '+(also||''),icons),groups=[],by={};
+ var icons=iconsOfPack(iconLibPack),sugg=iconSuggestions(name+' '+(also||''),icons,key),groups=[],by={};
  icons.forEach(function(e){var g=(many&&e.packName?e.packName+': ':'')+(e.group||'Other');if(!by[g]){by[g]=[];groups.push(g)}by[g].push(e)});
  var filter=iconLibPacks>1?'<div class="row icon-lib-packs"><span>Pack</span>'+packSelect('data-library-pack',iconLibPack,true,'')+'</div>':'';
  return head+filter+(sugg.length?'<h4>Matches “'+esc(name)+'”</h4><div class="icon-lib-grid">'+sugg.map(pick).join('')+'</div>':'')+groups.map(function(g){return '<h4>'+esc(g)+'</h4><div class="icon-lib-grid">'+by[g].map(pick).join('')+'</div>'}).join('')+'</div>';
@@ -1866,10 +1867,11 @@ function libraryPng(e){
   return checked.then(function(){return bytesToBase64(bytes)});
  });
 }
+function libraryFrom(e){return e.sha256?{library:e.ref,librarySha:e.sha256}:null}
 function useLibraryIcon(key,ref){
  var e=(iconLib||[]).filter(function(x){return x.ref===ref})[0];if(!iconLibUrl()||!e||tileBusy)return;
  tileNote=null;
- return libraryPng(e).then(function(png){return tileCall('Use the '+e.label+' icon',{png:png},'/plugins/launcher/api/picture?key='+encodeURIComponent(key))})
+ return libraryPng(e).then(function(png){return tileCall('Use the '+e.label+' icon',{png:png,library:libraryFrom(e)},'/plugins/launcher/api/picture?key='+encodeURIComponent(key))})
   .then(function(ok){if(ok){iconLibFor=null;renderTiles()}}).catch(function(err){tileNote='Could not use the '+e.label+' icon: '+err.message+'.';renderTiles()});
 }
 // Row > Icon library. The tiles are those of the row and the inputs of the Sources page; each gets the pack's best match for its name,
@@ -1879,24 +1881,41 @@ function packChosen(){return packPick||iconLibPack||(iconLibPackList[0]&&iconLib
 function packPlanBuild(){
  var d=dockData||{},info=rowTileInfo(d),pack=packChosen(),icons=iconsOfPack(pack);
  packNote=null;
- packPlan={pack:pack,items:packKeys(d).map(function(k){var e=info[k]||{},hit=iconSuggestions(rowName(k,info)+' '+(e.label||''),icons)[0];return hit?{key:k,name:rowName(k,info),icon:hit,on:!lookOf(k).picture}:null}).filter(Boolean)};
+ packPlan={pack:pack,items:packKeys(d).map(function(k){var e=info[k]||{},hit=iconSuggestions(rowName(k,info)+' '+(e.label||''),icons,k)[0];return hit?{key:k,name:rowName(k,info),icon:hit,on:!lookOf(k).picture}:null}).filter(Boolean)};
 }
 function packPlanRun(){
- if(!packPlan||tileBusy)return;
+ if(!packPlan)return;
  var items=packPlan.items.filter(function(x){return x.on}),pack=packPlan.pack;if(!items.length)return;
- var label='Use '+items.length+(items.length===1?' icon':' icons')+' from '+(iconLibPacks>1?packNameOf(pack):'the icon library');
+ return picturesRun(items,'Use '+items.length+(items.length===1?' icon':' icons')+' from '+(iconLibPacks>1?packNameOf(pack):'the icon library'),function(){packPlan=null});
+}
+// Icons whose library copy changed since they were put on a tile: the look keeps the icon's ref and sha256 (dock.js LIBRARY_REF).
+function packUpdates(){
+ var looks=dockData&&dockData.looks||{},info=rowTileInfo(dockData||{});
+ return Object.keys(looks).map(function(k){var l=looks[k],e=l.library&&(iconLib||[]).filter(function(x){return x.ref===l.library})[0];return e&&e.sha256&&e.sha256!==l.librarySha?{key:k,name:rowName(k,info),icon:e,on:true}:null}).filter(Boolean);
+}
+function packLibraryLooks(){var looks=dockData&&dockData.looks||{};return Object.keys(looks).filter(function(k){return looks[k].library})}
+function packPictureKeys(){var looks=dockData&&dockData.looks||{};return Object.keys(looks).filter(function(k){return looks[k].picture})}
+// Every picture the user gave a tile goes (uploads and library icons alike); names stay.
+function packReset(){
+ var keys=packPictureKeys(),info=rowTileInfo(dockData||{});if(!keys.length||tileBusy)return;
+ if(!confirm('Put back the original picture on '+keys.length+(keys.length===1?' tile':' tiles')+'? Pictures you uploaded are removed too; names stay.'))return;
+ return picturesRun(keys.map(function(k){return {key:k,name:rowName(k,info),icon:null}}),'Put back the original pictures',function(){packPlan=null});
+}
+// A list of pictures through the service, one POST each, as one operation: {key, name, icon} (icon null: back to the original).
+function picturesRun(items,label,after){
+ if(tileBusy||!items.length)return;
  tileBusy=true;tileNote=null;packNote=null;renderTiles();
  var done=0,failed=[],last=null;
  return runUiOperation('tiles',label,'Launcher',null,function(mark){
   return items.reduce(function(p,x){return p.then(function(){
-   return libraryPng(x.icon).then(function(png){return api('/plugins/launcher/api/picture?key='+encodeURIComponent(x.key),{png:png})}).then(function(r){
+   return (x.icon?libraryPng(x.icon):Promise.resolve(null)).then(function(png){return api('/plugins/launcher/api/picture?key='+encodeURIComponent(x.key),png?{png:png,library:libraryFrom(x.icon)}:{png:null})}).then(function(r){
     if(!r||r.ok!==true||!Array.isArray(r.tiles))throw Error(r&&r.error||'not confirmed');last=r;done++})
     .catch(function(err){failed.push(x.name+': '+err.message)})})},Promise.resolve()).then(function(){
    if(last&&dockData){dockData.tiles=last.tiles;if(last.looks)dockData.looks=last.looks}
    if(!done)throw Error(failed.join('; '));
-   var message=(failed.length?'Saved '+done+' of '+items.length+' icons on the TV. Not saved: '+failed.join('; ')+'.':label+': saved on the TV.')+(dockData&&dockData.mode==='vetro'?' The launcher shows them the next time it opens.':'');
+   var message=(failed.length?'Saved '+done+' of '+items.length+' pictures on the TV. Not saved: '+failed.join('; ')+'.':label+': saved on the TV.')+(dockData&&dockData.mode==='vetro'?' The launcher shows them the next time it opens.':'');
    mark(message,failed.length?'Partly saved':'Saved');return {state:failed.length?'warning':'success',resultLabel:failed.length?'Partly saved':'Saved',message:message};
-  })}).then(function(ok){packNote=ok?null:failed.length&&done?'Some icons were not saved. See the activity log for why.':'The icons were not saved. See the activity log for why.';if(done){packPlan=null;tileIconRev++;loadDock()}})
+  })}).then(function(ok){packNote=ok?null:failed.length&&done?'Some pictures were not saved. See the activity log for why.':'The pictures were not saved. See the activity log for why.';if(done){after();tileIconRev++;loadDock()}})
   .finally(function(){tileBusy=false;renderTiles()});
 }
 function packPanelMarkup(d,dis){
@@ -1912,7 +1931,22 @@ function packPanelMarkup(d,dis){
    (own?'<p class="section-note">Tiles with a picture of their own are unticked.</p>':'')+
    '<div class="quick-actions"><button class="primary" data-pack-apply'+(dis||!n?' disabled':'')+'>'+(n?'Use '+n+(n===1?' icon':' icons'):'Use the icons')+'</button><button data-pack-cancel'+dis+'>Cancel</button></div>';
  }
- return '<section class="quick-group" aria-labelledby="rowIconsTitle"><h2 class="section-title" id="rowIconsTitle">${sectionIcon('icons')}Icon library</h2><div class="quick-item" data-quick-item="icon-pack"><div><h3>'+(many?'One pack for every tile':'Icons for every tile')+'</h3>'+intro+pick+body+(packNote?'<p class="quick-callout">'+esc(packNote)+'</p>':'')+'</div></div></section>';
+ return '<section class="quick-group" aria-labelledby="rowIconsTitle"><h2 class="section-title" id="rowIconsTitle">${sectionIcon('icons')}Icon library</h2><div class="quick-item" data-quick-item="icon-pack"><div><h3>'+(many?'One pack for every tile':'Icons for every tile')+'</h3>'+intro+pick+body+(packNote?'<p class="quick-callout">'+esc(packNote)+'</p>':'')+'</div></div>'+packPicturesMarkup(dis)+'</section>';
+}
+// The pictures the tiles have now: library icons with a newer copy in the library (Check for updates, then Update), and one button that
+// puts back every original picture.
+function packPicturesMarkup(dis){
+ var pics=packPictureKeys().length,lib=packLibraryLooks().length;if(!pics)return '';
+ var text=pics+(pics===1?' tile has':' tiles have')+' a picture of '+(pics===1?'its':'their')+' own'+(lib?(lib===pics?', all from the library':', '+lib+' from the library'):'')+'.',upd='',acts='';
+ if(lib){
+  if(iconLibLoading&&!packFinding)upd='<p class="section-note">Reading the library…</p>';
+  else if(!iconLib)acts+='<button data-pack-check'+dis+'>Check for updates</button>';
+  else{var ups=packUpdates();
+   if(ups.length){upd='<p class="section-note">The library has a newer icon for '+esc(ups.map(function(x){return x.name}).join(', '))+'.</p>';acts+='<button class="primary" data-pack-update'+dis+'>Update '+ups.length+(ups.length===1?' icon':' icons')+'</button>'}
+   else upd='<p class="section-note">The library icons are up to date.</p>'}
+ }
+ acts+='<button data-pack-reset'+dis+'>Use the original pictures</button>';
+ return '<div class="quick-item" data-quick-item="icon-pictures"><div><h3>Pictures on the tiles</h3><p>'+text+'</p>'+upd+'<div class="quick-actions">'+acts+'</div></div></div>';
 }
 var TILE_ACTIONS=[['key','Switch input or press a key'],['launch','Open an app'],['mqtt','Send an MQTT message']];
 var TILE_KEY_OPTIONS=${JSON.stringify(keyOptions())},TILE_KEY_LABELS=${JSON.stringify(sendKeyLabels)};
@@ -2446,6 +2480,9 @@ $('dock').onclick=function(e){var b=e.target.closest?e.target.closest('button'):
  if(ds.packFind!=null){if(tileBusy)return;packNote=null;if(iconLib){packPlanBuild();return renderTiles()}packFinding=true;iconLib=null;return loadIconLib()}
  if(ds.packCancel!=null){packPlan=null;packNote=null;return renderTiles()}
  if(ds.packApply!=null)return packPlanRun();
+ if(ds.packCheck!=null){if(!iconLib&&!iconLibLoading)return loadIconLib();return renderTiles()}
+ if(ds.packUpdate!=null){var ups=packUpdates();return picturesRun(ups,'Update '+ups.length+(ups.length===1?' icon':' icons')+' from the icon library',function(){})}
+ if(ds.packReset!=null)return packReset();
  if(ds.lookNameSave!=null){var lv=document.querySelector('[data-look-name]'),nv=lv?lv.value.trim():'';if(!nv){tileNote='Give the tile a name, or use the original one.';return renderTiles()}return tileCall('Rename '+nv,{key:ds.lookNameSave,name:nv},'/plugins/launcher/api/name')}
  if(ds.lookNameReset!=null)return tileCall('Use the original name',{key:ds.lookNameReset,name:null},'/plugins/launcher/api/name');
  if(ds.launcherSwitch!=null){launcherSwitchAsk=ds.launcherSwitch;renderDock();var q=document.querySelector('[data-launcher-switch-confirm]');if(q)q.focus();return}

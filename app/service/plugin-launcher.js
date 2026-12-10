@@ -19,7 +19,8 @@
 //   GET  api/tiles      the custom tiles {tiles, maxTiles, maxTileActions}
 //   POST api/tiles      {action: save, tile: {id?, label, actions}} | {action: delete, id}   (the dashboard's Launcher > Tiles)
 //   GET  api/picture    ?key=<row key>  the picture uploaded for a tile of the row (an app, an input, Live TV or a custom tile)
-//   POST api/picture    ?key=<row key>  {png: <base64>} a new picture, or {png: null} to go back to the tile's own icon
+//   POST api/picture    ?key=<row key>  {png: <base64>, library?: {library: <pack/id>, librarySha: <sha256>}} a new picture (an icon of the
+//                       icon library says which), or {png: null} to go back to the tile's own icon
 //   POST api/name       {key, name}  a tile's own name in the launcher, or name null to go back to the app's
 //   POST api/tile       ?id=<tile>  the launcher reports a press of a custom tile; its actions run here (from the TV only; answers 202 at once)
 //
@@ -224,7 +225,7 @@ function definition(dock, options) {
                                 if (typeof p.png !== 'string' || !/^[A-Za-z0-9+\/]+={0,2}$/.test(p.png)) return vetro.json(res, { ok: false, error: 'The picture must be a PNG file' }, 400);
                                 png = Buffer.from(p.png, 'base64');
                             }
-                            dock.setPicture(pictureKey, png).then(function (d) { vetro.json(res, d); }).catch(function (e) { vetro.json(res, { ok: false, error: e.message }, 409); });
+                            dock.setPicture(pictureKey, png, p.library).then(function (d) { vetro.json(res, d); }).catch(function (e) { vetro.json(res, { ok: false, error: e.message }, 409); });
                         }, PICTURE_BODY);
                         return true;
                     }

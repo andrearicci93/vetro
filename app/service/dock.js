@@ -214,6 +214,10 @@ function cleanRow(r) {
 // an MQTT message) and run in the service when the tile is pressed. Its picture is the one of its row key tile:<id> (looks, below).
 var MAX_TILES = 20, MAX_TILE_ACTIONS = 5;
 var PICTURE_MAX_BYTES = 512 * 1024, PICTURE_MIN_SIDE = 32, PICTURE_MAX_SIDE = 1024, MAX_LOOKS = 60;
+// A picture chosen from the icon library remembers which icon it is (pack/id) and that icon's sha256, so the dashboard can offer the
+// icon again when the library's copy changes. An upload of the user's own forgets both.
+var LIBRARY_REF = /^([a-z0-9][a-z0-9-]{0,39}\/)?[a-z0-9][a-z0-9-]{0,39}$/, LIBRARY_SHA = /^[0-9a-f]{64}$/;
+function libraryOf(v) { return v && typeof v.library === 'string' && LIBRARY_REF.test(v.library) && typeof v.librarySha === 'string' && LIBRARY_SHA.test(v.librarySha) ? {library: v.library, librarySha: v.librarySha} : null; }
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 // A tile runs only what its editor offers: a key, an app, an MQTT message. The Remapper's other actions (Do nothing, Turn off screen, a
 // condition) answer a key press and mean nothing on a tile.
@@ -251,7 +255,7 @@ function checkPicture(png) {
     if (w < PICTURE_MIN_SIDE || h < PICTURE_MIN_SIDE || w > PICTURE_MAX_SIDE || h > PICTURE_MAX_SIDE) throw new Error('The picture must be between ' + PICTURE_MIN_SIDE + ' and ' + PICTURE_MAX_SIDE + ' pixels on each side');
 }
 // The name and picture the user gave a tile of the row, by row key (app:, live:, source:, tile:): {name} and/or {picture: <12 hex, the
-// file's hash>}. Kept apart from the row, so Use Samsung's row again keeps them. A custom tile's name is its own (saveTile).
+// file's hash>}, with {library, librarySha} for a picture from the icon library. Kept apart from the row, so Use Samsung's row again keeps them. A custom tile's name is its own (saveTile).
 function cleanLooks(o) {
     var out = {}, n = 0;
     if (!o || typeof o !== 'object') return out;
@@ -261,6 +265,8 @@ function cleanLooks(o) {
         var name = k.indexOf('tile:') === 0 ? '' : catalog.cleanLabel(v.name, '');
         if (name) look.name = name;
         if (typeof v.picture === 'string' && catalog.PICTURE_HASH.test(v.picture) && catalog.iconPathOk(catalog.picturePath(k, v.picture))) look.picture = v.picture;
+        var lib = look.picture && libraryOf(v);
+        if (lib) { look.library = lib.library; look.librarySha = lib.librarySha; }
         if (look.name || look.picture) { out[k] = look; n++; }
     });
     return out;
@@ -1363,8 +1369,9 @@ Dock.prototype.patchLook = function (state, key, change) {
     this.patchState({looks: looks});
 };
 // A tile's picture (a PNG Buffer), or null to go back to its own icon (a custom tile: the launcher's letter). The file is named after
-// the picture's hash, so the launcher, which keeps what it has drawn by path, shows a new picture at once.
-Dock.prototype.setPicture = function (key, png) {
+// the picture's hash, so the launcher, which keeps what it has drawn by path, shows a new picture at once. from: {library, librarySha}
+// when the picture is an icon of the library (see LIBRARY_REF); anything else leaves the picture as the user's own.
+Dock.prototype.setPicture = function (key, png, from) {
     var self = this, state = this.readState(), bad = lookKeyError(state, key), old = state.looks[key] && state.looks[key].picture, hash = null;
     if (bad) return Promise.reject(new Error(bad));
     try {
@@ -1373,7 +1380,8 @@ Dock.prototype.setPicture = function (key, png) {
             hash = crypto.createHash('sha1').update(png).digest('hex').slice(0, 12);
             atomicFile.write(fs, this.picturePath(key, hash), png);
         }
-        this.patchLook(state, key, {picture: hash});
+        var lib = png ? libraryOf(from) : null;
+        this.patchLook(state, key, {picture: hash, library: lib ? lib.library : null, librarySha: lib ? lib.librarySha : null});
     } catch (e) {
         if (hash && hash !== old) this.removePicture(key, hash);
         return Promise.reject(e.code ? new Error('The picture could not be saved: ' + e.message) : e);
