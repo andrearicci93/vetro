@@ -324,16 +324,19 @@ function fixture(options) {
     fs.writeFileSync(path.join(f.tmp, 'dock', 'res', 'icons', 'settings.png'), webp);
     assert.ok(f.dock.iconFile('settings').equals(webp), 'a WebP icon is served');
 
-    // Source switches persist like other launcher options and revert failed changes.
+    // Source switches persist like other launcher options and revert failed changes. Samsung's Home-row HDMI tiles are no longer a
+    // switch: they always arrive. Samsung's HDMI pictures are on unless turned off with the switch (an old stored off was a default).
     f = fixture();
-    assert.equal(f.dock.readState().showHomeSources,false);
+    assert.equal(f.dock.readState().showHomeSources,true);
+    assert.equal(f.dock.readState().useSourceImages,true,'Samsung pictures on by default');
     await f.dock.writeCatalog();
-    assert.equal(JSON.parse(fs.readFileSync(f.dock.stateFile)).showHomeSources,false,'fresh defaults persist before creating generated lists');
+    assert.equal(JSON.parse(fs.readFileSync(f.dock.stateFile)).useSourceImages,true,'fresh defaults persist before creating generated lists');
     await assert.rejects(f.dock.setSourceOption('other',true),/Invalid source option/);
-    await assert.rejects(f.dock.setSourceOption('showHomeSources','yes'),/Invalid source option/);
-    await f.dock.setSourceOption('showHomeSources',true);
-    await f.dock.setSourceOption('showHomeSources',false);
-    assert.equal(f.dock.readState().showHomeSources,false);
+    await assert.rejects(f.dock.setSourceOption('showHomeSources',false),/Invalid source option/,'Home-row HDMI tiles are not a switch any more');
+    await assert.rejects(f.dock.setSourceOption('useSourceImages','yes'),/Invalid source option/);
+    await f.dock.setSourceOption('useSourceImages',false);
+    await f.dock.setSourceOption('useSourceImages',true);
+    assert.equal(f.dock.readState().useSourceImages,true);
     await f.dock.enable();
     const previousCatalog=fs.readFileSync(f.dock.appsFile,'utf8'), exec=f.dock.execute;
     let failOnce=true;
@@ -343,44 +346,22 @@ function fixture(options) {
         }
         return exec(cmd);
     };
-    await assert.rejects(f.dock.setSourceOption('showHomeSources',true),/read failed/);
-    assert.equal(f.dock.readState().showHomeSources,false,'failed changes restore persisted state');
+    await assert.rejects(f.dock.setSourceOption('useSourceImages',false),/read failed/);
+    assert.equal(f.dock.readState().useSourceImages,true,'failed changes restore persisted state');
     assert.equal(fs.readFileSync(f.dock.appsFile,'utf8'),previousCatalog,'failed changes restore the generated catalog');
     assert.equal(f.tv.running,true,'previous launcher relaunched after failed change');
-    // An old installation with HDMI tiles retains its visible behavior during migration.
-    f=fixture(); fs.writeFileSync(f.dock.appsFile,'in-hdmi1\tConsole\tsource:13\n');
-    const migrated=new Dock({execute:f.dock.execute,dir:f.dock.dir,stateFile:f.dock.stateFile,appsFile:f.dock.appsFile});
-    assert.equal(migrated.readState().showHomeSources,true);
-    await migrated.writeCatalog();
-    assert.equal(JSON.parse(fs.readFileSync(migrated.stateFile)).showHomeSources,true);
 
-    // Both choices are independent and remain explicit across restarts.
+    // The choice stays across restarts; an off stored by an older Vetro (its default, written into the state) reads as on.
     f=fixture();
-    assert.equal(f.dock.readState().useSourceImages,false);
-    await f.dock.setSourceOption('useSourceImages',true);
-    assert.equal(f.dock.readState().showHomeSources,false);
-    await f.dock.setSourceOption('showHomeSources',true);
     await f.dock.setSourceOption('useSourceImages',false);
-    assert.equal(f.dock.readState().showHomeSources,true);
-    await f.dock.setSourceOption('showHomeSources',false);
     const reloaded=new Dock({execute:f.dock.execute,dir:f.dock.dir,stateFile:f.dock.stateFile,appsFile:f.dock.appsFile});
-    assert.equal(reloaded.readState().showHomeSources,false);
-    assert.equal(reloaded.readState().useSourceImages,false);
-    // Old artwork on the generated Sources page migrates on, even if Home has no HDMI tiles.
-    f=fixture(); fs.writeFileSync(f.dock.inputsFile,'in-hdmi1\tConsole\tsource:13\t\t/opt/usr/apps/a/source.png\n');
-    const legacyArt=new Dock({execute:f.dock.execute,dir:f.dock.dir,stateFile:f.dock.stateFile,appsFile:f.dock.appsFile});
-    assert.equal(legacyArt.readState().showHomeSources,false);
-    assert.equal(legacyArt.readState().useSourceImages,true);
-    await legacyArt.writeCatalog();
-    assert.equal(JSON.parse(fs.readFileSync(legacyArt.stateFile)).useSourceImages,true);
-
-    f=fixture(); fs.writeFileSync(f.dock.stateFile,JSON.stringify({showHomeSources:false,sourceOptionOriginal:{showHomeSources:true}}));
-    await f.dock.setSourceOption('showHomeSources',true);
-    assert.equal(f.dock.readState().showHomeSources,true);
-    assert.ok(!('sourceOptionOriginal' in JSON.parse(fs.readFileSync(f.dock.stateFile))),'obsolete original-choice metadata is removed when settings are saved');
+    assert.equal(reloaded.readState().useSourceImages,false,'an off chosen with the switch stays off');
+    f=fixture(); fs.writeFileSync(f.dock.stateFile,JSON.stringify({showHomeSources:false,useSourceImages:false}));
+    assert.equal(f.dock.readState().useSourceImages,true,'an older stored off was a default: on');
+    assert.equal(f.dock.readState().showHomeSources,true,'an older stored Home-sources off: the tiles arrive');
 
     f=fixture(); fs.writeFileSync(f.dock.stateFile,'broken existing state');
-    await assert.rejects(f.dock.setSourceOption('showHomeSources',true),/Cannot read launcher preferences/);
+    await assert.rejects(f.dock.setSourceOption('useSourceImages',false),/Cannot read launcher preferences/);
     await assert.rejects(f.dock.writeCatalog(),/Cannot read launcher preferences/);
     assert.equal(fs.readFileSync(f.dock.stateFile,'utf8'),'broken existing state','migration never overwrites malformed state');
 

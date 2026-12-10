@@ -1630,8 +1630,7 @@ function renderDock(){
  function sourceOption(key,label,description){
   return '<div class="quick-item" data-quick-item="'+key+'"><div><h3>'+label+'</h3><p>'+description+'</p><div class="quick-state">'+chip(d[key]?'On':'Off',d[key]?'on':'')+'</div></div>'+switchMarkup('data-dock-source-option="'+key+'"',!!d[key],dockBusy||!d.installed,label)+'</div>';
  }
- var sourceOptions=sourceOption('showHomeSources','HDMI sources on Home','Copies the HDMI tiles and their positions from Samsung Home.');
- sourceOptions+=sourceOption('useSourceImages','HDMI source images','Uses Samsung’s images for HDMI tiles on the Dock and Sources.');
+ var sourceOptions=sourceOption('useSourceImages','HDMI source images','Uses Samsung’s images for HDMI tiles on the Dock and Sources.');
  sourceOptions+=sourceOption('connectedSourcesOnly','Connected sources only','Sources lists TV and only the HDMI ports Samsung reports with a device plugged in. A port whose device is switched off, or one Samsung does not report at all, is left out until it shows as connected.');
  sourceOptions+=sourceOption('hideTvSource','Hide TV on Sources','Leaves TV out of Sources, for a TV without an antenna. The tuner and remapped keys still use it; with no other source, TV stays.');
  var names='<div class="quick-item" data-quick-item="name-labels"><div><h3>Names under icons</h3><p>Shows the name of the selected app or source under the bar, at the left.</p><div class="quick-state">'+(d.nameLabels?chip('On','on'):chip('Off'))+(d.enabled?'':chip('Applies when the launcher is on'))+'</div></div>'+switchMarkup('data-dock-names',!!d.nameLabels,dockBusy||!d.installed,'Names under icons')+'</div>';
@@ -2248,7 +2247,7 @@ $('dock').onchange=function(e){var x=e.target;if(!x.dataset)return;
  if(x.dataset.dockNames!=null)return setDock('nameLabels',x.checked?'Turn on Names under icons':'Turn off Names under icons',{on:!!x.checked});
  if(x.dataset.dockStill!=null)return setDock('noMotion',x.checked?'Turn on Reduce motion':'Turn off Reduce motion',{on:!!x.checked});
  if(x.dataset.dockIdleHome!=null)return setDock('closeIdleHome',x.checked?'Turn on Close idle Samsung Home':'Turn off Close idle Samsung Home',{on:!!x.checked});
- if(x.dataset.dockSourceOption!=null)return setDock(x.dataset.dockSourceOption,(x.checked?'Turn on ':'Turn off ')+({showHomeSources:'HDMI sources on Home',useSourceImages:'HDMI source images',connectedSourcesOnly:'Connected sources only',hideTvSource:'Hide TV on Sources'}[x.dataset.dockSourceOption]),{on:!!x.checked});
+ if(x.dataset.dockSourceOption!=null)return setDock(x.dataset.dockSourceOption,(x.checked?'Turn on ':'Turn off ')+({useSourceImages:'HDMI source images',connectedSourcesOnly:'Connected sources only',hideTvSource:'Hide TV on Sources'}[x.dataset.dockSourceOption]),{on:!!x.checked});
  if(x.dataset.dockSwitch==null)return;
  if(x.checked){x.checked=false;dockConfirm=true;renderDock();var c=document.querySelector('[data-dock-confirm]');if(c)c.focus();return}
  return setDock('disable','Turn off the launcher');

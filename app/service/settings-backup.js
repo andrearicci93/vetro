@@ -12,8 +12,8 @@
 var FORMAT = 'vetro-settings', SCHEMA = 1, MAX_BYTES = 256 * 1024;
 var WIN_IDS = ['firmware', 'quickboot', 'multiscreen', 'ambient', 'telemetry', 'airplay', 'remotesupport', 'delivery', 'wifipresence'];
 // Launcher switches, in the order they are applied (before the launcher itself is switched on, which then starts with them).
-var DOCK_SWITCHES = ['fixTizenTube', 'closeIdleHome', 'volumePill', 'numberPad', 'noMotion', 'nameLabels', 'sourcesPage', 'controlCenterHint', 'showHomeSources', 'useSourceImages', 'connectedSourcesOnly', 'hideTvSource'];
-var DOCK_ROOT = {showHomeSources: true, useSourceImages: true, connectedSourcesOnly: true, hideTvSource: true};     // these read the TV's sources even with the launcher off
+var DOCK_SWITCHES = ['fixTizenTube', 'closeIdleHome', 'volumePill', 'numberPad', 'noMotion', 'nameLabels', 'sourcesPage', 'controlCenterHint', 'useSourceImages', 'connectedSourcesOnly', 'hideTvSource'];
+var DOCK_ROOT = {useSourceImages: true, connectedSourcesOnly: true, hideTvSource: true};     // these read the TV's sources even with the launcher off
 var EDGES = ['left', 'right', 'top', 'bottom', 'hidden'], STORES = ['tvstore', 'samsung'], CLOCKS = ['off', '12', '24'];
 var ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/, CARD_RE = /^(?:tasks|audio|picture|sleep|shard:[A-Za-z0-9._-]{1,64})$/;
 var SECTIONS = ['launcher', 'tuner', 'remapper', 'essentials', 'performance', 'keepRemoved', 'quickSettings', 'dns', 'mqtt', 'shards'];
@@ -23,7 +23,7 @@ var WIN_LABELS = {firmware: 'Block firmware and software updates', quickboot: 'Q
     telemetry: 'Stop viewing-data collection', airplay: 'Disable AirPlay', remotesupport: 'Disable Samsung remote support', delivery: 'Disable background app delivery',
     wifipresence: 'Disable Wi-Fi presence'};
 var DOCK_LABELS = {fixTizenTube: 'Fix TizenTube', closeIdleHome: 'Close idle Samsung Home', volumePill: 'Volume bar', numberPad: 'Number pad',
-    noMotion: 'Reduce motion', nameLabels: 'Names under icons', sourcesPage: 'Sources page', controlCenterHint: 'Control center name under the bar', showHomeSources: 'HDMI sources on Home', useSourceImages: 'HDMI source images', connectedSourcesOnly: 'Connected sources only', hideTvSource: 'Hide TV on Sources'};
+    noMotion: 'Reduce motion', nameLabels: 'Names under icons', sourcesPage: 'Sources page', controlCenterHint: 'Control center name under the bar', useSourceImages: 'HDMI source images', connectedSourcesOnly: 'Connected sources only', hideTvSource: 'Hide TV on Sources'};
 var MQTT_FIELDS = ['enabled', 'host', 'port', 'tls', 'ca', 'username', 'topicPrefix', 'deviceName', 'keyEvents'];
 // Groups loading never switches off: Samsung Home has its own warning (the TV may not start without it).
 var QUICK_NEVER = ['samsung-home'];
@@ -44,7 +44,7 @@ function build(src) {
     var d = src.dock;
     if (d) s.launcher = {mode: d.customApp ? 'custom' : d.enabled ? 'vetro' : 'off', customApp: d.customApp || null,
         fixTizenTube: bool(d.fixTizenTube), closeIdleHome: d.closeIdleHome !== false, volumePill: bool(d.volumePill), numberPad: bool(d.numberPad),
-        noMotion: bool(d.noMotion), nameLabels: bool(d.nameLabels), sourcesPage: d.sourcesPage !== false, controlCenterHint: d.controlCenterHint !== false, showHomeSources: bool(d.showHomeSources), useSourceImages: bool(d.useSourceImages), connectedSourcesOnly: bool(d.connectedSourcesOnly), hideTvSource: bool(d.hideTvSource),
+        noMotion: bool(d.noMotion), nameLabels: bool(d.nameLabels), sourcesPage: d.sourcesPage !== false, controlCenterHint: d.controlCenterHint !== false, useSourceImages: d.useSourceImages !== false, connectedSourcesOnly: bool(d.connectedSourcesOnly), hideTvSource: bool(d.hideTvSource),
         volumeEdge: EDGES.indexOf(d.volumeEdge) >= 0 ? d.volumeEdge : 'left', appStore: d.appStore === 'samsung' ? 'samsung' : 'tvstore', clock: CLOCKS.indexOf(d.clock) >= 0 ? d.clock : 'off',
         cards: ids(d.cards, CARD_RE, 4)};
     else notRead.launcher = 'unreadable';

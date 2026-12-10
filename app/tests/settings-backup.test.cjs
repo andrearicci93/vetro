@@ -6,7 +6,7 @@ const assert = require('assert').strict, EventEmitter = require('events'), path 
 const b = require('../service/settings-backup.js');
 
 const dock = {enabled: true, customApp: null, fixTizenTube: true, noMotion: true, nameLabels: true, closeIdleHome: false, volumePill: true, volumeEdge: 'right', numberPad: false,
-    cards: ['tasks', 'shard:clock'], showHomeSources: true, useSourceImages: false, appStore: 'samsung', clock: '24',
+    cards: ['tasks', 'shard:clock'], useSourceImages: false, appStore: 'samsung', clock: '24',
     // recorded about this TV: never in the file
     autorunWas: 1, customHomeDisabled: true, since: 123, build: 'x', row: {order: ['app:secret.row'], hidden: [], labels: {}}, lastCards: ['audio']};
 const src = {appVersion: '0.7.1', now: '2026-11-23T10:00:00.000Z', root: true, dock, tuner: {enabled: true, since: 5, buildPid: 9},
@@ -92,9 +92,18 @@ assert.deepEqual(backToVetro, ['disableCustom', 'enable']);
 // 5. Without root: what needs it is blocked, the rest still loads
 const q = b.plan(b.parse(text), Object.assign(curOf(Object.assign({}, fresh, {root: false, quickOff: undefined, dns: undefined, multiscreen: undefined})), {root: false, hbbtvValue: null}));
 assert.ok(q.steps.length && q.steps.every(s => !s.root));
-['Turn on the Vetro launcher', 'Block firmware and software updates on', 'HbbTV off', 'Quick settings', 'DNS blocking', 'Disable Multi View autostart off', 'HDMI sources on Home on']
+['Turn on the Vetro launcher', 'Block firmware and software updates on', 'HbbTV off', 'Quick settings', 'DNS blocking', 'Disable Multi View autostart off', 'HDMI source images off']
     .forEach(l => assert.ok(q.blocked.some(x => x.label === l), 'blocked without root: ' + l));
 assert.ok(q.steps.some(s => s.path === '/remap') && q.steps.some(s => s.path === '/mqtt') && q.steps.some(s => s.label === 'Fix TizenTube on'));
+
+// A file saved by 0.7.5 still has HDMI sources on Home (no longer a switch in 0.7.6): it loads, and the key is ignored
+{
+    const old = JSON.parse(text); Object.assign(old.sections.launcher, {showHomeSources: false});
+    const parsed = b.parse(old);
+    assert.ok(parsed.sections ? parsed.sections.launcher : parsed.launcher || parsed, 'the launcher section is kept');
+    const steps = b.plan(parsed, curOf(src)).steps;
+    assert.ok(!steps.some(s => s.body && s.body.action === 'showHomeSources'), 'no step for the old switch');
+}
 
 // 4-card Control center round-trip + plan emission, and 5-card rejection
 {

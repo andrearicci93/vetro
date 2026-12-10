@@ -99,16 +99,11 @@ function parseCheck(out, re) {
     return {running: !!pid, pid: pid ? +pid[1] : null, other: other ? +other[1] : null, cheap: true};
 }
 
-var SOURCE_OPTION_KEYS = ['showHomeSources', 'useSourceImages', 'connectedSourcesOnly', 'hideTvSource'];
-function legacySourceUsage(file, images) {
-    try {
-        if (fs.statSync(file).size > 65536) return false;
-        return fs.readFileSync(file, 'utf8').split('\n').some(function (line) {
-            var fields = line.split('\t');
-            return /^source:(?:13|14|15|16)$/.test(fields[2] || '') && (!images || !!fields[4]);
-        });
-    } catch (e) { return false; }
-}
+// The HDMI tiles of Samsung's Home row always arrive in the row by themselves (0.7.6: no longer a switch; one the user takes out
+// stays out, like any tile). Samsung's pictures for HDMI tiles are on unless the user turned them off with the 0.7.6 switch
+// (sourceImagesChosen): an older off was the default written into the state, not a choice.
+var SOURCE_OPTION_KEYS = ['useSourceImages', 'connectedSourcesOnly', 'hideTvSource'];
+function sourceImagesOn(s) { return !(s && s.useSourceImages === false && s.sourceImagesChosen === true); }
 
 function Dock(options) {
     options = options || {};
@@ -294,10 +289,6 @@ Dock.prototype.readStateFile = function () {
     return value;
 };
 
-Dock.prototype.legacy = function (which) {
-    if (!this.legacySources) this.legacySources = {home: legacySourceUsage(this.appsFile, false), images: legacySourceUsage(this.inputsFile, true)};
-    return this.legacySources[which];
-};
 
 Dock.prototype.readState = function () {
     try {
@@ -314,8 +305,8 @@ Dock.prototype.readState = function () {
             shownCards: s && typeof s.shownCards === 'string' ? s.shownCards.slice(0, 512) : null,
             // The cards the Control center had when it was last on: switching it off and on again (the TV screen's Vetro UI tile) brings them back.
             lastCards: s && Array.isArray(s.lastCards) ? cleanCards(s.lastCards) : [],
-            showHomeSources: s && typeof s.showHomeSources === 'boolean' ? s.showHomeSources : this.legacy('home'),
-            useSourceImages: s && typeof s.useSourceImages === 'boolean' ? s.useSourceImages : this.legacy('images'),
+            showHomeSources: true,
+            useSourceImages: sourceImagesOn(s), sourceImagesChosen: s && s.sourceImagesChosen === true,
             // Sources lists only the inputs with something plugged in (off: TV and HDMI 1-4 always, as before).
             connectedSourcesOnly: s && s.connectedSourcesOnly === true,
             // Sources leaves out TV (Samsung reports it connected with or without an antenna); the input itself stays usable.
@@ -323,7 +314,7 @@ Dock.prototype.readState = function () {
             // The store pill of All apps: TV-Store when it is installed (the default), or Samsung's store.
             appStore: s && s.appStore === 'samsung' ? 'samsung' : 'tvstore'};
     } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customSince: null, customHomeDisabled: false,
-        showHomeSources: this.legacy('home'), useSourceImages: this.legacy('images'), connectedSourcesOnly: false, hideTvSource: false, appStore: 'tvstore'}; }
+        showHomeSources: true, useSourceImages: true, sourceImagesChosen: false, connectedSourcesOnly: false, hideTvSource: false, appStore: 'tvstore'}; }
 };
 
 // Source-option migration must never overwrite an unreadable or malformed existing state.
@@ -622,7 +613,7 @@ Dock.prototype.writeCatalog = function () {
     var self = this;
     var state = this.readState();
     // Persist defaults/migration before generating lists, so a fresh preview cannot be mistaken for legacy data later.
-    try { this.validateSourcePreferenceState(); this.patchState({showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages}); } catch (e) { return Promise.reject(e); }
+    try { this.validateSourcePreferenceState(); this.patchState({useSourceImages: state.useSourceImages}); } catch (e) { return Promise.reject(e); }
     return catalog.load(this.execute, this.catalogOptions(state)).then(function (c) {
         self.saveLists(c);
         return c;
@@ -1071,6 +1062,7 @@ Dock.prototype.setSourceOption = function (key, on) {
     if (before[key] === on) return this.status();
     var patch = {};
     patch[key] = on;
+    if (key === 'useSourceImages') patch.sourceImagesChosen = true;
     try { this.patchState(patch); } catch (e) { return Promise.reject(e); }
     this.busy = true; this.lastError = null;
     function rebuild() { return before.enabled ? self.launch() : self.writeCatalog(); }

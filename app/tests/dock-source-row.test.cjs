@@ -65,7 +65,7 @@ assert.ok(big.entries.length <= 38 && big.entries.some(e => e.key === 'source:14
     };
     const d = new Dock({execute, stateFile: path.join(tmp, 's.json'), dir: tmp, appsFile: path.join(tmp, 'apps.tsv'), rowRetryMs: 10});
     d.supervise = async () => 'running';
-    d.patchState({enabled: true, showHomeSources: false, useSourceImages: false});
+    d.patchState({enabled: true, useSourceImages: false, sourceImagesChosen: true});
     const json = (r, obj, code) => { r.code = code || 200; r.body = obj; };
     const services = {agentConnected: () => true, json, readJson: (req, r, cb) => cb(JSON.parse(req.body))};
     const host = new PluginHost({dir: path.join(tmp, 'p'), external: false, services, stableMs: 10}).register(launcher.definition(d, {tickMs: 60000}));
@@ -78,13 +78,16 @@ assert.ok(big.entries.length <= 38 && big.entries.some(e => e.key === 'source:14
     };
     const read = f => lines(fs.readFileSync(f, 'utf8'));
 
+    // Samsung's Home-row HDMI 1 arrives by itself (no longer a switch, 0.7.6).
+    await d.writeCatalog();
+    assert.ok(read(d.appsFile).some(l => keyOf(l) === 'source:13'), 'HDMI 1 of Samsung\'s row arrives by itself');
     let r = await post(['app:org.example.netflix', 'live:RF', 'app:org.example.rai', 'source:14']);
     assert.deepEqual(r.body, {ok: true}, 'the row route takes a source key');
     assert.deepEqual(d.readState().row.order, ['app:org.example.netflix', 'live:RF', 'app:org.example.rai', 'source:14'], 'saved in the state as sent');
     assert.ok(d.readState().row.hidden.indexOf('source:14') < 0, 'not remembered as taken out');
     assert.deepEqual(read(d.appsFile).map(keyOf).slice(0, 4), ['app:org.example.netflix', 'live:RF', 'app:org.example.rai', 'source:14'], 'the row list for the next start');
     assert.deepEqual(read(d.inputsFile).map(keyOf), ['source:0', 'source:13', 'source:14', 'source:15', 'source:16'], 'the Sources list, with its keys (the launcher marks HDMI 2)');
-    assert.ok(!read(d.allAppsFile).some(l => /^source:/.test(keyOf(l) || '')), 'All apps unchanged');
+    assert.ok(!read(d.allAppsFile).some(l => /^source:/.test(keyOf(l) || '') && keyOf(l) !== 'source:13'), 'All apps unchanged: only the source on Samsung\'s row, as before');
     // The next start (a rebuild from the saved state, not exact): the source comes back at its place.
     await d.writeCatalog();
     assert.deepEqual(read(d.appsFile).map(keyOf).slice(0, 4), ['app:org.example.netflix', 'live:RF', 'app:org.example.rai', 'source:14'], 'back after a rebuild');
@@ -98,19 +101,17 @@ assert.ok(big.entries.length <= 38 && big.entries.some(e => e.key === 'source:14
     assert.equal(keyOf(read(d.appsFile)[0]), 'source:14', 'added back, first');
     assert.equal((await post(['source:x'])).code, 409, 'a key that is not plain is refused');
 
-    // showHomeSources: a Home-row source the user's row holds stays when the option goes off (the order cannot tell "arrived by itself"
-    // from "added from Sources"); it leaves when it is taken out.
-    d.patchState({showHomeSources: true});
+    // The Home-row HDMI 1, taken out by the first row above, stays out; added back, it is there; taken out again, it leaves for good.
     await d.writeCatalog();
-    assert.ok(read(d.appsFile).some(l => keyOf(l) === 'source:13'), 'option on: HDMI 1 of Samsung\'s row arrives by itself');
-    await post(read(d.appsFile).map(keyOf).filter(Boolean));
-    assert.ok(d.readState().row.order.indexOf('source:13') >= 0, 'a move saves it in the order');
-    d.patchState({showHomeSources: false});
+    assert.ok(!read(d.appsFile).some(l => keyOf(l) === 'source:13'), 'a Home-row source taken out does not come back by itself');
+    await post(['source:13'].concat(d.readState().row.order));
     await d.writeCatalog();
-    assert.ok(read(d.appsFile).some(l => keyOf(l) === 'source:13'), 'option off: it stays, as a source the user placed');
+    assert.equal(keyOf(read(d.appsFile)[0]), 'source:13', 'added back');
     await post(d.readState().row.order.filter(k => k !== 'source:13'));
     await d.writeCatalog();
     assert.ok(!read(d.appsFile).some(l => keyOf(l) === 'source:13'), 'taken out, it leaves');
+    await d.writeCatalog();
+    assert.ok(!read(d.appsFile).some(l => keyOf(l) === 'source:13'), 'and stays out after a rebuild');
 
     // Custom launcher mode: the row is refused (the dock is not drawn there).
     d.patchState({customApp: 'org.example.netflix'});

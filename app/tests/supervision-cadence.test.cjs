@@ -188,19 +188,19 @@ const settle = () => new Promise(r => setImmediate(r));
             fs.unlinkSync(f.dock.stateFile);
             assert.equal(f.dock.readState().enabled, false, 'a removed file reads as the defaults');
         } finally { fs.readFileSync = real; }
-        // The source-option migration reads the two lists only when the state lacks the two booleans.
+        // The state is read without the lists (the source-option migration that read them is gone in 0.7.6).
         let listReads = 0;
         fs.readFileSync = function (p) { if (/apps\.tsv|inputs\.tsv/.test(String(p))) listReads++; return real.apply(fs, arguments); };
         try {
             const g = dockFixture({state: {enabled: true}});
             listReads = 0; g.dock.readState(); g.dock.readState();
-            assert.equal(listReads, 0, 'a state with both booleans reads no list');
+            assert.equal(listReads, 0, 'a state reads no list');
             const h = new Dock({execute: g.dock.execute, dir: g.dock.dir, stateFile: path.join(g.tmp, 'old.json'), appsFile: g.dock.appsFile});
             fs.writeFileSync(path.join(g.tmp, 'old.json'), JSON.stringify({enabled: true}));
             listReads = 0; h.readState(); h.readState(); h.readState();
-            assert.equal(listReads, 1, 'an old state reads the list once');
+            assert.equal(listReads, 0, 'an old state reads no list either');
         } finally { fs.readFileSync = real; }
-        console.log('PASS launcher state: parsed once while unchanged, a change by any hand is seen, the source migration reads the lists only for an old state');
+        console.log('PASS launcher state: parsed once while unchanged, a change by any hand is seen, no list is read for it');
     }
     {
         // A check that fails outright (a shell that refuses the line) is answered by the full probe, and given up after
