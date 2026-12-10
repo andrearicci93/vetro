@@ -446,11 +446,17 @@ function build(parsed, options) {
     poolList.forEach(function (e) {
         if (e.appId !== VIEWER && shardTargetAppId(claimed, e.appId)) e.viaShard = true;
     });
-    var allApps = poolList.slice().sort(function (a, b) { return a.label.localeCompare(b.label); }).slice(0, MAX_ENTRIES - 2);
+    // Apps the user hid from All apps (the dashboard's Launcher > Tiles) leave the page before its cap, so they never take a place. They are
+    // written into its list as comment lines, which the launcher skips, so the dashboard can still list them and show them again.
+    var offAll = {};
+    (Array.isArray(options.allAppsHidden) ? options.allAppsHidden : []).forEach(function (k) { if (typeof k === 'string') offAll[k] = true; });
+    var byLabel = function (a, b) { return a.label.localeCompare(b.label); };
+    var allApps = poolList.filter(function (e) { return !offAll[e.key]; }).sort(byLabel).slice(0, MAX_ENTRIES - 2);
+    var allAppsHidden = poolList.filter(function (e) { return offAll[e.key]; }).sort(byLabel);
     // Only a package list that came back whole says TV-Store is there; without it the pill stays Samsung's store.
     var tvStore = !!(parsed.installed && parsed.installed[TV_STORE]) && !offApps[TV_STORE];
     var usbDrives = parsed.installedCount >= MIN_PACKAGES && !!(parsed.installed && parsed.installed[MY_CONTENTS]) && !offApps[MY_CONTENTS];
-    return {entries: entries, allApps: allApps, samsungKeys: samsungKeys, inputs: inputs, connectedSourcesOnly: options.connectedSourcesOnly === true, hideTvSource: options.hideTvSource === true, skipped: skipped, homeApp: parsed.homeApp || null,
+    return {entries: entries, allApps: allApps, allAppsHidden: allAppsHidden, samsungKeys: samsungKeys, inputs: inputs, connectedSourcesOnly: options.connectedSourcesOnly === true, hideTvSource: options.hideTvSource === true, skipped: skipped, homeApp: parsed.homeApp || null,
         tvStoreInstalled: tvStore, appStore: tvStore && options.appStore !== 'samsung' ? 'tvstore' : 'samsung', usbDrives: usbDrives};
 }
 
@@ -459,9 +465,12 @@ function build(parsed, options) {
 // Ninth: the app's HbbTV link (#200), which the dock sends to the HbbTV app instead of starting the widget (an older dock ignores it).
 // Tenth: the input's native launch icon, independent of the tile's optional artwork.
 function entryLine(e, label) { return [e.slug, label || e.label, e.appId, '', e.icon || '', e.killFirst || '', e.viaShard ? 'shard' : '', e.key && ROW_KEY.test(e.key) ? e.key : '', e.hbbtvLink && hbbtvLink.validLink(e.hbbtvLink) ? e.hbbtvLink : '', inputSources.sourceIconOk(e.sourceIcon) ? e.sourceIcon : ''].join('\t').replace(TRAILING_TABS_RE, ''); }
+// An app hidden from All apps: its line behind this mark, a comment for the launcher.
+var HIDDEN_PREFIX = '#hidden\t';
 function allAppsTsv(built) {
     return ['# Every app the launcher\'s All apps page lists, by name; written by Vetro, rebuilt with the app list']
         .concat((built.allApps || []).map(function (e) { return entryLine(e); }))
+        .concat((built.allAppsHidden || []).map(function (e) { return HIDDEN_PREFIX + entryLine(e); }))
         .concat([SETTINGS_ROW, built.appStore === 'tvstore' ? TV_STORE_ROW : SAMSUNG_STORE_ROW]).join('\n') + '\n';
 }
 function inputsTsv(built) {
@@ -532,5 +541,5 @@ function load(execute, options) {
     });
 }
 
-module.exports = {TILE_ID: TILE_ID, PICTURE_PREFIX: PICTURE_PREFIX, PICTURE_HASH: PICTURE_HASH, pictureName: pictureName, picturePath: picturePath, MY_CONTENTS: MY_CONTENTS, hbbtvLink: hbbtvLink, ROW_KEY: ROW_KEY, TV_STORE: TV_STORE, APP_STORES: APP_STORES, allAppsTsv: allAppsTsv, sourceEntries: sourceEntries, inputsTsv: inputsTsv, iconPathOk: iconOk, COBALT_YOUTUBE: COBALT_YOUTUBE, WRAPPER_YOUTUBE: WRAPPER_YOUTUBE, shardTargetAppId: shardTargetAppId, load: load, parse: parse, build: build, tsv: tsv, script: script, homeStoresScript: homeStoresScript, rowFromStores: rowFromStores, slugify: slugify, cleanLabel: cleanLabel};
+module.exports = {HIDDEN_PREFIX: HIDDEN_PREFIX, TILE_ID: TILE_ID, PICTURE_PREFIX: PICTURE_PREFIX, PICTURE_HASH: PICTURE_HASH, pictureName: pictureName, picturePath: picturePath, MY_CONTENTS: MY_CONTENTS, hbbtvLink: hbbtvLink, ROW_KEY: ROW_KEY, TV_STORE: TV_STORE, APP_STORES: APP_STORES, allAppsTsv: allAppsTsv, sourceEntries: sourceEntries, inputsTsv: inputsTsv, iconPathOk: iconOk, COBALT_YOUTUBE: COBALT_YOUTUBE, WRAPPER_YOUTUBE: WRAPPER_YOUTUBE, shardTargetAppId: shardTargetAppId, load: load, parse: parse, build: build, tsv: tsv, script: script, homeStoresScript: homeStoresScript, rowFromStores: rowFromStores, slugify: slugify, cleanLabel: cleanLabel};
 

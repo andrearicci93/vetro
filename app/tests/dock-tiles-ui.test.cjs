@@ -8,13 +8,21 @@ const nodes = {}, calls = [];
 const el = id => nodes[id] || (nodes[id] = {id, value: '', hidden: true, textContent: '', innerHTML: '', disabled: false, focus() {}});
 let tiles = [{id: 'plex', label: 'Plex', actions: [{type: 'key', key: 'KEY_HDMI1'}, {type: 'mqtt', topic: 'vetro', payload: '{"input":"plex"}'}]}];
 let looks = {'tile:plex': {picture: '0123456789ab'}};
-const dock = {iconLibrary: 'https://icons.example/lib/', installed: true, enabled: true, running: true, mode: 'vetro', busy: false, error: null, apps: null, log: '', entries: [{slug: 'netflix', label: 'Netflix', appId: 'org.example.netflix', key: 'app:org.example.netflix'}, {slug: 'plex', label: 'Plex', appId: 'tile:plex', key: 'tile:plex'}], inputs: [], maxTiles: 20, maxTileActions: 5};
+const dock = {iconLibrary: 'https://icons.example/lib/', installed: true, enabled: true, running: true, mode: 'vetro', busy: false, error: null, apps: null, log: '', entries: [{slug: 'netflix', label: 'Netflix', appId: 'org.example.netflix', key: 'app:org.example.netflix'}, {slug: 'plex', label: 'Plex', appId: 'tile:plex', key: 'tile:plex'}], inputs: [], allApps: [{slug: 'netflix', label: 'Netflix', key: 'app:org.example.netflix'}, {slug: 'stremio', label: 'Stremio', key: 'app:org.example.stremio'}], allAppsHidden: [], maxTiles: 20, maxTileActions: 5};
 const sandbox = {document: {getElementById: el, querySelectorAll: () => [], querySelector: () => null, addEventListener() {}}, console, setTimeout() { return 1; }, clearTimeout() {}, setInterval() {},
     fetch: async (url, opts) => {
         const body = opts && opts.body ? JSON.parse(opts.body) : null;
         calls.push({url, body});
         let data = {};
         if (url === '/dock' && !body) data = Object.assign({}, dock, {tiles, looks});
+        else if (url === '/dock' && body.action === 'row') {
+            const known = dock.entries.concat(dock.allApps, dock.allAppsHidden);
+            dock.entries = body.row.map(k => known.find(e => e.key === k)); data = Object.assign({}, dock, {tiles, looks});
+        } else if (url === '/dock' && body.action === 'allAppsHidden') {
+            const every = dock.allApps.concat(dock.allAppsHidden);
+            dock.allApps = every.filter(e => body.keys.indexOf(e.key) < 0); dock.allAppsHidden = every.filter(e => body.keys.indexOf(e.key) >= 0);
+            data = Object.assign({}, dock, {tiles, looks});
+        }
         else if (url === '/plugins/launcher/api/tiles' && body.action === 'save') {
             const tile = Object.assign({id: body.tile.id || body.tile.label.toLowerCase()}, body.tile);
             tiles = tiles.filter(t => t.id !== tile.id).concat([tile]); data = {ok: true, tile, tiles};
@@ -124,5 +132,34 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     await click({libraryPick: 'playstation-5', libraryKey: 'app:org.example.netflix'}); await tick(); await tick();
     assert.deepEqual(lastCall(), {url: '/plugins/launcher/api/picture?key=app%3Aorg.example.netflix', body: {png: 'iVBORw=='}}, 'the PNG, as an upload of that tile');
     assert.doesNotMatch(el('dockTiles').innerHTML, /class="icon-lib"/, 'the library closes once the picture is saved');
-    console.log('PASS launcher tiles UI: list, add, edit, picture, delete with confirmation; names and pictures for the row; the icon library');
+
+    // The row editor: moves and take-outs stay in the page until Save, which sends the whole row; Cancel goes back to the TV's row.
+    let tabHtml = el('dockTiles').innerHTML;
+    assert.match(tabHtml, /<h2 class="section-title" id="rowEditTitle">Row<\/h2>/);
+    assert.match(tabHtml, /data-row-up="0"[^>]* disabled/, 'the first tile cannot move left');
+    assert.doesNotMatch(tabHtml, /data-row-save/, 'nothing to save yet');
+    const sent = calls.length;
+    await click({rowDown: '0'});
+    assert.match(el('dockTiles').innerHTML, /<span class="row-pos">1<\/span> Plex/, 'moved in the page');
+    assert.equal(calls.length, sent, 'not sent yet');
+    await click({rowCancel: ''});
+    assert.match(el('dockTiles').innerHTML, /<span class="row-pos">1<\/span> Netflix/, 'Cancel: the TV\'s row again');
+    await click({rowDown: '0'}); await click({rowUp: '1'});
+    assert.doesNotMatch(el('dockTiles').innerHTML, /data-row-save/, 'back where it was: nothing to save');
+    // Add from All apps, take one out, save.
+    assert.match(el('dockTiles').innerHTML, /data-row-add="app:org.example.stremio"/, 'an app off the row can be added');
+    assert.doesNotMatch(el('dockTiles').innerHTML, /data-row-add="app:org.example.netflix"/, 'one on the row cannot');
+    await click({rowAdd: 'app:org.example.stremio'}); await click({rowOut: '0'});
+    await click({rowSave: ''}); await tick();
+    assert.deepEqual(calls.filter(c => c.body).slice(-1)[0], {url: '/dock', body: {action: 'row', row: ['tile:plex', 'app:org.example.stremio']}});
+    assert.match(el('dockTiles').innerHTML, /<span class="row-pos">1<\/span> Plex/, 'the saved row');
+    assert.doesNotMatch(el('dockTiles').innerHTML, /data-row-save/, 'the draft is gone once saved');
+    // Hide from All apps and show again: the whole hidden list each time.
+    await click({appHide: 'app:org.example.netflix'}); await tick();
+    assert.deepEqual(calls.filter(c => c.body).slice(-1)[0].body, {action: 'allAppsHidden', keys: ['app:org.example.netflix']});
+    assert.match(el('dockTiles').innerHTML, /Hidden from All apps/);
+    assert.match(el('dockTiles').innerHTML, /data-app-show="app:org.example.netflix"/);
+    await click({appShow: 'app:org.example.netflix'}); await tick();
+    assert.deepEqual(calls.filter(c => c.body).slice(-1)[0].body, {action: 'allAppsHidden', keys: []});
+    console.log('PASS launcher tiles UI: list, add, edit, picture, delete with confirmation; names and pictures for the row; the icon library; the row editor and All apps');
 })().catch(e => { console.error(e); process.exitCode = 1; });

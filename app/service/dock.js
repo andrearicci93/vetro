@@ -139,7 +139,7 @@ function Dock(options) {
     this.cheapBroken = false;     // the cheap check said "not ours" for a pid the full probe found running: probe in full from then on
     this.changes = 0;             // counts starts and stops: the supervision goes back to its short interval when it moves
     this.sleep = options.sleep || function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
-    this.pendingRow = null; this.rowRunning = false; this.rowRetry = null;
+    this.pendingRow = null; this.rowRunning = false; this.rowRetry = null; this.rowReload = false;
     this.relistPending = false; this.relistRetry = null; this.relistTimer = null; this.reloadedAt = null;
     this.relistFollowMs = options.relistFollowMs || 20000;
     this.rowRetryMs = options.rowRetryMs || 1000;
@@ -273,6 +273,8 @@ function cleanLooks(o) {
 // Before the Control center there was one switch, the Task manager: it reads as that card alone.
 // The row the user left (keys in order) over Samsung's row: their order, and every Samsung tile they left out as taken out.
 // A tile they put back is no longer taken out; custom names stay.
+// Row keys, each once, at most 120: the apps hidden from All apps.
+function cleanKeys(list) { var out = []; (Array.isArray(list) ? list : []).forEach(function (k) { if (typeof k === 'string' && catalog.ROW_KEY.test(k) && out.indexOf(k) < 0 && out.length < 120) out.push(k); }); return out; }
 function rowAfter(before, list, samsungKeys) {
     var hidden = (before && before.hidden || []).filter(function (k) { return list.indexOf(k) < 0; });
     samsungKeys.forEach(function (k) { if (k && list.indexOf(k) < 0 && hidden.indexOf(k) < 0) hidden.push(k); });
@@ -301,7 +303,7 @@ Dock.prototype.readState = function () {
     try {
         var s = this.readStateFile();
         return {enabled: s && s.enabled === true, since: typeof s.since === 'number' ? s.since : null, fixTizenTube: s && s.fixTizenTube === true,
-            noMotion: s && s.noMotion === true, nameLabels: s && s.nameLabels === true, sourcesPage: !(s && s.sourcesPage === false), controlCenterHint: !(s && s.controlCenterHint === false), clock: s && CLOCKS.indexOf(s.clock) > 0 ? s.clock : 'off', volumePill: s && s.volumePill === true, volumeEdge: s && VOLUME_EDGES.indexOf(s.volumeEdge) >= 0 ? s.volumeEdge : 'left', numberPad: s && s.numberPad === true, taskManager: stateCards(s).indexOf('tasks') >= 0, cards: stateCards(s), closeIdleHome: s && typeof s.closeIdleHome === 'boolean' ? s.closeIdleHome : true, row: cleanRow(s && s.row), tiles: cleanTiles(s && s.tiles), looks: cleanLooks(s && s.looks), autorunWas: s && s.autorunWas === 1 ? 1 : null,
+            noMotion: s && s.noMotion === true, nameLabels: s && s.nameLabels === true, sourcesPage: !(s && s.sourcesPage === false), controlCenterHint: !(s && s.controlCenterHint === false), clock: s && CLOCKS.indexOf(s.clock) > 0 ? s.clock : 'off', volumePill: s && s.volumePill === true, volumeEdge: s && VOLUME_EDGES.indexOf(s.volumeEdge) >= 0 ? s.volumeEdge : 'left', numberPad: s && s.numberPad === true, taskManager: stateCards(s).indexOf('tasks') >= 0, cards: stateCards(s), closeIdleHome: s && typeof s.closeIdleHome === 'boolean' ? s.closeIdleHome : true, row: cleanRow(s && s.row), tiles: cleanTiles(s && s.tiles), looks: cleanLooks(s && s.looks), allAppsHidden: cleanKeys(s && s.allAppsHidden), autorunWas: s && s.autorunWas === 1 ? 1 : null,
             customApp: s && typeof s.customApp === 'string' && APP_ID_RE.test(s.customApp) ? s.customApp : null,
             customSince: s && typeof s.customSince === 'number' ? s.customSince : null,
             customHomeDisabled: s && s.customHomeDisabled === true,
@@ -320,7 +322,7 @@ Dock.prototype.readState = function () {
             hideTvSource: s && s.hideTvSource === true,
             // The store pill of All apps: TV-Store when it is installed (the default), or Samsung's store.
             appStore: s && s.appStore === 'samsung' ? 'samsung' : 'tvstore'};
-    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, autorunWas: null, customApp: null, customSince: null, customHomeDisabled: false,
+    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customSince: null, customHomeDisabled: false,
         showHomeSources: this.legacy('home'), useSourceImages: this.legacy('images'), connectedSourcesOnly: false, hideTvSource: false, appStore: 'tvstore'}; }
 };
 
@@ -518,7 +520,7 @@ Dock.prototype.statusNow = function () {
         mode: state.customApp ? 'custom' : state.enabled ? 'vetro' : 'off', customApp: state.customApp, customSince: state.customSince,
         customHomeDisabled: state.customHomeDisabled,
         tiles: state.tiles, looks: state.looks, maxTiles: MAX_TILES, maxTileActions: MAX_TILE_ACTIONS, lastTilePress: this.lastTilePress || null, iconLibrary: this.iconLibrary,
-        entries: this.entries(), inputs: this.inputEntries(), lastShardLaunch: this.lastShardLaunch, bootTimeline: this.timeline,
+        entries: this.entries(), inputs: this.inputEntries(), allApps: this.allAppEntries(), allAppsHidden: this.hiddenAppEntries(), lastShardLaunch: this.lastShardLaunch, bootTimeline: this.timeline,
         runningCheck: this.cheapBroken ? 'full' : 'cheap'};   // which check the supervision uses (see runningNow)
     return this.probe().then(function (p) {
         return Object.assign(base, {running: p.running, pid: p.pid, samsungHome: p.samsungHome, log: p.log});
@@ -631,7 +633,7 @@ Dock.prototype.writeCatalog = function () {
 // launcher that left the store choice out would put TV-Store back on a TV where the user chose Samsung's store).
 Dock.prototype.catalogOptions = function (state, row) {
     return {fixTizenTube: state.fixTizenTube, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource,
-        intercepted: this.shards ? this.shards.intercepted() : {}, row: row === undefined ? state.row : row, appStore: state.appStore, tiles: state.tiles, looks: state.looks};
+        intercepted: this.shards ? this.shards.intercepted() : {}, row: row === undefined ? state.row : row, appStore: state.appStore, tiles: state.tiles, looks: state.looks, allAppsHidden: state.allAppsHidden};
 };
 // Writes the three lists the launcher reads. Returns true when one of them is not what was there before.
 Dock.prototype.saveLists = function (c) {
@@ -1046,6 +1048,12 @@ Dock.prototype.entries = function () {
 Dock.prototype.allAppEntries = function () {
     try { return parseTsv(fs.readFileSync(this.allAppsFile, 'utf8')); } catch (e) { return []; }
 };
+// The apps hidden from All apps, from the comment lines of its list.
+Dock.prototype.hiddenAppEntries = function () {
+    var text;
+    try { text = fs.readFileSync(this.allAppsFile, 'utf8'); } catch (e) { return []; }
+    return parseTsv(text.split('\n').filter(function (l) { return l.indexOf(catalog.HIDDEN_PREFIX) === 0; }).map(function (l) { return l.slice(catalog.HIDDEN_PREFIX.length); }).join('\n'));
+};
 Dock.prototype.inputListPath = function () {
     return fs.existsSync(this.inputsFile) ? this.inputsFile : path.join(this.dir, 'res', 'inputs.tsv');
 };
@@ -1255,11 +1263,13 @@ Dock.prototype.shardCardSelect = function (id, rowId) {
 // older pending one; it is applied as soon as the launcher is free (a quick second hold on All apps is not lost). One read of the Home
 // data gives both the lists to write and Samsung's row, from which the tiles left out are remembered as taken out. The running launcher
 // already shows the row, so it is not restarted, and the Home row cleanup does not run.
-Dock.prototype.setRow = function (list) {
+Dock.prototype.setRow = function (list, fromDashboard) {
     if (!Array.isArray(list) || !list.length || list.length > MAX_ROW || list.some(function (k) { return typeof k !== 'string' || !catalog.ROW_KEY.test(k); })) return Promise.reject(new Error('Invalid row'));
     var state = this.readState();
     if (!state.enabled || state.customApp) return Promise.reject(new Error('The Vetro launcher is off'));
     this.pendingRow = list.slice();
+    // The launcher already shows a row it sent; one from the dashboard (Launcher > Tiles) it is told to read once it is saved.
+    if (fromDashboard) this.rowReload = true;
     if (this.rowRunning) return Promise.resolve({queued: true});
     return this.drainRows();
 };
@@ -1291,7 +1301,8 @@ Dock.prototype.drainRows = function () {
     }).then(function () {
         // A relist that read the row before this one arrived may have sent the launcher its lists, with the old row: they are
         // sent again (the launcher does nothing when they are what it shows).
-        var resend = !self.pendingRow && self.reloadedAt !== null && self.now() - self.reloadedAt < 60000;
+        var resend = !self.pendingRow && (self.rowReload || (self.reloadedAt !== null && self.now() - self.reloadedAt < 60000));
+        if (!self.pendingRow) self.rowReload = false;
         return (resend ? self.tellReload() : Promise.resolve()).then(function () { return self.pendingRow ? self.drainRows() : {ok: true}; });
     }, function (e) {
         if (self.pendingRow) return self.drainRows();
@@ -1411,6 +1422,21 @@ Dock.prototype.resetRow = function () {
     return (state.enabled && !state.customApp ? this.refresh() : this.status());
 };
 
+// The dashboard's row editor (Launcher > Tiles): the whole row in its new order, without the tiles taken out. It goes the way the launcher's
+// own row goes (setRow), so a row the launcher sends meanwhile simply replaces it, and the launcher is then told to read its lists.
+Dock.prototype.editRow = function (order) {
+    var self = this;
+    return this.setRow(order, true).then(function () { return self.status(); });
+};
+// Apps hidden from All apps, by row key (the whole list each time). They stay on the row when they are there; the launcher reads its lists
+// again (no restart). Kept apart from the row, so a row the launcher sends never brings them back.
+Dock.prototype.setAllAppsHidden = function (keys) {
+    var self = this;
+    if (!Array.isArray(keys) || keys.length > 120 || keys.some(function (k) { return typeof k !== 'string' || !catalog.ROW_KEY.test(k); })) return Promise.reject(new Error('Invalid app list'));
+    try { this.patchState({allAppsHidden: cleanKeys(keys)}); } catch (e) { return Promise.reject(e); }
+    return this.tilesChanged().then(function () { return self.status(); });
+};
+
 // An app was installed or removed (from any store, Apps2Samsung, pkgcmd): the launcher found the package manager's database newer than
 // its lists when it came on screen, and asks for this. The Home data is read again with the saved row and settings, the lists are always
 // written (their date tells the launcher the change has been looked at) and the launcher is always told to read them again, without a
@@ -1527,7 +1553,7 @@ Dock.imageType = imageType;
 // safe path, else the dock's packaged icon. Returns a Buffer (PNG or WebP) or null.
 Dock.prototype.iconFile = function (slug) {
     if (!SLUG_RE.test(String(slug))) return null;
-    var all = this.entries().concat(this.inputEntries()), entry = all.filter(function (e) { return e.slug === slug; })[0];
+    var all = this.entries().concat(this.inputEntries(), this.allAppEntries(), this.hiddenAppEntries()), entry = all.filter(function (e) { return e.slug === slug; })[0];
     var systemIcon = slug === 'settings' || slug === 'samsunghome';
     if (!entry && !systemIcon) return null;
     var files = [];

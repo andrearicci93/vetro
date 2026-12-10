@@ -47,6 +47,15 @@ assert.ok(mine.allApps.some(e => e.key === 'live:TVPLUS'), 'a tile taken out can
 const gone = catalog.build(parsed, {row: {order: ['app:org.removed.app', 'app:org.example.rai'], hidden: []}});
 assert.deepEqual(gone.entries.map(e => e.key), ['app:org.example.rai', 'live:TVPLUS', 'app:org.example.netflix'], 'an app that is not on the TV any more is dropped quietly');
 
+// Apps hidden from All apps (the dashboard): out of the page before its cap, written as comment lines the launcher skips; the row keeps them
+const hid = catalog.build(parsed, {allAppsHidden: ['app:org.example.netflix', 'app:org.example.stremio']});
+assert.deepEqual(hid.allApps.map(e => e.label), ['Old Row', 'RaiPlay', 'Samsung TV Plus'], 'hidden apps leave All apps');
+assert.deepEqual(hid.allAppsHidden.map(e => e.key), ['app:org.example.netflix', 'app:org.example.stremio']);
+assert.ok(hid.entries.some(e => e.key === 'app:org.example.netflix'), 'an app on the row stays on the row');
+const hidTsv = catalog.allAppsTsv(hid).split('\n');
+assert.ok(hidTsv.some(l => l.startsWith(catalog.HIDDEN_PREFIX + 'netflix\tNetflix\t')), 'a hidden app is a comment line');
+assert.deepEqual(hidTsv.slice(-3, -1), ['settings\tSettings\tkey:XF86SysMenu\torg.tizen.menu', 'store\tApp store\tsys:com.samsung.tv.store'], 'Settings and the store still end the page');
+
 // rowAfter: the row the dock sends back becomes the order; Samsung tiles left out are remembered as taken out
 const row = rowAfter(null, ['app:org.example.rai', 'app:org.example.stremio'], ['live:TVPLUS', 'app:org.example.netflix', 'app:org.example.rai']);
 assert.deepEqual(row.order, ['app:org.example.rai', 'app:org.example.stremio']);
@@ -94,6 +103,29 @@ assert.equal(cleanRow('x'), null);
     d.busy = false;
     await new Promise(r => setTimeout(r, 80));
     assert.deepEqual(d.readState().row.order, ['app:org.example.stremio'], 'applied after the other change');
+    // The dashboard's row editor: the same path, and the launcher is told to read its lists (it does not show this row yet).
+    let reloads = 0;
+    const exec0 = d.execute;
+    d.execute = async (cmd, t) => { if (/echo reload/.test(cmd)) reloads++; return exec0(cmd, t); };
+    await d.setRow(['app:org.example.rai', 'app:org.example.stremio']);
+    assert.equal(reloads, 0, 'a row the launcher sent: no reload');
+    await d.editRow(['app:org.example.netflix', 'app:org.example.stremio']);
+    assert.deepEqual(d.readState().row.order, ['app:org.example.netflix', 'app:org.example.stremio']);
+    assert.equal(reloads, 1, 'a row from the dashboard: the launcher reads its lists again');
+    await assert.rejects(d.editRow(['bad key']), /Invalid row/);
+    // Hidden from All apps: saved apart from the row, so the next row the launcher sends (a Hold OK on the TV) keeps them hidden.
+    await assert.rejects(d.setAllAppsHidden(['app:x;rm']), /Invalid app list/);
+    await assert.rejects(d.setAllAppsHidden('app:org.example.rai'), /Invalid app list/);
+    await d.setAllAppsHidden(['app:org.example.stremio', 'app:org.example.stremio']);
+    assert.deepEqual(d.readState().allAppsHidden, ['app:org.example.stremio'], 'each once');
+    assert.deepEqual(d.hiddenAppEntries().map(e => e.key), ['app:org.example.stremio'], 'listed for the dashboard');
+    assert.ok(!d.allAppEntries().some(e => e.key === 'app:org.example.stremio'), 'not on the All apps page');
+    await d.setRow(['app:org.example.rai']);
+    assert.deepEqual(d.readState().allAppsHidden, ['app:org.example.stremio'], 'a row from the launcher does not bring it back');
+    assert.deepEqual(d.hiddenAppEntries().map(e => e.key), ['app:org.example.stremio']);
+    await d.setAllAppsHidden([]);
+    assert.ok(d.allAppEntries().some(e => e.key === 'app:org.example.stremio'), 'shown again');
+    d.execute = exec0;
     await d.resetRow();
     assert.equal(d.readState().row, null, 'reset: Samsung\'s row again');
     assert.equal(restarts, 1, 'the reset restarts the launcher so it shows Samsung\'s row');

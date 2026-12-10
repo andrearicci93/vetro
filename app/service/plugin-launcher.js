@@ -9,7 +9,7 @@
 // client changes. The same routes are also reachable as /plugins/launcher/api/<sub>.
 //
 //   GET  api/status   the launcher's state and the preview of its list      (was GET /dock)
-//   POST api/action   {action: enable|disable|refresh|fixTizenTube|noMotion|nameLabels|sourcesPage|controlCenterHint|clock|cards|resetRow|appStore|enableCustom|disableCustom, on, cards, store, appId}     (was POST /dock)
+//   POST api/action   {action: enable|disable|refresh|fixTizenTube|noMotion|nameLabels|sourcesPage|controlCenterHint|clock|cards|resetRow|row|allAppsHidden|appStore|enableCustom|disableCustom, on, cards, store, appId, row, keys}     (was POST /dock)
 //   GET  api/icon     ?slug=<tile>  the PNG of a tile                       (was GET /dock/icon)
 //   GET  api/card        ?plugin=<id>  the Control center card of a Shard, as text lines (the launcher has no JSON parser): see dock.js shardCardText
 //   POST api/card-select ?plugin=<id>&row=<row id>  choose a row of that card; answers the card as it is after the choice
@@ -117,6 +117,8 @@ function definition(dock, options) {
                 if (p.action === 'numberPad') return dock.setNumberPad(p.on);
                 if (p.action === 'cards') return dock.setCards(p.cards);
                 if (p.action === 'resetRow') return dock.resetRow();
+                if (p.action === 'row') return dock.editRow(p.row);
+                if (p.action === 'allAppsHidden') return dock.setAllAppsHidden(p.keys);
                 if (p.action === 'appStore') return dock.setAppStore(p.store);
                 if (p.action === 'showHomeSources' || p.action === 'useSourceImages' || p.action === 'connectedSourcesOnly' || p.action === 'hideTvSource') return dock.setSourceOption(p.action, p.on);
                 if (p.action === 'enableCustom') return dock.enableCustom(p.appId);
