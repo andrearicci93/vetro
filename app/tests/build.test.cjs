@@ -8,7 +8,7 @@ for (const [name, source] of [['LICENSE','../../LICENSE'], ['THIRD_PARTY_NOTICES
     assert.ok(files.find(f=>decodeURIComponent(f.uri)===name).data.equals(require('fs').readFileSync(require('path').join(__dirname,source))), 'full notice packaged: '+name);
 }
 const dockRes = names.filter(name => name.startsWith('native/dock/res/'));
-['chev_down', 'chev_up', 'dock_bg', 'dock_glow', 'dock_glow_pill', 'dock_ring', 'glass_tile', 'shadow', 'icons/settings', 'icons/samsunghome', 'icons/livetv', 'icons/in-tv'].forEach(
+['chev_down', 'chev_up', 'chev_left', 'chev_right', 'dock_bg', 'dock_glow', 'dock_glow_pill', 'dock_ring', 'glass_tile', 'shadow', 'icons/settings', 'icons/samsunghome', 'icons/livetv', 'icons/in-tv'].forEach(
     base => assert.ok(dockRes.includes('native/dock/res/' + base + '.png'), 'dock image packaged: ' + base));
 assert.ok(dockRes.includes('native/dock/res/inputs.tsv'));
 assert.ok(dockRes.every(name => /\.(png|tsv)$/.test(name)), 'only images and the inputs list are packaged from dock/res');

@@ -585,18 +585,24 @@ namespace Launcher
             }
         }
 
-        private static IntPtr MakeCarouselCue(IntPtr evas, string glyph, out int w, out int h)
+        /// <summary>
+        /// A carousel cue: the dock's drawn chevron (chev_left / chev_right, chev_up turned a quarter), 24 px like the hints' chevrons.
+        /// It was the text "‹" / "›", thinner and smaller than every other arrow of the launcher (preview, 2026-12-10).
+        /// </summary>
+        private static IntPtr MakeCarouselCue(IntPtr evas, string picture, out int w, out int h)
         {
-            IntPtr t = Efl.evas_object_text_add(evas);
-            Efl.evas_object_text_font_set(t, "SamsungOneUI 500", 28);
-            Efl.evas_object_text_style_set(t, Efl.EvasTextStyleSoftShadow);
-            Efl.evas_object_text_text_set(t, glyph);
-            w = Efl.evas_object_text_horiz_advance_get(t);
-            h = Efl.evas_object_text_vert_advance_get(t);
-            Efl.evas_object_color_set(t, 0, 0, 0, 0);
-            Efl.evas_object_hide(t);
-            return t;
+            IntPtr img = Efl.evas_object_image_add(evas);
+            Efl.evas_object_image_file_set(img, Path.Combine(_res, picture + ".png"), null);
+            if (Efl.evas_object_image_load_error_get(img) != Efl.EvasLoadErrorNone) Log("asset missing: " + picture);
+            Efl.evas_object_image_filled_set(img, true);
+            Efl.evas_object_image_smooth_scale_set(img, true);
+            w = h = CarouselCueSide;
+            Efl.evas_object_resize(img, w, h);
+            Efl.evas_object_color_set(img, 0, 0, 0, 0);
+            Efl.evas_object_hide(img);
+            return img;
         }
+        private const int CarouselCueSide = 24;
 
         private static void ApplyCarouselCues(bool showVisible)
         {
@@ -623,14 +629,12 @@ namespace Launcher
             if (showLeft)
             {
                 Efl.evas_object_color_set(_carouselLeftCue, ca, ca, ca, ca);
-                Efl.evas_object_text_shadow_color_set(_carouselLeftCue, 0, 0, 0, 150 * ca / 255);
                 Efl.evas_object_show(_carouselLeftCue);
             }
             else Efl.evas_object_hide(_carouselLeftCue);
             if (showRight)
             {
                 Efl.evas_object_color_set(_carouselRightCue, ca, ca, ca, ca);
-                Efl.evas_object_text_shadow_color_set(_carouselRightCue, 0, 0, 0, 150 * ca / 255);
                 Efl.evas_object_show(_carouselRightCue);
             }
             else Efl.evas_object_hide(_carouselRightCue);
@@ -3075,8 +3079,8 @@ namespace Launcher
                 if (_cards.Length > TaskLayout.VisibleCards)
                 {
                     IntPtr evas = Efl.evas_object_evas_get(_win);
-                    _carouselLeftCue = MakeCarouselCue(evas, "\u2039", out _carouselLeftW, out _carouselLeftH);
-                    _carouselRightCue = MakeCarouselCue(evas, "\u203A", out _carouselRightW, out _carouselRightH);
+                    _carouselLeftCue = MakeCarouselCue(evas, "chev_left", out _carouselLeftW, out _carouselLeftH);
+                    _carouselRightCue = MakeCarouselCue(evas, "chev_right", out _carouselRightW, out _carouselRightH);
                     _carouselCueKey = -1;
                     _carouselCueSlide = int.MinValue;
                 }
