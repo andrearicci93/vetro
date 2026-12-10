@@ -145,13 +145,13 @@ const tick = async (n) => { for (let i = 0; i < (n || 4); i++) await new Promise
     let launcher = el('dockRow').innerHTML, cards = el('dockCards').innerHTML;
     assert.match(cards, /data-quick-item="control-center"/); assert.match(cards, /data-dock-card="tasks"/); assert.match(cards, /data-dock-card="audio"/); assert.match(cards, /By zabique/);
     assert.doesNotMatch(launcher, /data-dock-card|data-quick-item="control-center"/, 'the Control center has its own sub-tab, apart from the customization');
-    assert.doesNotMatch(launcher, /˅/, 'off: the bar has no hint under it');
+    assert.doesNotMatch(launcher, /lp-hint-below/, 'off: the bar has no hint under it');
     assert.match(cards, /aria-label="The launcher’s Control center/);
     sandbox.dockData = Object.assign({}, sandbox.dockData, {taskManager: true, cards: ['tasks']}); sandbox.renderDock();
     launcher = el('dockRow').innerHTML;
-    assert.match(launcher, /Task manager ˅/, 'one card: its own name under the bar');
+    assert.match(launcher, /Task manager<svg/, 'one card: its own name under the bar');
     sandbox.dockData = Object.assign({}, sandbox.dockData, {cards: ['tasks', 'audio']}); sandbox.renderDock();
-    assert.match(el('dockRow').innerHTML, /Control center ˅/, 'two cards: Control center under the bar');
+    assert.match(el('dockRow').innerHTML, /Control center<svg/, 'two cards: Control center under the bar');
     assert.deepEqual(Array.from(sandbox.cardsWith({cards: ['audio'], cardChoices: ['tasks', 'audio']}, 'tasks', true)), ['audio', 'tasks'], 'a card turned on joins on the right, keeping existing order');
     assert.deepEqual(Array.from(sandbox.cardsWith({cards: ['tasks', 'audio'], cardChoices: ['tasks', 'audio']}, 'tasks', false)), ['audio'], 'and off leaves the others');
     assert.deepEqual(Array.from(sandbox.cardsWith({cards: ['picture', 'sleep', 'tasks'], cardChoices: ['tasks', 'audio', 'picture', 'sleep']}, 'sleep', false)), ['picture', 'tasks'], 'toggling off preserves custom order');
@@ -169,9 +169,9 @@ const tick = async (n) => { for (let i = 0; i < (n || 4); i++) await new Promise
     assert.match(el('dockCards').innerHTML, /data-quick-item="card-shard:home-assistant"[\s\S]*Home Assistant[\s\S]*A Shard adds this card[\s\S]*data-dock-card="shard:home-assistant"/);
     assert.deepEqual(Array.from(sandbox.cardsWith(sandbox.dockData, 'shard:home-assistant', true)), ['tasks', 'shard:home-assistant'], 'turned on, it joins the others');
     sandbox.dockData = Object.assign({}, sandbox.dockData, {cards: ['tasks', 'shard:home-assistant']}); sandbox.renderDock();
-    assert.match(el('dockRow').innerHTML, /Control center ˅/);
+    assert.match(el('dockRow').innerHTML, /Control center<svg/);
     sandbox.dockData = Object.assign({}, sandbox.dockData, {cards: ['shard:home-assistant']}); sandbox.renderDock();
-    assert.match(el('dockRow').innerHTML, /Home Assistant ˅/, 'one card: the Shard\'s label under the bar');
+    assert.match(el('dockRow').innerHTML, /Home Assistant<svg/, 'one card: the Shard\'s label under the bar');
     sandbox.dockData = Object.assign({}, dock, {enabled: true, mode: 'vetro', cards: ['tasks'], cardChoices: ['tasks', 'audio', 'picture', 'sleep'], cardShards: {}, maxCards: 4, visibleCards: 3,
         cardsPaused: [{card: 'shard:home-assistant', label: 'Home Assistant', why: 'The Shard is switched off'}]}); sandbox.renderDock();
     assert.match(el('dockCards').innerHTML, /card-paused-shard:home-assistant[\s\S]*Home Assistant[\s\S]*The Shard is switched off\. Your choice is kept[\s\S]*Paused/);
