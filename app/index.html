@@ -28,11 +28,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 .state.wait svg,.c.wait .ic{animation:spin 2.4s linear infinite}
 .dash{margin-left:auto;align-self:stretch;display:flex;flex-direction:column;justify-content:center;width:760px;padding:28px 36px;border-radius:16px;background:var(--surface);border:2px solid var(--border)}
 .dh{display:flex;align-items:baseline}
-.dh small{font-size:22px;color:var(--muted)}
+.dh small{font-size:22px;line-height:26px;color:var(--muted)}
 /* The sign-in code: hidden, and the card does not move, until a browser asks to pair. */
-.pin{margin-left:auto;font-size:22px;color:var(--muted)}
-.pin i{display:block;margin-top:4px;font-size:20px;font-style:normal;letter-spacing:0;text-align:right;color:var(--muted)}
-.pin b{margin-left:12px;font-family:monospace;font-size:30px;letter-spacing:.2em;color:var(--text)}
+.pin{margin-left:auto;height:26px;font-size:22px;line-height:26px;white-space:nowrap;color:var(--muted)}
+.pin.why{height:auto}
+.pin i{display:inline;margin-left:16px;font-size:20px;line-height:0;font-style:normal;letter-spacing:0;text-align:right;color:var(--muted)}
+.pin i.why{display:block;margin:4px 0 0;line-height:1.3;white-space:normal}
+.pin b{margin-left:12px;line-height:0;font-family:monospace;font-size:30px;letter-spacing:.2em;color:var(--text)}
 .url{margin:10px 0 8px;font-family:monospace;font-size:44px;font-weight:500;color:var(--link);white-space:nowrap}
 .url.off{color:var(--muted)}
 .dash p{margin:0;font-size:24px;line-height:1.35;color:var(--muted)}
@@ -62,7 +64,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 .share em{font-style:normal;color:var(--bad);font-weight:700}.share em.w{color:var(--warn)}
 .keys{display:flex;justify-content:flex-end;margin-top:18px;font-size:22px;color:var(--muted)}
 .keys span{margin-left:28px}
-.keys span{display:inline-flex;align-items:center}.ki{display:inline-flex;vertical-align:middle;margin-right:10px;color:var(--text)}.ki svg{width:44px;height:44px}.more .ki svg{width:36px;height:36px}.more{display:flex;align-items:center}
+.keys span{display:inline-flex;align-items:center}.ki{display:inline-flex;vertical-align:middle;margin-right:10px;color:var(--text)}.ki svg{width:44px;height:44px}.more .ki svg{width:34px;height:34px}.more{display:flex;align-items:center}
 
 /* Quick controls (the main view): four tiles that do what one switch of the dashboard does, and a strip with the checks.
    Same system as the rest of the page: system sans at 400 and 500 only, 16 px surfaces, 8 px controls, solid fills, a uniform border
@@ -78,7 +80,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #screen.compact .url{margin:4px 0 4px;font-size:36px}
 #screen.compact .dash p{font-size:24px;line-height:1.3}
 .sec{display:flex;align-items:baseline;margin:44px 0 22px}
-#screen.compact .sec{align-items:center;height:64px;margin:16px 0 20px;padding:0 32px;background:var(--surface);border:2px solid var(--border);border-radius:16px}
+#screen.compact .sec{align-items:center;height:64px;margin:16px 0 20px;padding:0 28px;background:var(--surface);border:2px solid var(--border);border-radius:16px}
 .sec h2{margin:0;font-size:32px;line-height:1.1;font-weight:500;letter-spacing:-.02em}
 .sec span{margin-left:auto;font-size:24px;color:var(--muted)}.sec span .ki{margin:0 8px 0 0}.sec span .ki svg{width:32px;height:32px}.sec span .ki+.ki{margin-left:-4px}
 .tiles{display:flex}
@@ -100,6 +102,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 .val.ok{color:var(--ok)}.val.warn{color:var(--warn)}.val.bad{color:var(--bad)}.val.mute{color:var(--muted)}
 .sw{flex:none;width:88px;height:48px;border-radius:999px;border:2px solid var(--border);background:transparent;position:relative}
 .sw i{position:absolute;top:5px;left:5px;width:34px;height:34px;border-radius:50%;background:var(--muted)}
+.tile.focus .sw{border-color:#8d98a5}
 .sw.on{background:var(--light);border-color:var(--light)}
 .sw.on i{left:45px;background:var(--surface)}
 .sw.part{background:var(--warn-soft);border-color:var(--warn-line)}
@@ -110,7 +113,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 .tile.focus .btn{background:var(--surface)}
 .tile.focus .btn.go{background:var(--ok-soft)}
 /* The strip: the label, the chips and the hint sit on the first row; when the chips wrap, the next row hangs under them. */
-.diag{position:relative;margin-top:24px;min-height:104px;border-radius:16px;background:var(--surface);border:2px solid var(--border);padding:20px 28px;display:flex;align-items:flex-start}
+.diag{position:relative;margin-top:24px;min-height:104px;border-radius:16px;background:var(--surface);border:2px solid var(--border);padding:33px 28px;display:flex;align-items:flex-start}
+.diag.two{padding:20px 28px}
 .diag.warn{border-color:var(--warn-line)}.diag.bad{border-color:var(--bad-line);background:var(--bad-soft)}
 .diag.focus{border-color:var(--ring);outline:2px solid var(--ring);outline-offset:2px;background:var(--raised)}
 .diag h4{margin:0 28px 0 0;font-size:26px;line-height:34px;font-weight:500;flex:none}
@@ -644,6 +648,7 @@ function render(d, waiting) {
   if (waiting || !d || view === 'details') renderDetails(d, waiting);
   else renderMain(d);
   fitPanel();
+  fitDiag();
   if (pairingBlocked && !pairing) paintPairing();   // a redraw writes the PIN slot hidden: the reason it cannot be shown must come back at once, not at the next poll
 }
 // The checks panel stands on the bottom margin and grows upwards with its texts. With several long explanations (a refused
@@ -654,6 +659,14 @@ function fitPanel() {
   var p = scr.querySelector('.panel'), h = scr.querySelector('.hero');
   if (!p || !h) return;
   if (p.className.indexOf(' dense') < 0 && p.offsetTop < h.offsetTop + h.offsetHeight + 16) p.className += ' dense';
+}
+// The checks strip: centred on one row; when the checks wrap to a second row it goes back to the 20 px inset, so it stays 112 px high and inside the safe margin.
+function fitDiag() {
+  var g = document.querySelector && document.querySelector('#screen .diag'), c, two;
+  if (!g) return;
+  c = g.children[1];
+  two = !!c && c.offsetHeight > 40;
+  if ((g.className.indexOf(' two') >= 0) !== two) g.className = two ? g.className + ' two' : g.className.replace(' two', '');
 }
 function chosen() { return TILES[focus] && TILES[focus].id; }
 // One tile pressed. A switch asks the service for the opposite of what it shows; "part" (some members still on) finishes the job.
@@ -773,8 +786,9 @@ function paintPairing() {
   var el = document.getElementById('pin');
   if (pairing && pairing.until <= Date.now()) pairing = null;   // a lost answer must not leave a dead code on screen
   if (!el) return;
-  var html = !pairing && pairingBlocked ? 'PIN<b>&mdash;</b><i>' + esc(pairingBlocked) + '</i>' : pinInner(pairing ? pairing.code.slice(0, 3) + ' ' + pairing.code.slice(3) : '');
+  var html = !pairing && pairingBlocked ? 'PIN<b>&mdash;</b><i class="why">' + esc(pairingBlocked) + '</i>' : pinInner(pairing ? pairing.code.slice(0, 3) + ' ' + pairing.code.slice(3) : '');
   if (el.hidden !== (!pairing && !pairingBlocked)) el.hidden = !pairing && !pairingBlocked;
+  if (el.className !== (!pairing && pairingBlocked ? 'pin why' : 'pin')) el.className = !pairing && pairingBlocked ? 'pin why' : 'pin';
   if (el.innerHTML !== html) el.innerHTML = html;   // the same text is not written again (the slot is a few nodes: reading it back is cheap)
 }
 // A soft two-partial "ding" when a new code appears, since the code itself is small to spot from the sofa. A sine with a

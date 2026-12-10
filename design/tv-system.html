@@ -274,7 +274,7 @@
     /* section strip: title left, key hints right, on its own sheet */
     var SY = HY + HH + 16, SH = 64;
     sheet(c, X, SY, FW, SH, R_SHEET);
-    text(c, 'Quick controls', X + 32, SY + 13, 32, '', 400);
+    text(c, 'Quick controls', X + 28, SY + 13, 32, '', 400);
     var hx = RIGHT - 28;
     [['Back', 'Close', null], ['OK', 'Switch', null], [null, 'Choose', 1]].forEach(function (h) {
       var lw = h[1].length * 13 + 8; hx -= lw; text(c, h[1], hx, SY + 17, 24, 'muted', lw);
@@ -315,7 +315,7 @@
     /* diagnostics strip */
     var DGY = TY + TH + 24, DGH = 104;
     sheet(c, X, DGY, FW, DGH, R_SHEET);
-    text(c, 'Diagnostics', X + 32, DGY + 35, 28, '', 200);
+    text(c, 'Diagnostics', X + 28, DGY + 35, 28, '', 200);
     var cx0 = X + 250, cw = 262;
     DIAG.forEach(function (d, i) {
       icon(c, d[0], cx0 + i * cw, DGY + 38, 28, d[1]);
