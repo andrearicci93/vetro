@@ -86,7 +86,7 @@ const tick = () => new Promise(r => setImmediate(r));
     // The row as the TV draws it: a button per tile, the first one selected, the pinned pills after a line, the hint under the bar.
     row = el('dockRow').innerHTML;
     assert.match(row, /<ol class="rs-row" aria-label="The launcher’s row">/);
-    assert.match(row, /class="rs-tile is-sel" data-row-select="app:org\.tizen\.netflix-app" aria-pressed="true" aria-label="Netflix, 1 of 2"/, 'the first tile is selected');
+    assert.match(row, /class="rs-tile is-sel rs-drag" draggable="false" data-row-select="app:org\.tizen\.netflix-app" aria-pressed="true" aria-label="Netflix, 1 of 2"/, 'the first tile is selected');
     assert.match(row, /src="\/dock\/icon\?slug=netflix&amp;v=0"/);
     assert.match(row, /data-row-select="app:xvvl3S1TT1\.TizenTubeStandalone"[^>]*aria-label="TizenTube, 2 of 2"/);
     assert.match(row, /<span class="rs-sep" aria-hidden="true"><\/span><span class="rs-pills" aria-hidden="true"><span>Settings<\/span><\/span>/, 'Settings is a pill after the line');

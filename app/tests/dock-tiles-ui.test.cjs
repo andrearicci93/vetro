@@ -69,7 +69,7 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     assert.match(box, /<h3 id="tilePanelTitle">Netflix<\/h3><p class="section-note">App<\/p>/);
     assert.match(box, /data-look-name aria-label="Name for Netflix"/); assert.match(box, /data-look-name-save="app:org.example.netflix"/);
     assert.match(box, /data-picture="app:org.example.netflix"/, 'a picture can be uploaded'); assert.match(box, /data-look-library="app:org.example.netflix"/, 'or chosen from the library');
-    assert.match(box, /data-row-pos aria-label="Position of Netflix"/);
+    assert.match(box, /Position 1 of 2\./); assert.match(box, /data-row-down="0" aria-label="Move Netflix later"/);
     // A custom tile's panel: what it does, Edit and Delete instead of a name field.
     await click({rowSelect: 'tile:plex'});
     box = row();
@@ -165,9 +165,14 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     assert.equal(first(), 'app:org.example.netflix', 'Cancel: the TV\'s row again');
     await click({rowDown: '0'}); await click({rowUp: '1'});
     assert.doesNotMatch(row(), /data-row-save/, 'back where it was: nothing to save');
-    // The position list moves a tile in one step.
-    await el('dock').onchange({target: {dataset: {rowPos: ''}, value: '1'}}); await tick();
-    assert.equal(first(), 'tile:plex'); await click({rowCancel: ''});
+    // Dragging in the strip: a mouse or a pen at once, a finger after holding; where it lands is the same reorder.
+    assert.match(row(), /class="rs-tile is-sel rs-drag" draggable="false" data-row-select="app:org.example.netflix"/, 'the tiles can be dragged');
+    assert.match(row(), /Drag a tile to move it\. On a phone, hold it first\./);
+    assert.deepEqual(Array.from(sandbox.rowReorder(['a', 'b', 'c'], 'a', 2)), ['b', 'c', 'a'], 'to the end');
+    assert.deepEqual(Array.from(sandbox.rowReorder(['a', 'b', 'c'], 'c', 0)), ['c', 'a', 'b'], 'to the front');
+    assert.deepEqual(Array.from(sandbox.rowReorder(['a', 'b', 'c'], 'b', 1)), ['a', 'b', 'c'], 'back where it was');
+    assert.deepEqual(Array.from(sandbox.rowReorder(['a', 'b'], 'x', 0)), ['a', 'b'], 'an unknown tile changes nothing');
+    assert.match(row(), /Position 1 of 2\. Drag the tile in the row above, or:/);
     // Add an app from Add tile, take one out, save.
     await click({rowAddOpen: ''});
     assert.match(row(), /data-row-add="app:org.example.stremio"/, 'an app off the row can be added');
