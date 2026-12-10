@@ -114,6 +114,11 @@ function fixture(options) {
     assert.ok(!f.tv.started.includes('--no-sources'));
     await assert.rejects(f.dock.setSourcesPage(1), /Invalid value/);
     assert.equal(f.dock.readState().controlCenterHint, true, 'the Control center name is under the bar by default');
+    assert.equal((await f.dock.setClock('12')).clock, '12');
+    assert.ok(f.tv.started.includes(' --clock 12'), 'the clock: the dock is started with --clock 12');
+    assert.equal((await f.dock.setClock('off')).clock, 'off');
+    assert.ok(!f.tv.started.includes('--clock'), 'off: no --clock');
+    await assert.rejects(f.dock.setClock('25'), /Invalid value/);
     assert.equal((await f.dock.setControlCenterHint(false)).controlCenterHint, false);
     assert.ok(f.tv.started.includes(' --no-cards-hint'), 'off: the dock is started without it');
     assert.equal((await f.dock.setControlCenterHint(true)).controlCenterHint, true);

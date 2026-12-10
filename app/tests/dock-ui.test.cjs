@@ -184,6 +184,24 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.match(sandbox.previewMarkup({entries:row,cards:['tasks','audio']}),/Control center ˅/);
     assert.doesNotMatch(sandbox.previewMarkup({entries:row,cards:['tasks','audio'],controlCenterHint:false}),/Control center ˅/);
 
+    // Clock: a switch that turns it on in the browser's 12- or 24-hour habit, then a choice between the two; the preview writes the
+    // time above the bar, at its left, and the bar keeps its height.
+    assert.match(el('dockLook').innerHTML,/data-dock-clock-on/);
+    assert.doesNotMatch(el('dockLook').innerHTML,/data-dock-clock="12"/,'off: no format choice');
+    await el('dock').onchange({target:{dataset:{dockClockOn:''},checked:true}}); await tick();
+    const clockOn = calls.filter(c=>c.body).pop().body;
+    assert.equal(clockOn.action,'clock'); assert.ok(clockOn.clock==='12'||clockOn.clock==='24',clockOn.clock);
+    await el('dock').onchange({target:{dataset:{dockClockOn:''},checked:false}}); await tick();
+    assert.deepEqual(calls.filter(c=>c.body).pop().body,{action:'clock',clock:'off'});
+    dock = Object.assign({}, dock, {clock: '24'});
+    await el('dock').onclick({target: {closest: () => ({dataset: {dockReload: ''}})}}); await tick(); await tick();
+    assert.match(el('dockLook').innerHTML,/data-dock-clock="12" aria-pressed="false"/,'on: the format choice shows');
+    await el('dock').onclick({target:{closest:()=>({dataset:{dockClock:'12'}})}}); await tick();
+    assert.deepEqual(calls.filter(c=>c.body).pop().body,{action:'clock',clock:'12'});
+    assert.match(sandbox.previewMarkup({entries:row,clock:'24'}),/<div class="lp-top"><span class="lp-clock">\d\d:\d\d<\/span><\/div><div class="lp-pill">/);
+    assert.match(sandbox.previewMarkup({entries:row,clock:'12'}),/<span class="lp-clock">\d{1,2}:\d\d [AP]M<\/span>/);
+    assert.doesNotMatch(sandbox.previewMarkup({entries:row}),/lp-clock/);
+
     // The Custom launcher tab: the user's own app on the Home key.
     const reload = async () => { await el('dock').onclick({target: {closest: () => ({dataset: {dockReload: ''}})}}); await tick(); await tick(); };
     dock = Object.assign({}, dock, {installed: true, enabled: false, error: null, mode: 'off', customApp: null, running: false});

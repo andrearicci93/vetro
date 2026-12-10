@@ -1284,6 +1284,34 @@ namespace Launcher.Tests
                 finally { DockLayout.NameLabels = was; }
             });
 
+            T.Run("layout: the clock sits above the bar, top left, and the bar keeps its height", () =>
+            {
+                int was = DockLayout.ClockMode;
+                try
+                {
+                    DockLayout.ClockMode = 0;
+                    var off = new DockLayout(11, 1920, 1080, 0, false, 9, true);
+                    DockLayout.ClockMode = 24;
+                    var on = new DockLayout(11, 1920, 1080, 0, false, 9, true);
+                    T.Eq(DockLayout.LabelRow, 0, "no clock row inside the bar");
+                    T.Eq(on.PillH, off.PillH, "the bar keeps its height");
+                    T.Eq(on.WinH, off.WinH, "and so does the window");
+                    T.Eq(on.ClockX(80), on.NameLeft, "above the first icon, where the name starts under the bar");
+                    T.True(on.ClockTop(0) >= 0, "inside the window");
+                    T.True(on.ClockTop(0) + DockLayout.LabelH <= on.Top, "above the bar");
+                    T.Eq(on.ClockTop(0) + DockLayout.LabelH / 2, on.HintTop(0) + DockLayout.CapsuleH / 2, "centred in the band above the bar");
+                    T.Eq(ClockFormat.ParseMode("24"), 24, "--clock 24");
+                    T.Eq(ClockFormat.ParseMode("12"), 12, "--clock 12");
+                    T.Eq(ClockFormat.ParseMode(null), 0, "no --clock: no clock");
+                    T.Eq(ClockFormat.ParseMode("13"), 0, "anything else: no clock");
+                    var t = new DateTime(2026, 12, 10, 21, 5, 0);
+                    T.Eq(ClockFormat.Text(t, 24), "21:05", "24-hour");
+                    T.Eq(ClockFormat.Text(t, 12), "9:05 PM", "12-hour, AM/PM in English whatever the culture");
+                    T.Eq(ClockFormat.Text(new DateTime(2026, 12, 10, 0, 7, 0), 12), "12:07 AM", "midnight in 12-hour");
+                }
+                finally { DockLayout.ClockMode = was; }
+            });
+
             T.Run("controller: the cascade brings the items in one after the other", () =>
             {
                 DockLayout l; var c = NewController(6, out l);

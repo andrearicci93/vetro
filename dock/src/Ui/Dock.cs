@@ -26,7 +26,7 @@ namespace Launcher.Ui
         private readonly string _assets;
         private readonly Action<string> _log;
 
-        private IntPtr _rim, _pill, _clip, _appsClip, _highlight, _highlight2, _ring, _ring2, _clock, _divider;
+        private IntPtr _rim, _pill, _clip, _appsClip, _highlight, _highlight2, _ring, _ring2, _clock, _divider, _topClock;
         // Two name labels cross-fade (see LabelFader): the name under the icon being left and the one being reached.
         private readonly IntPtr[] _label = new IntPtr[2];
         private readonly LabelFader _fader = new LabelFader();
@@ -53,6 +53,7 @@ namespace Launcher.Ui
         private readonly int[] _glowRgb;
         private bool _hlRound, _hlRound2;      // which outline each glow object currently shows
         private int _clockW, _clockX = int.MinValue, _clockY = int.MinValue;
+        private int _topClockW, _topClockX = int.MinValue, _topClockY = int.MinValue, _topClockAlpha = -1;
         private int _current = -1;
         private bool _clipSet;
 
@@ -149,6 +150,18 @@ namespace Launcher.Ui
                     TintText(_label[k], 0);
                     Efl.evas_object_show(_label[k]);
                 }
+
+            // The clock above the bar (Clock option): on the apps row only; Sources and All apps raise their bar into that band.
+            if (DockLayout.ClockMode != 0 && !_layout.Raised)
+            {
+                _topClock = Efl.evas_object_text_add(_evas);
+                Efl.evas_object_text_font_set(_topClock, Font, 26);
+                Efl.evas_object_text_text_set(_topClock, "--:--");
+                _topClockW = Efl.evas_object_text_horiz_advance_get(_topClock);
+                SoftShadow(_topClock);
+                TintText(_topClock, 0);
+                Efl.evas_object_show(_topClock);
+            }
 
             if (Design.ShowClock)
             {
@@ -337,7 +350,7 @@ namespace Launcher.Ui
         /// </summary>
         public void SetVisible(bool visible)
         {
-            var top = new List<IntPtr> { _rim, _pill, _clip, _label[0], _label[1], _clock };
+            var top = new List<IntPtr> { _rim, _pill, _clip, _label[0], _label[1], _clock, _topClock };
             foreach (NavHint h in new[] { _hint, _hintBelow }) if (h != null) top.AddRange(h.Objects());
             foreach (IntPtr o in top)
             {
@@ -434,7 +447,7 @@ namespace Launcher.Ui
         /// <summary>Deletes every object of the page (the row was rebuilt with other tiles); the page is not used again.</summary>
         public void Destroy()
         {
-            var all = new List<IntPtr> { _rim, _pill, _highlight, _highlight2, _ring, _ring2, _divider, _label[0], _label[1], _clock, _appsClip, _clip };
+            var all = new List<IntPtr> { _rim, _pill, _highlight, _highlight2, _ring, _ring2, _divider, _label[0], _label[1], _clock, _topClock, _appsClip, _clip };
             all.AddRange(_icon); all.AddRange(_initials);
             if (_badge != null) { all.AddRange(_badge); all.AddRange(_badgeBg); }
             foreach (NavHint h in new[] { _hint, _hintBelow }) if (h != null) all.AddRange(h.Objects());
@@ -450,6 +463,12 @@ namespace Launcher.Ui
 
         public void SetClock(string text)
         {
+            if (_topClock != IntPtr.Zero)
+            {
+                Efl.evas_object_text_text_set(_topClock, text);
+                _topClockW = Efl.evas_object_text_horiz_advance_get(_topClock);
+                _topClockX = int.MinValue;   // re-place on the next frame: "9:59 AM" and "10:00 AM" differ in width
+            }
             if (_clock == IntPtr.Zero) return;   // this design shows no clock
             Efl.evas_object_text_text_set(_clock, text);
             _clockW = Efl.evas_object_text_horiz_advance_get(_clock);
@@ -771,6 +790,7 @@ namespace Launcher.Ui
 
             if (DockLayout.NameLabels) ApplyLabels(c, slide, presence, scroll);
             if (Design.ShowClock) ApplyClock(slide, presence);
+            if (_topClock != IntPtr.Zero) ApplyTopClock(slide, presence);
             // Every hint is on the line under the bar, in its right corner (the name has the left one): the bar itself never grows.
             if (_hint != null && _hint.Parts.Count > 0) ApplyHint(_hint, _layout.HintBelowTop(slide), presence);
             if (_hintBelow != null && _hintBelow.Parts.Count > 0) ApplyHint(_hintBelow, _layout.HintBelowTop(slide), presence);
@@ -803,6 +823,19 @@ namespace Launcher.Ui
                     else TintText(p.Obj, h.Shown(p) ? a : 0);
                 }
             }
+        }
+
+        private void ApplyTopClock(int slide, int presence)
+        {
+            int x = _layout.ClockX(_topClockW), y = _layout.ClockTop(slide);
+            if (x != _topClockX || y != _topClockY)
+            {
+                _topClockX = x; _topClockY = y;
+                Efl.evas_object_move(_topClock, x, y);
+            }
+            // As quiet as the hints: there to be glanced at.
+            int a = presence * 8 / 10;
+            if (a != _topClockAlpha) { _topClockAlpha = a; TintText(_topClock, a); }
         }
 
         private void ApplyClock(int slide, int presence)

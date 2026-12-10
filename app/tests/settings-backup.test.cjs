@@ -6,7 +6,7 @@ const assert = require('assert').strict, EventEmitter = require('events'), path 
 const b = require('../service/settings-backup.js');
 
 const dock = {enabled: true, customApp: null, fixTizenTube: true, noMotion: true, nameLabels: true, closeIdleHome: false, volumePill: true, volumeEdge: 'right', numberPad: false,
-    cards: ['tasks', 'shard:clock'], showHomeSources: true, useSourceImages: false, appStore: 'samsung',
+    cards: ['tasks', 'shard:clock'], showHomeSources: true, useSourceImages: false, appStore: 'samsung', clock: '24',
     // recorded about this TV: never in the file
     autorunWas: 1, customHomeDisabled: true, since: 123, build: 'x', row: {order: ['app:secret.row'], hidden: [], labels: {}}, lastCards: ['audio']};
 const src = {appVersion: '0.7.1', now: '2026-11-23T10:00:00.000Z', root: true, dock, tuner: {enabled: true, since: 5, buildPid: 9},
@@ -66,6 +66,10 @@ assert.ok(at('Reduce motion on') < at('Turn on the Vetro launcher'), 'switches b
 assert.ok(at('Names under icons on') < at('Turn on the Vetro launcher'), 'the names option too, so the launcher starts once');
 assert.equal(file.sections.launcher.nameLabels, true, 'the Settings file keeps Names under icons');
 assert.equal(file.sections.launcher.sourcesPage, true, 'and the Sources page, on unless it was turned off');
+assert.equal(file.sections.launcher.clock, '24', 'and the clock above the bar');
+assert.deepEqual(p.steps.find(s => s.label === 'Clock: 24-hour').body, {action: 'clock', clock: '24'}, 'loading sets the clock');
+assert.equal(b.build(Object.assign({}, src, {dock: Object.assign({}, dock, {clock: 'sundial'})})).sections.launcher.clock, 'off', 'an unknown clock is saved as off');
+{ const bad = JSON.parse(text); bad.sections.launcher.clock = '13'; assert.ok(!b.parse(bad).launcher, 'a file with an unknown clock drops the launcher section'); }
 assert.ok(at('Turn on Vetro TV Tuner') > at('Turn on the Vetro launcher'));
 assert.deepEqual(p.steps.filter(s => s.section === 'quickSettings').map(s => [s.body.id, s.confirm]), [['alexa', true], ['tvplus', true]], 'partial groups are switched off again, each needs the confirmation');
 assert.ok(!p.steps.some(s => s.path === '/quick' && s.body.off !== true), 'loading never switches a group back on');

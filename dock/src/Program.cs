@@ -746,7 +746,7 @@ namespace Launcher
             Efl.elm_win_raise(_win);
             Efl.elm_win_activate(_win);
             ClaimHome();   // once, on the window a real Home press brings up (the claim needs a mapped window)
-            StartClock();
+            StartClock(true);
             StartAnimator();
             ResetIdle();
             AskForLists();   // after the dock is on its way in: an app installed since the lists were written
@@ -1628,15 +1628,21 @@ namespace Launcher
 
         // ------------------------------------------------------------------ clock
 
-        private static string ClockText() { return DateTime.Now.ToString("HH:mm"); }
+        /// <summary>The time as the clock writes it: "21:05", or "9:05 PM" with --clock 12. Invariant culture: the TV's own may leave AM/PM empty.</summary>
+        private static string ClockText() { return ClockFormat.Text(DateTime.Now, DockLayout.ClockMode); }
 
         /// <summary>
         /// Shows the time and arms one timer for the next minute change. It runs only while the dock
         /// is on screen: nothing ticks while the dock is hidden.
         /// </summary>
-        private static void StartClock()
+        private static void StartClock() { StartClock(false); }
+
+        /// <param name="shown">True when the dock has just been shown: the time zone is read again (summer time, or a launcher started
+        /// before the TV knew its zone; the launcher lives for weeks), as the tuner does. Not on every minute.</param>
+        private static void StartClock(bool shown)
         {
-            if (!Design.ShowClock) return;   // no clock is drawn in this look: no timer for it either
+            if (!Design.ShowClock && DockLayout.ClockMode == 0) return;   // no clock is drawn: no timer for it either
+            if (shown) { try { TimeZoneInfo.ClearCachedData(); } catch (Exception) { } }
             string t = ClockText();
             _appsDock.SetClock(t);
             _inputsDock.SetClock(t);
@@ -2935,6 +2941,8 @@ namespace Launcher
             if (Flag(args, "--name-labels")) DockLayout.NameLabels = true;
             if (Flag(args, "--no-sources")) _noSources = true;
             if (Flag(args, "--no-cards-hint")) _noCardsHint = true;
+            // --clock 12|24 (the dashboard's Clock): the time in the band above the bar, at its top left.
+            DockLayout.ClockMode = ClockFormat.ParseMode(Arg(args, "--clock"));
             _dir = ResolveDir(args);
             _logPath = Path.Combine(_dir, "tvlauncher.log");
             _pidPath = Path.Combine(_dir, "tvlauncher.pid");
