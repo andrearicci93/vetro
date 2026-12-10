@@ -203,8 +203,9 @@ namespace Launcher.Ui
             if (nameW != _nameMaxW) { _nameMaxW = nameW; _nameBoxDirty = true; }
             _labelX[0] = _labelX[1] = int.MinValue;
         }
-        /// <summary>The least room a name keeps beside the hints, in pixels.</summary>
-        private const int NameRoom = 360;
+        /// <summary>The least room a name keeps beside the hints, in pixels: "HDMI 1" and a short device name. Kept small so the line stays
+        /// under a short Sources bar; a longer name ends in "...".</summary>
+        private const int NameRoom = 200;
         private int _nameMaxW = 1, _nameLeft;
         private bool _nameBoxDirty = true;
 
@@ -214,13 +215,14 @@ namespace Launcher.Ui
         private const int HintKey = 34, HintKeyGap = 2, HintInner = 8, HintGroup = 40;
 
         /// <summary>
-        /// The parts of a key hint for Sources and All apps: hold OK adds the entry to the row or takes it out, Down or Back go back to the row.
-        /// <paramref name="canAdd"/> false (a Sources list without row keys, written by an older Vetro): only the way back.
+        /// The parts of a key hint for Sources and All apps: hold OK adds the entry to the row or takes it out. The way back (Down or Back)
+        /// is not written: with it the line ran past a short Sources bar, and Back is the key everyone tries first.
+        /// <paramref name="canAdd"/> false (a Sources list without row keys, written by an older Vetro): only the way back, the line's one hint.
         /// </summary>
         public static string[] KeyHint(bool canAdd)
         {
             return canAdd
-                ? new[] { "Hold", "key_ok", "add or take out", "|", "key_down", "key_back", "return" }
+                ? new[] { "Hold", "key_ok", "add or take out" }
                 : new[] { "key_down", "key_back", "return" };
         }
 

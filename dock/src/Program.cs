@@ -1301,8 +1301,8 @@ namespace Launcher
         // ------------------------------------------------------------------ the three pages, and the user's own row
 
         private static DockLayout _inputsLayout, _allLayout;
-        // The hint of All apps, and of Sources when its inputs can be put in the row (a Sources list of an older Vetro has no row keys: only
-        // the way back), drawn with the remote's keys like the Control center cards' footer (Dock.KeyHint).
+        // The hint of All apps, and of Sources when its inputs can be put in the row (hold OK; a Sources list of an older Vetro has no row
+        // keys: only the way back), drawn with the remote's keys like the Control center cards' footer (Dock.KeyHint).
         private static bool _sourcesEditable;
         /// <summary>--no-sources: the launcher has no Sources page (the dashboard's "Sources page" switch off). Up does nothing on the row.</summary>
         private static bool _noSources;
