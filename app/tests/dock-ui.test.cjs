@@ -62,7 +62,7 @@ const tick = () => new Promise(r => setImmediate(r));
     // The Row tab says where the row shows, and its controls wait for the launcher.
     let row = el('dockRow').innerHTML;
     assert.match(row, /Home opens Samsung Home\./); assert.match(row, /data-dock-tab="settings">Change</);
-    assert.match(row, /The row shows on the TV when Home opens the Vetro launcher\. Choose it in Settings\./);
+    assert.match(row, /The row shows on the TV once Home opens the Vetro launcher\./);
     assert.match(row, /data-row-add-open[^>]* disabled/, 'no row changes while the launcher is off');
 
     // Choosing the Vetro launcher asks first, says what changes, and sends nothing before the answer.
@@ -115,11 +115,11 @@ const tick = () => new Promise(r => setImmediate(r));
     dock = Object.assign({}, dock, {enabled: true, running: true, mode: 'vetro', entries: [{key: 'app:org.tizen.netflix-app', slug: 'netflix', label: 'Netflix', appId: 'org.tizen.netflix-app', system: false}]});
     await click({dockReload: ''}); await tick(); await tick();
     assert.match(el('dockSettings').innerHTML, /TizenTube is not in Samsung’s Home row/, 'tells when there is no TizenTube tile to fix');
-    // Registry read and no TizenTube anywhere: the switch is greyed out (unless it is already on, so it can be turned off)
+    // Registry read and no TizenTube anywhere: no switch (unless it is already on, so it can be turned off)
     sandbox.inventory = [{appId: 'org.tizen.netflix-app'}];
     sandbox.dockData = dock; sandbox.renderDock();
     page = el('dockSettings').innerHTML;
-    assert.match(page, /TizenTube is not installed on this TV/); assert.match(page, /data-dock-fix[^>]* disabled/, 'nothing to fix: the switch is greyed out');
+    assert.match(page, /TizenTube is not installed on this TV/); assert.doesNotMatch(page, /data-dock-fix/, 'nothing to fix: no switch is shown');
     sandbox.inventory = [{appId: 'xvvl3S1TT1.TizenTubeStandalone'}];
     sandbox.dockData = dock; sandbox.renderDock();
     page = el('dockSettings').innerHTML;

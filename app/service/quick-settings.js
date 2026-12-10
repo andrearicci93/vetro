@@ -117,7 +117,7 @@ var GROUPS = [
     // For people who run a third-party launcher: the Home key stops opening Samsung's Home. It does not turn on the
     // Vetro launcher (Launcher tab), which is a separate choice. The Home key has to be mapped to the other launcher by hand.
     {id: 'samsung-home', label: 'Samsung Home', section: 'home', confirm: true,
-        description: 'Home stops opening Samsung Home. On a Q80A the TV may stall at startup and need a factory reset. Turn Samsung Home back on before restarting. For another launcher, use Vetro UI → Launcher.',
+        description: 'Home stops opening Samsung Home. On a Q80A the TV may stall at startup and need a factory reset. Turn Samsung Home back on before restarting. To open another launcher, choose it under Home button.',
         ids: ['com.samsung.tv.csfs']}
 ];
 var ALLOWED_IDS = GROUPS.reduce(function (all, g) { return all.concat(g.ids); }, []);

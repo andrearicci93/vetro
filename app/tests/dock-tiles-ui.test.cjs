@@ -172,7 +172,7 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     assert.deepEqual(Array.from(sandbox.rowReorder(['a', 'b', 'c'], 'c', 0)), ['c', 'a', 'b'], 'to the front');
     assert.deepEqual(Array.from(sandbox.rowReorder(['a', 'b', 'c'], 'b', 1)), ['a', 'b', 'c'], 'back where it was');
     assert.deepEqual(Array.from(sandbox.rowReorder(['a', 'b'], 'x', 0)), ['a', 'b'], 'an unknown tile changes nothing');
-    assert.match(row(), /Position 1 of 2\. Drag the tile in the row above, or:/);
+    assert.match(row(), /Position 1 of 2\.<\/p>/);
     // Add an app from Add tile, take one out, save.
     await click({rowAddOpen: ''});
     assert.match(row(), /data-row-add="app:org.example.stremio"/, 'an app off the row can be added');
