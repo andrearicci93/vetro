@@ -1735,15 +1735,20 @@ function allAppsMarkup(d,dis){
  return '<section class="quick-group" aria-labelledby="allAppsTitle"><h2 class="section-title" id="allAppsTitle">All apps</h2>'+head+shown.map(function(e){return item(e,false)}).join('')+hidden.map(function(e){return item(e,true)}).join('')+'</section>';
 }
 // The icon library (github.com/andrearicci93/vetro-icons): its index.json and PNGs are read here, in the browser, and a chosen icon goes
-// to the TV as an upload, through the same checks. iconLibFor: the row key whose library is open.
-var iconLib=null,iconLibError=null,iconLibLoading=false,iconLibFor=null,ICON_ID_RE=/^[a-z0-9][a-z0-9-]{0,39}$/;
+// to the TV as an upload, through the same checks. iconLibFor: the row key whose library is open. The list is version 2 (icons in packs,
+// packs/<pack>/icons/<id>.png, an icon known by pack/id) or 1 (one set, icons/<id>.png); with several packs the headings name the pack.
+var iconLib=null,iconLibPacks=1,iconLibError=null,iconLibLoading=false,iconLibFor=null,ICON_ID_RE=/^[a-z0-9][a-z0-9-]{0,39}$/;
 function iconLibUrl(){var u=dockData&&dockData.iconLibrary;return typeof u==='string'&&(u.indexOf('https://')===0||u.indexOf('http://')===0)?(u.charAt(u.length-1)==='/'?u:u+'/'):null}
 function loadIconLib(){
  var base=iconLibUrl();if(!base){iconLibError='No icon library is configured.';return renderTiles()}
  if(iconLibLoading)return;iconLibLoading=true;iconLibError=null;renderTiles();
  return fetch(base+'index.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw Error('The library answered '+r.status);return r.json()}).then(function(d){
-  if(!d||d.format!=='vetro-icon-index'||d.version!==1||!Array.isArray(d.icons))throw Error('The library’s list is not one this Vetro reads');
-  iconLib=d.icons.filter(function(e){return e&&ICON_ID_RE.test(e.id)&&e.file==='icons/'+e.id+'.png'&&typeof e.label==='string'&&e.label&&Array.isArray(e.keywords)});
+  if(!d||d.format!=='vetro-icon-index'||(d.version!==1&&d.version!==2)||!Array.isArray(d.icons))throw Error('The library’s list is not one this Vetro reads');
+  var names={};(d.version===2&&Array.isArray(d.packs)?d.packs:[]).forEach(function(p){if(p&&ICON_ID_RE.test(p.id)&&typeof p.name==='string'&&p.name)names[p.id]=p.name.slice(0,40)});
+  iconLibPacks=d.version===2?Object.keys(names).length:1;
+  iconLib=d.icons.filter(function(e){if(!e||!ICON_ID_RE.test(e.id)||typeof e.label!=='string'||!e.label||!Array.isArray(e.keywords))return false;
+   if(d.version===1)return e.file==='icons/'+e.id+'.png';
+   return names.hasOwnProperty(e.pack)&&e.file==='packs/'+e.pack+'/icons/'+e.id+'.png'}).map(function(e){return {ref:(e.pack?e.pack+'/':'')+e.id,packName:names[e.pack]||'',id:e.id,label:e.label,group:e.group,file:e.file,sha256:e.sha256,keywords:e.keywords}});
  }).catch(function(e){iconLibError='Could not read the icon library: '+e.message}).finally(function(){iconLibLoading=false;renderTiles()});
 }
 // Words of a name, lowercase, so "HDMI 1 - PlayStation 5" matches "playstation 5" and not "station".
@@ -1759,15 +1764,15 @@ function iconLibMarkup(key,name,dis,also){
  var base=iconLibUrl(),head='<div class="icon-lib" role="group" aria-label="Icon library for '+esc(name)+'"><div class="icon-lib-head"><p class="section-note">Icons from the <a href="https://github.com/andrearicci93/vetro-icons" target="_blank" rel="noopener">Vetro icon library</a>.</p><button data-library-close>Close</button></div>';
  if(iconLibLoading||(!iconLib&&!iconLibError))return head+'<p class="section-note">Reading the library…</p></div>';
  if(iconLibError)return head+'<p class="quick-callout">'+esc(iconLibError)+'</p><div class="quick-actions"><button data-library-retry>Try again</button></div></div>';
- var pick=function(e){return '<button class="icon-lib-pick" data-library-pick="'+esc(e.id)+'" data-library-key="'+esc(key)+'"'+dis+' title="'+esc(e.label)+'"><img alt="" src="'+esc(base+e.file)+'"><span>'+esc(e.label)+'</span></button>'};
+ var many=iconLibPacks>1,pick=function(e){var t=e.label+(many&&e.packName?' ('+e.packName+')':'');return '<button class="icon-lib-pick" data-library-pick="'+esc(e.ref)+'" data-library-key="'+esc(key)+'"'+dis+' title="'+esc(t)+'"><img alt="" src="'+esc(base+e.file)+'"><span>'+esc(e.label)+'</span></button>'};
  var sugg=iconSuggestions(name+' '+(also||''),iconLib),groups=[],by={};
- iconLib.forEach(function(e){var g=e.group||'Other';if(!by[g]){by[g]=[];groups.push(g)}by[g].push(e)});
+ iconLib.forEach(function(e){var g=(many&&e.packName?e.packName+': ':'')+(e.group||'Other');if(!by[g]){by[g]=[];groups.push(g)}by[g].push(e)});
  return head+(sugg.length?'<h4>Matches “'+esc(name)+'”</h4><div class="icon-lib-grid">'+sugg.map(pick).join('')+'</div>':'')+groups.map(function(g){return '<h4>'+esc(g)+'</h4><div class="icon-lib-grid">'+by[g].map(pick).join('')+'</div>'}).join('')+'</div>';
 }
 function bytesToBase64(bytes){var s='',i;for(i=0;i<bytes.length;i+=8192)s+=String.fromCharCode.apply(null,Array.prototype.slice.call(bytes,i,i+8192));return btoa(s)}
 // A chosen icon: the PNG is fetched here and checked against the list's size and checksum (when the browser can hash), then sent as an upload.
-function useLibraryIcon(key,id){
- var base=iconLibUrl(),e=(iconLib||[]).filter(function(x){return x.id===id})[0];if(!base||!e)return;
+function useLibraryIcon(key,ref){
+ var base=iconLibUrl(),e=(iconLib||[]).filter(function(x){return x.ref===ref})[0];if(!base||!e)return;
  tileNote=null;
  return fetch(base+e.file,{cache:'no-store'}).then(function(r){if(!r.ok)throw Error('The library answered '+r.status);return r.arrayBuffer()}).then(function(buf){
   if(buf.byteLength>524288)throw Error('the icon is larger than 512 KB');

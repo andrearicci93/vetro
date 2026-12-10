@@ -36,16 +36,19 @@ const sandbox = {document: {getElementById: el, querySelectorAll: () => [], quer
             data = {ok: true, tiles, looks};
         }
         else if (url === 'https://icons.example/lib/index.json') return {ok: true, json: async () => LIBRARY};
-        else if (url === 'https://icons.example/lib/icons/playstation-5.png') return {ok: true, arrayBuffer: async () => new Uint8Array([137, 80, 78, 71]).buffer};
+        else if (url === 'https://icons.example/lib/packs/neon/icons/playstation-5.png') return {ok: true, arrayBuffer: async () => new Uint8Array([137, 80, 78, 71]).buffer};
         else if (url.startsWith('/apps')) data = {apps: [], summary: {total: 0}};
         else if (url === '/remap') data = {rules: []};
         return {ok: true, json: async () => data};
     }};
-const LIBRARY = {format: 'vetro-icon-index', version: 1, icons: [
-    {id: 'playstation', label: 'PlayStation', group: 'Consoles', file: 'icons/playstation.png', keywords: ['playstation', 'ps5']},
-    {id: 'playstation-5', label: 'PlayStation 5', group: 'Consoles', file: 'icons/playstation-5.png', keywords: ['playstation 5']},
-    {id: 'nintendo-switch', label: 'Nintendo Switch', group: 'Consoles', file: 'icons/nintendo-switch.png', keywords: ['switch']},
-    {id: '../evil', label: 'Evil', group: 'Consoles', file: '../evil.png', keywords: ['playstation']}]};
+const LIBRARY = {format: 'vetro-icon-index', version: 2, packs: [{id: 'vetro', name: 'Vetro'}, {id: 'neon', name: 'Neon'}], icons: [
+    {pack: 'vetro', id: 'playstation', label: 'PlayStation', group: 'Consoles', file: 'packs/vetro/icons/playstation.png', keywords: ['playstation', 'ps5']},
+    {pack: 'vetro', id: 'playstation-5', label: 'PlayStation 5', group: 'Consoles', file: 'packs/vetro/icons/playstation-5.png', keywords: ['playstation 5']},
+    {pack: 'vetro', id: 'nintendo-switch', label: 'Nintendo Switch', group: 'Consoles', file: 'packs/vetro/icons/nintendo-switch.png', keywords: ['switch']},
+    {pack: 'neon', id: 'playstation-5', label: 'PlayStation 5', group: 'Consoles', file: 'packs/neon/icons/playstation-5.png', keywords: ['playstation 5']},
+    {pack: 'vetro', id: '../evil', label: 'Evil', group: 'Consoles', file: '../evil.png', keywords: ['playstation']},
+    {pack: 'ghost', id: 'ghost', label: 'Ghost', group: 'Consoles', file: 'packs/ghost/icons/ghost.png', keywords: ['playstation']},
+    {pack: 'vetro', id: 'xbox', label: 'Xbox', group: 'Consoles', file: 'packs/neon/icons/xbox.png', keywords: ['xbox']}]};
 sandbox.btoa = s => Buffer.from(s, 'binary').toString('base64');
 vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], sandbox);
 const tick = () => new Promise(r => setImmediate(r));
@@ -120,16 +123,17 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     assert.match(el('dockTiles').innerHTML, /data-look-library="app:org.example.netflix"/, 'every tile of the row can open the library');
     await click({lookLibrary: 'app:org.example.netflix'}); await tick();
     let lib = el('dockTiles').innerHTML;
-    assert.match(lib, /src="https:\/\/icons.example\/lib\/icons\/playstation-5.png"/, 'the icons, from the library');
-    assert.doesNotMatch(lib, /evil/, 'an entry with a strange id or file is left out');
+    assert.match(lib, /src="https:\/\/icons.example\/lib\/packs\/vetro\/icons\/playstation-5.png"/, 'the icons, from the library');
+    assert.doesNotMatch(lib, /evil|ghost|Xbox/i, 'an entry with a strange id, an unlisted pack or a file outside its pack is left out');
     assert.doesNotMatch(lib, /Matches “Netflix”/, 'no match: no suggestions, the whole library by group');
-    assert.match(lib, /<h4>Consoles<\/h4>/);
+    assert.match(lib, /<h4>Vetro: Consoles<\/h4>[\s\S]*<h4>Neon: Consoles<\/h4>/, 'with several packs, each group says its pack, the packs in the list’s order');
+    assert.match(lib, /data-library-pick="neon\/playstation-5"[^>]* title="PlayStation 5 \(Neon\)"/, 'the same id in two packs stays two icons');
     await click({libraryClose: ''});
     assert.doesNotMatch(el('dockTiles').innerHTML, /class="icon-lib"/, 'Close');
     sandbox.dockData.looks = Object.assign({}, sandbox.dockData.looks, {'app:org.example.netflix': {name: 'My PS5'}});
     await click({lookLibrary: 'app:org.example.netflix'});
-    assert.match(el('dockTiles').innerHTML, /Matches “My PS5”<\/h4><div class="icon-lib-grid"><button class="icon-lib-pick" data-library-pick="playstation"/, 'the name the user gave counts too');
-    await click({libraryPick: 'playstation-5', libraryKey: 'app:org.example.netflix'}); await tick(); await tick();
+    assert.match(el('dockTiles').innerHTML, /Matches “My PS5”<\/h4><div class="icon-lib-grid"><button class="icon-lib-pick" data-library-pick="vetro\/playstation"/, 'the name the user gave counts too');
+    await click({libraryPick: 'neon/playstation-5', libraryKey: 'app:org.example.netflix'}); await tick(); await tick();
     assert.deepEqual(lastCall(), {url: '/plugins/launcher/api/picture?key=app%3Aorg.example.netflix', body: {png: 'iVBORw=='}}, 'the PNG, as an upload of that tile');
     assert.doesNotMatch(el('dockTiles').innerHTML, /class="icon-lib"/, 'the library closes once the picture is saved');
 
