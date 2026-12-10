@@ -8,9 +8,12 @@
   The launcher as on the TV (approved look: design round opus6, DESIGN.md "TV material"). Every panel is the osd 123's material
   (pill_rim white .22 2 px outside pill_bg slate .90, radius 40 or capsule, no drop shadow); the one focus is the ice capsule with slate text;
   the dock icons keep their ice ring + glow. Bars centred on x 960.
-  URL: ?still (no entrance, no auto-hide, no toolbar: screenshots); ?view=sources|allapps|tasks|volume|pad123; ?store=samsung (All apps ends with Samsung's App store instead of TV-Store); ?cards=tasks,audio,picture,sleep,shard,shardoff (the Control center's cards, at most three, default tasks,audio; shard: a Shard's card, "Demo lights", shardoff: the same Shard not available); ?focus=N (dock item); ?bd=video|black|light|grid.
-  Keys: Left / Right move · Up: Sources · Down: Control center (Left / Right between its cards) · Esc: back · Enter: launch · + / - / M: Volume bar · N: osd 123 (digits, Left / Right, Enter) ·
-  R: replay the entrance · H: the toolbar.
+  The bar never grows: under it runs one line (Dock.ApplyHint / ApplyLabels), the selected tile's name at its left (?names) and every hint at
+  its right ("Source ˄" and "Control center ˅" on the apps row, the keys on Sources and All apps, the move keys while a tile moves), all on
+  one baseline. Above the bar there is only the optional clock (?clock=12|24, apps row only).
+  URL: ?still (no entrance, no auto-hide, no toolbar: screenshots); ?view=sources|allapps|tasks|volume|pad123; ?store=samsung (All apps ends with Samsung's App store instead of TV-Store); ?cards=tasks,audio,picture,sleep,shard,shardoff (the Control center's cards, at most four, three on screen at once, default tasks,audio; shard: a Shard's card, "Demo lights", shardoff: the same Shard not available); ?focus=N (dock item); ?names (Names under icons); ?clock=12|24; ?move (start moving the focused tile, as after holding OK on it); ?bd=video|black|light|grid.
+  Keys: Left / Right move · Up: Sources · Down: Control center (Left / Right between its cards) · Esc: back · Enter: launch · hold Enter on an app: move it (Left / Right, Down takes it out, Enter done, Esc cancel) ·
+  + / - / M: Volume bar · N: osd 123 (digits, Left / Right, Enter) · R: replay the entrance · H: the toolbar.
 -->
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="tv-common.css">
@@ -21,13 +24,15 @@
   .pic { position: absolute; display: block; }
   .glow { position: absolute; -webkit-mask-box-image: url(assets/dock/dock_glow.png) 0 / 0 stretch; }   /* mask-box-image: plain mask-image is refused on file:// pages */
   .tile { position: absolute; display: grid; place-items: center; color: #fff; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, var(--vetro-tv-dock-icon-rim)); }
-  .hint { position: absolute; display: flex; align-items: center; gap: 4px; font-size: 22px; line-height: 1; opacity: .9; text-shadow: 0 1px 6px rgba(0, 0, 0, .55); }
-  .hint img { width: 24px; height: 24px; }
-  /* A key hint (All apps, Sources): the remote's keys as pictures, like the cards' footer: 34 px, 2 px between two keys, 8 to their word, 40 between groups; keys at .85 (the words' .9 x .944) */
-  .hint.keys { gap: 0; }
-  /* Names under icons (?names=1, the launcher's option): the selected tile's name, SamsungOneUI 26 / 600, white with the soft halo, centred under its icon and kept inside the bar's icon area, the apps' part of it beside the pinned pills (Dock.ApplyLabels); the pills and the divider sit in the middle of the taller bar */
-  .name { position: absolute; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 26px; font-weight: 600; line-height: 34px; height: 34px; text-shadow: 0 1px 6px rgba(0, 0, 0, .55); pointer-events: none; }
-  .hint img.hkey { width: 34px; height: 34px; opacity: .944; }
+  /* The texts the dock writes on the video (clock, name, hints): white with the EVAS soft shadow in black at Dock.ShadowAlpha 200
+     (the preview's reading of the soft shadow: 1 px down, 4 px blur); the element's opacity fades text and shadow together, as TintText does */
+  .halo { color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, .784); pointer-events: none; }
+  /* Names under icons (?names, the launcher's option): the selected tile's name, SamsungOneUI 26 / 600, in the line under the bar at the bar's
+     left content edge (NameLeft), as wide as the room before the hints, ending in "…" (ellipsis 0.0: the start stays) */
+  .name { position: absolute; white-space: pre; overflow: hidden; text-overflow: ellipsis; font-size: 26px; font-weight: 600; line-height: 1; height: 34px; }
+  /* A hint's parts (Dock.BuildHint): words 24 / 500 at .9, the remote's keys as pictures 34 px at .85, a word's chevron 24 px at .9 */
+  .hword { position: absolute; white-space: pre; font-size: 24px; font-weight: 500; line-height: 1; }
+  .hkey, .hchev { position: absolute; }
 </style>
 </head>
 <body>
@@ -38,17 +43,32 @@
   var CV = document.getElementById('canvas');
   function layer() { var d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0'; CV.appendChild(d); return d; }
   var C = layer(), TL = layer(), VL = layer(), NL = layer();   // the dock window; the Task manager; the Volume bar; the osd 123 (their own windows on the TV)
-  var bar = Tv.toolbar('Left / Right move · Up: Sources · Down: Control center · Esc: back · Enter: launch · + / - / M: volume · N: osd 123 · R: replay · H: this bar', [['EPG', 'epg.html'], ['Tuner', 'tuner.html'], ['Design system', 'index.html']]);
-  var STILL = /[?&]still/.test(location.search);
-  var NAMES = /[?&]names/.test(location.search);   // Names under icons: the bar is one row (LabelGap 10 + LabelH 34) taller, and grows upward: its bottom edge stays at y 994
+  var bar = Tv.toolbar('Left / Right move · Up: Sources · Down: Control center · Esc: back · Enter: launch · hold Enter: move a tile · + / - / M: volume · N: osd 123 · R: replay · H: this bar', [['EPG', 'epg.html'], ['Tuner', 'tuner.html'], ['Design system', 'index.html']]);
+  var Q = new URLSearchParams(location.search);
+  var STILL = Q.has('still');
+  var NAMES = Q.has('names');   // Names under icons: the selected name in the line under the bar; the bar keeps its height
+  var CLOCK = Q.get('clock') === '12' ? 12 : Q.get('clock') === '24' ? 24 : 0;   // the launcher's clock (--clock 12|24), above the bar on the apps row
 
   /* ---- geometry: dock/src/Core/Layout.cs and Design.cs ---- */
   var ICON = 92, FOCUS = 112, GAP = 18, PADX = 26, PADTOP = 16, PADBOTTOM = 16, MARGIN = 40, HINTH = 46, CAPH = 36, GROUPGAP = 56,
       PILLW = 232, PILLH = 48, PILLGAP = 8, DIVW = 2, DIVH = 72, HLPAD = 32, PILLGLOWPAD = 32, LIFT = 4, RINGW = 2, SLIDE = 48,
       FOCUS_S = 0.30, ENTER_S = 0.30, STAGGER_S = 0.024, ICON_DIM = 0.94, PILL_DIM = 0.88, MAXPILL = 1808, RADIUS = 40;
-  var LABELGAP = 10, LABELH = 34, LABELROW = NAMES ? LABELGAP + LABELH : 0;
-  var BAR_TOP = 850 - LABELROW, BAR_TOP_RAISED = 804 - LABELROW;   // the apps bar ends at y 994 (the Task manager's bottom line); Sources is raised 46
+  var LABELH = 34;
+  var BAR_TOP = 850, BAR_TOP_RAISED = 804;   // the apps bar ends at y 994 (the Control center's bottom line), with the 46 px line under it; Sources and All apps are raised 46
   var SW = 1920, SH = 1080;
+
+  /* ---- the line under the bar (Dock.ArrangeHints / ApplyHint / ApplyLabels) ---- */
+  var HINTCHEV = 24, HINTGAP = 4, HINTKEY = 34, HINTKEYGAP = 2, HINTINNER = 8, HINTGROUP = 40, HINTWORD = 24, BANDBASE = 25, NAMEROOM = 200;
+  // EVAS text metrics of SamsungOneUI: the max ascent and descent are the font's box (head.yMax 1047, yMin -304 of 1024), each rounded;
+  // a soft-shadow text draws its letters 1 px right and 1 px down of the object (evas_text_style_pad_get: 1, 3, 1, 3).
+  function eAsc(s) { return Math.round(1047 * s / 1024); }
+  function eLineH(s) { return eAsc(s) + Math.round(304 * s / 1024); }
+  function ascentOf(lh) { return Math.round(lh * 0.775); }   // CardChrome.AscentOf: the code's estimate of the ascent from the line height
+  // An EVAS text object at y: its letters' baseline. The page then puts a line-height-1 box so its baseline lands there (Tv.baseOff).
+  function eBase(y, s) { return y + 1 + eAsc(s); }
+  function cssTop(base, s) { return Math.round(base - Tv.baseOff(s)); }
+  // Dock.BuildHint: a word's object top on the line (BandBase under the hints' top), and the name's (Build: _nameDy, ApplyLabels): one baseline.
+  function bandWordY(hbt, s) { return hbt + BANDBASE - ascentOf(eLineH(s)) - 1; }
 
   /* ---- the entries. The TV reads the real Home row; these are stand-ins with the same look (rounded 16%, rim, dim) ---- */
   var APPS = [
@@ -59,29 +79,29 @@
   ];
   // An input the user put in the row from Sources (hold OK there): its tile is the Sources page's own picture, at the end of the apps.
   var ROW_SOURCE = { n: 'HDMI 2', img: 'in-hdmi2', glow: '#e2edff' };
-  // The key hint under All apps and Sources (Dock.KeyHint): "Hold [OK] add or take out   [Down][Back] return", groups as in footer() below.
-  var ADD_KEYS = [[['ok'], 'add or take out', 'Hold'], [['down', 'back'], 'return', '']];
-  function keyHint(groups) {
-    return groups.map(function (g, gi) {
-      return (g[2] ? '<span style="margin-right:8px">' + g[2] + '</span>' : '')
-        + g[0].map(function (k, i) { return '<img class="hkey" src="assets/dock/key_' + k + '.png" alt="" style="margin-right:' + (i < g[0].length - 1 ? 2 : 8) + 'px">'; }).join('')
-        + '<span' + (gi < groups.length - 1 ? ' style="margin-right:40px"' : '') + '>' + g[1] + '</span>';
-    }).join('');
-  }
+  /* The hints, as the code spells them (a word, "key_*" a key's picture, "|" a break of 40 px):
+     Sources and All apps (Dock.KeyHint(true)): "Hold [OK] add or take out" only; the way back (Down, Back) is not written.
+     Moving a tile (RowEdit.MoveKeys): the arrows are a word, the other keys pictures. */
+  var ADD_KEYS = ['Hold', 'key_ok', 'add or take out'];
+  var MOVE_KEYS = ['‹ › move', '|', 'key_down', 'take out', '|', 'key_ok', 'done', '|', 'key_back', 'cancel'];
   var PAGES = {
-    apps: { items: APPS.concat([ROW_SOURCE, { n: 'All apps', pill: 'allapps', glow: '#e2edff' }, { n: 'Samsung Home', pill: 'samsunghome', glow: '#e2edff' }]), groupStart: APPS.length + 1, raised: false, hint: 'Source', up: true, below: cardsHint() },
+    apps: { items: APPS.concat([ROW_SOURCE, { n: 'All apps', pill: 'allapps', glow: '#e2edff' }, { n: 'Samsung Home', pill: 'samsunghome', glow: '#e2edff' }]), groupStart: APPS.length + 1, raised: false, hint: ['Source'], up: true, below: [cardsHint()], move: MOVE_KEYS },
     /* All apps (the pill): every app the user can put in the row, by name, then Settings and the store as pills; hold OK adds or takes out.
        The store pill is TV-Store when it is installed (the default), Samsung's App store otherwise or when the dashboard says so: ?store=samsung */
     allapps: { items: APPS.slice().sort(function (a, b) { return a.n.localeCompare(b.n); }).concat([{ n: 'Browser', g: '#2f6fd6', ch: '◍' }, { n: 'Gallery', g: '#e0567a', ch: '✿' }])
-      .concat([{ n: 'Settings', pill: 'settings', glow: '#e2edff' }, new URLSearchParams(location.search).get('store') === 'samsung' ? { n: 'App store', pill: 'store', glow: '#e2edff' } : { n: 'TV-Store', pill: 'tvstore', glow: '#e2edff' }]), groupStart: APPS.length + 2, raised: true, keys: ADD_KEYS, up: false },
-    /* Sources: hold OK adds the input to the row or takes it out, like All apps (a Sources list of an older Vetro has no row keys: only [Down][Back] return).
+      .concat([{ n: 'Settings', pill: 'settings', glow: '#e2edff' }, Q.get('store') === 'samsung' ? { n: 'App store', pill: 'store', glow: '#e2edff' } : { n: 'TV-Store', pill: 'tvstore', glow: '#e2edff' }]), groupStart: APPS.length + 2, raised: true, hint: ADD_KEYS },
+    /* Sources: hold OK adds the input to the row or takes it out, like All apps (a Sources list of an older Vetro has no row keys: then the
+       line says only [Down][Back] return, Dock.KeyHint(false)). The input in use says so in its name ("TV  ·  current", Dock.CurrentIndex).
        A USB drive plugged in comes after the inputs, one tile per drive named by its maker and model (in-usb), opened in My Contents; it never goes in the row. */
     inputs: { items: [{ n: 'TV', img: 'in-tv', glow: '#e2edff' }, { n: 'HDMI 1', img: 'in-hdmi1', glow: '#e2edff' }, ROW_SOURCE, { n: 'HDMI 3', img: 'in-hdmi3', glow: '#e2edff' }, { n: 'HDMI 4', img: 'in-hdmi4', glow: '#e2edff' },
-      { n: 'SanDisk Ultra Fit', img: 'in-usb', glow: '#e2edff' }], groupStart: -1, raised: true, keys: ADD_KEYS, up: false }
+      { n: 'SanDisk Ultra Fit', img: 'in-usb', glow: '#e2edff' }], groupStart: -1, raised: true, hint: ADD_KEYS, current: 0 }
   };
-  // The tick (RowEdit.Marks): on All apps and Sources, the entries the row holds.
-  PAGES.allapps.marked = PAGES.allapps.items.map(function (it) { return PAGES.apps.items.indexOf(it) >= 0 && !it.pill; });
-  PAGES.inputs.marked = PAGES.inputs.items.map(function (it) { return PAGES.apps.items.indexOf(it) >= 0; });
+  // The tick (RowEdit.Marks): on All apps and Sources, the entries the row holds. Made again when the row changes (a tile taken out).
+  function markPages() {
+    PAGES.allapps.marked = PAGES.allapps.items.map(function (it) { return PAGES.apps.items.indexOf(it) >= 0 && !it.pill; });
+    PAGES.inputs.marked = PAGES.inputs.items.map(function (it) { return PAGES.apps.items.indexOf(it) >= 0; });
+  }
+  markPages();
 
   function layout(p) {
     var L = { count: p.items.length };
@@ -93,17 +113,23 @@
     L.contentW = L.appsW + fixedW;
     L.pillW = Math.min(L.contentW + 2 * PADX, Math.min(MAXPILL, SW - 2 * MARGIN - 24));
     L.viewportW = L.pillW - 2 * PADX - fixedW;
-    L.pillH = PADTOP + FOCUS + LABELROW + PADBOTTOM;
+    L.pillH = PADTOP + FOCUS + PADBOTTOM;   // names never make the bar taller (LabelRow is only the retired in-bar clock's)
     L.scrolls = L.appsW > L.viewportW;
     L.raised = p.raised;
     return L;
   }
-  var LA = layout(PAGES.apps), LI = layout(PAGES.inputs), LALL = layout(PAGES.allapps);
+  var LA, LI, LALL, WINW;
+  function layouts() {
+    LA = layout(PAGES.apps); LI = layout(PAGES.inputs); LALL = layout(PAGES.allapps);
+    WINW = Math.max(LA.pillW, LI.pillW, LALL.pillW) + 2 * MARGIN;   // DockLayout.Pages: one window as wide as the widest page
+  }
+  layouts();
   function barX(L) { return Math.round((SW - L.pillW) / 2); }   // every bar centred on x 960 (the code's Pages(): both pages share the window)
 
   var page = 'apps', P = PAGES.apps, L = LA;
   var pos = 0, target = 0, last = {}, scroll = 0, t0 = performance.now(), enter = 0;
   var glowOf = {}, els = {};
+  var moving = -1, moveBefore = null;   // the tile being moved (hold OK) and the row as it was (Back puts it back)
 
   function centerOf(i) { return ICON / 2 + i * (ICON + GAP); }
   function scrollFor(fp) {
@@ -116,11 +142,67 @@
   function amount(fp, i) { var a = 1 - Math.abs(fp - i); return a < 0 ? 0 : a > 1 ? 1 : a; }
   function top() { return L.raised ? BAR_TOP_RAISED : BAR_TOP; }
   function rowCY() { return top() + PADTOP + FOCUS / 2; }
-  // The middle of the bar (Layout.SheetCenterY): the icon row without names, lower with them; the pinned pills and the divider sit here.
+  // The middle of the bar (Layout.SheetCenterY): the icon row's middle (the bar has no name row); the pinned pills and the divider sit here.
   function sheetCY() { return top() + L.pillH / 2; }
   function pillTop(i) { var stackH = L.pinned * PILLH + (L.pinned - 1) * PILLGAP; return sheetCY() - stackH / 2 + (i - L.groupStart) * (PILLH + PILLGAP); }
-  // Where names may go (Layout.LabelAreaW): the apps alone beside pinned pills, which reach down into the name row; else the bar's icon area.
-  function labelAreaW() { return L.pinned > 0 ? L.viewportW : L.pillW - 2 * PADX; }
+  // The line under the bar (Layout.HintBelowTop), its left (NameLeft: the first icon's edge) and right (HintRight: the last entry's edge).
+  function hintTop() { return top() + L.pillH + (HINTH - CAPH); }
+  function nameLeft() { return barX(L) + PADX; }
+  function hintRight() { return barX(L) + L.pillW - PADX; }
+
+  /* One hint (Dock.NavHint): a spec of words, "key_*" pictures and "|" breaks; a word hint ends in its chevron. Parts are measured once. */
+  function makeHint(spec, up) {
+    var h = { parts: [], up: up, hidden: false, keys: spec.some(function (s) { return s.indexOf('key_') === 0; }) };
+    spec.forEach(function (s, i) {
+      if (s === '|') return;
+      var key = s.indexOf('key_') === 0, next = spec[i + 1];
+      var p = { key: key, word: s, w: HINTKEY };
+      p.gap = next == null ? 0 : next === '|' ? HINTGROUP : key && next.indexOf('key_') === 0 ? HINTKEYGAP : HINTINNER;
+      if (key) { p.el = Tv.mk(C, 'hkey', 0, 0, HINTKEY, HINTKEY, { 'background': 'url(assets/dock/' + s + '.png) center / contain no-repeat' }); }
+      else { p.el = Tv.mk(C, 'hword halo'); p.el.textContent = s; p.w = p.el.offsetWidth; }   // the word as drawn (the font that loaded), like horiz_advance
+      h.parts.push(p);
+    });
+    h.chev = h.keys ? null : Tv.mk(C, 'hchev', 0, 0, HINTCHEV, HINTCHEV, { 'background': 'url(assets/dock/' + (up ? 'chev_up' : 'chev_down') + '.png) center / contain no-repeat' });
+    return h;
+  }
+  function hintW(h) {   // NavHint.Measure: the parts and their gaps, then the chevron; 0 while hidden
+    if (h.hidden) return 0;
+    var w = 0; h.parts.forEach(function (p, i) { w += p.w + (i < h.parts.length - 1 ? p.gap : 0); });
+    return w + (h.chev ? HINTGAP + HINTCHEV : 0);
+  }
+  /* Dock.ArrangeHints: from the right edge, the move hint, then the one under the bar (Control center), then the main one (Source), 40 apart;
+     the name gets what is left from NameLeft, never less than NameRoom (under a short bar the line runs on past the bar's right end). */
+  function arrangeHints() {
+    var list = [els.moveHint, els.below, els.hint], hintsW = 0;
+    list.forEach(function (h) { if (h && hintW(h) > 0) hintsW += (hintsW > 0 ? HINTGROUP : 0) + hintW(h); });
+    var left = nameLeft(), right = hintRight(), need = (NAMES ? NAMEROOM + HINTGROUP : 0) + hintsW;
+    if (need > right - left) right = Math.min(Math.round((SW + WINW) / 2) - MARGIN, left + need);
+    list.forEach(function (h) {
+      if (!h) return;
+      h.x = right - hintW(h);
+      if (hintW(h) > 0) right = h.x - HINTGROUP;
+    });
+    els.nameMaxW = Math.max(1, right - left);
+  }
+  function placeHint(h, slide, presence) {   // Dock.ApplyHint, on the line under the bar
+    var y = hintTop() + slide, x = h.x;
+    h.parts.forEach(function (p) {
+      p.el.style.display = h.hidden ? 'none' : '';
+      if (h.hidden) return;
+      if (p.key) { Tv.place(p.el, x, y + (CAPH - HINTKEY) / 2, HINTKEY, HINTKEY); p.el.style.opacity = presence * 0.85; }
+      else { p.el.style.left = (x + 1) + 'px'; p.el.style.top = cssTop(eBase(bandWordY(hintTop(), HINTWORD) + slide, HINTWORD), HINTWORD) + 'px'; p.el.style.opacity = presence * 0.9; }
+      x += p.w + p.gap;
+    });
+    if (h.chev) {
+      h.chev.style.display = h.hidden ? 'none' : '';
+      Tv.place(h.chev, x - (h.parts.length ? h.parts[h.parts.length - 1].gap : 0) + HINTGAP, y + (CAPH - HINTCHEV) / 2, HINTCHEV, HINTCHEV);
+      h.chev.style.opacity = presence * 0.9;
+    }
+  }
+  function clockText() {
+    var d = new Date(), h = d.getHours(), m = ('0' + d.getMinutes()).slice(-2);
+    return CLOCK === 12 ? ((h % 12) || 12) + ':' + m + ' ' + (h < 12 ? 'AM' : 'PM') : ('0' + h).slice(-2) + ':' + m;   // ClockFormat: "h:mm tt" / "HH:mm"
+  }
 
   /* ---- build the objects once (the dock creates its objects once and only moves them) ---- */
   function build() {
@@ -146,11 +228,20 @@
       Tv.mk(bd, 'tint', 5, 5, 22, 22, { 'background': '#fff', '-webkit-mask-box-image': 'url(assets/dock/out_check.png) 0 / 0 stretch' });
       els.badges[i] = bd;
     });
-    els.hint = Tv.mk(C, P.keys ? 'hint keys' : 'hint');
-    els.hint.innerHTML = P.keys ? keyHint(P.keys) : '<span>' + P.hint + '</span><img src="assets/dock/' + (P.up ? 'chev_up' : 'chev_down') + '.png" alt="">';
-    // the two name labels (LabelFader): the name under the icon being left and the one being reached
-    els.names = NAMES ? [0, 1].map(function () { var e = document.createElement('div'); e.className = 'name'; e.style.opacity = 0; C.appendChild(e); return e; }) : null;
-    els.below = P.below ? Tv.mk(C, 'hint') : null; if (els.below) els.below.innerHTML = '<span>' + P.below + '</span><img src="assets/dock/chev_down.png" alt="">';
+    // the two name labels (LabelFader): the name of the tile being left and of the one being reached, both at the line's left
+    els.names = NAMES ? [0, 1].map(function () { var e = Tv.mk(C, 'name halo'); e.style.opacity = 0; return e; }) : null;
+    // the clock above the bar, apps row only (Sources and All apps raise their bar into that band)
+    els.clock = CLOCK && !L.raised ? Tv.mk(C, 't l1 halo', 0, 0, null, null, { 'font-size': '26px', 'overflow': 'visible' }) : null;
+    // the hints, made last so they sit above everything (Dock.Build): the page's own, the one under the apps row, the move keys (hidden until a tile moves)
+    els.hint = makeHint(P.hint, !!P.up);
+    els.below = P.below ? makeHint(P.below, false) : null;
+    els.moveHint = P.move ? makeHint(P.move, false) : null;
+    setMoving(moving >= 0 && page === 'apps');
+  }
+  /* Dock.SetMoving: the move keys take the line under the bar and the page's hints step aside (width 0), or the other way round. */
+  function setMoving(on) {
+    if (els.moveHint) { els.moveHint.hidden = !on; els.hint.hidden = on; if (els.below) els.below.hidden = on; }
+    arrangeHints();
   }
   function place(e, x, y, w, h) { e.style.left = x + 'px'; e.style.top = y + 'px'; e.style.width = w + 'px'; e.style.height = h + 'px'; }
 
@@ -195,12 +286,14 @@
     ringFor(els.ring1, f, 1 - w2, X0, Y0, slide, presence); ringFor(els.ring2, s, w2, X0, Y0, slide, presence);
     // divider
     if (els.div) { els.div.style.left = (X0 + PADX + L.viewportW + (GROUPGAP - DIVW) / 2) + 'px'; els.div.style.top = (Y0 + sheetCY() - DIVH / 2 + slide) + 'px'; els.div.style.opacity = presence; }
-    // hint capsule
-    var h = els.hint, hw = h.offsetWidth || 90;
-    h.style.left = Math.round(960 - hw / 2) + 'px';
-    h.style.top = (Y0 + (L.raised ? top() + L.pillH + 14 - (P.keys ? 6 : 0) : top() - 42) + slide) + 'px';   // "Source ˄" 42 above the bar, the key hint 14 below (its 34 px keys centred on the words)
-    h.style.opacity = presence * 0.9;
-    if (els.below) { var bw = els.below.offsetWidth || 160; els.below.style.left = Math.round(960 - bw / 2) + 'px'; els.below.style.top = (top() + L.pillH + 14 + slide) + 'px'; els.below.style.opacity = presence * 0.9; }
+    // every hint is on the line under the bar, at its right; nothing is above the bar but the clock
+    [els.hint, els.below, els.moveHint].forEach(function (h) { if (h) placeHint(h, slide, presence); });
+    if (els.clock) {   // Layout.ClockTop / ClockX: centred like a capsule in the band above the bar, its right edge on the hints' right edge
+      if (els.clock.textContent !== clockText()) { els.clock.textContent = clockText(); els.clockW = els.clock.offsetWidth; }
+      var cy = top() - (HINTH - CAPH) - CAPH + (CAPH - LABELH) / 2 + slide;
+      els.clock.style.left = (hintRight() - els.clockW + 1) + 'px'; els.clock.style.top = cssTop(eBase(cy, 26), 26) + 'px';
+      els.clock.style.opacity = presence * 0.9;
+    }
     if (els.names) names(X0, Y0, slide, presence, f, s, w2);
     bar.say(P.items[Math.round(pos)].n);
     requestAnimationFrame(frame);
@@ -208,18 +301,17 @@
   // LabelFader: the old name is gone after the focus has covered the first 30% of the way to the next icon; the new one only starts
   // to appear after 50% of it, so the two never overlap. A pill carries its own name: nothing is written under it.
   function smooth(t) { return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t); }
+  // Dock.ApplyLabels: always at the line's left (NameLeft), on the hints' baseline, as wide as the room before the hints.
   function names(X0, Y0, slide, presence, f, s, w2) {
-    var y = Y0 + top() + PADTOP + FOCUS + LABELGAP + slide, tgt = Math.max(0, Math.min(L.count - 1, Math.round(target)));
+    var top26 = cssTop(eBase(bandWordY(hintTop(), 26) + slide, 26), 26), tgt = Math.max(0, Math.min(L.count - 1, Math.round(target)));
     [f, s].forEach(function (i, k) {
       var e = els.names[k], a = amount(pos, i), it = P.items[i];
       if (k === 1 && s === f) { e.style.opacity = 0; return; }
-      var text = isPinned(i) ? '' : it.n + (P.marked && P.marked[i] ? '  ·  in the row' : '');
+      var text = isPinned(i) ? '' : i === moving && page === 'apps' ? '‹  ' + it.n + '  ›' : i === P.current ? it.n + '  ·  current'
+        : P.marked && P.marked[i] ? it.n + '  ·  in the row' : it.n;
       if (e.textContent !== text) e.textContent = text;
-      var area = labelAreaW();
-      e.style.maxWidth = area + 'px';
-      var w = e.offsetWidth, cx = Math.round(X0 + PADX + itemCenter(i, scroll)), min = X0 + PADX, max = X0 + PADX + area - w;
-      var x = max < min ? min + (area - w) / 2 : Math.max(min, Math.min(max, cx - w / 2));
-      e.style.left = Math.round(x) + 'px'; e.style.top = y + 'px';
+      e.style.width = els.nameMaxW + 'px';
+      e.style.left = (nameLeft() + 1) + 'px'; e.style.top = top26 + 'px';
       e.style.opacity = presence * (i === tgt ? smooth((a - 0.5) / 0.5) : smooth((a - 0.7) / 0.3));
     });
   }
@@ -271,14 +363,31 @@
        cannot answer the card has no rows and says why (the header's quieter line and the middle of the list), and nothing can be chosen */
     shard: { title: 'Demo lights', rows: ['Living room · 80%', 'Kitchen · 40%', 'Bedroom · 10%', 'Off'], on: 0, note: '' },
     shardoff: { title: 'Demo lights', rows: [], on: -1, note: 'Not available', empty: 'Not available' } };
-  /* The hint under the apps row: one card says its own title, two or more "Control center" */
+  /* ControlCenter.Parse: the cards in the order given, each once, unknown names skipped, at most four (TaskLayout.MaxCards) */
+  function parseCards() {
+    var out = [];
+    (new URLSearchParams(location.search).get('cards') || 'tasks,audio').split(',').forEach(function (c) {
+      c = c.trim();
+      if (/^(tasks|audio|picture|sleep|shard|shardoff)$/.test(c) && out.indexOf(c) < 0 && !(c.indexOf('shard') === 0 && out.some(function (o) { return o.indexOf('shard') === 0; })) && out.length < 4) out.push(c);
+    });
+    return out.length ? out : ['tasks'];
+  }
+  /* The hint under the apps row (ControlCenter.HintText): one card says its own title, two or more "Control center" */
   function cardsHint() {
-    var c = (new URLSearchParams(location.search).get('cards') || 'tasks,audio').split(',');
+    var c = parseCards();
     var names = { tasks: 'Task manager', audio: 'Audio output', picture: 'Picture mode', sleep: 'Sleep timer', shard: 'Demo lights', shardoff: 'Demo lights' };
     return c.length > 1 ? 'Control center' : names[c[0]] || 'Task manager';
   }
-  var CARDS = (new URLSearchParams(location.search).get('cards') || 'tasks,audio').split(',');
-  var tcard = 0, tsel = [0, 0, 0], tscroll = [0, 0, 0], MAXROWS = 5;   // TaskLayout.MaxRows
+  var CARDS = parseCards();
+  var tcard = 0, tsel = [0, 0, 0, 0], tscroll = [0, 0, 0, 0], MAXROWS = 5;   // TaskLayout.MaxRows
+  /* The carousel (TaskLayout.VisibleCards 3, CardPitch 520 + 32): with four cards three stand on screen; Left / Right past the edge moves them
+     one card at once (Program.CardScrollSeconds 0: no slide). cscroll is in cards. */
+  var VISIBLE = 3, PITCH = 520 + 32, cscroll = 0;
+  function cardScrollFor(focus, s, count) {   // TaskLayout.CardScrollFor
+    var max = Math.max(0, count - VISIBLE);
+    if (focus < s) s = focus; if (focus > s + VISIBLE - 1) s = focus - VISIBLE + 1;
+    return s < 0 ? 0 : s > max ? max : s;
+  }
   function glyph(L, name, x, y, size, ink) {
     Tv.mk(L, 'keyimg', x, y, size, size, { 'background': ink ? '#243448' : '#fff', '-webkit-mask-box-image': 'url(assets/dock/' + name + '.png)', 'opacity': ink ? '1' : '.85' });
   }
@@ -297,12 +406,23 @@
   }
   function drawTasks() {
     TL.innerHTML = '';
-    var n = CARDS.length, PW = n === 1 ? 880 : 520, GAP = 32, total = n === 1 ? 880 : n * PW + (n - 1) * GAP, RH = 76;
+    var n = CARDS.length, PW = n === 1 ? 880 : 520, GAP = 32, vis = Math.min(n, VISIBLE), total = n === 1 ? 880 : vis * PW + (vis - 1) * GAP, RH = 76;
     var lenOf = function (c) { return c === 'audio' ? OUTS.length : CHOICES[c] ? CHOICES[c].rows.length : TASKS.length; };
     var rows = n > 1 ? MAXROWS : Math.max(2, Math.min(MAXROWS, lenOf(CARDS[0])));
-    var H = 18 + 70 + rows * RH + 54 + 10, PY = 994 - H, LT0 = PY + 18 + 70;
+    var H = 18 + 70 + rows * RH + 54 + 10, PY = 994 - H, LT0 = PY + 18 + 70, VL0 = Math.floor(960 - total / 2);
+    /* the carousel's cues (Program.MakeCarouselCue / ApplyCarouselCues): "‹" and "›" 28 / 500 at .7 with the soft shadow at 150, each centred in
+       a 30 px slot beside the viewport, at the middle of a five-row card; only when there is a card off screen on that side */
+    if (n > VISIBLE) {
+      var mid = 994 - Math.round((18 + 70 + MAXROWS * RH + 54 + 10) / 2), ctop = cssTop(eBase(mid - Math.floor(eLineH(28) / 2), 28), 28);
+      [['‹', Math.max(4, VL0 - 36), cscroll > 0], ['›', VL0 + total + 6, cscroll < n - VISIBLE]].forEach(function (q) {
+        if (!q[2]) return;
+        var cw = Tv.textW(q[0], 28, 500), e = Tv.mk(TL, 't l1', q[1] + Math.floor((30 - cw) / 2) + 1, ctop, null, null, { 'font-size': '28px', 'overflow': 'visible', 'color': '#fff', 'opacity': '.7', 'text-shadow': '0 1px 4px rgba(0, 0, 0, .588)' });
+        e.textContent = q[0];
+      });
+    }
     CARDS.forEach(function (card, ci) {
-      var PX = 960 - total / 2 + ci * (PW + GAP), focused = ci === tcard, memR = PX + PW - 38, len = lenOf(card);
+      var PX = VL0 + (ci - (n > 1 ? cscroll : 0)) * (PW + GAP), focused = ci === tcard, memR = PX + PW - 38, len = lenOf(card);
+      if (PX + PW + 2 <= VL0 - 2 || PX - 2 >= VL0 + total + 2) return;   // CardChrome.IsInViewport: a card off the viewport is hidden, not cut
       /* TaskLayout.ScrollFor: the selection stays on screen; rows above the window are drawn off the list and hidden */
       var sc = tscroll[ci], sel = tsel[ci];
       if (sel < sc) sc = sel; if (sel > sc + rows - 1) sc = sel - rows + 1; sc = Math.max(0, Math.min(Math.max(0, len - rows), sc)); tscroll[ci] = sc;
@@ -353,7 +473,7 @@
     TL.style.display = '';
   }
   function cardLen() { var c = CARDS[tcard]; return c === 'audio' ? OUTS.length : CHOICES[c] ? CHOICES[c].rows.length : TASKS.length; }
-  function openTasks() { page = 'tasks'; C.style.display = 'none'; tcard = 0; tsel = [0, 0, 0]; tscroll = [0, 0, 0]; drawTasks(); bar.say(cardsHint()); }
+  function openTasks() { page = 'tasks'; C.style.display = 'none'; tcard = 0; cscroll = 0; tsel = [0, 0, 0, 0]; tscroll = [0, 0, 0, 0]; drawTasks(); bar.say(cardsHint()); }
   function closeTasks() { TL.style.display = 'none'; open('apps', 2); }
 
   /* ---- Volume bar (+ / - / M): VolumePlacement, vertical at the left edge (x 96), centred on y 540; vol_rim + vol_bg (slate .90), the
@@ -415,22 +535,72 @@
     if (page === 'tasks') {
       if (k === 'ArrowDown') tsel[tcard] = Math.max(0, Math.min(cardLen() - 1, tsel[tcard] + 1));
       else if (k === 'ArrowUp') { if (tsel[tcard] === 0) { closeTasks(); e.preventDefault(); return; } tsel[tcard]--; }
-      else if (k === 'ArrowLeft') tcard = Math.max(0, tcard - 1); else if (k === 'ArrowRight') tcard = Math.min(CARDS.length - 1, tcard + 1);
+      else if (k === 'ArrowLeft' || k === 'ArrowRight') { tcard = Math.max(0, Math.min(CARDS.length - 1, tcard + (k === 'ArrowLeft' ? -1 : 1))); cscroll = cardScrollFor(tcard, cscroll, CARDS.length); }
       else if (k === 'Escape' || k === 'Backspace') { closeTasks(); e.preventDefault(); return; }
       else if (k === 'Enter') { var cc = CHOICES[CARDS[tcard]]; if (cc) { cc.on = tsel[tcard]; cc.note = CARDS[tcard] === 'sleep' && cc.on > 0 ? 'TV off in ' + cc.rows[cc.on] : ''; bar.say(cc.title + ': ' + cc.rows[cc.on]); } else if (CARDS[tcard] === 'audio') { if (OUTS[tsel[tcard]][3] === 'screen') { bar.say('screen off (sound stays): any key but volume and power turns it back on'); } else { OUTS.forEach(function (o, i) { if (!o[3]) o[2] = i === tsel[tcard]; }); bar.say('sound on: ' + OUTS[tsel[tcard]][0]); } } else bar.say('open: ' + TASKS[tsel[tcard]][0]); }
       else return;
       drawTasks(); e.preventDefault(); return;
+    }
+    // OK: a tap acts when the key comes up; held (the key repeats) it moves a tile of the row (apps) instead
+    if (k === 'Enter') {
+      if (!e.repeat) { okDown = true; okHeld = false; }
+      else if (okDown && !okHeld) { okHeld = true; okHold(); }
+      e.preventDefault(); return;
+    }
+    if (moving >= 0) {   // Program.MoveKey: Left / Right carry the tile, Down takes it out, Back puts the row back
+      if (k === 'ArrowLeft' || k === 'ArrowRight') moveStep(k === 'ArrowLeft' ? -1 : 1);
+      else if (k === 'ArrowDown') takeOut();
+      else if (k === 'Escape' || k === 'Backspace') cancelMove();
+      else return;
+      e.preventDefault(); return;
     }
     if (k === 'ArrowRight') target = Math.min(L.count - 1, Math.round(target) + 1);
     else if (k === 'ArrowLeft') target = Math.max(0, Math.round(target) - 1);
     else if (k === 'ArrowUp' && page === 'apps') open('inputs', 0);
     else if (k === 'ArrowDown' && page === 'apps') openTasks();
     else if (k === 'ArrowDown' || k === 'Escape' || k === 'Backspace') { if (page === 'inputs' || page === 'allapps') open('apps', 0); }
-    else if (k === 'Enter') { var it = P.items[Math.round(target)]; if (it.pill === 'allapps') open('allapps', 0); else bar.say('launch: ' + it.n); }
     else if (k === 'r' || k === 'R') { enter = 0; }
     else return;
     e.preventDefault();
   });
+  var okDown = false, okHeld = false;
+  addEventListener('keyup', function (e) {
+    if (e.key !== 'Enter') return;
+    if (okDown && !okHeld && !padOpen()) okTap();
+    okDown = false;
+  });
+  function okTap() {
+    if (page === 'tasks') return;   // the Control center reads Enter on keydown (above)
+    if (moving >= 0) { endMove(); bar.say('row: done'); return; }
+    var it = P.items[Math.round(target)]; if (it.pill === 'allapps') open('allapps', 0); else bar.say('launch: ' + it.n);
+  }
+  function okHold() {
+    if (page === 'apps' && moving < 0) startMove(Math.round(target));
+    else if (page === 'inputs' || page === 'allapps') bar.say('hold OK: ' + P.items[Math.round(target)].n + ' added to the row or taken out (not drawn here)');
+  }
+
+  /* ---- moving a tile of the row (hold OK on an app; RowEdit, Program.StartMove / MoveKey): the pills never move ---- */
+  function startMove(i) {
+    if (page !== 'apps' || i < 0 || isPinned(i)) return;
+    moving = i; moveBefore = { items: P.items.slice(), groupStart: P.groupStart, at: i };
+    setMoving(true); bar.say('moving: ' + P.items[i].n);
+  }
+  function endMove() { moving = -1; moveBefore = null; setMoving(false); }
+  function relayout() { layouts(); L = LA; markPages(); build(); }
+  function moveStep(step) {   // RowEdit.Target: one place among the apps, the same at the ends
+    var to = moving + step; if (to < 0 || to >= L.appCount) return;
+    var t = P.items[moving]; P.items[moving] = P.items[to]; P.items[to] = t;
+    moving = to; target = to; build();
+  }
+  function takeOut() {   // RowEdit.Remove: never the last app
+    if (L.appCount < 2) return;
+    var n = P.items[moving].n; P.items.splice(moving, 1); P.groupStart--;
+    var at = Math.min(moving, P.groupStart - 1); moving = -1; moveBefore = null; pos = target = at; relayout(); bar.say('taken out of the row: ' + n);
+  }
+  function cancelMove() {
+    P.items = moveBefore.items; P.groupStart = moveBefore.groupStart; var at = moveBefore.at;
+    moving = -1; moveBefore = null; pos = target = at; relayout(); bar.say('row: as it was');
+  }
   addEventListener('resize', Tv.fit);
   Tv.fit();
   Tv.ready(function () {
@@ -443,6 +613,7 @@
     else if (v && v[1] === 'tasks') openTasks();
     else if (v && v[1] === 'volume') { C.style.display = 'none'; drawVolume(); }
     else if (v && v[1] === 'pad123') { C.style.display = 'none'; typed = '42'; drawPad(); }
+    else if (Q.has('move')) startMove(f0);   // ?move: as after holding OK on the focused tile
     requestAnimationFrame(frame);
   });
 }());
