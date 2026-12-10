@@ -104,6 +104,9 @@ function fakeWins(status) {
     const mc = new pm.PerformanceMode(async () => ({exit_code: 0, stdout: ''}), {dock: Object.assign(fakeDock(), {allAppsFile: '/x/allapps.tsv'}), fs: fsx});
     assert.deepEqual(mc.choices(), [{appId: 'com.samsung.tv.aria-video', name: 'Apple TV'}, {appId: 'org.tizen.netflix-app', name: 'Netflix'}]);
     assert.deepEqual(new pm.PerformanceMode(null, {dock: fakeDock(), fs: fsx}).choices(), [], 'no list: no choices');
+    // An app hidden from All apps (a comment line of the list) can still be kept open.
+    files['/x/allapps.tsv'] = tsv + '#hidden\tplex\tPlex\torg.example.plex\t\n# other comment\tx\tX\torg.example.x\n';
+    assert.deepEqual(mc.choices().map(c => c.appId), ['com.samsung.tv.aria-video', 'org.tizen.netflix-app', 'org.example.plex']);
 
     // keep-open list and Restore's forget
     await assert.rejects(m.setKeepOpen(['bad id']), /Invalid app list/);

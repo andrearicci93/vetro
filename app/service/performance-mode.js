@@ -164,6 +164,8 @@ PerformanceMode.prototype.choices = function () {
     if (!file) return out;
     try {
         this.fs.readFileSync(file, 'utf8').split('\n').forEach(function (line) {
+            // An app hidden from All apps is still an app to keep open: its line follows this comment mark (dock-catalog HIDDEN_PREFIX).
+            if (line.indexOf('#hidden\t') === 0) line = line.slice(8);
             if (!line || line.charAt(0) === '#') return;
             var f = line.split('\t'), id = f[2], name = f[1];
             if (!id || !name || !APP_ID_RE.test(id) || isProtected(id) || seen[id]) return;
