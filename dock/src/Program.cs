@@ -1106,11 +1106,13 @@ namespace Launcher
             ResetIdle();
         }
 
+        /// <summary>Where the firmware keeps the active input (Vetro's TV state sensor reads the same key).</summary>
+        private const string SourceTypeKey = "memory/system/source_type";
+
         private static void OpenInputs()
         {
             int current = -1, type;
-            // The firmware keeps the active input here (Vetro's TV state sensor reads the same key).
-            if (Efl.vconf_get_int("memory/system/source_type", out type) == 0)
+            if (Efl.vconf_get_int(SourceTypeKey, out type) == 0)
                 for (int i = 0; i < _inputs.Length; i++) if (_inputs[i].SourceType == type) { current = i; break; }
             _inputsDock.CurrentIndex = current;
             if (_sourcesEditable) MarkSources();
@@ -2556,10 +2558,22 @@ namespace Launcher
                     Log("source " + e.SourceType + ": no icon, key " + key + " rc=" + krc);
                     return;
                 }
-                int rc = Launcher.Core.SourceSwitch.Send(e.SourceType, e.Label, icon, File.Exists, new SourceControl());
-                Log("source " + e.SourceType + ": request with icon rc=" + rc);
+                // A TV-source tile while the TV is already on the TV source: Samsung's app ignores that request (it is the "same source"
+                // to it), which is what left the Live TV tile dead on a Samsung TV Plus channel. Then, and only then, the request also
+                // names the antenna channel to tune (SourceSwitch.TuneTo); everything else sends exactly what it always sent.
+                string tune = Launcher.Core.SourceSwitch.TuneTo(e, CurrentSourceType());
+                int rc = Launcher.Core.SourceSwitch.Send(e.SourceType, e.Label, icon, File.Exists, new SourceControl(), tune);
+                Log("source " + e.SourceType + ": request with icon" + (tune != null ? " and svcid " + tune : "") + " rc=" + rc);
             }
             catch (Exception ex) { Log("source error: " + ex.Message); }
+        }
+
+        /// <summary>The input the firmware says is on screen (Samsung's source_type: 0 the TV source, 13-16 HDMI, -1 an app), or -1 when it cannot be read.</summary>
+        private static int CurrentSourceType()
+        {
+            int type;
+            try { return Efl.vconf_get_int(SourceTypeKey, out type) == 0 ? type : -1; }
+            catch (Exception ex) { Log("source_type: " + ex.Message); return -1; }
         }
 
         private const string KeyTool = "/usr/bin/input_keyevent ";
