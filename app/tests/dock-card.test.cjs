@@ -47,8 +47,8 @@ const get = (f, url) => { const r = res(); f.host.handle({ method: 'GET', url, h
 const post = (f, url) => { const r = res(); f.host.handle({ method: 'POST', url, headers: {} }, r, url.split('?')[0], json); return r; };
 
 (async function () {
-    // names: a saved list keeps "shard:<id>" for any well-formed id; at most three, once each; nothing else
-    assert.deepEqual(cleanCards(['tasks', 'shard:home-assistant', 'shard:home-assistant', 'shard:Bad', 'shard:', 'shard:a', 'x', 'audio', 'picture']), ['tasks', 'shard:home-assistant', 'audio']);
+    // names: a saved list keeps "shard:<id>" for any well-formed id; at most four, once each; nothing else
+    assert.deepEqual(cleanCards(['tasks', 'shard:home-assistant', 'shard:home-assistant', 'shard:Bad', 'shard:', 'shard:a', 'x', 'audio', 'picture', 'sleep']), ['tasks', 'shard:home-assistant', 'audio', 'picture']);
     // the label on the command line: bytes outside [A-Za-z0-9.-] as =HH, so no quote, space, comma, colon or % ever reaches a shell or systemd
     assert.equal(hexLabel('Home Assistant'), 'Home=20Assistant');
     assert.equal(hexLabel('a_b=c:d,e%f"g\'h$i`j'), 'a=5Fb=3Dc=3Ad=2Ce=25f=22g=27h=24i=60j');
@@ -64,7 +64,7 @@ const post = (f, url) => { const r = res(); f.host.handle({ method: 'POST', url,
     assert.deepEqual(f.dock.cardShards(), { 'shard:home-assistant': 'Home Assistant' });
     await assert.rejects(f.dock.setCards(['shard:nothing']), /Unknown card/, 'a Shard that is not there');
     await assert.rejects(f.dock.setCards(['shard:BAD']), /Unknown card/);
-    await assert.rejects(f.dock.setCards(['tasks', 'audio', 'picture', 'shard:home-assistant']), /At most 3/);
+    await assert.rejects(f.dock.setCards(['tasks', 'audio', 'picture', 'sleep', 'shard:home-assistant']), /At most 4/);
     await f.dock.setCards(['tasks', 'shard:home-assistant']);
     assert.deepEqual(f.dock.readState().cards, ['tasks', 'shard:home-assistant']);
     assert.equal(f.dock.cardsArg(f.dock.readState()), 'tasks,shard:home-assistant:Home=20Assistant');
@@ -97,8 +97,8 @@ const post = (f, url) => { const r = res(); f.host.handle({ method: 'POST', url,
     await f.dock.setCards(f.dock.readState().lastCards);      // while it is off, the saved name is still accepted
     assert.deepEqual(f.dock.readState().cards, ['audio', 'shard:home-assistant']);
     // paused cards never take a place that the cards just chosen need
-    await f.dock.setCards(['tasks', 'audio', 'picture']);
-    assert.deepEqual(f.dock.readState().cards, ['tasks', 'audio', 'picture']);
+    await f.dock.setCards(['tasks', 'audio', 'picture', 'sleep']);
+    assert.deepEqual(f.dock.readState().cards, ['tasks', 'audio', 'picture', 'sleep']);
     // gone altogether
     await f.dock.setCards(['tasks']); f.host.setEnabled('home-assistant', true); await f.dock.setCards(['tasks', 'shard:home-assistant']);
     f.host.stop(); f.host.entries = Object.create(null); f.host.order = [];
@@ -155,6 +155,18 @@ const post = (f, url) => { const r = res(); f.host.handle({ method: 'POST', url,
     r = post(h, '/plugins/launcher/api/card?plugin=home-assistant'); await sleep(20);
     assert.equal(r.code, 404, 'a route answers only the method it is for');
     h.host.stop();
+
+    // 4-card Control center: maxCards=4, visibleCards=3, and 4 cards persisted + emitted in --cards
+    const c4 = fixture();
+    await c4.dock.enable();
+    await c4.dock.setCards(['tasks', 'audio', 'picture', 'sleep']);
+    const c4State = c4.dock.readState();
+    assert.deepEqual(c4State.cards, ['tasks', 'audio', 'picture', 'sleep']);
+    assert.equal(c4.dock.cardsArg(c4State), 'tasks,audio,picture,sleep');
+    const c4Status = await c4.dock.status();
+    assert.equal(c4Status.maxCards, 4, 'status reports maxCards=4');
+    assert.equal(c4Status.visibleCards, 3, 'status reports visibleCards=3');
+    c4.host.stop();
 
     clearInterval(keepAlive);
     console.log('dock-card: ok');

@@ -50,6 +50,24 @@ namespace Launcher.Ui
 
         public TaskLayout Layout { get { return _layout; } }
 
+        /// <summary>Horizontal carousel scroll offset in pixels; invalidates cached placement when changed.</summary>
+        public void SetShiftX(int shiftX)
+        {
+            if (_layout.ShiftX == shiftX) return;
+            _layout.ShiftX = shiftX;
+            Changed();
+        }
+
+        /// <summary>True when any pixel of this card (including its rim) overlaps the visible card viewport.</summary>
+        public bool IsInViewport()
+        {
+            int left = _layout.PanelX - Design.ShellBorderW;
+            int right = _layout.PanelX + _layout.PanelW + Design.ShellBorderW;
+            int clipLeft = _layout.ViewportLeft - Design.ShellBorderW;
+            int clipRight = clipLeft + _layout.ViewportW + 2 * Design.ShellBorderW;
+            return right > clipLeft && left < clipRight;
+        }
+
         /// <summary>
         /// How far under its top a text's baseline is. This binding has no ascent getter, so it is taken from the line height: ascent is 0.775 of
         /// ascent + descent in the TV's font (1047 / 1351); for another font the header texts would still share a baseline within half a pixel.
@@ -208,6 +226,7 @@ namespace Launcher.Ui
 
         public void SetVisible(bool visible)
         {
+            if (_clip == IntPtr.Zero) return;
             if (visible) Efl.evas_object_show(_clip); else Efl.evas_object_hide(_clip);
         }
 
@@ -262,10 +281,12 @@ namespace Launcher.Ui
 
             if (!_clipPlaced)
             {
-                // The card's clipper covers the whole window, always.
+                // The card's clipper covers the visible card viewport (including its 2 px rim), so off-screen carousel cards never bleed over the chevrons.
                 _clipPlaced = true;
-                Efl.evas_object_move(_clip, 0, 0);
-                Efl.evas_object_resize(_clip, _layout.WinW, _layout.WinH);
+                int clipX = Math.Max(0, _layout.ViewportLeft - Design.ShellBorderW);
+                int clipW = Math.Min(_layout.WinW - clipX, _layout.ViewportW + 2 * Design.ShellBorderW);
+                Efl.evas_object_move(_clip, clipX, 0);
+                Efl.evas_object_resize(_clip, clipW, _layout.WinH);
             }
             if (!_chromeAt.Same(slide, n, rows, _version, 0f, 0f))
             {

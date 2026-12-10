@@ -16,7 +16,9 @@ namespace Launcher.Core
         public const int WideW = 880;
         public const int NarrowW = 520;
         public const int CardGap = 32;
-        public const int MaxCards = 3;
+        public const int VisibleCards = 3;
+        public const int MaxCards = 4;
+        public const int CardPitch = NarrowW + CardGap;
         public const int PadX = 24;
         public const int PadTop = 18;
         public const int HeaderH = 70;
@@ -37,9 +39,15 @@ namespace Launcher.Core
         public readonly int WinW, WinH, WinX, WinY, ScreenW, ScreenH;
         /// <summary>Empty space under the panel's margin: the dock's hint band below the bar, so both end on one line.</summary>
         public readonly int BottomBand;
+        /// <summary>Horizontal viewport inside the window that shows up to <see cref="VisibleCards"/> cards at once.</summary>
+        public readonly int ViewportLeft, ViewportW;
+        private readonly int _basePanelX;
+        /// <summary>Horizontal carousel scroll offset in pixels (subtracted from <see cref="_basePanelX"/>).</summary>
+        public int ShiftX;
         /// <summary>This card's width and its left edge in the window.</summary>
-        public readonly int PanelW, PanelX;
-        /// <summary>The card is narrow (two or three cards): the Task manager packs its CPU and memory columns closer and the names get less room.</summary>
+        public readonly int PanelW;
+        public int PanelX { get { return _basePanelX - ShiftX; } }
+        /// <summary>The card is narrow (two or more cards): the Task manager packs its CPU and memory columns closer and the names get less room.</summary>
         public bool Narrow { get { return PanelW < WideW; } }
         /// <summary>At least this many rows of room (0: as many as the card's own list needs). The host sets it so cards side by side are as tall as each other.</summary>
         public int ShowRows;
@@ -57,12 +65,13 @@ namespace Launcher.Core
             cards = cards < 1 ? 1 : (cards > MaxCards ? MaxCards : cards);
             index = index < 0 ? 0 : (index >= cards ? cards - 1 : index);
             PanelW = cards == 1 ? WideW : NarrowW;
-            int total = TotalW(cards);
-            WinW = Math.Max(sharedWinW, total + 2 * Margin);
+            ViewportW = TotalW(Math.Min(cards, VisibleCards));
+            WinW = Math.Max(sharedWinW, ViewportW + 2 * Margin);
             WinH = PanelH(MaxRows) + 2 * Margin + BottomBand;
             WinX = (screenW - WinW) / 2;
             WinY = screenH - WinH - DockLayout.BottomGap;
-            PanelX = (WinW - total) / 2 + index * (PanelW + CardGap);
+            ViewportLeft = (WinW - ViewportW) / 2;
+            _basePanelX = ViewportLeft + index * (PanelW + CardGap);
         }
 
         /// <summary>Width of <paramref name="cards"/> cards side by side, gaps included.</summary>
@@ -170,6 +179,16 @@ namespace Launcher.Core
             if (pos < scroll) scroll = pos;
             if (pos > scroll + rows - 1) scroll = pos - rows + 1;
             return scroll < 0 ? 0 : (scroll > max ? max : scroll);
+        }
+
+        /// <summary>Horizontal card scroll (in cards) that keeps <paramref name="focus"/> inside the visible <see cref="VisibleCards"/> window.</summary>
+        public static int CardScrollFor(int focus, float scroll, int count)
+        {
+            int max = Math.Max(0, count - VisibleCards);
+            int s = (int)Math.Round(scroll);
+            if (focus < s) s = focus;
+            if (focus > s + VisibleCards - 1) s = focus - VisibleCards + 1;
+            return s < 0 ? 0 : (s > max ? max : s);
         }
     }
 
