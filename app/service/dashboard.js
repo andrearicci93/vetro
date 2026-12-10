@@ -1867,11 +1867,12 @@ function libraryPng(e){
   return checked.then(function(){return bytesToBase64(bytes)});
  });
 }
-function libraryFrom(e){return e.sha256?{library:e.ref,librarySha:e.sha256}:null}
+// The upload body for a library icon: the PNG, and which icon it is when the list gives its sha256 (so an update can be found later).
+function libraryBody(png,e){var b={png:png};if(e&&e.sha256)b.library={library:e.ref,librarySha:e.sha256};return b}
 function useLibraryIcon(key,ref){
  var e=(iconLib||[]).filter(function(x){return x.ref===ref})[0];if(!iconLibUrl()||!e||tileBusy)return;
  tileNote=null;
- return libraryPng(e).then(function(png){return tileCall('Use the '+e.label+' icon',{png:png,library:libraryFrom(e)},'/plugins/launcher/api/picture?key='+encodeURIComponent(key))})
+ return libraryPng(e).then(function(png){return tileCall('Use the '+e.label+' icon',libraryBody(png,e),'/plugins/launcher/api/picture?key='+encodeURIComponent(key))})
   .then(function(ok){if(ok){iconLibFor=null;renderTiles()}}).catch(function(err){tileNote='Could not use the '+e.label+' icon: '+err.message+'.';renderTiles()});
 }
 // Row > Icon library. The tiles are those of the row and the inputs of the Sources page; each gets the pack's best match for its name,
@@ -1908,7 +1909,7 @@ function picturesRun(items,label,after){
  var done=0,failed=[],last=null;
  return runUiOperation('tiles',label,'Launcher',null,function(mark){
   return items.reduce(function(p,x){return p.then(function(){
-   return (x.icon?libraryPng(x.icon):Promise.resolve(null)).then(function(png){return api('/plugins/launcher/api/picture?key='+encodeURIComponent(x.key),png?{png:png,library:libraryFrom(x.icon)}:{png:null})}).then(function(r){
+   return (x.icon?libraryPng(x.icon):Promise.resolve(null)).then(function(png){return api('/plugins/launcher/api/picture?key='+encodeURIComponent(x.key),png?libraryBody(png,x.icon):{png:null})}).then(function(r){
     if(!r||r.ok!==true||!Array.isArray(r.tiles))throw Error(r&&r.error||'not confirmed');last=r;done++})
     .catch(function(err){failed.push(x.name+': '+err.message)})})},Promise.resolve()).then(function(){
    if(last&&dockData){dockData.tiles=last.tiles;if(last.looks)dockData.looks=last.looks}

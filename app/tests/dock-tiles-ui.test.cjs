@@ -136,6 +136,9 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     // The icon library: suggestions by whole words of the name, the longest match first; a chosen icon goes to the TV as an upload.
     assert.deepEqual(Array.from(sandbox.iconSuggestions('HDMI 1 - PlayStation 5', LIBRARY.icons.slice(0, 3)), e => e.id), ['playstation-5', 'playstation']);
     assert.deepEqual(Array.from(sandbox.iconSuggestions('Nintendo Switcher', LIBRARY.icons.slice(0, 3)), e => e.id), [], 'whole words only');
+    const appIcon = {id: 'films', keywords: ['zzzz'], apps: ['org.example.netflix']};
+    assert.deepEqual(Array.from(sandbox.iconSuggestions('Netflix', LIBRARY.icons.slice(0, 3).concat([appIcon]), 'app:org.example.netflix'), e => e.id), ['films'], 'an icon that lists the app comes first, whatever the name');
+    assert.deepEqual(Array.from(sandbox.iconSuggestions('Netflix', [appIcon], 'app:org.other'), e => e.id), [], 'not for another app');
     await click({lookLibrary: 'app:org.example.netflix'}); await tick();
     let lib = row();
     assert.match(lib, /src="https:\/\/icons.example\/lib\/packs\/vetro\/icons\/playstation-5.png"/, 'the icons, from the library');
