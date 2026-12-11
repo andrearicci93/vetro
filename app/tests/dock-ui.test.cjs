@@ -15,6 +15,7 @@ const sandbox = {document: {getElementById: el, querySelectorAll: () => [], quer
         if (url === '/dock' && !body) data = dock;
         else if (url === '/dock') {
             if (body.action === 'enable') dock = Object.assign({}, dock, {enabled: true, running: true, apps: {count: 11, skipped: [{item: 'd/webapp@gone', reason: 'Not installed'}]}, log: 'elm_run'});
+            if (body.action === 'closeHomeOnPress') dock = Object.assign({}, dock, {closeHomeOnPress: body.on});
             if (body.action === 'fixTizenTube') dock = Object.assign({}, dock, {fixTizenTube: body.on});
             if (body.action === 'showHomeSources' || body.action === 'useSourceImages') dock=Object.assign({},dock,{[body.action]:body.on});
             if (body.action === 'disable') dock = Object.assign({}, dock, {enabled: false, running: false, mode: 'off'});   // the service derives mode from the state
@@ -100,6 +101,15 @@ const tick = () => new Promise(r => setImmediate(r));
     await el('dock').onchange({target: off}); await tick(); await tick(); await tick();
     assert.deepEqual(calls.filter(c => c.url === '/dock' && c.body).pop().body, {action: 'disable'});
     assert.match(el('dockBody').innerHTML, /state-chip[^>]*>Off</);
+
+    // The Home-press close preference saves independently and updates the enable confirmation.
+    await el('dock').onchange({target: {dataset: {dockCloseHomeOnPress: ''}, checked: false}});
+    await tick(); await tick(); await tick();
+    assert.deepEqual(calls.filter(c => c.url === '/dock' && c.body).pop().body, {action: 'closeHomeOnPress', on: false});
+    assert.doesNotMatch(el('dockBody').innerHTML, /data-dock-close-home-on-press[^>]* checked/);
+    el('dock').onchange({target: {dataset: {dockSwitch: ''}, checked: true}});
+    assert.doesNotMatch(el('dockBody').innerHTML, /closes Samsung’s Home each time you press it/);
+    el('dock').onclick({target: {closest: () => ({dataset: {dockCancel: ''}})}});
 
     // Fix TizenTube is its own switch: no warning, one request, and it stays after a reload.
     const fix = {dataset: {dockFix: ''}, checked: true};
