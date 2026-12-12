@@ -55,7 +55,7 @@ async function run(options) {
       application: {launch: (id, ok, ko) => { launched.push(id); if (o.failLaunch) return ko(new Error(o.failLaunch)); if (!o.hangLaunch) ok(); },
         launchAppControl: (control, id, ok, ko) => { controlled.push([control.operation, id]); if (o.failAppControl) return ko(new Error(o.failAppControl)); ok(); }, getAppsInfo: (ok, ko) => { if (o.failApps) ko(new Error('denied')); else if (!o.hangApps) ok([{id: 'vetrotvapp.app', packageId: 'vetrotvapp'}]); },
         getCurrentApplication: () => ({exit: () => exits.push(1), appInfo: {version: o.appVersion}})},
-      package: {getPackagesInfo: ok => { if (!o.hangPackages) ok([{id: 'vetrotvapp', version: '0.1.0'}]); }},
+      package: {getPackagesInfo: ok => { if (o.hangPackages) return o.hangPackages(ok); ok([{id: 'vetrotvapp', version: '0.1.0'}]); }},
       systeminfo: {getPropertyValue: (name, ok) => { if (o.lan && name === 'WIFI_NETWORK') return ok({ipAddress: o.lan}); if (!o.hangBuild) ok({model: 'TV'}); }}
     }, webapis: {productinfo: {getModel: () => 'QE55Q80A', getFirmware: () => '2310.0'}},
     btoa: s => Buffer.from(s).toString('base64'), clearTimeout, clearInterval: () => {}, setInterval: (f, ms) => { intervals.push({f, ms}); return intervals.length; },
@@ -149,6 +149,10 @@ async function openDetails(r) {
   const last = posts[posts.length - 1].body;
   assert.equal(last.probe.packages.ok, true);
   assert.equal(last.packages[0].id, 'vetrotvapp', 'the package list goes out once it is read');
+  assert.deepEqual(last.apps, verdict.apps, 'the final report still includes the app list');
+  assert.equal(good.context.report.apps.length + good.context.report.packages.length, 0, 'the screen releases both lists');
+  assert.equal(good.context.report.probe.apps.value, 1);
+  assert.equal(good.context.report.probe.packages.value, 1);
   assert.deepEqual(good.launched, ['vetrotvapp.svc'], 'the page starts the background service itself');
   assert.ok(good.sent.some(s => s.method === 'GET' && s.url === 'http://127.0.0.1:8099/screen'));
   assert.ok(good.screen.innerHTML.includes('Running in the background'));
@@ -174,6 +178,9 @@ async function openDetails(r) {
   key(good, 13);
   for (let i = 0; i < 40; i++) await new Promise(r => setImmediate(r));
   assert.equal(good.sent.filter(s => s.method === 'POST').length, 6, 'OK runs the checks again (three reports each time)');
+  const repeated = good.sent.filter(item => item.method === 'POST').pop().body;
+  assert.deepEqual(repeated.apps, last.apps);
+  assert.deepEqual(repeated.packages, last.packages);
   key(good, 10009);
   assert.equal(good.exits.length, 0, 'Back from the details goes to the tiles');
   assert.ok(/class="tiles"/.test(good.screen.innerHTML));
@@ -292,7 +299,8 @@ async function openDetails(r) {
   assert.equal(unreachable.sent.filter(s => s.method === 'POST').length, 2, 'only the verdict report and the package one are tried');
   assert.ok(unreachable.screen.innerHTML.includes('SVC DOWN (reach: refused)'));
   // The package list is slow: the verdict does not wait for it, then it is drawn when it times out.
-  const pk = await run({hangPackages: true});
+  let latePackages;
+  const pk = await run({hangPackages: callback => { latePackages = callback; }});
   assert.ok(pk.screen.innerHTML.includes('Running in the background'), 'the verdict is there before the package list');
   assert.ok(pk.screen.innerHTML.includes('package list: reading'));
   pk.timers.find(t => t.ms === 30000).f();
@@ -306,6 +314,8 @@ async function openDetails(r) {
   assert.ok(nw.screen.innerHTML.includes('Not available: Installed apps.') && nw.screen.innerHTML.includes('API apps'), 'step names on screen, codes in the support line');
   const pkLast = pk.sent.filter(s => s.method === 'POST').pop().body;
   assert.ok(/^no answer in 30 s/.test(pkLast.probe.packages.error), 'the report says so too');
+  latePackages([{id: 'late'}]); await pk.settle();
+  assert.equal(pk.context.report.packages.length, 0, 'a late callback cannot refill a finished report');
   // Loopback blocked (The Frame 2025, #122): the page finds the TV's own address and uses it for the report and the pairing poll.
   const lan = await run({loopbackBlocked: true, lan: '192.168.1.42'});
   const lanPosts = lan.sent.filter(s => s.method === 'POST');

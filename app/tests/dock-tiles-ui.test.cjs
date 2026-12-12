@@ -69,7 +69,8 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     assert.match(box, /<h3 id="tilePanelTitle">Netflix<\/h3><p class="section-note">App<\/p>/);
     assert.match(box, /data-look-name aria-label="Name for Netflix"/); assert.match(box, /data-look-name-save="app:org.example.netflix"/);
     assert.match(box, /data-picture="app:org.example.netflix"/, 'a picture can be uploaded'); assert.match(box, /data-look-library="app:org.example.netflix"/, 'or chosen from the library');
-    assert.match(box, /Position 1 of 2\./); assert.match(box, /data-row-down="0" aria-label="Move Netflix later"/);
+    assert.match(box, /<\/ol>[^]*data-row-add-open[^]*data-row-step="1" aria-label="Move Netflix right"[^]*id="tilePanelTitle"/, 'Add and move are outside the scrolling list, before the details');
+    assert.equal((box.match(/data-row-add-open/g) || []).length, 1);
     // A custom tile's panel: what it does, Edit and Delete instead of a name field.
     await click({rowSelect: 'tile:plex'});
     box = row();
@@ -78,7 +79,7 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     assert.match(box, /data-picture-remove="tile:plex"[^>]*>Remove picture</);
     await click({rowSelectClose: ''});
     assert.doesNotMatch(row(), /tilePanelTitle/, 'Close: no panel');
-    assert.match(row(), /Select a tile to change its name, picture or place\./);
+    assert.doesNotMatch(row(), /data-row-step/);
 
     // A new custom tile, from Add tile: the editor, then Save sends the name and the actions.
     await click({rowAddOpen: ''});
@@ -158,29 +159,44 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     // The row: moves and removals stay in the page until Save, which sends the whole row; Cancel goes back to the TV's row.
     const first = () => (row().match(/data-row-select="([^"]+)"/) || [])[1];
     await click({rowSelect: 'app:org.example.netflix'});
-    assert.match(row(), /data-row-up="0"[^>]* disabled/, 'the first tile cannot move earlier');
+    assert.match(row(), /data-row-step="-1"[^>]* disabled/, 'the first tile cannot move left');
     assert.doesNotMatch(row(), /data-row-save/, 'nothing to save yet');
     const sent = calls.length;
-    await click({rowDown: '0'});
+    el('dock').oninput({target: {dataset: {lookName: ''}, value: 'Films & TV'}});
+    await click({rowStep: '1'});
     assert.equal(first(), 'tile:plex', 'moved in the page'); assert.equal(calls.length, sent, 'not sent yet');
-    assert.match(row(), /Unsaved row/); assert.match(row(), /role="status">[^<]* moved to position 2\.</, 'the move is said');
+    assert.match(row(), /data-row-step="1"[^>]* disabled/, 'the last tile cannot move right');
+    assert.match(row(), /data-look-name [^>]*value="Films &amp; TV"/, 'moving a tile does not discard an unfinished name');
+    assert.match(row(), /data-row-save/);
+    assert.match(html, /id="rowAnnouncement" role="status"/);
+    assert.equal(el('rowAnnouncement').textContent, 'Netflix moved to position 2.');
     await click({rowCancel: ''});
     assert.equal(first(), 'app:org.example.netflix', 'Cancel: the TV\'s row again');
-    await click({rowDown: '0'}); await click({rowUp: '1'});
+    await click({rowStep: '1'}); await click({rowStep: '-1'});
     assert.doesNotMatch(row(), /data-row-save/, 'back where it was: nothing to save');
+    await click({rowSelect: 'tile:plex'});
+    assert.doesNotMatch(row(), /Films &amp; TV/, 'a pending name never transfers to another tile');
+    await click({rowSelect: 'app:org.example.netflix'});
     // Dragging in the strip: a mouse or a pen at once, a finger after holding; where it lands is the same reorder.
     assert.match(row(), /class="rs-tile is-sel rs-drag" draggable="false" data-row-select="app:org.example.netflix"/, 'the tiles can be dragged');
-    assert.match(row(), /Drag a tile to move it\. On a phone, hold it first\./);
+    assert.match(row(), /hold .*drag/i);
     assert.deepEqual(Array.from(sandbox.rowReorder(['a', 'b', 'c'], 'a', 2)), ['b', 'c', 'a'], 'to the end');
     assert.deepEqual(Array.from(sandbox.rowReorder(['a', 'b', 'c'], 'c', 0)), ['c', 'a', 'b'], 'to the front');
     assert.deepEqual(Array.from(sandbox.rowReorder(['a', 'b', 'c'], 'b', 1)), ['a', 'b', 'c'], 'back where it was');
     assert.deepEqual(Array.from(sandbox.rowReorder(['a', 'b'], 'x', 0)), ['a', 'b'], 'an unknown tile changes nothing');
-    assert.match(row(), /Position 1 of 2\.<\/p>/);
+    assert.match(row(), />1 of 2</);
     // Add an app from Add tile, take one out, save.
     await click({rowAddOpen: ''});
     assert.match(row(), /data-row-add="app:org.example.stremio"/, 'an app off the row can be added');
     assert.doesNotMatch(row(), /data-row-add="app:org.example.netflix"/, 'one on the row cannot');
-    await click({rowAdd: 'app:org.example.stremio'}); await click({rowOut: '0'});
+    await click({rowAdd: 'app:org.example.stremio'});
+    assert.match(row(), /data-row-select="app:org.example.stremio" aria-pressed="true"/);
+    await click({rowAddClose: ''}); await click({rowCancel: ''});
+    assert.match(row(), /data-row-select="app:org.example.netflix" aria-pressed="true"/, 'Cancel leaves a real tile selected');
+    assert.equal(calls.length, sent, 'Cancel and reversing a move do not write');
+    await click({rowAddOpen: ''});
+    await click({rowAdd: 'app:org.example.stremio'});
+    await click({rowSelect: 'app:org.example.netflix'}); await click({rowOut: ''});
     await click({rowSave: ''}); await tick();
     assert.deepEqual(calls.filter(c => c.body).slice(-1)[0], {url: '/dock', body: {action: 'row', row: ['tile:plex', 'app:org.example.stremio']}});
     assert.equal(first(), 'tile:plex', 'the saved row');

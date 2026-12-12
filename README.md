@@ -2,19 +2,20 @@
   <img src="app/icon.png" alt="Vetro app icon" width="112">
 </p>
 <h1 align="center">Vetro</h1>
-<p align="center"><strong>Launcher. Debloater. Remapper.<br>The all-in-one TV manager for Samsung Tizen.</strong></p>
-<p align="center">Manage your Samsung TV from a browser, and give it a launcher, a Control center and a live TV screen of its own.</p>
+<p align="center">Choose what opens when you press Home, change what your remote buttons do, and manage apps on your Samsung TV.</p>
 <p align="center">
-  <a href="#whats-new-in-074">What's new</a> ·
+  <a href="#compatibility">Compatibility</a> ·
+  <a href="#install">Install</a> ·
   <a href="#vetro-ui-preview">Vetro UI</a> ·
   <a href="#debloater">Debloater</a> ·
   <a href="#remapper">Remapper</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#compatibility">Compatibility</a> ·
+  <a href="CHANGELOG.md">What's new</a> ·
   <a href="https://discord.gg/Pe9BmthUar">Discord</a>
 </p>
 
-Vetro runs on your Samsung TV and gives you a dashboard, open from any computer or phone on your network. Root access enables the launcher, privacy switches and remapper. It has been reported working on selected TVs running **Tizen 6 through 10**, depending on the model and firmware. The dashboard, app list and diagnostics can work without root on supported models. See [Compatibility](#compatibility).
+Vetro runs on the TV. Open its dashboard on a phone or computer on the same network. On supported models, you can see installed apps and download diagnostics without root access. The launcher, privacy switches and remapper require root.
+
+**Check [your TV model and firmware](#compatibility) first.** Owners have reported success on some TVs running Tizen 6 through 10, not every TV with those versions.
 
 > [!IMPORTANT]
 > **A Samsung firmware update can remove root access.** Vetro's **Block firmware and software updates** switch (Quick settings → General → Essential settings) requires root, is off by default and reapplies the block after a restart. Vetro 0.7.1 extends the block to Samsung's separate update mode. The original block was tested on a Q80A. An update reached a QE65S85F with blocking enabled before the 0.7.1 changes, which still need testing on a TV. [Update report](https://github.com/andrearicci93/vetro/issues/308) · [0.7.1 changes](CHANGELOG.md#update-lock) · [Blocking updates without root](app/docs/UPDATES-WITHOUT-ROOT.md)
@@ -24,44 +25,12 @@ Vetro runs on your Samsung TV and gives you a dashboard, open from any computer 
   <br><em>The Vetro launcher, rendered from its own code in Vetro's preview.</em>
 </p>
 
-## What's new in 0.7.4
-
-- **Optional names under the icons** of the launcher (Launcher → Customization, off by default).
-- **Home Assistant gets the programme on air and what is playing**, and the telemetry sensors have units. Optional: remote key presses as events.
-- **Updating from inside Vetro now shows the new version** in the TV and in TV-Store.
-- **A remote key can be switched off** with the Remapper's new Do nothing action (the Netflix or Prime Video button, say).
-- **Fixes:** a hidden Samsung Home is closed on more TVs, the colour keys work with the tuner on (a real remote), the TizenTube tile opens TizenTube on Tizen 8, Disable HbbTV works on Tizen 9 and 10 (HbbTV-link apps cannot open while it is on), and the TV's own browser can change settings while pairing is on. The dashboard and sign-in page can no longer be framed by another web page.
-- **The diagnostic report says more** about boot, Quick boot and the self-update.
-
-Most of it was tried on a Q80A before the release; the changelog says what was checked and on which TV.
-
-See the full [0.7.4 changelog](CHANGELOG.md#074--2026-12-04). Earlier: [0.7.3](CHANGELOG.md#073--2026-11-28), [0.7.2](CHANGELOG.md#072--2026-11-27).
-
-## What's new in 0.7.3
-
-- **Home in custom launcher mode no longer flashes Samsung's loader**, and HDMI pictures in WebP show in the dashboard preview.
-- **The Guide key opens only Vetro's guide** while the tuner is on.
-- **The service starts by itself at boot again on Tizen 10.** Not tried on a TV yet.
-- **The screensaver no longer starts over the Dock, the 123 pad or the volume bar**, and the SDB tunnel is sturdier.
-
-See the full [0.7.3 changelog](CHANGELOG.md#073--2026-11-28). Earlier: [0.7.2](CHANGELOG.md#072--2026-11-27), [0.7.1](CHANGELOG.md#071--2026-11-26).
-
-## What's new in 0.7.0
-
-- **Vetro UI (Preview).** Vetro now draws its own TV: a launcher with your own row and All apps, a Control center, a live TV screen, and its own volume bar and number pad, all on one page of the dashboard.
-- **Block firmware and software updates** now covers Samsung's update services, not only the Auto update setting. On firmware with the AT-HUB boot step (Tizen 6, 6.5 and 9 have it), the block is applied at power-on, before the update services start. Tried on a Q80A only.
-- **More to switch off.** Apps you don't use (Netflix, Prime Video, Disney+, Spotify and more), Samsung TV Plus, Vision AI, and a new **Uninstall** tab.
-- **The Remapper can send a key**: an HDMI input, Play/Pause, Home, the arrows or the volume keys.
-- Many fixes from your reports, and from the code reviews and pull requests of the community.
-
-Everything is in the [changelog](CHANGELOG.md).
-
 ## Vetro UI (Preview)
 
-Vetro UI is everything Vetro draws on the TV. You switch each part on in the dashboard's **Vetro UI** page, and each one can be turned off again: Samsung's own screens come back.
+Choose the screens you want under **Vetro UI** in the dashboard. Turn any one off to bring back Samsung's version.
 
 > [!NOTE]
-> **Vetro UI is in preview.** It is new in 0.7.0 and is still taking shape with your reports. It is developed on a Q80A, and testers have tried parts of it on other models; some parts may not work on your TV yet. If something does not work, download a diagnostic report (Quick settings → Developer settings → Diagnostic report → Download report) and attach it to a [log report issue](https://github.com/andrearicci93/vetro/issues/new?template=log_report.yml), with your TV model and what you pressed. See [Report a problem](#report-a-problem).
+> Vetro UI is developed on a Q80A. Other models have had limited testing. If a screen doesn't work, [report the problem](#report-a-problem) with your TV model and what you pressed.
 
 - **Launcher.** A fast launcher on the Home key. It starts from Samsung's Home row, and then the row is yours: hold OK on a tile to move it or take it out. **All apps** lists the apps of Samsung's Apps screen, plus Samsung TV Plus and Live TV, and the Sources page (Up) can add a TV or HDMI input to the row. After the first Home press, Samsung's Home no longer flashes before the launcher (tried on a Q80A with simulated presses). **Samsung Home** is one press away, and nothing is removed. Prefer another app on Home? **Custom launcher** opens an app you installed instead.
 - **Control center.** Down on the apps row opens up to three cards side by side: **Task manager** (running apps by memory; hold OK to close one), **Audio output** (TV speakers, optical, a receiver or a Bluetooth device, and a row that turns the screen off while the sound plays on), **Picture mode** and **Sleep timer**. A Shard can add a card of its own, for example for Home Assistant.

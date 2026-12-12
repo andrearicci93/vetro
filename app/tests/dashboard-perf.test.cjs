@@ -50,6 +50,55 @@ const since = n => calls.slice(n).filter(u => u !== '/status');
   const QUICK = ['/factory-test', '/leftovers', '/wins', '/hbbtv', '/dns', '/keep-removed', '/pairing-mode', '/sdb-access', '/quick/uninstall'];
   assert.deepEqual(calls.filter(u => QUICK.includes(u)).sort(), ['/factory-test', '/leftovers', '/sdb-access', '/wins'], 'the first page reads only what General shows');
   assert.ok(!calls.includes('/remap'), 'the shortcut list is read by the Remapper and Home Assistant pages, not at start');
+  assert.equal(writes.appGrid, undefined, 'Quick settings does not build the hidden app table');
+  sandbox.switchPanel('apps');
+  assert.match(el('appGrid').innerHTML, /Netflix/);
+  const component = sandbox.inventory[0];
+  let reads = 0;
+  const processes = Array.from({length: 40}, (_, index) => ({
+    pid: index + 1, name: 'Player', cpuPercent: index ? null : 1.25, rssBytes: 1048576,
+    get appId() { reads++; return index < 2 ? component.appId : 'other'; }
+  }));
+  sandbox.drawMonitor({processes, processCount: processes.length});
+  assert.equal(writes.processRows, undefined, 'sampling in Apps leaves the hidden Processes table alone');
+  assert.match(el('appGrid').innerHTML, /Running · 2.*1\.3%.*2 MiB/);
+  reads = 0;
+  el('appStatus').value = 'stopped'; sandbox.render();
+  assert.equal(el('empty').hidden, false);
+  assert.equal(reads, 0, 'filtering reuses the process sample without reading every process again');
+  el('appStatus').value = 'all';
+  sandbox.inventory = [component, {...component, appId: 'other'}];
+  sandbox.render();
+  assert.match(el('appGrid').innerHTML, /Running · 40.*1\.3%.*40 MiB/);
+  assert.equal(reads, 0, 'a grouped app also reuses the process index');
+  sandbox.inventory = [component];
+  sandbox.switchPanel('processes');
+  assert.match(el('processRows').innerHTML, /data-process="40"/);
+  el('processSearch').value = 'player 40'; sandbox.renderProcesses();
+  const filtered = el('processRows').innerHTML;
+  el('appGrid').replaceChildren = function () { this.innerHTML = ''; this.firstChild = null; };
+  sandbox.unpaint({type: 'change', target: el('processRows')});
+  const beforeExit = calls.length;
+  sandbox.switchPanel('quick'); await settle();
+  for (const id of ['appGrid', 'processRows']) {
+    assert.equal(el(id).innerHTML, '', id + ' drops hidden rows on exit');
+    assert.equal(el(id).vetroHtml, null);
+    assert.equal(el(id).vetroFirst, null);
+  }
+  sandbox.switchPanel('apps'); sandbox.switchPanel('processes');
+  assert.match(el('appGrid').innerHTML, /Netflix.*Running · 2/);
+  assert.equal(el('processRows').innerHTML, filtered, 'returning preserves the process search and sample');
+  assert.deepEqual(since(beforeExit), [], 'reopening needs no new read');
+  sandbox.drawMonitor({processes: [], processCount: 0});
+  sandbox.switchPanel('apps');
+  assert.match(el('appGrid').innerHTML, /Not running/);
+  sandbox.switchPanel('quick'); await settle();
+  el('appStatus').value = 'running'; sandbox.processAt -= 31000;
+  const beforeLive = calls.length;
+  sandbox.liveUntil = Date.now() + 60000; sandbox.switchPanel('apps');
+  assert.deepEqual(since(beforeLive), ['/monitor'], 'the stale filter and live updates share one read');
+  sandbox.liveUntil = 0; el('appStatus').value = 'all'; await settle();
+  sandbox.switchPanel('quick'); await settle();
   // Each tab reads its own, once: what another tab read in the last 30 s is not asked again
   const tabs = [['privacy', ['/dns']], ['voice', []], ['memory', ['/hbbtv']], ['uninstall', ['/quick/uninstall', '/keep-removed']], ['developer', ['/pairing-mode']], ['general', []]];
   for (const [t, want] of tabs) { const n = calls.length; sandbox.showQuickTab(t); await settle(); assert.deepEqual(since(n).sort(), want.slice().sort(), 'the ' + t + ' tab reads ' + (want.join(' ') || 'nothing')); }
@@ -92,6 +141,15 @@ const since = n => calls.slice(n).filter(u => u !== '/status');
   dock = Object.assign({}, dock, {entries: dock.entries.concat([{key: 'app:yt', slug: 'youtube', label: 'YouTube', appId: 'yt', system: false}])});
   await sandbox.loadDock(); await settle();
   assert.ok(writes.dockRow > r1 && /data-row-select="app:yt"/.test(row.innerHTML), 'a new app in the row draws the row again');
+  dock.allApps = dock.entries;
+  sandbox.renderTiles();
+  assert.equal(writes.dockApps, undefined, 'editing the row does not build All apps');
+  sandbox.showDockTab('apps');
+  assert.equal((el('dockApps').innerHTML.match(/On the row/g) || []).length, 2);
+  sandbox.showDockTab('row');
+  sandbox.rowDraft = ['app:yt']; sandbox.renderTiles();
+  sandbox.showDockTab('apps');
+  assert.equal((el('dockApps').innerHTML.match(/On the row/g) || []).length, 1, 'opening All apps uses the current draft');
 
   // Timers: the slideshows are looked at only on Vetro UI and while the page shows; the live countdown not while hidden
   const show = intervals.find(i => i.ms === 500), second = intervals.find(i => i.ms === 1000);
@@ -150,12 +208,23 @@ async function tvPage() {
   assert.ok(/class="tiles"/.test(screen.innerHTML), 'the tiles are on screen');
   const key = k => listeners.keydown({keyCode: k});
   const base = Object.assign({}, count), tiles = () => screen.children[2].children;
+  const originalParts = context.tileParts;
+  let computed = 0, measurements = 0;
+  context.tileParts = tile => { computed++; return originalParts(tile); };
+  context.document.querySelector = () => { measurements++; return null; };
   key(39);
+  assert.equal(computed, 0, 'a horizontal move does not generate tile markup');
+  assert.equal(measurements, 0, 'the diagnostics layout is not measured on a horizontal move');
   assert.equal(count.screen, base.screen, 'Right writes no screen');
   assert.equal(count.tileHtml, base.tileHtml, 'and rebuilds no tile');
   assert.equal(count.tileClass - base.tileClass, 2, 'two tiles change class');
   assert.equal(count.hero, base.hero, 'the hero (logo, address) stays');
   assert.deepEqual(tiles().slice(0, 2).map(t => t.className), ['tile', 'tile focus'], 'the focus moved one tile right');
+  context.controls.tiles.ads.state = 'na'; context.render(context.lastScreen, false);
+  key(37); assert.equal(tiles()[1].className, 'tile na');
+  key(39); assert.equal(tiles()[1].className, 'tile focus na');
+  context.render(context.lastScreen, false);
+  assert.equal(tiles()[1].className, 'tile focus na', 'the next sample keeps the focus');
   key(39); key(39); key(39); key(40);
   assert.equal(count.screen, base.screen, 'down to the diagnostics strip: still no screen write');
   assert.match(screen.children[3].className, / focus$/, 'the strip has the focus');

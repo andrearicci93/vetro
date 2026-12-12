@@ -162,7 +162,19 @@ function leave() { try { tizen.application.getCurrentApplication().exit(); } cat
 function attempt(name, fn, limit) {
   return new Promise(function (resolve) {
     var done = false, timer = setTimeout(function () { finish({ok: false, error: 'no answer in ' + Math.round(limit / 1000) + ' s'}); }, limit || 8000);
-    function finish(r) { if (done) return; done = true; clearTimeout(timer); report.probe[name] = r; resolve(); }
+    var probe = report.probe;
+    function finish(result) {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      if (probe === report.probe && !probe[name]) {
+        if (result.ok && (name === 'apps' || name === 'packages')) {
+          report[name] = result.value;
+          result.value = result.value.length;
+        }
+        probe[name] = result;
+      }
+      resolve();
+    }
     try {
       Promise.resolve(fn()).then(function (v) { finish({ok: true, value: v}); },
         function (e) { finish({ok: false, error: String(e && e.message || e)}); });
@@ -343,15 +355,15 @@ var jobs = [
   ['remoteApi8001', function () { return tryConnect(8001); }, 8000, 'TV remote API'],
   ['systeminfoBattery', function () { return cb(function (ok, ko) { tizen.systeminfo.getPropertyValue('BUILD', ok, ko); }); }, 8000, 'System info'],
   ['apps', function () { return cb(function (ok, ko) { tizen.application.getAppsInfo(ok, ko); }).then(function (a) {
-      report.apps = a.map(function (x) { return {id: x.id, name: x.name, packageId: x.packageId, show: x.show}; });
-      return a.length; }); }, 8000, 'Installed apps']
+      return a.map(function (x) { return {id: x.id, name: x.name, packageId: x.packageId, show: x.show}; });
+    }); }, 8000, 'Installed apps']
 ];
 var SERVICE_REACH = jobs.map(function (j) { return j[0]; }).indexOf('serviceReach');   // the one step that waits for another
 var later = ['packages', function () { return cb(function (ok, ko) { tizen.package.getPackagesInfo(ok, ko); }).then(function (p) {
     // On Tizen 9, PackageInformation.totalSize does a ~500 ms synchronous IPC check per package (400+ packages freeze the UI for >3 min).
     // Stop reading totalSize once a getter is slow (>20 ms) or the 50 ms budget is spent; id/version/author still return in ~1 ms.
     var readSize = true, deadline = Date.now() + 50;
-    report.packages = p.map(function (x) {
+    return p.map(function (x) {
       var sz = null;
       if (readSize) {
         var t0 = Date.now();
@@ -360,7 +372,7 @@ var later = ['packages', function () { return cb(function (ok, ko) { tizen.packa
       }
       return {id: x.id, version: x.version, totalSize: sz, author: x.author};
     });
-    return p.length; }); }, 30000, 'Package list'];
+  }); }, 30000, 'Package list'];
 var LABELS = {};
 jobs.concat([later]).forEach(function (j) { LABELS[j[0]] = j[3]; });
 
@@ -420,7 +432,7 @@ function rootCheck(r) {
 // One check: [state, name, value, hint, token, tokenState]. state is ok | warn | bad | off | na. The token is the
 // short form for the support line; it is upper case (and coloured) when something is wrong.
 function checks(d) {
-  var out = [], root, api, apiMissing = [], slow, slowHint, mem, l, i;
+  var out = [], root, api, apiMissing = [], slow, slowHint, mem, l;
   if (!d && refusal) {
     out.push(['bad', 'Service', 'Refused this screen', 'The service is running but did not accept this screen (' + esc(refusal) + '). Report this on GitHub with a photo.',
       'SVC REFUSED ' + refusal, 'bad']);
@@ -584,17 +596,21 @@ function updateView(t, o) {
 }
 var loaded = false;
 // A tile as its class and its content, so a focus move changes two classes and rebuilds nothing.
-function tileParts(i) {
-  var t = TILES[i], o = tileView(t), cls = 'tile' + (focus === i ? ' focus' : '') + (o.na ? ' na' : ''), foot;
-  if (t.id === 'update') foot = o.btn ? '<div class="btn' + (o.go ? ' go' : '') + '">' + esc(o.btn) + '</div>' : '<div class="val ' + (o.cls || 'mute') + '" style="margin-left:0">' + esc(o.note || '') + '</div>';
+function tileClass(index, part) { return 'tile' + (focus === index ? ' focus' : '') + (part.na ? ' na' : ''); }
+function tileParts(tile) {
+  var o = tileView(tile), foot;
+  if (tile.id === 'update') foot = o.btn ? '<div class="btn' + (o.go ? ' go' : '') + '">' + esc(o.btn) + '</div>' : '<div class="val ' + (o.cls || 'mute') + '" style="margin-left:0">' + esc(o.note || '') + '</div>';
   else foot = '<div class="sw ' + o.sw + '"><i></i></div><div class="val ' + o.cls + '">' + esc(o.val) + '</div>';
-  return [cls, '<div class="top"><div class="glyph">' + TILE_ICONS[t.id] + '</div><div class="tag">' + esc(o.tag || '') + '</div></div>' +
-    '<h3>' + esc(t.title) + '</h3><p>' + esc(o.desc) + '</p><div class="foot">' + foot + '</div>'];
+  return {na: o.na, html: '<div class="top"><div class="glyph">' + TILE_ICONS[tile.id] + '</div><div class="tag">' + esc(o.tag || '') + '</div></div>' +
+    '<h3>' + esc(tile.title) + '</h3><p>' + esc(o.desc) + '</p><div class="foot">' + foot + '</div>'};
 }
-function tileHtml(i) { var t = tileParts(i); return '<div class="' + t[0] + '">' + t[1] + '</div>'; }
 // What the main view last wrote, part by part (null when another view or the waiting screen holds #screen). A redraw then
 // touches only the parts that differ: an arrow key changes the class of two tiles and, at the ends, the key hints.
 var mainDrawn = null;
+function mainChildren(screen) {
+  var kids = screen.children;
+  return mainDrawn && screen.firstChild === mainDrawn.first && kids && kids.length === 5 && kids[2].children.length === TILES.length ? kids : null;
+}
 function pinInner(pin) { return 'PIN<b>' + esc(pin) + '</b><i>' + esc(pairing ? pinLine() : '') + '</i>'; }
 var SHORT = {'Root access': 'Root', 'Remote input': 'Input'};
 function renderMain(d) {
@@ -607,8 +623,7 @@ function renderMain(d) {
     c = list[i];
     chips += '<div class="chip' + (c[0] === 'warn' || c[0] === 'bad' ? ' ' + c[0] : '') + '"><span class="dot ' + (c[0] === 'ok' ? '' : c[0]) + '"></span>' + esc(SHORT[c[1]] || c[1]) + '<b>' + esc(c[2]) + '</b></div>';
   }
-  var parts = [];
-  for (i = 0; i < TILES.length; i++) { parts.push(tileParts(i)); tiles += '<div class="' + parts[i][0] + '">' + parts[i][1] + '</div>'; }
+  var parts = TILES.map(tileParts);
   var right = locked ? esc('This page is not recognised as the TV, so its switches are off. Use the dashboard.') : focus < DIAG_FOCUS ? keyIcon('pad-left', 'Left') + keyIcon('pad-right', 'Right') + 'to choose &middot; ' + keyIcon('pad-ok', 'OK') + 'to switch' : '';
   var el = document.getElementById('screen');
   // The hero without the PIN slot, which paintPairing redraws on its own every second.
@@ -621,21 +636,23 @@ function renderMain(d) {
     pinHtml = pinInner(pin),
     diagCls = 'diag ' + (bad ? 'bad' : warn ? 'warn' : '') + (focus === DIAG_FOCUS ? ' focus' : ''),
     more = focus === DIAG_FOCUS ? '<b style="color:var(--text)">' + keyIcon('pad-ok', 'OK') + '</b>Details' : keyIcon('pad-down', 'Down') + 'for details',
-    m = mainDrawn, kids = el.children;
-  if (m && el.firstChild === m.first && kids && kids.length === 5) {
+    m = mainDrawn, kids = mainChildren(el);
+  if (kids) {
     var hero = kids[0], pinEl = document.getElementById('pin'), tileEls = kids[2].children, diag = kids[3];
     if (m.hero !== heroA + heroB) { hero.outerHTML = heroA + '<div class="pin" id="pin"' + (pin ? '' : ' hidden') + '>' + pinHtml + '</div>' + heroB; m.hero = heroA + heroB; m.first = el.firstChild; }
     else if (pinEl) { if (pinEl.hidden !== !pin) pinEl.hidden = !pin; if (pinEl.innerHTML !== pinHtml) pinEl.innerHTML = pinHtml; }
     if (m.right !== right) { kids[1].lastChild.innerHTML = right; m.right = right; }
     for (i = 0; i < parts.length; i++) {
-      if (m.tiles[i][0] !== parts[i][0]) tileEls[i].className = parts[i][0];
-      if (m.tiles[i][1] !== parts[i][1]) tileEls[i].innerHTML = parts[i][1];
+      var cls = tileClass(i, parts[i]);
+      if (tileEls[i].className !== cls) tileEls[i].className = cls;
+      if (m.tiles[i].html !== parts[i].html) tileEls[i].innerHTML = parts[i].html;
     }
     m.tiles = parts;
     if (m.diagCls !== diagCls) { diag.className = diagCls; m.diagCls = diagCls; }
     if (m.chips !== chips) { diag.children[1].innerHTML = chips; m.chips = chips; }
     if (m.more !== more) { diag.children[2].innerHTML = more; m.more = more; }
   } else {
+    for (i = 0; i < parts.length; i++) tiles += '<div class="' + tileClass(i, parts[i]) + '">' + parts[i].html + '</div>';
     el.className = 'safe compact';
     el.innerHTML = heroA + '<div class="pin" id="pin"' + (pin ? '' : ' hidden') + '>' + pinHtml + '</div>' + heroB +
       '<div class="sec"><h2>Quick controls</h2><span>' + right + '</span></div><div class="tiles">' + tiles + '</div>' +
@@ -726,9 +743,14 @@ function waitForVersion(v, tries) {
 // Moving off the update tile cancels a pending confirmation.
 function moveTo(n) {
   if (n === focus) return;
-  if (upd.phase === 'confirm') upd.phase = 'found';
+  var previous = focus, confirming = upd.phase === 'confirm';
+  if (confirming) upd.phase = 'found';
   focus = n; if (n < DIAG_FOCUS) lastTile = n;
-  render(lastScreen, false);
+  var kids = !confirming && previous < DIAG_FOCUS && n < DIAG_FOCUS && mainChildren(document.getElementById('screen'));
+  if (!kids) return render(lastScreen, false);
+  var tiles = kids[2].children;
+  tiles[previous].className = tileClass(previous, mainDrawn.tiles[previous]);
+  tiles[n].className = tileClass(n, mainDrawn.tiles[n]);
 }
 function mainKey(k) {
   if (k === 37 && focus > 0 && focus < DIAG_FOCUS) moveTo(focus - 1);
@@ -917,6 +939,7 @@ function readPackages() {
     if (running || report !== mine) return;
     report.progress.packagesDone = true;
     post(10000).then(null, function () {});
+    report.apps = []; report.packages = [];
     render(lastScreen, false);
   });
 }
