@@ -19,6 +19,19 @@ The trade-off of releasing the tables: opening Apps again builds its table from 
 
 The icon and live figures come from a local desktop Chromium with synthetic data and a mock service, the previous build and this one measured in the same session. Neither they nor the replay above are measurements on a TV, and the dashboard runs in the browser that opens it, not on the TV.
 
+**Measured on a Q80A, previous build only.** On 12 December 2026 a Q80A (firmware 2310) was running a 0.7.6 test build of the code *before* the dashboard changes above (its service reports source c705f4da, and the dashboard it serves has none of the new code). It was measured through Vetro's own read-only routes, with the dashboard open in a desktop Chromium 152 on the same network. The TV had been on for about 19.6 hours. Nothing was launched or changed on it. **This version could not be installed for the comparison.** The build under test carried no version above the TV's own 0.7.6 test label, and Update Vetro applies only a newer version. Going back to 0.7.4 first, or giving the build a higher label, was not done. The figures below are therefore a reference for a later run on the same TV, not a before/after, and the gains above remain those of the local tests:
+
+- **Apps with live on** (2 minutes, 12 samples, one every 10 s). The three icons the TV does not have were asked for again at every sample: 36 requests, all answered 404. The drawing script for a sample took 24.2 ms in the browser (median, range 17.7–25.8 ms; layout after it was not measured separately). **Processes with live on:** 12 samples, no icon requests, 16.3 ms (6.8–17.8 ms). No task over 50 ms and no error. Reopening Apps or changing a filter asked for the three icons again.
+- **Answers, timed from the browser's computer, network included.** The full process sample (`/monitor`) was about 88 KB and took 267 ms (median of 11, range 223–321 ms, first call left out). The summary was 3.4 KB and took 49 ms (43–66 ms, n 12). The app list (411 components) took 87 ms, or 288 ms when read again from the TV. `/wins` took 1.5 s and `/leftovers` 0.67 s (3 calls each).
+- **On the TV.** At rest, before the browser, total CPU was 9.1 % of the four cores (median of 24 samples 5 s apart, range 7.1–14.9 %), with 669 MiB available. With Apps live on it was 9.8 % (5.9–19.8 %, n 26), with Processes live on 10.6 % (7.5–14.2 %, n 25), and back at rest after closing the page 8.8 % (6.1–19.6 %, n 73 over 6 minutes). Available memory stayed between 659 and 672 MiB throughout. These differences are within the noise of the TV's own background apps. While sampled every 10 s:
+  - the service used 0.8 % of one core (0.7–1.0 %) and 44 MiB resident;
+  - the tuner used 0.3 % and 34 MiB;
+  - the launcher used 0 % and 30 MiB;
+  - each of the three remote helpers used 0 % and 15 MiB.
+
+  Resident sizes include shared memory, so they are not added up. Proportional memory cannot be read without a shell.
+- **Not measured.** The timed launch of a sequence of apps was not run. Without a Home Assistant broker, Vetro's routes do not say which app is in front, so neither a free TV nor an app reaching the front could be confirmed. The TV screen and the launcher were not driven either, for the same reason.
+
 ### TV screen
 
 - **The app list read after its time limit reaches the service again.** An earlier change in this version dropped an app list that the TV gave after the 8 s limit, so the reports carried an empty list and the service replaced the last valid one with it. The step still counts as timed out, but a list that arrives before the final report is queued goes out with that report, marked as late. A list that never comes, or comes after the final report, still leaves the list empty on the service, as before this version; an answer from an earlier round of checks never reaches a new one.
