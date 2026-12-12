@@ -228,14 +228,14 @@ const since = n => calls.slice(n).filter(u => u !== '/status');
     sandbox.releaseRows(box); assert.equal(box.vetroParts, null, 'leaving Apps also drops the row strings');
   }
   await tvPage();
-  console.log('PASS page performance: Quick reads per tab and 30 s reuse, unchanged sections not written, launcher row kept, timers idle off-page and hidden, TV focus move changes two classes');
+  console.log('PASS page performance: Quick reads per tab and 30 s reuse, unchanged sections not written, launcher row kept, timers idle off-page and hidden, TV focus move changes two classes, two-row strip kept across focus changes');
 })().catch(e => { console.error(e); process.exitCode = 1; });
 
 // ---- TV page ---------------------------------------------------------------------------------------------------------
 async function tvPage() {
   const page = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const script = /<script>\s*([\s\S]*?)<\/script>/.exec(page)[1];
-  const count = {screen: 0, tileHtml: 0, tileClass: 0, hero: 0, pin: 0};
+  const count = {screen: 0, tileHtml: 0, tileClass: 0, hero: 0, pin: 0, diagClass: 0};
   // #screen with the main view's shape: hero, key hints, five tiles, the diagnostics strip, the toast.
   const pin = {hidden: true, _h: ''};
   Object.defineProperty(pin, 'innerHTML', {get() { return this._h; }, set(v) { count.pin++; this._h = v; }});
@@ -247,7 +247,7 @@ async function tvPage() {
     const tiles = [...v.matchAll(/<div class="(tile(?: [a-z ]+)?)">/g)].map(m => { const t = mk(); t._c = m[1]; return t; });
     const hero = {}; Object.defineProperty(hero, 'outerHTML', {set() { count.hero++; }});
     const diag = {_c: /<div class="(diag[^"]*)">/.exec(v)[1], children: [{}, {innerHTML: ''}, {innerHTML: ''}]};
-    Object.defineProperty(diag, 'className', {get() { return this._c; }, set(x) { this._c = x; }});
+    Object.defineProperty(diag, 'className', {get() { return this._c; }, set(x) { count.diagClass++; this._c = x; }});
     this.children = [hero, {lastChild: {innerHTML: ''}}, {children: tiles}, diag, {}];
   }});
   const intervals = [], listeners = {}, sent = [];
@@ -305,4 +305,30 @@ async function tvPage() {
   context.document.hidden = true; poll.f(); pinTick.f();
   assert.equal(sent.length, x0 + 2, 'no pairing check while hidden');
   context.document.hidden = false;
+  // A strip whose checks wrap to two rows keeps that class across a focus change: one class write per Up or Down, not a
+  // write without it and another after a second layout. The wrap is still measured at every redraw: here the shorter hint
+  // on the focused strip leaves the checks one row, and later they stop wrapping altogether.
+  const bar = screen.children[3], chipsRow = bar.children[1];
+  let rows = () => 68;
+  Object.defineProperty(chipsRow, 'offsetHeight', {get: () => rows()});
+  context.document.querySelector = sel => { measurements++; return sel === '#screen .diag' ? bar : null; };
+  assert.match(bar.className, / focus$/, 'the strip has the focus');
+  context.render(context.lastScreen, false);
+  assert.match(bar.className, / focus two$/, 'two rows are measured');
+  let w = count.diagClass, m = measurements;
+  key(38);
+  assert.equal(bar.className, 'diag  two', 'Up keeps the two rows');
+  assert.equal(count.diagClass - w, 1, 'with one class write');
+  assert.ok(measurements > m, 'and measures the strip again');
+  w = count.diagClass; key(40);
+  assert.equal(bar.className, 'diag  focus two');
+  assert.equal(count.diagClass - w, 1, 'Down: one class write');
+  rows = () => / focus/.test(bar._c) ? 34 : 68;
+  key(38); key(40);
+  assert.equal(bar.className, 'diag  focus', 'a strip that fits one row once it has the focus loses the class');
+  key(38);
+  assert.equal(bar.className, 'diag  two', 'and gets it back when the focus leaves');
+  rows = () => 34; context.render(context.lastScreen, false);
+  assert.equal(bar.className, 'diag ', 'checks that stop wrapping drop it');
+  assert.equal(count.screen, base.screen + 1, 'none of this writes the screen');
 }

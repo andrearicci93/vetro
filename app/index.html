@@ -657,7 +657,9 @@ function renderMain(d) {
       if (m.tiles[i].html !== parts[i].html) tileEls[i].innerHTML = parts[i].html;
     }
     m.tiles = parts;
-    if (m.diagCls !== diagCls) { diag.className = diagCls; m.diagCls = diagCls; }
+    // The strip keeps its two-row class across a focus change: fitDiag measures again and changes it only if the wrap did,
+    // instead of dropping it and putting it back after a second layout.
+    if (m.diagCls !== diagCls) { diag.className = diagCls + (diag.className.indexOf(' two') >= 0 ? ' two' : ''); m.diagCls = diagCls; }
     if (m.chips !== chips) { diag.children[1].innerHTML = chips; m.chips = chips; }
     if (m.more !== more) { diag.children[2].innerHTML = more; m.more = more; }
   } else {
