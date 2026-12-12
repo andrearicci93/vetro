@@ -91,7 +91,7 @@ namespace Launcher.Core
         /// The service id of an antenna channel to land on when switching to the TV source (eleventh column; Vetro reads it from the TV's own
         /// channel database, app/service/dock-catalog.js), or null. Samsung's own live TV app answers "switch to source 0" with nothing at all
         /// while it is already on that source with a Samsung TV Plus channel playing ("Invalid source type or same source"), so the request
-        /// carries change_source_with_svcid and this id to tune the tuner as well. Used only with <see cref="SourceType"/> 0; a signed 64-bit
+        /// carries this id (change_source_with_svcid) to tune the tuner as well. Used only with <see cref="SourceType"/> 0; a signed 64-bit
         /// value, as the database holds it (SRV.srvId).
         /// </summary>
         public readonly string SourceSvcId;

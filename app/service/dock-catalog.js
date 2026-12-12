@@ -97,10 +97,10 @@ var TVPLUS_SUPPORT_KEY = 'db/tvplus/support';                        // False on
 var TVPLUS_VIRTUAL_KEY = 'db/mw/number_of_virtualservices';          // how many TV Plus channels the TV knows; 0 means the app has nothing to play
 var TVPLUS_MAPPING_KEY = 'db/tvplus/equivalent_appid_mapping';       // {"<standalone app id>":"org.tizen.tv-viewer"}
 var TVPLUS_KEYS = [TVPLUS_SUPPORT_KEY, TVPLUS_VIRTUAL_KEY, TVPLUS_MAPPING_KEY];
-// The label the standalone app carries in the package registry, and the apps Quick settings → Samsung TV Plus disables (quick-settings.js,
-// group "tvplus"): with that switch off the tile stays what it was, so Vetro does not start an app the user has just switched off.
+// The label the standalone app carries in the package registry, and the apps Quick settings → Samsung TV Plus disables (read from that
+// group itself): with that switch off the tile stays what it was, so Vetro does not start an app the user has just switched off.
 var TVPLUS_LABEL_RE = /^samsung\s*tv\s*plus$/i;
-var TVPLUS_GROUP_APPS = ['com.samsung.tv.tvplus', 'com.samsung.tv.tvPlusDeeplinker'];
+var TVPLUS_GROUP_APPS = require('./quick-settings.js').find('tvplus').ids;
 // The TV's own channel database (read-only, as every other read here): SRV holds one row per antenna service, with its signed 64-bit service
 // id and its channel number (major.minor). The id goes to Samsung's live TV app with the source request, which is what makes it leave a TV
 // Plus channel; without a usable id the request is exactly the one Vetro has always sent. Taken on the lowest channel the TV does not hide:

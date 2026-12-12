@@ -723,6 +723,18 @@ namespace Launcher
             finally { Libc.close(fd); }
         }
 
+        /// <summary>
+        /// Vetro TV Tuner is running: it keeps its control pipe open, so a writer can open it (with no reader the open fails at once).
+        /// Nothing is written, and the tuner, which holds the pipe read-write, never sees an end of file from this.
+        /// </summary>
+        private static bool TunerListening()
+        {
+            int fd = Libc.open(TunerPipe, Libc.O_WRONLY | Libc.O_NONBLOCK);
+            if (fd < 0) return false;
+            Libc.close(fd);
+            return true;
+        }
+
         /// <summary>A launch that leaves the viewer on live TV: the TV input, or Samsung's live TV app itself.</summary>
         private static bool StaysOnLiveTv(AppEntry e) { return e == null || e.SourceType == 0 || e.AppId == "org.tizen.tv-viewer"; }
 
@@ -2758,8 +2770,11 @@ namespace Launcher
                 }
                 // A TV-source tile while the TV is already on the TV source: Samsung's app ignores that request (it is the "same source"
                 // to it), which is what left the Live TV tile dead on a Samsung TV Plus channel. Then, and only then, the request also
-                // names the antenna channel to tune (SourceSwitch.TuneTo); everything else sends exactly what it always sent.
+                // names the antenna channel to tune (SourceSwitch.TuneTo); everything else sends exactly what it always sent. Not while
+                // Vetro TV Tuner runs: told "live" (ResumeTuner), it leaves TV Plus itself for the last antenna channel it showed, and
+                // two tunes at once could land on two different channels.
                 string tune = Launcher.Core.SourceSwitch.TuneTo(e, CurrentSourceType());
+                if (tune != null && TunerListening()) { Log("source 0: Vetro TV Tuner leaves TV Plus itself, no svcid"); tune = null; }
                 int rc = Launcher.Core.SourceSwitch.Send(e.SourceType, e.Label, icon, File.Exists, new SourceControl(), tune);
                 Log("source " + e.SourceType + ": request with icon" + (tune != null ? " and svcid " + tune : "") + " rc=" + rc);
             }

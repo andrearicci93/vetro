@@ -99,7 +99,7 @@ namespace Launcher.Tests
                 var api = new Control();
                 T.Eq(SourceSwitch.Send(0, "TV", TvIcon, p => p == TvIcon, api, SvcId), 0, "the request with a channel is accepted");
                 T.Eq(string.Join("|", api.Calls), "create|app=org.tizen.tv-viewer|change_source=0|sourceType=0|sourceName=TV|sourceIcon=" + TvIcon +
-                    "|mbrIndex=-2|__K_EX_LAUNCH_REQUESTOR=user|change_source_with_svcid=1|svcid=" + SvcId + "|send|destroy", "tv-viewer is asked for the source and the channel");
+                    "|mbrIndex=-2|__K_EX_LAUNCH_REQUESTOR=user|change_source_with_svcid=" + SvcId + "|svcid=" + SvcId + "|send|destroy", "tv-viewer is asked for the source and the channel");
                 var plain = new Control();
                 T.Eq(SourceSwitch.Send(0, "TV", TvIcon, p => p == TvIcon, plain, null), 0, "without a channel the request still goes");
                 T.Eq(string.Join("|", plain.Calls), "create|app=org.tizen.tv-viewer|change_source=0|sourceType=0|sourceName=TV|sourceIcon=" + TvIcon +

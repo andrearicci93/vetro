@@ -90,14 +90,16 @@ namespace Launcher.Core
                 if (rc != 0) return rc;
                 string n = type.ToString(CultureInfo.InvariantCulture);
                 // The two last pairs are optional and only ever added for the TV source with a usable channel id (TuneTo): every other
-                // request, and every TV with no channel id in its list, sends exactly what it sent before. tv-viewer's own app-control
-                // table understands change_source_with_svcid ("switch, then tune to svcid"); firmware that does not simply ignores them.
+                // request, and every TV with no channel id in its list, sends exactly what it sent before. change_source_with_svcid holds
+                // the id itself, as Samsung's own Source menu sends it (CoBA CompSourceTV.ChangeSource on Tizen 6.0, 9 and 10) and as
+                // tv-viewer's m_ProcessChangeSource reads it; svcid carries the same id for tv-viewer's own svcid handler, which is the
+                // pair first tried on a UN43CU8000FXZA (Tizen 9.0). Firmware that knows neither ignores them.
                 string tune = type == TvSourceType ? Catalog.ServiceId(svcId) : null;
                 string[] data = tune == null
                     ? new[] { "change_source", n, "sourceType", n, "sourceName", label, "sourceIcon", icon,
                         "mbrIndex", "-2", "__K_EX_LAUNCH_REQUESTOR", "user" }
                     : new[] { "change_source", n, "sourceType", n, "sourceName", label, "sourceIcon", icon,
-                        "mbrIndex", "-2", "__K_EX_LAUNCH_REQUESTOR", "user", "change_source_with_svcid", "1", "svcid", tune };
+                        "mbrIndex", "-2", "__K_EX_LAUNCH_REQUESTOR", "user", "change_source_with_svcid", tune, "svcid", tune };
                 for (int i = 0; i < data.Length; i += 2)
                 {
                     rc = control.AddData(handle, data[i], data[i + 1]);
