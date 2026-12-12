@@ -38,6 +38,7 @@ namespace Launcher.Ui
         // frame. _version moves on with every change of a text or of the rows, so a placement made for the old ones is not kept.
         private int _version, _titleW, _titleAsc, _subH, _subAsc, _emptyW, _emptyH, _footTotal;
         private bool _clipPlaced;
+        private bool? _shown;
         // What the panel, the capsule and the rows were last placed for: a frame with the same values (the card at rest, or another card's
         // selection moving) moves and resizes nothing.
         private PlaceKey _chromeAt, _plateAt, _barAt;
@@ -227,13 +228,10 @@ namespace Launcher.Ui
         /// <summary>Shows or hides the card. The launcher asks on every frame of the Control center; only a change reaches Evas.</summary>
         public void SetVisible(bool visible)
         {
-            if (_clip == IntPtr.Zero) return;
-            int shown = visible ? 1 : 0;
-            if (shown == _shown) return;
-            _shown = shown;
+            if (_clip == IntPtr.Zero || _shown == visible) return;
+            _shown = visible;
             if (visible) Efl.evas_object_show(_clip); else Efl.evas_object_hide(_clip);
         }
-        private int _shown = -1;   // what SetVisible last did to the card's clipper (-1: nothing yet); only SetVisible shows or hides it
 
         /// <summary>The rows will be re-tinted on the next frame (their text or state changed).</summary>
         protected void Retint() { _chromeKey = -1; }

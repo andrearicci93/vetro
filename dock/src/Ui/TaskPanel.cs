@@ -30,10 +30,8 @@ namespace Launcher.Ui
 
         private readonly List<Row> _rows = new List<Row>();
         private readonly Dictionary<string, Row> _byId = new Dictionary<string, Row>(StringComparer.Ordinal);
-        private string _subText = "";
-        private string _subShown;   // what the header's quieter line was last given (null: nothing yet)
+        private string _subText;
         private bool _loaded;
-        private readonly List<Row> _before = new List<Row>();   // the rows of the previous look, in their order
         private PlaceKey _rowsAt;   // what the rows were last placed for
 
         public TaskPanel(IntPtr win, TaskLayout layout, string assets, Action<string> log) : base(win, layout, assets, log, "tasks") { }
@@ -61,20 +59,22 @@ namespace Launcher.Ui
         /// </remarks>
         public void SetApps(List<RunningApp> apps, long availableKb)
         {
-            var keep = new HashSet<string>(StringComparer.Ordinal);
-            foreach (RunningApp a in apps) keep.Add(a.AppId);
-            bool changed = false;
-            for (int i = _rows.Count - 1; i >= 0; i--)
+            bool rebuild = _rows.Count != apps.Count;
+            for (int index = 0; !rebuild && index < apps.Count; index++)
+                rebuild = _rows[index].App.AppId != apps[index].AppId;
+            if (rebuild)
             {
-                if (keep.Contains(_rows[i].App.AppId)) continue;
-                DeleteRow(_rows[i]);
-                _byId.Remove(_rows[i].App.AppId);
-                _rows.RemoveAt(i);
-                changed = true;
+                var keep = new HashSet<string>(StringComparer.Ordinal);
+                foreach (RunningApp app in apps) keep.Add(app.AppId);
+                foreach (Row row in _rows)
+                {
+                    if (keep.Contains(row.App.AppId)) continue;
+                    DeleteRow(row);
+                    _byId.Remove(row.App.AppId);
+                }
+                _rows.Clear();
             }
-            _before.Clear();
-            _before.AddRange(_rows);
-            _rows.Clear();
+            bool changed = rebuild;
             long now = Stopwatch.GetTimestamp();
             long limit = (long)(Tasks.ClosingTimeoutSeconds * Stopwatch.Frequency);
             foreach (RunningApp a in apps)
@@ -87,14 +87,11 @@ namespace Launcher.Ui
                     r.App = a;
                 }
                 else { r = NewRow(a); _byId[a.AppId] = r; }
-                if (_rows.Count >= _before.Count || _before[_rows.Count] != r) changed = true;   // came or moved
-                _rows.Add(r);
+                if (rebuild) _rows.Add(r);
                 if (UpdateRowText(r)) changed = true;
             }
-            if (_rows.Count != _before.Count) changed = true;
-            _before.Clear();
-            if (availableKb >= 0) _subText = Tasks.FormatMemory(availableKb) + " of memory free";
-            if (_subText != _subShown) { _subShown = _subText; SetSub(_subText); }   // SetSub places the header again itself
+            string subtitle = availableKb >= 0 ? Tasks.FormatMemory(availableKb) + " of memory free" : _subText ?? "";
+            if (subtitle != _subText) { _subText = subtitle; SetSub(subtitle); }
             if (!_loaded) { _loaded = true; SetEmpty("No apps are running"); }
             if (changed) Changed();   // the rows changed order, came, went or changed size: placed again on the next frame
         }
