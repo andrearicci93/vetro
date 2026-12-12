@@ -150,6 +150,22 @@ const HOLD = [single('226'), gesture('hold', '226'), single('116', {type: 'scree
     r.press(226); r.c.advance(351); r.press(226); r.c.advance(351);
     assert.deepEqual(r.ran, ['physical_226', 'physical_226']);
 }
+{
+    const latePress = rig(ALL);
+    latePress.press(226);
+    latePress.c.t += gestures.DOUBLE_MS + 50;
+    latePress.ev('down', 226);
+    latePress.ev('up', 226);
+    latePress.c.advance(1000);
+    assert.deepEqual(latePress.ran, ['physical_226', 'physical_226'], 'a late timer must not extend the double press window');
+
+    const lateRelease = rig(ALL);
+    lateRelease.ev('down', 226);
+    lateRelease.c.t += gestures.HOLD_MS + 40;
+    lateRelease.ev('up', 226);
+    lateRelease.c.advance(1000);
+    assert.deepEqual(lateRelease.ran, ['hold_226'], 'a release after the hold deadline wins over a delayed timer only once');
+}
 { // Hold: once at HOLD_MS from the down, repeats and release do nothing more; a short press runs the Single press at its release
     const r = rig(HOLD);
     r.ev('down', 226); r.c.advance(699); assert.deepEqual(r.ran, []);

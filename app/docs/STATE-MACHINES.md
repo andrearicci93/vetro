@@ -158,7 +158,7 @@ Only an app key (221 Amazon, 226 Netflix, 529 YouTube, 560 Samsung TV Plus, 626 
 | down, gap; done for 350 ms | same key from another node | unchanged (an echo after the 300 ms `duplicatePress` covers); later in done it starts a new press |
 | any | `stopInput` (also `POST /remap`), `physicalHooks.onStop` | idle, nothing runs, timer cleared |
 
-The down and gap phases always have their timer, so nothing waits for a release that never comes; done has none and only ends at the next down. A timer also checks `inputGeneration` before it runs anything. The detector runs before the volume branch of `handlePhysicalEvent` on purpose: its keys share none of the codes Vetro takes for itself (Volume bar, 123, Guide, colour keys, tuner and launcher keys, Shard keys; checked by the test), so the order changes nothing a key does and keeps the press order (Vol during the wait runs the app key's Single press first). Rules that win go through `queueRules`, the same queue, limit, conditions and Do nothing handling as a Single press. Tests: `remap-gestures.test.cjs` (machine with a driven clock), `remap-gestures-service.test.cjs`.
+Before processing a key event the detector settles any expired hold or double-press window, even if the timer callback is late. The done state has no timer and ends on release or a new press. Timers check `inputGeneration` before running actions. The detector runs before volume handling so that a volume press settles any pending app shortcut first. Its keys do not overlap with Vetro's own keys. All shortcuts go through `queueRules` with the same limits and conditions. Tests: `remap-gestures.test.cjs`, `remap-gestures-service.test.cjs`.
 
 ### SM-6 Service-wide busy flags
 

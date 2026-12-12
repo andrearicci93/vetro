@@ -82,17 +82,25 @@ function detector(opts) {
         stopTimer(s);
         if (s.phase === 'down' || s.phase === 'gap') fire(s, s.plan.single);
     }
-    function arm(s, ms, fn) {
-        s.timer = setTimer(function () { s.timer = null; if (seq === s) fn(); }, ms);
-        if (s.timer && s.timer.unref) s.timer.unref();
+    function expire(press) {
+        if (press.phase === 'gap') return decide();
+        stopTimer(press);
+        press.phase = 'done';
+        press.at = now();
+        fire(press, press.plan.hold ? [press.plan.hold] : press.plan.single);
     }
-    function start(p, event) {
-        var s = {code: String(event.code), node: event.node, phase: 'down', at: now(), plan: p, timer: null, token: token()};
-        seq = s;
-        arm(s, HOLD_MS, function () { if (s.phase !== 'down') return; s.phase = 'done'; s.at = now(); fire(s, p.hold ? [p.hold] : p.single); });
+    function arm(press, ms) {
+        press.at = now();
+        press.timer = setTimer(function () { if (seq === press) expire(press); }, ms);
+        if (press.timer && press.timer.unref) press.timer.unref();
+    }
+    function start(plan, event) {
+        seq = {code: String(event.code), node: event.node, phase: 'down', plan: plan, timer: null, token: token()};
+        arm(seq, HOLD_MS);
     }
     // True when the event belongs to a key that waits (the caller then does nothing more with it).
     function event(ev, rules) {
+        if (seq && seq.timer && now() - seq.at >= (seq.phase === 'down' ? HOLD_MS : DOUBLE_MS)) expire(seq);
         var code = String(ev.code), p = ev.decision === 'blocked' ? plan(rules, code) : null;
         if (!p) {
             if (ev.action === 'down' && seq) decide();
@@ -117,7 +125,7 @@ function detector(opts) {
         stopTimer(cur);
         if (cur.plan.double) {
             cur.phase = 'gap';
-            arm(cur, DOUBLE_MS, function () { seq = null; fire(cur, cur.plan.single); });
+            arm(cur, DOUBLE_MS);
         } else {
             seq = null;
             fire(cur, cur.plan.single);

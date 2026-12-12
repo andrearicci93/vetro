@@ -646,7 +646,7 @@ function pressesOf(code){return rules.filter(function(r){return (r.trigger.type=
 function pressOrder(list){var out=[];list.forEach(function(r){var g=r.trigger.type==='double'||r.trigger.type==='hold';if(g&&list.some(function(p){return p.trigger.type==='physical'&&p.trigger.value===r.trigger.value}))return;out.push(r);if(r.trigger.type==='physical'&&out.filter(function(p){return p.trigger.type==='physical'&&p.trigger.value===r.trigger.value}).length===1)['double','hold'].forEach(function(t){list.forEach(function(p){if(p.trigger.type===t&&p.trigger.value===r.trigger.value)out.push(p)})})});return out}
 function pressLabel(r){return r.trigger.type!=='physical'||pressesOf(r.trigger.value).length?' · '+esc(PRESS_NAMES[r.trigger.type]):''}
 // Where the wait shows: on a Single press that now runs later because its key has a Double press (on) or a Hold (on).
-function pressTags(r){if(r.trigger.type!=='physical'||!r.enabled)return '';var on=pressesOf(r.trigger.value).filter(function(p){return p.enabled}),t='';if(on.some(function(p){return p.trigger.type==='double'}))t+=' <span class="tag">Waits '+PRESS.doubleMs/1000+' s for a second press</span>';if(on.some(function(p){return p.trigger.type==='hold'}))t+=' <span class="tag">Runs when you let go</span>';return t}
+function pressTags(rule){if(rule.trigger.type!=='physical'||!rule.enabled)return '';var active=pressesOf(rule.trigger.value).filter(function(gesture){return gesture.enabled});if(!active.length)return '';return active.some(function(gesture){return gesture.trigger.type==='double'})?' <span class="tag">Waits '+PRESS.doubleMs/1000+' s for a second press</span>':' <span class="tag">Runs when you let go</span>'}
 function pressKey(code){return PRESS.keys.filter(function(k){return k.code===String(+code)})[0]||null}
 function pressChoice(){return $('pressField').hidden?'physical':$('rulePress').value}
 // The Press choice shows only for the app keys; what it says depends on the choice and on the key's saved shortcuts.
@@ -656,7 +656,7 @@ function syncPress(){var code=$('inputCode').value,key=KEY_CODE_RE.test(code)?pr
  $('ruleActionNone').disabled=p!=='physical';if(p!=='physical'&&$('ruleAction').value==='none'){$('ruleAction').value='launch';$('ruleAction').onchange.call($('ruleAction'))}
  if(key){code=key.code;var hasSingle=rules.some(function(r){return r.trigger.type==='physical'&&r.trigger.value===code&&r.enabled}),first=hasSingle?'':' Save a Single press shortcut on this key first: a Double press or a Hold adds to it.';
   if(p==='double')note='Press '+key.label+' twice quickly. While a Double press is saved, a single press of the key runs '+PRESS.doubleMs/1000+' s after you let go, to see if a second press follows.'+first;
-  else if(p==='hold')note='Hold '+key.label+' for '+PRESS.holdMs/1000+' s. While a Hold is saved, a short press of the key runs when you let go. A remote that does not report how long a button is held never gets to Hold: its press stays a single press.'+first;
+  else if(p==='hold')note='Hold '+key.label+' for '+PRESS.holdMs/1000+' s. Requires a remote that reports when you release the key.'+first;
   else if(pressesOf(code).some(function(r){return r.enabled&&r.trigger.type==='double'}))note='This key has a Double press, so its single press runs '+PRESS.doubleMs/1000+' s after you let go.'}
  $('pressNote').textContent=note;$('pressNote').hidden=!note}
 $('inputCode').oninput=syncPress;$('rulePress').onchange=syncPress;

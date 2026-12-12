@@ -30,7 +30,6 @@ async function save(code, press, appId) {
     el('ruleAction').value = 'launch'; el('ruleAction').onchange.call(el('ruleAction'));
     el('targetApp').value = appId; el('ruleWhen').value = '';
     await el('saveRule').onclick.call(el('saveRule')); await tick();
-    sandbox.rules = sandbox.rules; // the page keeps its own copy
 }
 (async () => {
     await tick();
@@ -80,7 +79,8 @@ async function save(code, press, appId) {
     // the list: gestures right after their Single press, named; the wait shown on the Single press
     sandbox.showRules();
     const list = el('rules').innerHTML;
-    assert.match(list, /Key <code>226<\/code> · Single press → .*Waits 0\.35 s for a second press.*Runs when you let go/);
+    assert.match(list, /Key <code>226<\/code> · Single press → .*Waits 0\.35 s for a second press/);
+    assert.doesNotMatch(list, /Runs when you let go/);
     assert.ok(list.indexOf('Single press') < list.indexOf('Double press') && list.indexOf('Double press') < list.indexOf(' · Hold'));
     assert.match(list, /aria-label="Delete shortcut: Double press of key 226"/);
     // a key without gestures has no Press words and no wait
@@ -90,6 +90,8 @@ async function save(code, press, appId) {
     // the note on a Single press of a key with a Double press
     el('inputCode').value = '226'; el('inputCode').oninput.call(el('inputCode')); el('rulePress').value = 'physical'; el('rulePress').onchange.call(el('rulePress'));
     assert.match(el('pressNote').textContent, /has a Double press, so its single press runs 0\.35 s after you let go/);
+    el('rulePress').value = 'hold'; el('rulePress').onchange.call(el('rulePress'));
+    assert.doesNotMatch(el('pressNote').textContent, /runs when you let go/);
     el('inputCode').value = '529'; el('inputCode').oninput.call(el('inputCode'));
     assert.equal(el('pressNote').hidden, true, 'no note where nothing waits');
 
