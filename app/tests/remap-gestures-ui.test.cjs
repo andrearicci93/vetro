@@ -97,6 +97,11 @@ async function save(code, press, appId) {
 
     // deleting a gesture deletes only it
     const del = id => { const target = {dataset: {delete: id}, textContent: '', disabled: false}; return el('rules').onclick({target}); };
+    answer = false;
+    const beforeCancel = posts;
+    await del('physical_226'); await tick();
+    assert.equal(posts, beforeCancel);
+    assert.match(confirms.pop(), /Key 226 also has a Double press and a Hold\./);
     await del('hold_226'); await tick();
     assert.deepEqual(plain(rules).map(r => r.id).sort(), ['double_226', 'physical_226', 'physical_529']);
     // deleting the Single press asks first; no: nothing is sent
