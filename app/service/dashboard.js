@@ -539,7 +539,14 @@ function api(url,body){var ac=typeof AbortController==='function'?new AbortContr
  function done(){if(timer)clearTimeout(timer)}
  return fetch(url,opts).then(function(r){return r.json().then(function(d){if(!r.ok||d.ok===false){var e=Error(d.error||'Action failed');e.data=d;throw e}return d})}).then(function(d){done();return d},function(e){done();if(e&&e.name==='AbortError')throw Error('The TV did not answer in time');throw e})}
 function bytes(n){return n==null?'Unavailable':n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(1)+' MB'}
-function icon(a){var initial=(a.name||a.appId||'').trim().slice(0,1).toUpperCase(),fallback=a.show?'<span>'+esc(initial)+'</span>':'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m12 3 8 4v10l-8 4-8-4V7Z M4 7l8 4 8-4 M12 11v10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';return '<span class="icon">'+fallback+(a.iconPath?'<img alt="" loading="lazy" src="/apps/icon?appId='+encodeURIComponent(a.appId)+'" onerror="this.remove()">':'')+'</span>';}
+function icon(a){var initial=(a.name||a.appId||'').trim().slice(0,1).toUpperCase(),fallback=a.show?'<span>'+esc(initial)+'</span>':'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m12 3 8 4v10l-8 4-8-4V7Z M4 7l8 4 8-4 M12 11v10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';return '<span class="icon">'+fallback+(a.iconPath&&!iconSkipped(a.appId)?'<img alt="" loading="lazy" src="/apps/icon?appId='+encodeURIComponent(a.appId)+'" data-icon="'+esc(a.appId)+'" onerror="iconGone(this)">':'')+'</span>';}
+// An icon the service cannot give (it answers 404, which the browser does not keep) is not asked for again each time a
+// table is drawn: a live sample redraws the app rows. It is tried again after ICON_RETRY_MS, or as soon as the app list is
+// read again (loadApps), so a failure that passes does not stay. Only a picture still on the page counts: one dropped by a
+// redraw while loading is not missing. A full map stops recording, which only means asking again.
+var iconMissing=new Map(),ICON_RETRY_MS=300000;
+function iconSkipped(id){var t=iconMissing.get(id);if(t==null)return false;if(Date.now()-t<ICON_RETRY_MS)return true;iconMissing.delete(id);return false}
+function iconGone(img){var id=img.getAttribute('data-icon');if(id&&img.isConnected!==false&&iconMissing.size<1000)iconMissing.set(id,Date.now());img.remove()}
 
 
 // The app list and the process sample do not depend on each other: ask for both at once, then draw the monitor after the list as before.
@@ -547,7 +554,7 @@ function refreshAppsAndMonitor(){return Promise.all([loadApps(true,true),api('/m
 // The apps a shortcut can open: the ones with an icon, and on request the hidden ones (no icon, nodisplay in the manifest: Samsung's screensaver launcher, for example).
 // Factory, hotel and shop apps and disabled ones are never offered. The Home Assistant rule list has the same apps.
 function fillAppPickers(){var ok=function(a){return !a.disabled&&!a.launchRisk&&a.appId!==NOT_LAUNCHABLE&&String(a.appId).indexOf(NOT_LAUNCHABLE+'.')!==0},by=function(a,b){return(a.name||a.appId).localeCompare(b.name||b.appId)||a.appId.localeCompare(b.appId)};var shown=inventory.filter(function(a){return a.show&&ok(a)}).sort(by),box=$('showHiddenApps'),hidden=box&&box.checked?inventory.filter(function(a){return !a.show&&ok(a)}).sort(by):[];appNameCount={};shown.concat(hidden).forEach(function(a){var n=a.name||a.appId;appNameCount[n]=(appNameCount[n]||0)+1});var opt=function(a){return '<option value="'+esc(a.appId)+'">'+esc(appLabel(a))+'</option>'};var html='<option value="">Select an app…</option>'+shown.map(opt).join('')+(hidden.length?'<optgroup label="Hidden apps (advanced)">'+hidden.map(opt).join('')+'</optgroup>':'');var pa=$('targetApp').value,pm=$('mqttTarget').value;$('targetApp').innerHTML=html;$('mqttTarget').innerHTML=html;$('targetApp').value=pa;$('mqttTarget').value=pm}
-function loadApps(refresh,strict){appsState={state:'loading',error:null};clearTimeout(appsSlowTimer);appsSlowTimer=setTimeout(function(){if(appsState.state==='loading'){appsState={state:'slow',error:null};renderQuick();}},30000);if(!inventory.length)renderQuick();return api('/apps'+(refresh?'?refresh=1':'')).then(function(d){clearTimeout(appsSlowTimer);appsState=d.apps&&d.apps.length?{state:'ok',error:null}:{state:'empty',error:d.registryError||null};if(strict&&d.registryError)throw Error('TV registry unavailable: '+d.registryError);inventory=d.apps;if(currentPanel==='vetroui')renderDock();$('inventorySource').textContent=d.registryError?'Basic list from the Vetro app on the TV · details need root access':d.source==='package registry + public probe'?'App information from the TV · expand a row for components':'Basic list from the Vetro app on the TV';if(currentPanel==='apps')render();fillAppPickers();if(bootData){bootData.apps=inventory;renderStartup()}renderQuick();return d;}).catch(function(e){clearTimeout(appsSlowTimer);if(appsState.state!=='empty')appsState={state:'error',error:e.message};renderQuick();if(strict)throw e;$('appGrid').textContent='Inventory unavailable. '+e.message;say(e.message)})}
+function loadApps(refresh,strict){appsState={state:'loading',error:null};clearTimeout(appsSlowTimer);appsSlowTimer=setTimeout(function(){if(appsState.state==='loading'){appsState={state:'slow',error:null};renderQuick();}},30000);if(!inventory.length)renderQuick();return api('/apps'+(refresh?'?refresh=1':'')).then(function(d){clearTimeout(appsSlowTimer);iconMissing.clear();appsState=d.apps&&d.apps.length?{state:'ok',error:null}:{state:'empty',error:d.registryError||null};if(strict&&d.registryError)throw Error('TV registry unavailable: '+d.registryError);inventory=d.apps;if(currentPanel==='vetroui')renderDock();$('inventorySource').textContent=d.registryError?'Basic list from the Vetro app on the TV · details need root access':d.source==='package registry + public probe'?'App information from the TV · expand a row for components':'Basic list from the Vetro app on the TV';if(currentPanel==='apps')render();fillAppPickers();if(bootData){bootData.apps=inventory;renderStartup()}renderQuick();return d;}).catch(function(e){clearTimeout(appsSlowTimer);if(appsState.state!=='empty')appsState={state:'error',error:e.message};renderQuick();if(strict)throw e;$('appGrid').textContent='Inventory unavailable. '+e.message;say(e.message)})}
 function appsChip(){var s=appsState.state,retry=' <button data-apps-retry>Retry</button>',why=String(appsState.error||'').slice(0,120);
  if(s==='loading')return chip('Reading apps…');
  if(s==='slow')return chip('Still reading the app list…','partial')+retry;
@@ -723,23 +730,43 @@ function releaseRows(box){
  if(box.firstChild===box.vetroFirst){
   if(box.replaceChildren)box.replaceChildren();else box.innerHTML='';
  }
- box.vetroFirst=box.vetroHtml=null;
+ box.vetroFirst=box.vetroHtml=box.vetroParts=null;
 }
 function unpaint(e){
  var t=e.target;if(!t||e.type==='click'&&!(t.closest&&t.closest('button,input,select,textarea,label,a')))return;   // opening a <details> is not a change
  for(var n=t;n;n=n.parentNode)if(n.vetroHtml!=null)n.vetroHtml=null;
 }
 ['click','change','input'].forEach(function(type){document.addEventListener(type,unpaint,true)});
-function replaceControls(box,html,attributes){
+function replaceControls(box,html,attributes,write){
  var active=document.activeElement,key=null,attribute=null;
  if(active&&box.contains&&box.contains(active))attributes.some(function(a){var v=active.getAttribute(a);if(v===null)return false;attribute=a;key=v;return true});
- var changed=paint(box,html);
+ var changed=(write||paint)(box,html);
  if(attribute&&document.activeElement!==active){
   var replacement=[].slice.call(box.querySelectorAll('['+attribute+']')).filter(function(n){return n.getAttribute(attribute)===key})[0];
   if(box.hidden)$('pageHeading').focus();
   else (replacement||box.querySelector('[aria-selected="true"],[aria-pressed="true"]')||$('pageHeading')).focus({preventScroll:true});
  }
  return changed;
+}
+// The app table, one entry per row. A live sample changes the CPU and memory of a few rows: only those rows are written
+// again, so the others keep their nodes and pictures. The whole table is written as before when the rows are not the
+// ones last written one for one (another count, a group opened, a write from elsewhere, a control the user touched) or
+// when most of them changed. The rows are kept instead of the joined markup (vetroHtml only marks the table as written),
+// so the table's text is held once.
+function paintRows(box,parts,attributes){
+ var old=box.vetroParts,rows=box.rows;
+ return replaceControls(box,null,attributes,function(){
+  var intact=!!old&&box.vetroHtml!=null&&box.vetroFirst===box.firstChild&&old.length===parts.length,diff=[],i,done=false;
+  if(intact){for(i=0;i<parts.length;i++)if(parts[i]!==old[i])diff.push(i);if(!diff.length)return false}
+  if(intact&&rows&&rows.length===parts.length&&diff.length*2<=parts.length&&box.ownerDocument){
+   var made=box.ownerDocument.createElement('tbody'),stale=diff.map(function(n){return rows[n]}),fresh;
+   made.innerHTML=diff.map(function(n){return parts[n]}).join('');   // one parse for every changed row
+   fresh=[].slice.call(made.rows);
+   if(fresh.length===diff.length){stale.forEach(function(row,k){box.replaceChild(fresh[k],row)});done=true}
+  }
+  if(!done)box.innerHTML=parts.join('');
+  box.vetroHtml='rows';box.vetroFirst=box.firstChild;box.vetroParts=parts;return true;
+ });
 }
 // 'Running' and 'Not running' need a process sample. Without live updates there is none, so one is read now.
 function ensureSample(){if(sampleFetching||monitorBusy||Date.now()-sampleFailedAt<15000)return;sampleFetching=true;$('impactResult').textContent='Reading which apps are running…';api('/monitor').then(function(d){sampleFetching=false;$('impactResult').textContent='';drawMonitor(d)}).catch(function(e){sampleFetching=false;sampleFailedAt=Date.now();$('impactResult').textContent='Could not read the running apps: '+e.message})}
@@ -765,7 +792,7 @@ function render(){
  });
  replaceControls($('roleFilters'),['all','tracking','optional','keep'].map(function(r){return '<button data-role="'+r+'" aria-pressed="'+(roleFilter===r)+'">'+(r==='all'?'All':esc(roleLabels[r]))+' <span>'+(counts[r]||0)+'</span></button>'}).join(''),['data-role']);
  $('appTable').className='app-table'+(sampled?'':' no-sample');
- replaceControls($('appGrid'),rows.map(function(g){return '<tr class="'+(g.members.every(function(a){return a.disabled})?'disabled-row':'')+'"><td>'+groupName(g,expandedApps[g.key],names[g.name]>1)+'</td>'+appStateCells(g)+'</tr>'+(expandedApps[g.key]&&g.members.length>1?g.members.map(function(a){return componentRow(a,false)}).join(''):'')}).join(''),['data-group','data-app']);
+ paintRows($('appGrid'),rows.map(function(g){return '<tr class="'+(g.members.every(function(a){return a.disabled})?'disabled-row':'')+'"><td>'+groupName(g,expandedApps[g.key],names[g.name]>1)+'</td>'+appStateCells(g)+'</tr>'+(expandedApps[g.key]&&g.members.length>1?g.members.map(function(a){return componentRow(a,false)}).join(''):'')}),['data-group','data-app']);
  $('empty').hidden=rows.length!==0;$('appCount').textContent=rows.length+' / '+all.length+' entries · '+inventory.length+' components';
 }
 $('appGrid').onclick=function(e){var g=e.target.closest('[data-group]'),a=e.target.closest('[data-app]');if(g){expandedApps[g.dataset.group]=!expandedApps[g.dataset.group];render()}else if(a)detail(a.dataset.app)};

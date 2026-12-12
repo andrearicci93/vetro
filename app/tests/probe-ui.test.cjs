@@ -53,7 +53,7 @@ async function run(options) {
       tvinputdevice: {getSupportedKeys: () => [{name: 'VolumeUp'}]},
       ApplicationControl: function (operation) { this.operation = operation; },
       application: {launch: (id, ok, ko) => { launched.push(id); if (o.failLaunch) return ko(new Error(o.failLaunch)); if (!o.hangLaunch) ok(); },
-        launchAppControl: (control, id, ok, ko) => { controlled.push([control.operation, id]); if (o.failAppControl) return ko(new Error(o.failAppControl)); ok(); }, getAppsInfo: (ok, ko) => { if (o.failApps) ko(new Error('denied')); else if (!o.hangApps) ok([{id: 'vetrotvapp.app', packageId: 'vetrotvapp'}]); },
+        launchAppControl: (control, id, ok, ko) => { controlled.push([control.operation, id]); if (o.failAppControl) return ko(new Error(o.failAppControl)); ok(); }, getAppsInfo: (ok, ko) => { if (o.failApps) ko(new Error('denied')); else if (typeof o.hangApps === 'function') o.hangApps(ok); else if (o.apps) ok(o.apps); else if (!o.hangApps) ok([{id: 'vetrotvapp.app', packageId: 'vetrotvapp'}]); },
         getCurrentApplication: () => ({exit: () => exits.push(1), appInfo: {version: o.appVersion}})},
       package: {getPackagesInfo: ok => { if (o.hangPackages) return o.hangPackages(ok); ok([{id: 'vetrotvapp', version: '0.1.0'}]); }},
       systeminfo: {getPropertyValue: (name, ok) => { if (o.lan && name === 'WIFI_NETWORK') return ok({ipAddress: o.lan}); if (!o.hangBuild) ok({model: 'TV'}); }}
@@ -316,6 +316,75 @@ async function openDetails(r) {
   assert.ok(/^no answer in 30 s/.test(pkLast.probe.packages.error), 'the report says so too');
   latePackages([{id: 'late'}]); await pk.settle();
   assert.equal(pk.context.report.packages.length, 0, 'a late callback cannot refill a finished report');
+  // getAppsInfo answering after its 8 s limit. The step keeps its timeout (the verdict does not wait), but while the same
+  // report has not gone out for the last time the answer is kept, so the package report hands the service the list and
+  // not an empty one. Every report goes through the service's carry() as on the TV, starting from a stored valid list.
+  const probeStore = require('../service/probe.js');
+  const OLD = {probe: {apps: {ok: true, value: 1}, packages: {ok: true, value: 1}}, apps: [{id: 'old.app'}], packages: [{id: 'old'}]};
+  const stored = r => r.sent.filter(s => s.method === 'POST' && /\/probe$/.test(s.url)).reduce((state, s) => probeStore.carry(state, JSON.parse(JSON.stringify(s.body))), OLD);
+  const LATE = [{id: 'late.app', name: 'Late', packageId: 'late', show: true}];
+  const expire = async r => { r.timers.filter(t => t.ms === 8000).forEach(t => t.f()); await r.settle(); };
+  {
+    let lateApps, latePk;
+    const slow = await run({details: false, hangApps: cb => { lateApps = cb; }, hangPackages: cb => { latePk = cb; }});
+    await expire(slow);
+    const verdictPost = slow.sent.filter(s => s.method === 'POST').pop().body;
+    assert.equal(verdictPost.progress.partial, false);
+    assert.match(verdictPost.probe.apps.error, /^no answer in 8 s/, 'the step still ran out of time');
+    lateApps(LATE); await slow.settle();
+    assert.equal(slow.sent.filter(s => s.method === 'POST').length, 3, 'a late answer sends nothing by itself');
+    latePk([{id: 'late', version: '1.0.0'}]); await slow.settle();
+    const pkPost = slow.sent.filter(s => s.method === 'POST').pop().body;
+    assert.deepEqual(pkPost.apps, LATE.map(a => ({id: a.id, name: a.name, packageId: a.packageId, show: a.show})), 'the package report carries the late list');
+    assert.match(pkPost.probe.apps.error, /^no answer in 8 s/, 'and still says the step was slow');
+    assert.equal(pkPost.probe.apps.late, 1, 'with how many apps came late');
+    assert.deepEqual(stored(slow).apps.map(a => a.id), ['late.app'], 'the service ends with the late list, not an empty one');
+    assert.equal(slow.context.report.apps.length + slow.context.report.packages.length, 0, 'both lists are released after that report');
+  }
+  {
+    // After the last report has gone out the lists are released: an answer that late is dropped (as before 0.7.6) and
+    // nothing is sent that would empty the package list on the service.
+    let lateApps;
+    const slow = await run({details: false, hangApps: cb => { lateApps = cb; }});
+    await expire(slow);
+    const n = slow.sent.filter(s => s.method === 'POST').length;
+    lateApps(LATE); await slow.settle();
+    assert.equal(slow.sent.filter(s => s.method === 'POST').length, n, 'nothing more is sent');
+    assert.equal(slow.context.report.apps.length, 0, 'the released report is not refilled');
+    assert.equal(slow.context.report.probe.apps.late, undefined);
+  }
+  {
+    // An answer from the previous round of checks (OK pressed again) never reaches the new report.
+    const callbacks = [];
+    const twice = await run({details: false, hangApps: cb => { callbacks.push(cb); }});
+    await expire(twice); await openDetails(twice);
+    key(twice, 13); await twice.settle();
+    assert.equal(callbacks.length, 2, 'the second round asks again');
+    callbacks[0](LATE); await twice.settle();
+    assert.equal(twice.context.report.apps.length, 0, 'the old answer is dropped');
+    assert.equal(twice.context.report.probe.apps, undefined, 'and the new step is still open');
+    callbacks[1]([{id: 'new.app', name: 'New', packageId: 'new', show: true}]); await twice.settle();
+    const last = twice.sent.filter(s => s.method === 'POST').pop().body;
+    assert.deepEqual(last.apps.map(a => a.id), ['new.app']);
+    assert.deepEqual(last.probe.apps, {ok: true, value: 1});
+  }
+  {
+    // No answer at all: the report says the step failed and carries no list; the service shows that (unchanged policy).
+    const silent = await run({details: false, hangApps: true});
+    await expire(silent);
+    const last = silent.sent.filter(s => s.method === 'POST').pop().body;
+    assert.match(last.probe.apps.error, /^no answer in 8 s/);
+    assert.deepEqual(last.apps, []);
+    assert.deepEqual(stored(silent).apps, [], 'a step that ran and failed is not hidden by older data');
+    // A real empty list is a success with nothing in it.
+    const none = await run({details: false, apps: []});
+    const lastNone = none.sent.filter(s => s.method === 'POST').pop().body;
+    assert.deepEqual(lastNone.probe.apps, {ok: true, value: 0});
+    assert.deepEqual(stored(none).apps, []);
+    // And the usual case: the list read in time is what the service keeps.
+    const usual = await run({details: false});
+    assert.deepEqual(stored(usual).apps.map(a => a.id), ['vetrotvapp.app']);
+  }
   // Loopback blocked (The Frame 2025, #122): the page finds the TV's own address and uses it for the report and the pairing poll.
   const lan = await run({loopbackBlocked: true, lan: '192.168.1.42'});
   const lanPosts = lan.sent.filter(s => s.method === 'POST');

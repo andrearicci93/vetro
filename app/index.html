@@ -159,12 +159,21 @@ var pairing = null;
 // The service keeps running without this page; a resident page only holds memory.
 function leave() { try { tizen.application.getCurrentApplication().exit(); } catch (e) {} }
 // Every probe gets a time limit: a Tizen call whose callback never fires must not leave the screen on "Checking".
+// The app list may still come after its limit. The step stays timed out, but the list is kept while this report has not
+// gone out for the last time (the package report), so the service gets it instead of an empty list. An answer after that
+// report, or from an earlier round of checks, is dropped: the lists are released by then and a new report holds the screen.
 function attempt(name, fn, limit) {
   return new Promise(function (resolve) {
     var done = false, timer = setTimeout(function () { finish({ok: false, error: 'no answer in ' + Math.round(limit / 1000) + ' s'}); }, limit || 8000);
-    var probe = report.probe;
+    var probe = report.probe, mine = report;
+    function late(result) {
+      var p = probe[name];
+      if (name !== 'apps' || !result.ok || mine !== report || !p || p.ok || !/^no answer/.test(String(p.error)) || report.progress.packagesDone) return;
+      report.apps = result.value;
+      p.late = result.value.length;
+    }
     function finish(result) {
-      if (done) return;
+      if (done) return late(result);
       done = true; clearTimeout(timer);
       if (probe === report.probe && !probe[name]) {
         if (result.ok && (name === 'apps' || name === 'packages')) {

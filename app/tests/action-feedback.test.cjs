@@ -27,6 +27,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
  assert.equal(calls.filter(c=>c.url==='/debloat'||c.url==='/components/action').length,1,'double click sends a single mutation');
  apps=[{...app,disabled:true}];resolve({ok:true,verified:true,changed:true});assert.equal(await first,true);
  assert.equal(el('toggleApp').disabled,false);assert.match(el('operationItems').innerHTML,/Example &lt;TV&gt;/);assert.match(el('operationItems').innerHTML,/Existing processes/);
+ sandbox.switchPanel('apps');   // since 0.7.6 the app table is built when Apps opens, not while another page shows
  assert.match(el('appGrid').innerHTML,/disabled-row/,'verified inventory renders grey');
  assert.equal(el('actionToast').hidden,false,'last action is confirmed with a toast');assert.match(el('actionToast').textContent,/^Disable app · Example <TV> · Confirmed$/);assert.equal(el('actionToast').className,'success');
  timers.forEach(fn=>fn());assert.equal(el('actionToast').hidden,true,'toast disappears by itself');assert.equal(el('operationLog').hidden,false,'action history does not disappear with toast timeout');

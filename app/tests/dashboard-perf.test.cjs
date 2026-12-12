@@ -163,6 +163,70 @@ const since = n => calls.slice(n).filter(u => u !== '/status');
   // The About photo is not in the markup: it is set when About opens
   assert.doesNotMatch(html, /<img[^>]*src="data:image\/jpeg/);
 
+  // App icons: one the service does not have (it answers 404, which the browser does not keep) is asked for once, not at
+  // every live sample that redraws the rows; icons that load stay; a new app list, or ICON_RETRY_MS, asks again.
+  {
+    sandbox.switchPanel('apps');
+    const app = id => ({...component, appId: id, packageId: id, name: id, iconPath: true});
+    sandbox.inventory = [app('org.tizen.netflix-app'), app('org.tizen.gone'), app('org.tizen.slow')];
+    const asked = () => [...el('appGrid').innerHTML.matchAll(/\/apps\/icon\?appId=([^"&]+)/g)].map(m => decodeURIComponent(m[1])).sort();
+    const sample = cpu => sandbox.drawMonitor({processes: [{pid: 1, name: 'Player', appId: 'org.tizen.netflix-app', cpuPercent: cpu, rssBytes: 1048576}], processCount: 1});
+    const failed = (id, isConnected) => sandbox.iconGone({getAttribute: () => id, isConnected, remove() {}});
+    sample(1);
+    assert.deepEqual(asked(), ['org.tizen.gone', 'org.tizen.netflix-app', 'org.tizen.slow'], 'every icon is asked for at first');
+    failed('org.tizen.gone', true);
+    failed('org.tizen.slow', false);   // dropped by a redraw while it loaded: not a missing icon
+    const seen = [];
+    for (const cpu of [2, 3, 4]) { const before = writes.appGrid; sample(cpu); assert.ok(writes.appGrid > before, 'each sample redraws the rows'); seen.push(...asked()); }
+    assert.equal(seen.filter(id => id === 'org.tizen.gone').length, 0, 'the missing icon is not asked for again in three samples');
+    assert.equal(seen.filter(id => id === 'org.tizen.netflix-app').length, 3, 'an icon that loads keeps its picture');
+    assert.equal(seen.filter(id => id === 'org.tizen.slow').length, 3, 'an interrupted load is not taken for a missing icon');
+    sandbox.iconMissing.set('org.tizen.gone', Date.now() - sandbox.ICON_RETRY_MS);
+    sample(5);
+    assert.ok(asked().includes('org.tizen.gone'), 'after ICON_RETRY_MS it is asked for again');
+    failed('org.tizen.gone', true); sample(6);
+    assert.ok(!asked().includes('org.tizen.gone'));
+    await sandbox.loadApps(true); await settle();
+    assert.equal(sandbox.iconMissing.size, 0, 'a new app list forgets the misses');
+    sandbox.inventory = [app('org.tizen.netflix-app'), app('org.tizen.gone')]; sample(7);
+    assert.ok(asked().includes('org.tizen.gone'), 'and asks again');
+    for (let i = 0; i < 1100; i++) failed('x' + i, true);
+    assert.equal(sandbox.iconMissing.size, 1000, 'the list of misses is bounded');
+    sandbox.iconMissing.clear(); sandbox.inventory = [component];
+    sandbox.switchPanel('quick'); await settle();
+  }
+  // A live sample in Apps writes only the rows that changed; every other case writes the whole table as before.
+  {
+    let parses = 0;
+    const table = () => {
+      const t = {rows: [], ownerDocument: {createElement: table}, get firstChild() { return this.rows[0] || null; },
+        replaceChild(fresh, old) { this.rows[this.rows.indexOf(old)] = fresh; },
+        get innerHTML() { return this.rows.map(r => r.html).join(''); },
+        set innerHTML(v) { parses++; this.rows = (v.match(/<tr[\s\S]*?<\/tr>/g) || []).map(html => ({html})); }};
+      return t;
+    };
+    const box = table(), row = (n, v) => '<tr><td>' + n + '</td><td>' + v + '</td></tr>';
+    const parts = v => Array.from({length: 10}, (_, i) => row(i, i < 3 ? v : 0));
+    sandbox.paintRows(box, parts(1), []);
+    assert.equal(parses, 1, 'the first write is the whole table');
+    const kept = box.rows.slice();
+    parses = 0; sandbox.paintRows(box, parts(2), []);
+    assert.equal(parses, 1, 'one parse for the changed rows');
+    assert.deepEqual(box.rows.map((r, i) => r === kept[i]), [false, false, false, true, true, true, true, true, true, true], 'only the three changed rows are new');
+    assert.equal(box.innerHTML, parts(2).join(''), 'the table reads as a full write would');
+    assert.equal(box.vetroHtml, 'rows', 'the joined markup is not kept a second time');
+    parses = 0; assert.equal(sandbox.paintRows(box, parts(2), []), false, 'nothing changed: nothing written'); assert.equal(parses, 0);
+    const most = Array.from({length: 10}, (_, i) => row(i, 9));
+    sandbox.paintRows(box, most, []); assert.equal(box.rows.filter(r => kept.includes(r)).length, 0, 'most rows changed: the whole table is written');
+    sandbox.paintRows(box, most.slice(0, 9), []); assert.equal(box.innerHTML, most.slice(0, 9).join(''), 'another row count: the whole table');
+    const grouped = most.slice(0, 9); grouped[0] = row(0, 9) + row('0a', 1);
+    sandbox.paintRows(box, grouped, []); assert.equal(box.rows.length, 10);
+    const opened = box.rows.slice(), regrouped = grouped.slice(); regrouped[5] = row(5, 7);
+    sandbox.paintRows(box, regrouped, []); assert.equal(box.rows.filter(r => opened.includes(r)).length, 0, 'an opened group (two rows for one entry): the whole table');
+    const base = box.rows.slice(), touched = regrouped.slice(); sandbox.unpaint({type: 'change', target: {parentNode: box}});
+    sandbox.paintRows(box, touched, []); assert.equal(box.rows.filter(r => base.includes(r)).length, 0, 'a control the user touched: the whole table');
+    sandbox.releaseRows(box); assert.equal(box.vetroParts, null, 'leaving Apps also drops the row strings');
+  }
   await tvPage();
   console.log('PASS page performance: Quick reads per tab and 30 s reuse, unchanged sections not written, launcher row kept, timers idle off-page and hidden, TV focus move changes two classes');
 })().catch(e => { console.error(e); process.exitCode = 1; });
