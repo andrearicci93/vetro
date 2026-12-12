@@ -224,11 +224,16 @@ namespace Launcher.Ui
             return img;
         }
 
+        /// <summary>Shows or hides the card. The launcher asks on every frame of the Control center; only a change reaches Evas.</summary>
         public void SetVisible(bool visible)
         {
             if (_clip == IntPtr.Zero) return;
+            int shown = visible ? 1 : 0;
+            if (shown == _shown) return;
+            _shown = shown;
             if (visible) Efl.evas_object_show(_clip); else Efl.evas_object_hide(_clip);
         }
+        private int _shown = -1;   // what SetVisible last did to the card's clipper (-1: nothing yet); only SetVisible shows or hides it
 
         /// <summary>The rows will be re-tinted on the next frame (their text or state changed).</summary>
         protected void Retint() { _chromeKey = -1; }
