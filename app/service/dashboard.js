@@ -1098,8 +1098,9 @@ function partialText(s){var parts=[],open=s.markersOpen||[],left=s.markersBlocke
  if(!s.enabled.length&&open.length)parts.push(open.length+' background service'+(open.length===1?'':'s')+' can still start');
  if(allOn&&left.length)parts.push(left.length+' background service'+(left.length===1?' is':'s are')+' still kept from starting');
  return ['Partly done'].concat(parts).join(' · ');}
-function groupItem(g,compact){
- var s=quickState(g,inventory,quickData.markers),rows=s.installed.map(function(id){return inventory.find(function(a){return a.appId===id})});
+// s: the group's state, when the caller already has it.
+function groupItem(g,compact,s){
+ s=s||quickState(g,inventory,quickData.markers);var rows=s.installed.map(function(id){return inventory.find(function(a){return a.appId===id})});
  var title=compact?g.label:groupTitles[g.id]||'Disable '+g.label;
  var done=s.status==='off';
  var state=!inventory.length?appsChip():s.status==='unavailable'?chip('Not installed on this TV'):s.status==='unknown'?chip('State unavailable · refresh the app list','partial'):done?chip(compact&&s.installed.length===1?'Done':'Done · '+s.installed.length+' component'+(s.installed.length===1?'':'s')+' disabled','on'):s.status==='on'?'':chip(partialText(s),'partial');
@@ -1240,6 +1241,8 @@ function setKeep(action,packages){
 function loadKeep(){quickData.keepError=null;return api('/keep-removed').then(function(d){if(typeof d.enabled!=='boolean'||!Array.isArray(d.packages))throw Error('Keep removed unreadable');quickData.keep=d;quickReadAt.keep=Date.now();}).catch(function(e){quickData.keepError=e.message;}).finally(renderQuick);}
 function renderQuick(){
  if(!$('quickTracking'))return;
+ // Each group's state once per redraw, shared by the filters and the switch (markers never make a group unavailable); not kept.
+ var states={},st=function(g){return states[g.id]||(states[g.id]=quickState(g,inventory,quickData.markers))};
  renderRestore();
  renderBackup();
  var d=quickData.dns;
@@ -1250,16 +1253,16 @@ function renderQuick(){
   dnsNoDomains?'<div class="quick-actions"><button data-quick-open="dns">Add domains</button></div>':'');
  // Ambient: screend, Samsung’s screen daemon, is stopped around the kill so that it does not start the app again.
  // A group marked onlyInstalled (Vision AI: 2024 and later TVs only) shows only on a TV that has its apps.
- paint($('quickMemory'),hbbtvItem()+winItem('multiscreen')+winItem('ambient')+winItem('airplay')+quickGroups.filter(function(g){return g.section==='memory'&&!(g.onlyInstalled&&quickState(g,inventory).status==='unavailable')}).map(function(g){return groupItem(g)}).join(''));
+ paint($('quickMemory'),hbbtvItem()+winItem('multiscreen')+winItem('ambient')+winItem('airplay')+quickGroups.filter(function(g){return g.section==='memory'&&!(g.onlyInstalled&&st(g).status==='unavailable')}).map(function(g){return groupItem(g,false,st(g))}).join(''));
  // Apps you don't use: only the ones on this TV; none on it, no group.
- var appGroups=quickGroups.filter(function(g){return g.section==='apps'&&quickState(g,inventory).status!=='unavailable'});
- $('quickAppsGroup').hidden=!appGroups.length;paint($('quickApps'),appGroups.map(function(g){return groupItem(g,true)}).join(''));
+ var appGroups=quickGroups.filter(function(g){return g.section==='apps'&&st(g).status!=='unavailable'});
+ $('quickAppsGroup').hidden=!appGroups.length;paint($('quickApps'),appGroups.map(function(g){return groupItem(g,true,st(g))}).join(''));
  paint($('quickKeep'),keepItem());
  renderUninstall();
  paint($('quickControl'),winItem('firmware')+winItem('delivery'));
  paint($('quickExperimental'),perfItem()+winItem('quickboot')+winItem('keyguides')+winItem('tvstoreboot'));
- paint($('quickTracking'),winItem('telemetry')+winItem('remotesupport')+winItem('wifipresence')+quickGroups.filter(function(g){return g.section==='tracking'}).map(function(g){return groupItem(g)}).join('')+dns);
- paint($('quickVoice'),quickGroups.filter(function(g){return g.section==='voice'}).map(function(g){return groupItem(g)}).join(''));
+ paint($('quickTracking'),winItem('telemetry')+winItem('remotesupport')+winItem('wifipresence')+quickGroups.filter(function(g){return g.section==='tracking'}).map(function(g){return groupItem(g,false,st(g))}).join('')+dns);
+ paint($('quickVoice'),quickGroups.filter(function(g){return g.section==='voice'}).map(function(g){return groupItem(g,false,st(g))}).join(''));
  renderSettings();
  var l=quickData.leftovers,files=l?l.files.filter(function(f){return f.isPackage}):[],extras=l&&l.extras||[],kinds=l&&l.extraKinds||{};
  var groups=[];if(files.length)groups.push({label:'Install packages',count:files.length,bytes:l.packageBytes,names:files.map(function(f){return {n:f.name,s:f.size}})});
