@@ -182,6 +182,9 @@ namespace Launcher.Core
         /// <summary>
         /// /proc/[pid]/stat: "pid (comm) state ppid ... utime(14) stime(15) ...". The command name may hold spaces
         /// and parentheses, so the fields are counted from the last ')'.
+        /// Read in place, without cutting the line into strings: it runs for every process of the TV every 1.5 s while the
+        /// Task manager is open. The fields are what splitting the trimmed rest at every single space gives (two spaces make an
+        /// empty field), as before.
         /// </summary>
         public static bool ParseStat(string text, out int pid, out int ppid, out long ticks)
         {
@@ -190,13 +193,26 @@ namespace Launcher.Core
             int close = text.LastIndexOf(')');
             int open = text.IndexOf(' ');
             if (close < 0 || open <= 0) return false;
-            if (!int.TryParse(text.Substring(0, open), NumberStyles.None, CultureInfo.InvariantCulture, out pid)) return false;
-            string[] f = text.Substring(close + 1).Trim().Split(' ');
-            // f[0] = state (field 3), so field n is f[n - 3].
+            if (!int.TryParse(text.AsSpan(0, open), NumberStyles.None, CultureInfo.InvariantCulture, out pid)) return false;
+            ReadOnlySpan<char> rest = text.AsSpan(close + 1).Trim();
+            // Field 0 of the rest = state (field 3), so field n is rest field n - 3: ppid is 1, utime 11, stime 12.
+            ReadOnlySpan<char> fPpid = default, fUtime = default, fStime = default;
+            int field = 0;
+            while (true)
+            {
+                int space = rest.IndexOf(' ');
+                ReadOnlySpan<char> f = space < 0 ? rest : rest.Slice(0, space);
+                if (field == 1) fPpid = f;
+                else if (field == 11) fUtime = f;
+                else if (field == 12) { fStime = f; break; }
+                if (space < 0) return false;   // fewer than 13 fields
+                rest = rest.Slice(space + 1);
+                field++;
+            }
             long ut, st;
-            if (f.Length < 13 || !int.TryParse(f[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out ppid)) return false;
-            if (!long.TryParse(f[11], NumberStyles.Integer, CultureInfo.InvariantCulture, out ut)) return false;
-            if (!long.TryParse(f[12], NumberStyles.Integer, CultureInfo.InvariantCulture, out st)) return false;
+            if (!int.TryParse(fPpid, NumberStyles.Integer, CultureInfo.InvariantCulture, out ppid)) return false;
+            if (!long.TryParse(fUtime, NumberStyles.Integer, CultureInfo.InvariantCulture, out ut)) return false;
+            if (!long.TryParse(fStime, NumberStyles.Integer, CultureInfo.InvariantCulture, out st)) return false;
             ticks = ut + st;
             return true;
         }

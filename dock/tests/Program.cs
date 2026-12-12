@@ -1775,6 +1775,14 @@ namespace Launcher.Tests
                 T.True(Tasks.ParseStat("3547 (browser (x) y) S 452 3547 3547 0 -1 4194560 1 2 3 4 1200 34 0 0 20 0 9", out pid, out ppid, out ticks), "stat with ')' in the name");
                 T.Eq(pid, 3547, "pid"); T.Eq(ppid, 452, "ppid"); T.Eq(ticks, 1234L, "utime + stime");
                 T.True(!Tasks.ParseStat("", out pid, out ppid, out ticks), "empty");
+                // Read in place since 0.7.6: the same answers as cutting the trimmed rest at every single space (values from the old parser).
+                T.True(!Tasks.ParseStat("1 (a) S 2 3 4 5 6 7 8 9 10 11 12", out pid, out ppid, out ticks) && pid == 1 && ppid == 0, "12 fields after the name: refused");
+                T.True(Tasks.ParseStat("1 (a) S 2 3 4 5 6 7 8 9 10 11 12 13", out pid, out ppid, out ticks) && ppid == 2 && ticks == 25L, "13 fields: enough");
+                T.True(Tasks.ParseStat("77 (a b) c) R 5 0 0 0 0 0 0 0 0 0 0 10 20 0 0\n", out pid, out ppid, out ticks) && pid == 77 && ppid == 5 && ticks == 10L, "') ' inside the name, trailing newline");
+                T.True(Tasks.ParseStat("1 (x) S 2  1 1 1 1 1 1 1 1 1 1 1", out pid, out ppid, out ticks) && ticks == 2L, "two spaces make an empty field");
+                T.True(Tasks.ParseStat("1 (x) S -1 1 1 1 1 1 1 1 1 1 1 5 \t6", out pid, out ppid, out ticks) && ppid == -1 && ticks == 6L, "signed ppid, a tab inside a field");
+                T.True(!Tasks.ParseStat("1 (x) S 2147483648 1 1 1 1 1 1 1 1 1 1 1 1", out pid, out ppid, out ticks) && ppid == 0, "ppid past int: refused");
+                T.True(!Tasks.ParseStat("-1 (x) S 2 1 1 1 1 1 1 1 1 1 1 5 6", out pid, out ppid, out ticks) && pid == 0, "signed pid: refused");
                 T.Eq(Tasks.PrivateKbFromStatm("9000 3000 1000 10 0 2000 0", 4), 8000L, "resident - shared pages, in KiB");
                 T.Eq(Tasks.SwapKbFromStatus("Name:\tx\nVmRSS:\t 100 kB\nVmSwap:\t   2048 kB\nThreads: 3\n"), 2048L, "VmSwap");
                 T.Eq(Tasks.SwapKbFromStatus("Name: x\n"), 0L, "no VmSwap");
