@@ -31,8 +31,8 @@ function keygen(folder) {
 
 // What never goes into a bundle: the Samsung package's own files (a file swap cannot change them) and the notices.
 const PACKAGE_ONLY = /^(?:config\.xml|LICENSE|THIRD_PARTY_NOTICES\.md|notices\/[A-Za-z0-9_.-]+)$/;
-// A TV checks the bundle with the updater it runs. Since 0.7.1 the bundle carries payload/net6 (unchanged since 0.5.0, so
-// nothing to copy on a 0.7.0 TV): 0.5.x refuses any subfolder of payload/, so a TV still on 0.5.0 refuses the whole bundle
+// A TV checks the bundle with the updater it runs. Since 0.7.1 the bundle carries payload/net6 (unchanged from 0.5.0 to
+// 0.7.5; 0.7.6 rebuilds its root agent for #423): 0.5.x refuses any subfolder of payload/, so a TV still on 0.5.0 refuses the whole bundle
 // when it checks it, before it writes anything, and installs with Apps2Samsung instead (#226; owner's call, 2026-11-21).
 
 function buildBundle(privatePem) {

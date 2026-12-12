@@ -340,7 +340,12 @@ internal static class SamsungTvRootAgent
     {
         ProcessStartInfo start = new ProcessStartInfo();
         start.FileName = "/usr/bin/setsid";
-        start.Arguments = "/bin/sh -c " + QuoteArgument(command);
+        // One argument each, so sh -c gets the command byte for byte. A single Arguments string is split
+        // with Windows rules, where a backslash stays literal unless it comes before a double quote:
+        // escaping every backslash for that parser doubled each one on the way to sh (#423).
+        start.ArgumentList.Add("/bin/sh");
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add(command);
         start.UseShellExecute = false;
         start.CreateNoWindow = true;
         start.RedirectStandardOutput = true;
@@ -596,11 +601,6 @@ internal static class SamsungTvRootAgent
         {
             return "unavailable:" + exception.GetType().Name;
         }
-    }
-
-    private static string QuoteArgument(string value)
-    {
-        return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
     }
 
     private static string HexEncode(byte[] bytes)

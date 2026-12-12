@@ -164,9 +164,10 @@ Bridge.prototype.start = function (device, mode, tokens, list) {
                 // remote grabbed: every new helper then fails EVIOCGRAB with EBUSY and the interception never connects (S95B on 1720.7,
                 // static analysis 2026-11-19). Before a filter start any other filter helper on the same node is ended; helpers holding
                 // other remotes (one per remote, main.js fillFilter) and observers (listen) are left alone.
-                // The command holds no backslash: the root agent passes each one on doubled (its QuoteArgument escapes them for a parser
-                // that leaves them as they are), so `\ evdev` reached the shell as a syntax error and every helper start failed on the Q80A
-                // (2026-12-09), and `tr '\0'` became a tr of the backslash and the digit 0. The shell drops the NULs between the arguments
+                // The command holds no backslash: root agents before 0.7.6 passed each one on doubled (#423), so `\ evdev` reached the
+                // shell as a syntax error and every helper start failed on the Q80A (2026-12-09), and `tr '\0'` became a tr of the
+                // backslash and the digit 0. The agent now passes the command unchanged; reading with cat stays, it needs no tr and gives
+                // the same result with either agent. The shell drops the NULs between the arguments
                 // ($(...) does, bash 3.2 on the Q80A), so the node is followed by "evdev" at once, and event1 never matches event10's
                 // helper. The node is /dev/input/eventN, so it needs no quoting; bash 4.4 and later warn about the NULs, hence 2>/dev/null.
                 var at='*SamsungTvRemoteInputAgent.dll*@'+selected.node;

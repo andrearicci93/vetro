@@ -4,8 +4,9 @@ const {EventEmitter}=require('events');
 const source=fs.readFileSync(path.join(__dirname,'../service/physical-input.js'),'utf8');
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const b64=value=>Buffer.from(value).toString('base64');
-// What /bin/sh receives from the root agent (SamsungTvRootAgent.cs Execute): `sh -c` + QuoteArgument(command), which doubles each
-// backslash and escapes each double quote, then .NET's argument parser, which turns backslashes into fewer only before a double quote.
+// What /bin/sh received from a root agent before 0.7.6 (#423; SamsungTvRootAgent.cs Execute now passes the command as its own
+// argument): `sh -c` + QuoteArgument(command), which doubled each backslash and escaped each double quote, then .NET's argument
+// parser, which turns backslashes into fewer only before a double quote. The launch is kept the same under both agents.
 function throughAgent(command){
     const quoted=command.replace(/\\/g,'\\\\').replace(/"/g,'\\"');
     let out='',i=0;
@@ -117,8 +118,8 @@ function fixture(options={}){
         assert.equal(f.events.length,1);assert.equal(f.bridge.status().policy.mode,'off');
     }
     // One helper per remote (main.js fillFilter): a filter start ends a stale filter helper on its own node only, and leaves the
-    // helpers of other remotes and listen-only helpers alone. The command goes through the root agent, which doubles every backslash
-    // (throughAgent): on the Q80A (2026-12-09) a `\ evdev` in the pattern made every helper start a syntax error. So the launch must
+    // helpers of other remotes and listen-only helpers alone. The command goes through the root agent, which before 0.7.6 doubled every
+    // backslash (throughAgent): on the Q80A (2026-12-09) a `\ evdev` in the pattern made every helper start a syntax error. So the launch must
     // reach the shell unchanged, and the pattern is tried on real /proc/<pid>/cmdline contents (NUL-separated) read as the loop reads them.
     {
         const f=fixture(),pending=f.bridge.start('Smart Control','filter',['63']);await flush();
@@ -145,7 +146,7 @@ function fixture(options={}){
         fs.rmSync(dir,{recursive:true,force:true});
         f.bridge.stop();await pending.catch(()=>{});
     }
-    // event1's start must not end event10's helper, and event10's start must end its own: with `tr '\0' ' '` doubled by the agent, the
+    // event1's start must not end event10's helper, and event10's start must end its own: with `tr '\0' ' '` doubled by an agent before 0.7.6, the
     // digit 0 turned into a space and event10's helper looked like event1's.
     {
         const f=fixture(),pending=f.bridge.start('Smart Control','filter',['63']);await flush();
