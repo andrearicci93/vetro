@@ -20,6 +20,7 @@ var buildInfo = require('./build-info.js');
 var apps = require('./apps.js');
 var probe = require('./probe.js');
 var remap = require('./remap.js');
+var remapGestures = require('./remap-gestures.js');
 var dockCatalog = require('./dock-catalog.js');
 var hbbtvLink = dockCatalog.hbbtvLink;
 var settings = require('./settings.js');
@@ -822,13 +823,15 @@ var REMAP_PATH = '/opt/usr/home/owner/share/vetro-remap.json';
 var remapStore = (function () {
     try { return JSON.parse(fs.readFileSync(REMAP_PATH, 'utf8')); } catch (e) { return {}; }
 })();
-// Rules with a condition, and Do nothing rules, are kept under their own keys on disk (remap.js toDisk): an older Vetro must not see them.
-remapStore.rules = remap.fromDisk(remapStore); delete remapStore.guarded; delete remapStore.blocked;
+// Rules with a condition, Do nothing rules, and Double press and Hold rules, are kept under their own keys on disk (remap.js toDisk):
+// an older Vetro must not see them.
+remapStore.rules = remap.fromDisk(remapStore); delete remapStore.guarded; delete remapStore.blocked; delete remapStore.gestures;
 function saveRemap() {
     try {
         var split = remap.toDisk(remapStore.rules), out = Object.assign({}, remapStore, {rules: split.rules});
         if (split.guarded.length) out.guarded = split.guarded;
         if (split.blocked.length) out.blocked = split.blocked;
+        if (split.gestures.length) out.gestures = split.gestures;
         atomicFile.write(fs, REMAP_PATH, JSON.stringify(out)); return true;
     } catch (e) { return false; }
 }
@@ -1267,7 +1270,7 @@ var bridgeTiming={first:null,last:null}, bridgeWait=null;
 // report keeps fixed words (diagnostic-report.js). A "connected" followed seconds later by a "lost" is a helper that does not stay.
 var inputHistory=[];
 function inputNote(kind,why){inputHistory.push({at:Date.now(),kind:kind,why:why==null?null:String(why)});if(inputHistory.length>24)inputHistory.shift();}
-var physicalHooks={onStop:function(lost){volumeRepeat.stop();if(lost)inputNote(lost.connected?'lost':'ended',lost.reason);},
+var physicalHooks={onStop:function(lost){volumeRepeat.stop();pressGestures.cancel();if(lost)inputNote(lost.connected?'lost':'ended',lost.reason);},
     onConnect:function(status){
         inputNote('connected',status&&status.policy&&status.policy.mode);
         if(bridgeWait&&status&&status.policy&&status.policy.mode==='filter'){bridgeWait.bridgeMs=Date.now()-bridgeWait.agentAt;bridgeTiming[bridgeTiming.first?'last':'first']=bridgeWait;bridgeWait=null;}
@@ -1284,16 +1287,24 @@ function duplicatePress(event){
     if(lastPress.code===event.code&&lastPress.node!==event.node&&now-lastPress.at<300){pressEchoes[key]=true;return true;}
     lastPress={code:event.code,node:event.node,at:now};return false;
 }
+// Double press and Hold (remap-gestures.js): only an app key with one of them waits, and only on the events above, after the duplicate
+// press is dropped and for a key already held back for its Single press. Every other key goes on as before, at once. Its rules then
+// run through queueRules like a Single press. Cleared with every stop of the bridge (stopInput, physicalHooks.onStop).
+var pressGestures=remapGestures.detector({run:function(rules){queueRules(rules);},token:function(){return inputGeneration;},
+    now:function(){return Date.now();},setTimer:function(fn,ms){return setTimeout(fn,ms);},clearTimer:function(t){clearTimeout(t);}});
 function handlePhysicalEvent(source,event){
     if(!inputLifecycleActive||duplicatePress(event))return;
     // MQTT key events: while the interception holds the remote, its own events (every key, blocked or not) are the ones sent.
     if(source.status().policy.mode==='filter'){try{bridge.publishKey(event);}catch(e){}}
+    if(pressGestures.event(event,remapStore.rules))return;
     if(volumeKeys.wants(event,keyFlags())){
         volumeRepeat.event(event);
         return;
     }
     if(event.action!=='down'||event.decision!=='blocked')return;
-    var matched=remap.matches(remapStore.rules,'physical',String(event.code));
+    queueRules(remap.matches(remapStore.rules,'physical',String(event.code)));
+}
+function queueRules(matched){
     if(pendingActions>=8){pauseInputFault('input action queue exceeded');return;}
     pendingActions++;
     var generation=inputGeneration;
@@ -1441,7 +1452,7 @@ function restoreInput(){
         inputError=s.error;if(s.error)inputRetryFailed();else inputRetryReset();
     }).catch(function(e){inputNote('failed',e.message);if(generation===inputGeneration){inputError=e.message;inputRetryFailed();}}).finally(function(){if(generation===inputGeneration)inputRestoring=false;});
 }
-function stopInput(why){inputNote('stop',why||'other');volumeRepeat.stop();++inputGeneration;inputRestoring=false;pressEchoes={};inputObservers.forEach(function(b){b.stop();});inputObservers=[];stopHelpers();}
+function stopInput(why){inputNote('stop',why||'other');volumeRepeat.stop();pressGestures.cancel();++inputGeneration;inputRestoring=false;pressEchoes={};inputObservers.forEach(function(b){b.stop();});inputObservers=[];stopHelpers();}
 // MQTT key events (mqtt-bridge.js publishKey) without the interception: a listen-only helper that never grabs the remote, so keys keep
 // working as before. While the interception holds the remote (EVIOCGRAB) this reader gets nothing and the interception's events are
 // published instead (above), so a press is sent once. The remote: the Remapper's saved one, else the only remote found.
@@ -1545,6 +1556,8 @@ function handleInput(req,res){
 }
 function handleRemapRun(req,res){readJsonBody(req,res,function(p){
     if(typeof p.type!=='string'||typeof p.value!=='string')return serveJson(res,{error:'type and value required'},400);
+    // A Double press or a Hold is a way of pressing a key of the remote, not something to run from here.
+    if(remapGestures.TYPES.indexOf(p.type)>=0)return serveJson(res,{error:'a Double press or a Hold runs only from the remote'},400);
     guardedActions(remap.matches(remapStore.rules,p.type,p.value,p.payload)).then(function(a){return runActions(a);}).then(function(r){serveJson(res,r);}).catch(function(e){serveJson(res,{ok:false,error:e.message},503);});
 });}
 

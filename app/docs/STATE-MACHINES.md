@@ -141,6 +141,25 @@ Reachable invalid states found:
 - **B6** Two overlapping `/input` requests (double click, retry) left two sets of helpers, or let the older request cancel the newer one. Confirmed on the original `main.js` (stashed it, test failed). Fixed with `inputRequest` and `superseded()` (HTTP 409).
 - **B7** The user pressed "Start listening" and closed the page or changed tab: the shortcuts stayed dead for good, because `inputPaused` only cleared on a successful `/input` or `/remap` call. Confirmed by the dashboard trace and `service-states.test.cjs` ("a listening session that nobody ends stops pausing interception"). Fixed on both sides: the page stops listening when leaving the Remapper tab (SM-13), and the service drops a pause nobody has touched for 5 min (the page polls every 1.5 s while the Remapper is open and listening, so a live session never reaches the limit; a hidden tab sends nothing, because the timer is gated on `document.hidden`, so it is released after 5 min, which is intended).
 
+#### Double press and Hold (`remap-gestures.js`, inside SM-5)
+
+Only an app key (221 Amazon, 226 Netflix, 529 YouTube, 560 Samsung TV Plus, 626 Disney+, 627 Kinopoisk) that has a Single press rule switched on and a Double press or Hold rule switched on waits; every other event goes on as before, at once, with no timer. The detector sees the events `handlePhysicalEvent` already has (after `duplicatePress`, held-back keys only) and never asks for, holds back or sends a key. State: one pending press `{code, node, phase, at, timer, token}` at most, one timer at most. The codes and times (`DOUBLE_MS` 350, `HOLD_MS` 700) are only in that file.
+
+| From | Event | To |
+|---|---|---|
+| idle | down of a waiting key | down (700 ms timer armed) |
+| down | 700 ms from the down, key still down (or its release lost) | done, Hold runs once, or the Single press when there is no Hold |
+| down | up, Double press saved | gap (350 ms timer) |
+| down | up otherwise | idle, Single press runs |
+| gap | down of the same key from the same node | done, Double press runs (nothing else for this press) |
+| gap | 350 ms pass | idle, Single press runs |
+| done | up from the same node | idle |
+| down, gap | down of any other key, or the same key again without an up | idle (or a new press), Single press of the pending one runs first |
+| down, gap; done for 350 ms | same key from another node | unchanged (an echo after the 300 ms `duplicatePress` covers); later in done it starts a new press |
+| any | `stopInput` (also `POST /remap`), `physicalHooks.onStop` | idle, nothing runs, timer cleared |
+
+The down and gap phases always have their timer, so nothing waits for a release that never comes; done has none and only ends at the next down. A timer also checks `inputGeneration` before it runs anything. The detector runs before the volume branch of `handlePhysicalEvent` on purpose: its keys share none of the codes Vetro takes for itself (Volume bar, 123, Guide, colour keys, tuner and launcher keys, Shard keys; checked by the test), so the order changes nothing a key does and keeps the press order (Vol during the wait runs the app key's Single press first). Rules that win go through `queueRules`, the same queue, limit, conditions and Do nothing handling as a Single press. Tests: `remap-gestures.test.cjs` (machine with a driven clock), `remap-gestures-service.test.cjs`.
+
 ### SM-6 Service-wide busy flags
 
 `debloatBusy` is shared by `/quick`, `/wins`, `/debloat` and `/components/action`: a second request while it is set gets 409 "App change already in progress". Others are per feature: DNS `busy`, HbbTV `busy`, Home order `busy`, TV settings `busy`, dock `busy`, `winsBusy`. Invariant: every flag is cleared on every path, including a synchronous throw.
@@ -259,6 +278,7 @@ Client copy `rules`, flags `inputListening`, `inputPreferenceState`, `polling`, 
 Invariants: a save is built from a list that has just been compared with the TV; leaving the tab while listening ends listening.
 
 - **B22** Saves replaced the whole rule list from a client copy that was loaded only at boot: a second browser tab, or a failed first load, made the next save erase the shortcuts saved elsewhere. Confirmed by trace; regression test `dashboard-client-states.test.cjs`. Fixed: `saveRuleSet` reads `/remap` first and refuses (and reloads) if the TV list differs; `loadRules` runs on entering the Remapper and shows an error instead of failing silently.
+- Double press and Hold: the Press choice shows only for the app keys; a Double press or a Hold is saved only next to a Single press switched on, and a save replaces only that one (type, key). Deleting the last Single press of a key with gestures asks first and deletes them with it (the service refuses a gesture without its Single press, so the Home Assistant panel cannot leave one behind either). Test: `remap-gestures-ui.test.cjs`.
 - **B23** Leaving the Remapper with "Stop listening" not pressed left interception paused (see B7). Fixed: `switchPanel` stops listening when leaving the tab.
 
 Every request goes through `api()`, which cancels it after `API_TIMEOUT_MS` (2 min) and reports "The TV did not answer in time". Before, a half-open connection left `monitorBusy`, `polling`, the MQTT save or a quick-win flag set until the page was reloaded (B35, fixed). Loaders that can be overtaken (`loadDock`, `loadWins`) carry a sequence number, and a write bumps it, so an older GET cannot replace newer data (B34, fixed).
