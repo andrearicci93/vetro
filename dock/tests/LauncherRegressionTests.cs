@@ -340,6 +340,42 @@ namespace Launcher.Tests
                 foreach (string k in new[] { "KP_Enter", "Select", "BackSpace", "Escape", "XF86Exit", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" })
                     T.True(seen.Contains(k), "GrabKeys includes " + k);
             });
+
+            T.Run("#433: Back from the Control center resizes the window only after the frame without the cards has gone out", () =>
+            {
+                var s = new WindowSwap();
+                T.True(!s.Due(), "nothing waits at rest");
+                T.True(s.Request(false), "a window that is not on screen changes at once");
+                T.True(!s.Pending && !s.Due(), "and nothing waits after it");
+
+                T.True(!s.Request(true), "on screen: the window does not change in the pass that hid the cards");
+                T.True(s.Pending, "the change waits");
+                T.True(!s.Due(), "a tick before the flush does not change it");
+                s.Flushed();
+                T.True(s.Due(), "the tick after the flush changes it");
+                T.True(s.ByFlush, "and says the flush did it");
+                T.True(!s.Pending && !s.Due(), "exactly once");
+                s.Flushed();
+                T.True(!s.Due(), "a later flush changes nothing");
+
+                s.Request(true);
+                int ticks = 0;
+                while (!s.Due() && ticks < 100) ticks++;
+                T.Eq(ticks + 1, WindowSwap.MaxTicks, "no flush ever: the change still comes after MaxTicks ticks");
+                T.True(!s.Pending, "and the wait is over");
+                T.True(!s.ByFlush, "the log says no flush came");
+
+                s.Request(true);
+                s.Flushed();
+                T.True(s.Take(), "the cards opening again (or the window going away) ends the wait");
+                T.True(!s.Due(), "and no change comes later on its own");
+                T.True(!s.Take(), "nothing to end twice");
+
+                s.Request(true);
+                s.Flushed();
+                s.Request(true);
+                T.True(!s.Due(), "a second request starts a fresh wait: a flush seen before it does not count");
+            });
         }
     }
 }

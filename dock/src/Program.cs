@@ -853,7 +853,7 @@ namespace Launcher
         private static void ReloadLists()
         {
             if (_homeLaunch != null || _appsDock == null) return;
-            if (_moveIndex >= 0 || _rowOkTimer != IntPtr.Zero || _tasksOn) { _reloadPending = true; Log("lists: reload waits until the dock is free"); return; }
+            if (_moveIndex >= 0 || _rowOkTimer != IntPtr.Zero || _tasksOn || _toApps.Pending) { _reloadPending = true; Log("lists: reload waits until the dock is free"); return; }
             _reloadPending = false;
             AppEntry[] apps = LoadApps(_appsPath), inputs = LoadInputs(), all = LoadList(_allAppsPath, Catalog.BuiltInAllApps);
             bool sameApps = ListWatch.Same(apps, _apps), sameInputs = ListWatch.Same(inputs, _inputs), sameAll = ListWatch.Same(all, _allApps);
@@ -956,10 +956,43 @@ namespace Launcher
             Efl.evas_object_resize(_win, w, h);
         }
 
+        // Back from the Control center (#433): the window keeps the cards' size until the frame without them has been sent, then takes the
+        // dock's size (Core/WindowSwap.cs). The flush is watched only while a change waits; nothing runs at rest.
+        private static readonly WindowSwap _toApps = new WindowSwap();
+        private static readonly Efl.CanvasCb FlushedCb = OnFlushed;
+        private static bool _watchingFlush;
+
+        private static void OnFlushed(IntPtr data, IntPtr evas, IntPtr eventInfo) { _toApps.Flushed(); }
+
+        private static void WatchFlush(bool on)
+        {
+            if (on == _watchingFlush) return;
+            _watchingFlush = on;
+            IntPtr evas = Efl.evas_object_evas_get(_win);
+            if (on) Efl.evas_event_callback_add(evas, Efl.EvasCallbackRenderFlushPost, FlushedCb, IntPtr.Zero);
+            else Efl.evas_event_callback_del_full(evas, Efl.EvasCallbackRenderFlushPost, FlushedCb, IntPtr.Zero);
+        }
+
+        /// <summary>The window in the dock's size, the dock's page shown in it.</summary>
+        private static void AppsWindow()
+        {
+            MoveWindow(_appsLayout.WinX, _appsLayout.WinY, _appsLayout.WinW, _appsLayout.WinH);
+            _dock.SetVisible(true);
+        }
+
+        /// <summary>Ends a wait for the dock's size: the change is made now (<paramref name="apply"/>), or dropped when the cards come back.</summary>
+        private static void EndAppsWait(bool apply)
+        {
+            if (!_toApps.Take()) return;
+            WatchFlush(false);
+            if (apply) AppsWindow();
+        }
+
         /// <summary>Down on the apps row: the Control center's cards rise where the bar was, in a window grown upwards for them.</summary>
         private static void OpenTasks()
         {
             ProbeBegin("control center");
+            EndAppsWait(false);   // Down again before the dock came back: the window still has the cards' size
             float pop = Math.Min(_ctl.Presence, 0.55f);
             _ctl.Vanish();
             _dock.SetVisible(false);
@@ -1019,8 +1052,10 @@ namespace Launcher
             _tasksOn = false;
             DropCards();
             ShowCards(false);
-            MoveWindow(_appsLayout.WinX, _appsLayout.WinY, _appsLayout.WinW, _appsLayout.WinH);
-            _dock.SetVisible(true);
+            // On screen, the window changes size only once the frame without the cards has been sent: moved in this same pass, the
+            // compositor could show the last frame with the cards at the dock's place (#433). Not on screen, it changes at once.
+            if (_toApps.Request(_dockMapped)) { WatchFlush(false); AppsWindow(); }
+            else { WatchFlush(true); StartAnimator(); }
             if (rise)
             {
                 _ctl.Rise(pop);
@@ -1280,7 +1315,7 @@ namespace Launcher
         {
             if (ctl == _ctl) return;
             _dock.SetVisible(false);
-            dock.SetVisible(true);
+            if (!_toApps.Pending) dock.SetVisible(true);   // otherwise it shows with the window's new size (AppsWindow)
             _ctl = ctl;
             _dock = dock;
         }
@@ -1756,6 +1791,12 @@ namespace Launcher
                 double dt = now - _lastFrame;
                 bool more;
                 _lastFrame = now;
+                if (_toApps.Due())   // the frame without the cards has gone out (#433)
+                {
+                    WatchFlush(false);
+                    AppsWindow();
+                    Log("control center: dock size after " + (_toApps.ByFlush ? "the flush" : "no flush") + ", tick " + _toApps.Waited);
+                }
                 if (_tasksOn)
                 {
                     more = TickCards(dt);
@@ -1786,6 +1827,7 @@ namespace Launcher
                 {
                     Efl.evas_object_hide(_win);
                     MarkDock(false);
+                    EndAppsWait(true);   // gone before the dock's size came (Back, then Back or Home at once): the next Home opens in it
                     // The fade has already rendered on earlier frames; a slow platform launch cannot freeze it.
                     AppEntry pending = _pendingLaunch;
                     _pendingLaunch = null;
@@ -1795,7 +1837,8 @@ namespace Launcher
                     ReloadWhenHidden();
                     HomePictureOff();
                 }
-                else if (_ctl.Phase == Phase.Hidden) Efl.evas_object_hide(_win);
+                else if (_ctl.Phase == Phase.Hidden) { Efl.evas_object_hide(_win); EndAppsWait(true); }
+                more |= _toApps.Pending;   // the animator keeps ticking until the window has the dock's size
                 if (_perf) PerfSample(dt, (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency, !more);
                 ProbeTick(now, !more);
                 if (more) return 1;

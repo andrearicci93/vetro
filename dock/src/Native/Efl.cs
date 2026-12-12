@@ -22,6 +22,9 @@ namespace Launcher.Native
         public const int ElmWinKeygrabTopmost = 512;
         public const int EvasCallbackKeyDown = 10;
         public const int EvasCallbackKeyUp = 11;
+        /// <summary>EVAS_CALLBACK_RENDER_FLUSH_POST: a frame has been handed to the display server. 26 in libevas' own table on the
+        /// Tizen 6.0, 6.5, 9 and 10 dumps (the same table gives KEY_DOWN 10 and KEY_UP 11, the values above).</summary>
+        public const int EvasCallbackRenderFlushPost = 26;
         public const int EcoreFdRead = 1;
         public const int EvasLoadErrorNone = 0;
         public const int EvasImageScaleHintDynamic = 1;
@@ -31,6 +34,8 @@ namespace Launcher.Native
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate byte FdCb(IntPtr data, IntPtr handler);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void EvasCb(IntPtr data, IntPtr evas, IntPtr obj, IntPtr eventInfo);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate byte EventCb(IntPtr data, int type, IntPtr ev);
+        /// <summary>Evas_Event_Cb, a callback on the canvas itself (three arguments, no object).</summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void CanvasCb(IntPtr data, IntPtr evas, IntPtr eventInfo);
 
         // --- elementary ---
         [DllImport(Elm)] public static extern int elm_init(int argc, IntPtr argv);
@@ -60,6 +65,10 @@ namespace Launcher.Native
         [DllImport(Evas)] public static extern void evas_object_color_set(IntPtr obj, int r, int g, int b, int a);
         [DllImport(Evas)] public static extern void evas_object_clip_set(IntPtr obj, IntPtr clip);
         [DllImport(Evas)] public static extern void evas_object_event_callback_add(IntPtr obj, int type, EvasCb cb, IntPtr data);
+        // Canvas callbacks (exported by libevas 1.25.1 on Tizen 6.0, 6.5, 9 and 10). The same delegate instance is passed to both, so the
+        // native pointer matches.
+        [DllImport(Evas)] public static extern void evas_event_callback_add(IntPtr evas, int type, CanvasCb cb, IntPtr data);
+        [DllImport(Evas)] public static extern IntPtr evas_event_callback_del_full(IntPtr evas, int type, CanvasCb cb, IntPtr data);
         [DllImport(Evas)] public static extern IntPtr evas_object_rectangle_add(IntPtr evas);
         [DllImport(Evas)] public static extern void evas_object_pass_events_set(IntPtr obj, [MarshalAs(UnmanagedType.U1)] bool pass);
         [DllImport(Evas)] public static extern void evas_object_focus_set(IntPtr obj, [MarshalAs(UnmanagedType.U1)] bool focus);
