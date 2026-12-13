@@ -24,7 +24,7 @@ const READY = [
     'T|' + SVC_ID + '|15|1'
 ];
 // A package list long enough to be believed (MIN_PACKAGES), with the standalone app in it.
-const installed = extra => [STANDALONE].concat(extra || []).concat(Array.from({length: 25}, (_, i) => 'x.app' + i)).map(id => 'A|' + hex(id) + '|false');
+const installed = (apps = [STANDALONE]) => apps.concat(Array.from({length: 25}, (_, index) => 'x.app' + index)).map(id => 'A|' + hex(id) + '|false');
 const lines = (head, tail) => catalog.parse(['F|csfs', 'O|s/livetv@TVPLUS', 'O|s/livetv@RF'].concat(head || READY, installed(), tail || []).join('\n'));
 
 // ---- what the TV said -------------------------------------------------------------------------------------------------------------
@@ -72,6 +72,80 @@ const lines = (head, tail) => catalog.parse(['F|csfs', 'O|s/livetv@TVPLUS', 'O|s
         'an app the package list does not have is not installed');
     assert.equal(catalog.tvPlusStandalone(catalog.parse(['F|csfs'].concat(READY).join('\n'))), STANDALONE,
         'a package list too short to be believed does not take the app away either');
+}
+
+{
+    const helper = 'com.samsung.tv.tvPlusDeeplinker', tvPlus = 'com.samsung.tv.tvplus';
+    const labelled = id => 'B|' + hex(id) + '|' + hex('Samsung TV Plus') + '|true';
+    const q80a = (extra = [], apps = [], supported = true) => catalog.parse([
+        'F|csfs', 'O|s/livetv@TVPLUS', 'O|s/livetv@RF',
+        vconfLine('db/tvplus/support', supported ? 'True' : 'False'),
+        vconfLine('db/mw/number_of_virtualservices', '142'),
+        'T|' + SVC_ID + '|15|1', labelled(helper), ...extra,
+        ...installed([helper, tvPlus, VIEWER, ...apps])
+    ].join('\n'));
+    const parsed = q80a();
+    assert.equal(catalog.tvPlusStandalone(parsed), null, 'the deep-link helper cannot open TV Plus without data');
+    const built = catalog.build(parsed);
+    const expected = ['tvplus', 'Samsung TV Plus', VIEWER, '', '', '', '', 'live:TVPLUS', '', '', '', 'tvplus'].join('\t');
+    assert.equal(catalog.tsv(built).split('\n')[1], expected, 'the tile uses the viewer without a fallback, and asks the tuner for TV Plus');
+    const all = catalog.allAppsTsv(built).split('\n').filter(line => line.split('\t')[7] === 'live:TVPLUS');
+    assert.deepEqual(all, [expected], 'All apps uses the same destination');
+    const hidden = catalog.build(parsed, {allAppsHidden: ['live:TVPLUS']});
+    assert.ok(catalog.allAppsTsv(hidden).includes(catalog.HIDDEN_PREFIX + expected), 'the hidden entry keeps the target');
+    assert.equal(built.entries[1].appId, 'source:0', 'Live TV is untouched');
+    assert.equal(built.entries[1].svcId, SVC_ID);
+    assert.equal(built.skipped.length, 1, 'the page still says the TV Plus app was not found');
+    assert.match(built.skipped[0].reason, /asks Vetro TV Tuner for a TV Plus channel$/, 'and that the tuner is asked for a TV Plus channel');
+    const later = 'xyzAbc1234.tvplusstandalone';
+    assert.equal(catalog.tvPlusStandalone(q80a([labelled(later)], [later])), later, 'skip the helper before a real app');
+    const mapping = id => vconfLine('db/tvplus/equivalent_appid_mapping', JSON.stringify({[id]: VIEWER}));
+    assert.equal(catalog.tvPlusStandalone(q80a([mapping(STANDALONE), labelled(later)], [later, STANDALONE])), STANDALONE,
+        'the firmware mapping wins');
+    assert.equal(catalog.tvPlusStandalone(q80a([mapping(helper)])), null, 'even a mapping cannot launch the helper');
+    assert.equal(catalog.build(q80a([], [], false)).skipped.length, 0, 'TV Plus off: no missing app notice');
+}
+
+// ---- no standalone app: the viewer tile asks Vetro TV Tuner for a TV Plus channel, and only then ------------------------------------
+{
+    const helper = 'com.samsung.tv.tvPlusDeeplinker';
+    const ready = [vconfLine('db/tvplus/support', 'True'), vconfLine('db/mw/number_of_virtualservices', '197'), 'T|' + SVC_ID + '|15|1'];
+    const parseWith = (head, apps = [helper, VIEWER], tail = []) => catalog.parse(['F|csfs', 'O|s/livetv@TVPLUS', 'O|s/livetv@RF'].concat(head, installed(apps), tail).join('\n'));
+    const plainLine = ['tvplus', 'Samsung TV Plus', VIEWER, '', '', '', '', 'live:TVPLUS'].join('\t');
+    const flagged = plainLine + '\t\t\t\ttvplus';
+    const rowLine = parsed => catalog.tsv(catalog.build(parsed)).split('\n').filter(line => line.split('\t')[7] === 'live:TVPLUS')[0];
+    const liveLine = parsed => catalog.tsv(catalog.build(parsed)).split('\n').filter(line => line.split('\t')[7] === 'live:RF')[0];
+
+    const parsed = parseWith(ready);
+    assert.equal(catalog.tvPlusViaTuner(parsed), true, 'supported, channels, no standalone app, group on: the tuner path');
+    assert.equal(rowLine(parsed), flagged, 'the twelfth column says so; the key stays live:TVPLUS and the app stays the viewer');
+    assert.equal(liveLine(parsed), ['livetv', 'Live TV', 'source:0', '', '', '', '', 'live:RF', '', '', SVC_ID].join('\t'), 'Live TV is unchanged');
+    const allLine = catalog.allAppsTsv(catalog.build(parsed)).split('\n').filter(line => line.split('\t')[7] === 'live:TVPLUS');
+    assert.deepEqual(allLine, [flagged], 'All apps carries the same flag');
+    assert.ok(catalog.allAppsTsv(catalog.build(parsed, {allAppsHidden: ['live:TVPLUS']})).includes(catalog.HIDDEN_PREFIX + flagged), 'and so does its hidden line');
+    const ordered = catalog.build(parsed, {row: {order: ['live:RF', 'live:TVPLUS'], exact: true}});
+    assert.equal(catalog.tsv(ordered).split('\n')[2], flagged, 'the user\'s own row order keeps the flag');
+
+    const without = (label, head, apps, tail) => {
+        const other = parseWith(head, apps, tail);
+        assert.equal(catalog.tvPlusViaTuner(other), false, label);
+        assert.notEqual((rowLine(other) || '').split('\t')[11], 'tvplus', label + ': no flag in the row');
+        return other;
+    };
+    assert.equal(rowLine(without('TV Plus switched off in the firmware', [vconfLine('db/tvplus/support', 'False'), ready[1]])), plainLine, 'the line Vetro has always written');
+    assert.equal(rowLine(without('support unknown', [ready[1]])), plainLine);
+    assert.equal(rowLine(without('no TV Plus channels', [ready[0], vconfLine('db/mw/number_of_virtualservices', '0')])), plainLine);
+    assert.equal(rowLine(without('channel count unknown', [ready[0]])), plainLine);
+    require('../service/quick-settings.js').find('tvplus').ids.forEach(id =>
+        assert.equal(rowLine(without('Quick settings TV Plus group off (' + id + ' disabled)', ready, [helper, VIEWER], ['A|' + hex(id) + '|true'])), plainLine));
+    const mapped = without('a standalone app named by the mapping', ready.concat([vconfLine('db/tvplus/equivalent_appid_mapping', '{"' + STANDALONE + '":"' + VIEWER + '"}')]), [helper, VIEWER, STANDALONE]);
+    assert.equal(rowLine(mapped), ['tvplus', 'Samsung TV Plus', STANDALONE, VIEWER, '', '', '', 'live:TVPLUS'].join('\t'), 'the standalone app keeps its line');
+    without('a hidden package labelled Samsung TV Plus', ready.concat(['B|' + hex(STANDALONE) + '|' + hex('Samsung TV Plus') + '|true']), [helper, VIEWER, STANDALONE]);
+    assert.equal(catalog.tvPlusViaTuner(null), false, 'nothing read: no flag');
+    const forged = catalog.build(parsed);
+    forged.entries.forEach(entry => { entry.tvPlusTuner = true; });
+    assert.deepEqual(catalog.tsv(forged).split('\n').filter(line => line.split('\t')[11] === 'tvplus').map(line => line.split('\t')[2]), [VIEWER],
+        'only a line that opens the viewer can carry the word');
 }
 
 // ---- the row the dock reads -------------------------------------------------------------------------------------------------------

@@ -71,6 +71,7 @@ namespace Tuner
             if (c != null && (_shown == null || _shown.Id != c.Id)) SubtitlesForget();
             _shown = c;
             if (c != null && !c.Virtual) _lastAntenna = c;
+            if (c != null && c.Virtual) _lastVirtual = c;
             PublishChannel(c);
         }
         // The channel on screen for Vetro's service (MQTT): rewritten only when it is another channel.
@@ -113,6 +114,8 @@ namespace Tuner
             }
         }
         private static Channel _lastAntenna;   // the last channel on screen that is not a TV Plus one: where "live" goes back to
+        /// <summary>The last Samsung TV Plus channel on screen (memory only): where the launcher's TV Plus tile goes back to (<see cref="TuneTvPlus"/>).</summary>
+        private static Channel _lastVirtual;
         private static int _startMajor;
         private static bool _resident, _active;
         // --quiet (the service adds it when this start replaces a tuner that was running: an update, a new build): for the first
@@ -1075,6 +1078,7 @@ namespace Tuner
         {
             _inputAt = Environment.TickCount64;
             Log("key " + code + (from != null ? " from " + from : ""));
+            if (TvPlusAsk.Cancel()) Log("tvplus: key " + code + " came first, nothing tuned");
             if (code == KeyPower && _leftPlus) { _leftPlus = false; Log("live: Power, the TV input is read again"); }   // standby wakes on Samsung's last channel, maybe TV Plus
             Anim.FinishAll();                                           // a transition still running ends now: the key acts on the final screen
             if (!_active)
@@ -1726,7 +1730,7 @@ namespace Tuner
             switch (p[0])
             {
                 case "show": Activate(); break;
-                case "hide": if (_active) Deactivate(); break;
+                case "hide": CancelTvPlus("hide"); if (_active) Deactivate(); break;
                 case "toggle": if (_active) Deactivate(); else Activate(); break;
                 case "quit": Efl.elm_exit(); break;
                 case "audio": if (_active) OpenAudioToast(); break;
@@ -1737,13 +1741,15 @@ namespace Tuner
                 case "guide": Activate(); if (GuideOpen) CloseGuide(); else OpenGuide(); break;
                 // As if the remote had sent it: for testing, and for a Remapper shortcut whose key would otherwise be injected into this window and lost.
                 case "key": int k; if (p.Length > 1 && int.TryParse(p[1], out k) && k > 0 && k < 768) OnKey(k, "pipe"); break;
-                case "resume": Resume(); break;
-                case "live": _liveAskedAt = Efl.ecore_time_get(); Resume(); LiveCheckChannel(); break;   // the launcher switched to the TV input: as resume, and see LeaveTvPlus                // the launcher closed without opening anything (see Resume)
+                case "resume": CancelTvPlus("resume"); Resume(); break;
+                case "live": CancelTvPlus("live"); _liveAskedAt = Efl.ecore_time_get(); Resume(); LiveCheckChannel(); break;   // the launcher switched to the TV input: as resume, and see LeaveTvPlus                // the launcher closed without opening anything (see Resume)
+                case "tvplus": AskTvPlus(); break;
                 case "reload": QueueListRead(); break;         // read the channel list again now (a rescan, a channel update), without waiting for the 10 minutes
                 case "rescan": WatchNodes(); break;            // the remote bridge has just made a new forwarding node: watch it now, not at the next 3 s scan
                 case "tune":
                     int n;
                     Channel c = p.Length > 1 && int.TryParse(p[1], out n) && _list != null ? _list.ByNumber(n) : null;
+                    CancelTvPlus("tune");
                     Activate();
                     if (c != null) GoToOrShow(c);
                     break;
@@ -1987,6 +1993,7 @@ namespace Tuner
                 if (_active || Efl.ecore_time_get() - _liveAskedAt > LiveWindowSeconds) _liveAskedAt = -1;
                 else if (!launcher && status >= 0 && Takeover.IsUp(status) && !tv && _lastSource == -1 && front == FrontApp.Kind.Tv && Ready()) { LeaveTvPlus("Samsung resumed a TV Plus channel (source -1)"); return; }
             }
+            if (PollTvPlus(status, launcher, front)) return;
             if (launcher) front = FrontApp.Kind.Unknown;                 // the launcher has the keys: who else might is beside the point (Takeover)
             if (_active) KeysAreOurs();                                  // samples the focus, so the log shows when another window takes the keys
             bool up = status >= 0 && Takeover.IsUp(status) && tv;
@@ -1999,6 +2006,7 @@ namespace Tuner
             {
                 case Takeover.Step.Show:
                     if (launcher) break;                                 // the launcher is open over live TV: the tuner waits for it to close (Resume)
+                    if (TvPlusAsk.Pending) break;
                     Log("takeover: " + _takeoverApp + " status " + status + " (front " + front + "), showing the tuner");
                     Activate();
                     break;
@@ -2069,6 +2077,7 @@ namespace Tuner
         private static void LiveCheckChannel()
         {
             if (Tvs == null) return;
+            int asked = ++_liveGen;
             Work.Add(() =>
             {
                 string status;
@@ -2077,6 +2086,7 @@ namespace Tuner
                 if (cur == null) return;
                 Ui(() =>
                 {
+                    if (asked != _liveGen) { Log("live: a later request came first, the channel read is not used"); return; }
                     Log("live: the TV is on " + cur.Major + (cur.Virtual ? " (TV Plus)" : " (antenna)"));
                     if (!cur.Virtual || !Ready()) return;
                     LeaveTvPlus("the TV is on a TV Plus channel");
@@ -2094,6 +2104,98 @@ namespace Tuner
             Log("live: " + why + ", tuning " + c.Major + " and showing the tuner");
             Activate();
             GoTo(c);   // not GoToOrShow: the tuner may think it is on that channel already while TV Plus plays
+        }
+
+        /// <summary>
+        /// On a TV with TV Plus channels and no standalone TV Plus app, the tile opens Samsung's live TV app, which plays its last channel (an
+        /// antenna one on the Q80A), and writes "tvplus". The tuner tunes a TV Plus channel of its own list once that app is in front: a Virtual
+        /// service tuned through the daemon plays TV Plus (Q80A, 2026-11-21: "tune 4965" from the antenna and back). While the request waits,
+        /// the takeover does not show the tuner on the channel Samsung's app resumed: the request shows it on the TV Plus channel instead.
+        /// </summary>
+        private static readonly TvPlusRequest TvPlusAsk = new TvPlusRequest();
+        /// <summary>Bumped by every "live" and "tvplus": a channel read for an older "live" is not acted on (<see cref="LiveCheckChannel"/>).</summary>
+        private static int _liveGen;
+        /// <summary>Bumped by every "tvplus": the channel read for an older request is not used.</summary>
+        private static int _tvPlusAsks;
+        /// <summary>The channel the daemon is on is being read for the pending request: it decides the channel, so the request waits for it.</summary>
+        private static bool _tvPlusReading;
+        /// <summary>The TV Plus channel the daemon was on when the request came (0 when it was on none): kept, never tuned again.</summary>
+        private static ulong _tvPlusOnAir;
+
+        private static void AskTvPlus()
+        {
+            _liveAskedAt = -1;
+            _liveGen++;
+            if (!_resident || _takeoverApp == null || _takeoverBroken || _frontBroken) { TvPlusAsk.Cancel(); Log("tvplus: no takeover or no front reading here, live TV as before"); Resume(); return; }
+            TvPlusAsk.Ask(Efl.ecore_time_get());
+            Log("tvplus: the launcher's TV Plus tile, waiting for Samsung's app in front");
+            int asked = ++_tvPlusAsks;
+            _tvPlusOnAir = 0;
+            _tvPlusReading = true;
+            Work.Add(() =>
+            {
+                string readStatus;
+                Channel current = null;
+                try { current = Tvs.ReadCurrent(out readStatus); } catch (Exception) { Log("tvplus: the current channel cannot be read"); }
+                Ui(() =>
+                {
+                    if (asked != _tvPlusAsks) return;
+                    _tvPlusReading = false;
+                    if (current != null) Log("tvplus: the TV is on " + current.Major + (current.Virtual ? " (TV Plus)" : " (antenna)"));
+                    if (current != null && current.Virtual) _tvPlusOnAir = current.Id;
+                    PollTvPlusNow();
+                });
+            });
+        }
+
+        /// <summary>A look at the pending request outside the poll (the channel read has come), with the same guards as the poll.</summary>
+        private static void PollTvPlusNow()
+        {
+            if (!TvPlusAsk.Pending || TeletextOn() || SubtitleHandoffOn()) return;
+            int status = ReadTargetStatus();
+            if (_takeoverBroken) return;
+            TvInput();
+            PollTvPlus(status, LauncherOpen(), CurrentFront());
+        }
+
+        private static void CancelTvPlus(string why)
+        {
+            if (TvPlusAsk.Cancel()) Log("tvplus: " + why + " came first, nothing tuned");
+        }
+
+        /// <summary>One look at a pending TV Plus request (the poll, and the command itself); true when it tuned.</summary>
+        private static bool PollTvPlus(int status, bool launcher, FrontApp.Kind front)
+        {
+            if (!TvPlusAsk.Pending) return false;
+            int source = _sourceBroken || _lastSource == int.MinValue ? TvPlusRequest.SourceUnknown : _lastSource;
+            switch (TvPlusAsk.Poll(Efl.ecore_time_get(), launcher, status >= 0 && Takeover.IsUp(status), source, front, Ready() && !_tvPlusReading))
+            {
+                case TvPlusRequest.Step.Tune: TuneTvPlus(); return true;
+                case TvPlusRequest.Step.Drop: Log("tvplus: " + TvPlusAsk.Dropped + ", nothing tuned"); return false;
+                default: return false;
+            }
+        }
+
+        private static void TuneTvPlus()
+        {
+            _liveAskedAt = -1;
+            ulong onAir = _tvPlusOnAir;
+            _tvPlusOnAir = 0;
+            Channel channel = _list != null ? _list.TvPlusChoice(onAir, _lastVirtual != null ? _lastVirtual.Id : 0) : null;
+            if (channel == null) { Log("tvplus: no TV Plus channel in the list, live TV as before"); Resume(); return; }
+            _leftPlus = true;
+            if (channel.Id == onAir)
+            {
+                Log("tvplus: the TV is already on TV Plus " + channel.Major + ", showing the tuner without a tune");
+                if (_list != null) _list.Select(channel);
+                SetShown(channel);
+                if (_active) ShowBanner(channel); else Activate();
+                return;
+            }
+            bool last = _lastVirtual != null && _lastVirtual.Id == channel.Id;
+            Log("tvplus: tuning " + channel.Major + (last ? " (the last TV Plus channel on screen)" : " (the first TV Plus channel of the list)") + " and showing the tuner");
+            Activate();
+            GoTo(channel);
         }
 
         // ---- who has the keys: read on a thread of its own, the call asks the window manager over D-Bus ----

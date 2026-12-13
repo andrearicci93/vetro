@@ -132,7 +132,16 @@ opened read-write so it never reports end-of-file). One command per line:
 ```
 show | hide | toggle | banner | list | pad | guide | info | quit | tune N (channel number, shows the tuner) | audio | key CODE (acts as that remote key: for tests, and for a Remapper shortcut while the tuner is on screen)
 resume (the launcher closed without opening anything: back if live TV is on screen) | rescan (watch the remote bridge's new forwarding node now) | reload (read the channel list again now, instead of after 10 minutes)
+tvplus (the launcher's Samsung TV Plus tile opened Samsung's live TV app: within 8 s, once that app is in front, tune a TV Plus channel of the list and show)
 ```
+
+`tvplus` comes only from the TV Plus tile Vetro marks for the tuner (twelfth column of the dock's list): TV Plus supported, TV Plus channels, no
+standalone TV Plus app and the Quick settings TV Plus group not disabled. The daemon's current channel is read first: a TV Plus channel already on
+air is kept and shown without a tune. Otherwise the channel is the last TV Plus channel the tuner had on screen while it is still in the list, else
+the first TV Plus channel in list order; nothing is fixed and nothing is saved. While the request waits the takeover does not show the tuner on the
+channel Samsung's app resumed. The request is dropped after 8 s, on HDMI, when another app comes in front after Samsung's app, and on `live`,
+`resume`, `tune`, `hide` or any key; with no TV Plus channel in the list, or on a TV without the takeover or the front reading, the tuner only
+resumes, and a `live` channel check that was still running is not acted on. Not tried on a TV yet.
 
 `--quiet` (added by the service when the start replaces a tuner that was running: an update, another build of Vetro): for the first 15 s the Banner
 does not come up by itself when the tuner takes the screen back, so a restart nobody asked for draws nothing over the programme. A key shows it as ever.

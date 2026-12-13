@@ -100,6 +100,7 @@ var TVPLUS_KEYS = [TVPLUS_SUPPORT_KEY, TVPLUS_VIRTUAL_KEY, TVPLUS_MAPPING_KEY];
 // The label the standalone app carries in the package registry, and the apps Quick settings → Samsung TV Plus disables (read from that
 // group itself): with that switch off the tile stays what it was, so Vetro does not start an app the user has just switched off.
 var TVPLUS_LABEL_RE = /^samsung\s*tv\s*plus$/i;
+var TVPLUS_DEEPLINKER = 'com.samsung.tv.tvPlusDeeplinker';
 var TVPLUS_GROUP_APPS = require('./quick-settings.js').find('tvplus').ids;
 // The TV's own channel database (read-only, as every other read here): SRV holds one row per antenna service, with its signed 64-bit service
 // id and its channel number (major.minor). The id goes to Samsung's live TV app with the source request, which is what makes it leave a TV
@@ -319,14 +320,20 @@ function tvPlusState(vconf) {
     };
 }
 
+// Whether TV Plus can be opened at all: the TV says it is supported and has channels, and the Quick settings TV Plus group is not disabled.
+function tvPlusReady(parsed) {
+    var state = (parsed && parsed.tvPlus) || {}, off = (parsed && parsed.disabled) || {};
+    if (state.support !== true || !(state.virtualServices > 0)) return false;
+    return !TVPLUS_GROUP_APPS.some(function (id) { return off[id] === true; });
+}
+
 // The TV's own standalone Samsung TV Plus app, or null to leave the tile as it is (Samsung's live TV app alone, today's behaviour).
 // Never a hard-coded id: the firmware's mapping first, then a package that calls itself Samsung TV Plus and is hidden from Home, which
 // is what that app is. Only when the TV says TV Plus is supported and has channels, the app is installed, and neither it nor the
 // Quick settings TV Plus group is disabled.
 function tvPlusStandalone(parsed) {
-    var state = (parsed && parsed.tvPlus) || {}, off = (parsed && parsed.disabled) || {};
-    if (state.support !== true || !(state.virtualServices > 0)) return null;
-    if (TVPLUS_GROUP_APPS.some(function (id) { return off[id] === true; })) return null;
+    if (!tvPlusReady(parsed)) return null;
+    var state = parsed.tvPlus, off = parsed.disabled || {};
     var known = parsed.installedCount >= MIN_PACKAGES;      // a short package list says nothing about what is installed
     var candidates = (state.appIds || []).slice();
     Object.keys(parsed.tvPlusApps || {}).sort().forEach(function (id) {
@@ -334,9 +341,14 @@ function tvPlusStandalone(parsed) {
         if (row && row.hidden === true && TVPLUS_LABEL_RE.test(String(row.label || '').trim()) && candidates.indexOf(id) < 0) candidates.push(id);
     });
     return candidates.filter(function (id) {
-        return APP_ID.test(id) && id !== VIEWER && !off[id] && !(known && !parsed.installed[id]);
+        return APP_ID.test(id) && id !== VIEWER && id !== TVPLUS_DEEPLINKER && !off[id] && !(known && !parsed.installed[id]);
     })[0] || null;
 }
+
+// The tile asks Vetro TV Tuner for a TV Plus channel (twelfth column "tvplus") when TV Plus is ready and no standalone app can open it:
+// Samsung's live TV app alone plays whatever it played last (an antenna channel on the Q80A). The tile still opens that app, so a dock
+// with no tuner listening does exactly what it did before.
+function tvPlusViaTuner(parsed) { return tvPlusReady(parsed) && !tvPlusStandalone(parsed); }
 
 // A service id the dock can use: digits with an optional sign, inside the signed 64-bit range the database column has (the dock parses it
 // as a signed 64-bit number and drops anything else). Compared as big integers, so the two ends of the range are not rounded away.
@@ -448,14 +460,19 @@ function build(parsed, options) {
             // fallback the dock already tries when a launch is refused (dock/src/Program.cs, LaunchApp). The row key stays live:TVPLUS,
             // so a user's own row keeps the tile wherever they put it.
             var target = live.target || VIEWER, fallback = null;
+            var viaTuner = false;
             if (ident === 'TVPLUS') {
                 var standalone = tvPlusStandalone(parsed);
                 if (standalone) { target = standalone; fallback = VIEWER; }
+                else viaTuner = tvPlusViaTuner(parsed);
                 // Only worth saying when the TV says it supports TV Plus: every other TV simply keeps the tile it has always had.
-                else if (parsed.tvPlus && parsed.tvPlus.support === true) skipped.push({item: item, reason: 'Samsung TV Plus is supported but its own app was not found: the tile opens Samsung\'s live TV app'});
+                if (!standalone && parsed.tvPlus && parsed.tvPlus.support === true) skipped.push({item: item, reason: viaTuner
+                    ? 'Samsung TV Plus is supported but its own app was not found: the tile opens Samsung\'s live TV app and asks Vetro TV Tuner for a TV Plus channel'
+                    : 'Samsung TV Plus is supported but its own app was not found: the tile opens Samsung\'s live TV app'});
             }
             var liveEntry = add(live.slug, live.label, target, live.iconPackage && parsed.packageIcons[live.iconPackage], 'live:' + ident);
             if (fallback) liveEntry.fallback = fallback;
+            if (viaTuner && target === VIEWER) liveEntry.tvPlusTuner = true;
             // Live TV is the TV source: the channel it lands on when Samsung's app is already on that source (a TV Plus channel).
             if (ident === 'RF') liveEntry.svcId = antennaSvcId(parsed);
             if (live.altIcon) liveEntry.altIcon = live.altIcon;
@@ -596,7 +613,10 @@ function build(parsed, options) {
 // Tenth: the input's native launch icon, independent of the tile's optional artwork.
 // Eleventh: the service id of the antenna channel a TV-source tile lands on, for the one case Samsung's app ignores the source request
 // (it is already on that source, playing a TV Plus channel). An older dock ignores the column and switches source as before.
-function entryLine(e, label) { return [e.slug, label || e.label, e.appId, e.fallback && APP_ID.test(e.fallback) ? e.fallback : '', e.icon || '', e.killFirst || '', e.viaShard ? 'shard' : '', e.key && ROW_KEY.test(e.key) ? e.key : '', e.hbbtvLink && hbbtvLink.validLink(e.hbbtvLink) ? e.hbbtvLink : '', inputSources.sourceIconOk(e.sourceIcon) ? e.sourceIcon : '', validSvcId(e.svcId) ? String(e.svcId) : ''].join('\t').replace(TRAILING_TABS_RE, ''); }
+// Twelfth: "tvplus" on the Samsung TV Plus tile that opens Samsung's live TV app and asks Vetro TV Tuner for a TV Plus channel (tvPlusViaTuner).
+// An older dock ignores the column and opens Samsung's app as before.
+var TVPLUS_TUNER_WORD = 'tvplus';
+function entryLine(e, label) { return [e.slug, label || e.label, e.appId, e.fallback && APP_ID.test(e.fallback) ? e.fallback : '', e.icon || '', e.killFirst || '', e.viaShard ? 'shard' : '', e.key && ROW_KEY.test(e.key) ? e.key : '', e.hbbtvLink && hbbtvLink.validLink(e.hbbtvLink) ? e.hbbtvLink : '', inputSources.sourceIconOk(e.sourceIcon) ? e.sourceIcon : '', validSvcId(e.svcId) ? String(e.svcId) : '', e.tvPlusTuner === true && e.appId === VIEWER ? TVPLUS_TUNER_WORD : ''].join('\t').replace(TRAILING_TABS_RE, ''); }
 // An app hidden from All apps: its line behind this mark, a comment for the launcher.
 var HIDDEN_PREFIX = '#hidden\t';
 function allAppsTsv(built) {
@@ -673,5 +693,5 @@ function load(execute, options) {
     });
 }
 
-module.exports = {tvPlusState: tvPlusState, tvPlusStandalone: tvPlusStandalone, antennaSvcId: antennaSvcId, validSvcId: validSvcId, ATSC_DB: ATSC_DB, VIEWER: VIEWER, HIDDEN_PREFIX: HIDDEN_PREFIX, TILE_ID: TILE_ID, PICTURE_PREFIX: PICTURE_PREFIX, PICTURE_HASH: PICTURE_HASH, pictureName: pictureName, picturePath: picturePath, MY_CONTENTS: MY_CONTENTS, hbbtvLink: hbbtvLink, ROW_KEY: ROW_KEY, TV_STORE: TV_STORE, APP_STORES: APP_STORES, allAppsTsv: allAppsTsv, sourceEntries: sourceEntries, inputsTsv: inputsTsv, iconPathOk: iconOk, COBALT_YOUTUBE: COBALT_YOUTUBE, WRAPPER_YOUTUBE: WRAPPER_YOUTUBE, shardTargetAppId: shardTargetAppId, load: load, parse: parse, build: build, tsv: tsv, script: script, homeStoresScript: homeStoresScript, rowFromStores: rowFromStores, slugify: slugify, cleanLabel: cleanLabel};
+module.exports = {tvPlusState: tvPlusState, tvPlusStandalone: tvPlusStandalone, tvPlusViaTuner: tvPlusViaTuner, antennaSvcId: antennaSvcId, validSvcId: validSvcId, ATSC_DB: ATSC_DB, VIEWER: VIEWER, HIDDEN_PREFIX: HIDDEN_PREFIX, TILE_ID: TILE_ID, PICTURE_PREFIX: PICTURE_PREFIX, PICTURE_HASH: PICTURE_HASH, pictureName: pictureName, picturePath: picturePath, MY_CONTENTS: MY_CONTENTS, hbbtvLink: hbbtvLink, ROW_KEY: ROW_KEY, TV_STORE: TV_STORE, APP_STORES: APP_STORES, allAppsTsv: allAppsTsv, sourceEntries: sourceEntries, inputsTsv: inputsTsv, iconPathOk: iconOk, COBALT_YOUTUBE: COBALT_YOUTUBE, WRAPPER_YOUTUBE: WRAPPER_YOUTUBE, shardTargetAppId: shardTargetAppId, load: load, parse: parse, build: build, tsv: tsv, script: script, homeStoresScript: homeStoresScript, rowFromStores: rowFromStores, slugify: slugify, cleanLabel: cleanLabel};
 

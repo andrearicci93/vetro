@@ -144,6 +144,57 @@ namespace Launcher.Tests
                 T.Eq(Catalog.Parse("x\tX\tkey:XF86Menu\ta.b\t\t\t\t\t" + svt + "\n").Entries.Length, 0, "no link on a key row");
             });
 
+            T.Run("catalog: Samsung TV Plus through Vetro TV Tuner (twelfth field)", () =>
+            {
+                const string viewer = "org.tizen.tv-viewer", head = "tvplus\tSamsung TV Plus\t" + viewer + "\t\t\t\t\tlive:TVPLUS\t\t\t\t";
+                var marked = Catalog.Parse(head + "tvplus\n");
+                T.Eq(marked.Problems.Length, 0, "a marked TV Plus line has no problems");
+                T.True(marked.Entries.Length == 1 && marked.Entries[0].TvPlusTuner, "the word is read");
+                T.Eq(marked.Entries[0].AppId, viewer, "the tile still opens Samsung's live TV app");
+                T.Eq(marked.Entries[0].RowKey, "live:TVPLUS", "the row key is kept");
+                T.Eq(TunerWord.For(marked.Entries[0], true), TunerWord.TvPlus, "the dock asks the tuner for TV Plus");
+                T.Eq(TunerWord.For(marked.Entries[0], false), TunerWord.TvPlus, "and so does the Control center path");
+
+                var plain = Catalog.Parse("tvplus\tSamsung TV Plus\t" + viewer + "\t\t\t\t\tlive:TVPLUS\n");
+                T.True(plain.Entries.Length == 1 && !plain.Entries[0].TvPlusTuner, "a line without the word is the tile it always was");
+                T.Eq(TunerWord.For(plain.Entries[0], true), TunerWord.Resume, "and only resumes the tuner");
+                var keyOnly = Catalog.Parse("tvplus\tSamsung TV Plus\t" + viewer + "\t\t\t\t\tlive:TVPLUS\t\t\t\tlater\n");
+                T.True(keyOnly.Entries.Length == 1 && !keyOnly.Entries[0].TvPlusTuner && keyOnly.Problems.Length == 0, "the row key alone, or another word, never marks the tile");
+
+                foreach (string wrong in new[] {
+                    "x\tX\tcom.samsung.tv.tvplus\t\t\t\t\tlive:TVPLUS\t\t\t\ttvplus",
+                    "x\tX\t" + viewer + "\t" + viewer + "x\t\t\t\tlive:TVPLUS\t\t\t\ttvplus",
+                    "x\tX\tHEPsqFNie0.tvplusstandalone\t" + viewer + "\t\t\t\tlive:TVPLUS\t\t\t\ttvplus",
+                    "x\tX\tsys:" + viewer + "\t\t\t\t\tlive:TVPLUS\t\t\t\ttvplus",
+                    "x\tX\tsource:0\t" + viewer + "\t\t\t\tlive:RF\t\t\t\ttvplus",
+                    "x\tX\tkey:XF86Menu\t" + viewer + "\t\t\t\t\t\t\t\ttvplus",
+                    "x\tX\t" + viewer + "\t\t\t\tshard\tlive:TVPLUS\t\t\t\ttvplus",
+                    "x\tX\t" + viewer + "\t\t\tcom.samsung.tv.cobalt-yt\t\tlive:TVPLUS\t\t\t\ttvplus" })
+                {
+                    var parsed = Catalog.Parse(wrong + "\n");
+                    T.Eq(parsed.Entries.Length, 1, "the tile is never dropped for the word: " + wrong);
+                    T.True(parsed.Entries.Length == 1 && !parsed.Entries[0].TvPlusTuner, "the word is ignored off the viewer's own tile: " + wrong);
+                    T.True(parsed.Entries.Length == 1 && TunerWord.For(parsed.Entries[0], true) != TunerWord.TvPlus, "and never asks for TV Plus: " + wrong);
+                    T.Eq(parsed.Problems.Length, 1, "and the list says why: " + wrong);
+                }
+
+                var live = Catalog.Parse("livetv\tLive TV\tsource:0\t\t\t\t\tlive:RF\n").Entries[0];
+                T.Eq(TunerWord.For(live, true), TunerWord.Live, "the TV input chosen on the dock still says live");
+                T.Eq(TunerWord.For(live, false), TunerWord.Resume, "the Control center path still says resume for it");
+                T.Eq(TunerWord.For(null, true), TunerWord.Resume, "nothing opened: resume");
+                T.Eq(TunerWord.For(new AppEntry("n", "N", "com.netflix.app", null), true), TunerWord.Resume, "another app: resume (the dock calls it only for live TV)");
+                T.True(!TunerWord.IsTvPlusTile(null), "no entry is no TV Plus tile");
+
+                var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+                while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "src", "Program.cs"))) dir = dir.Parent;
+                string launcher = dir == null ? "" : System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "src", "Program.cs"));
+                T.True(launcher.Contains("ResumeTuner(chosen == null ? \"control center closed\" : \"opened \" + chosen.AppId, TunerWord.For(chosen, false));"),
+                    "the Control center's close writes the word TunerWord chooses");
+                T.True(launcher.Contains("TunerWord.For(pending, true));"), "the dock's close writes the word TunerWord chooses");
+                T.True(launcher.Contains("if (pending != null) { if (pending.SourceType >= 0) SwitchSource(pending); else Launch(pending); }"),
+                    "the tile still opens Samsung's live TV app before the tuner is asked");
+            });
+
             T.Run("catalog handles CRLF and empty input", () =>
             {
                 T.Eq(Catalog.Parse("a\tA\tx.y\r\nb\tB\tx.z\r\n").Entries.Length, 2, "crlf");

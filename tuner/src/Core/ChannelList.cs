@@ -55,6 +55,22 @@ namespace Tuner.Core
         }
 
         /// <summary>
+        /// The Samsung TV Plus channel the launcher's TV Plus tile lands on: the first of <paramref name="preferredIds"/> (the TV Plus channel on air,
+        /// then the last one on screen, kept in memory only) that is still a TV Plus channel of this list, else the first TV Plus channel in list
+        /// order, else null. No number is fixed: the list is the TV's own.
+        /// </summary>
+        public Channel TvPlusChoice(params ulong[] preferredIds)
+        {
+            foreach (ulong preferredId in preferredIds ?? new ulong[0])
+            {
+                if (preferredId == 0) continue;
+                foreach (Channel channel in _items) if (channel != null && channel.Virtual && channel.Id == preferredId) return channel;
+            }
+            foreach (Channel channel in _items) if (channel != null && channel.Virtual) return channel;
+            return null;
+        }
+
+        /// <summary>
         /// Makes this channel the current one. It is found by its service id, not by reference: the channel on screen at start
         /// (and after every resync) is read on its own and is not the list's object, and looking for that object lost the
         /// position, so the next CH+ went to the first channel. A channel that is not in the list leaves the position where it was.

@@ -707,18 +707,19 @@ namespace Launcher
         /// Without this, Home then Back left Samsung's own live TV app answering the remote until a CH key. Never sent while a window of ours
         /// is still on screen. A plain non-blocking write: nothing happens when the tuner is not running.
         /// </summary>
-        /// <param name="live">The TV input was chosen (Live TV tile, Sources): "live", so that the tuner also leaves a Samsung TV Plus channel
-        /// that Samsung's app resumed (the TV input alone keeps it).</param>
-        private static void ResumeTuner(string why, bool live = false)
+        /// <param name="word">What to ask (Launcher.Core.TunerWord): "resume"; "live" when the TV input was chosen (Live TV tile, Sources), so that the
+        /// tuner also leaves a Samsung TV Plus channel that Samsung's app resumed (the TV input alone keeps it); "tvplus" for the Samsung TV Plus tile
+        /// Vetro marked for the tuner, which then lands on a TV Plus channel.</param>
+        private static void ResumeTuner(string why, string word = TunerWord.Resume)
         {
             if (_dockMapped || (_pad != null && _pad.IsOnScreen)) return;
             int fd = Libc.open(TunerPipe, Libc.O_WRONLY | Libc.O_NONBLOCK);
             if (fd < 0) return;
             try
             {
-                byte[] b = System.Text.Encoding.ASCII.GetBytes(live ? "live\n" : "resume\n");
+                byte[] b = System.Text.Encoding.ASCII.GetBytes(word + "\n");
                 Libc.write(fd, b, (UIntPtr)b.Length);
-                Log("tuner: " + (live ? "live" : "resume") + " (" + why + ")");
+                Log("tuner: " + word + " (" + why + ")");
             }
             finally { Libc.close(fd); }
         }
@@ -1811,7 +1812,7 @@ namespace Launcher
                         _pendingLaunch = null;
                         if (chosen != null) Launch(chosen);
                         if (_hideFor123) _hideFor123 = false;
-                        else if (StaysOnLiveTv(chosen)) ResumeTuner(chosen == null ? "control center closed" : "opened " + chosen.AppId);
+                        else if (StaysOnLiveTv(chosen)) ResumeTuner(chosen == null ? "control center closed" : "opened " + chosen.AppId, TunerWord.For(chosen, false));
                         ReloadWhenHidden();
                         HomePictureOff();
                     }
@@ -1833,7 +1834,7 @@ namespace Launcher
                     _pendingLaunch = null;
                     if (pending != null) { if (pending.SourceType >= 0) SwitchSource(pending); else Launch(pending); }
                     if (_hideFor123) _hideFor123 = false;
-                    else if (StaysOnLiveTv(pending)) ResumeTuner(pending == null ? "dock closed" : pending.SourceType == 0 ? "TV input chosen" : "opened " + pending.AppId, pending != null && pending.SourceType == 0);
+                    else if (StaysOnLiveTv(pending)) ResumeTuner(pending == null ? "dock closed" : pending.SourceType == 0 ? "TV input chosen" : "opened " + pending.AppId, TunerWord.For(pending, true));
                     ReloadWhenHidden();
                     HomePictureOff();
                 }

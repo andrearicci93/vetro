@@ -96,6 +96,13 @@ namespace Launcher.Core
         /// </summary>
         public readonly string SourceSvcId;
 
+        /// <summary>
+        /// The Samsung TV Plus tile that opens Samsung's live TV app and asks Vetro TV Tuner for a TV Plus channel (twelfth column <c>tvplus</c>;
+        /// Vetro writes it only when the TV has TV Plus channels and no standalone TV Plus app, app/service/dock-catalog.js). Only on a plain
+        /// line that opens <c>org.tizen.tv-viewer</c>; without a tuner listening the tile does what it always did.
+        /// </summary>
+        public readonly bool TvPlusTuner;
+
         public AppEntry(string slug, string label, string appId, string fallbackAppId)
             : this(slug, label, appId, fallbackAppId, null) { }
 
@@ -121,11 +128,11 @@ namespace Launcher.Core
             : this(slug, label, appId, fallbackAppId, key, sourceType, panel, systemApp, iconPath, killFirst, viaShard, rowKey, null) { }
 
         public AppEntry(string slug, string label, string appId, string fallbackAppId, string key, int sourceType, string panel, bool systemApp, string iconPath, string killFirst, bool viaShard, string rowKey, string hbbtvLink, string sourceIcon = null,
-            string usbPath = null, bool usbTemplate = false, string tile = null, string sourceSvcId = null)
+            string usbPath = null, bool usbTemplate = false, string tile = null, string sourceSvcId = null, bool tvPlusTuner = false)
         {
             Slug = slug; Label = label; AppId = appId; FallbackAppId = fallbackAppId; Key = key;
             SourceType = sourceType; Panel = panel; SystemApp = systemApp; IconPath = iconPath; KillFirst = killFirst; ViaShard = viaShard; RowKey = rowKey; HbbtvLink = hbbtvLink; SourceIcon = sourceIcon;
-            UsbPath = usbPath; UsbTemplate = usbTemplate; Tile = tile; SourceSvcId = sourceSvcId;
+            UsbPath = usbPath; UsbTemplate = usbTemplate; Tile = tile; SourceSvcId = sourceSvcId; TvPlusTuner = tvPlusTuner;
         }
     }
 
@@ -143,11 +150,16 @@ namespace Launcher.Core
     /// key tool is missing), <c>source:13</c> (switch to that input) or <c>panel:inputs</c> (open
     /// that dock page) or <c>sys:appId</c> (launch that app, drawn as a system control) or <c>usb:appId</c> (Sources only: one tile per USB
     /// drive plugged in, opened with that app, see <see cref="UsbSources"/>); the tenth field is a source icon and the eleventh the
-    /// service id the TV source lands on. Blank lines and lines starting with '#' are ignored. Bad lines are skipped and reported, never fatal: a launcher
+    /// service id the TV source lands on; the twelfth is <c>tvplus</c> on the Samsung TV Plus tile that asks Vetro TV Tuner for a TV Plus channel
+    /// (<see cref="AppEntry.TvPlusTuner"/>). Blank lines and lines starting with '#' are ignored. Bad lines are skipped and reported, never fatal: a launcher
     /// that refuses to start because of one typo would leave the TV without a home.
     /// </summary>
     internal static class Catalog
     {
+        /// <summary>The live TV app the <c>tvplus</c> word belongs with.</summary>
+        public const string ViewerAppId = "org.tizen.tv-viewer";
+        public const string TvPlusTunerWord = "tvplus";
+
         public const int MaxEntries = 40;
 
         // Plain character checks: a Regex here would pull in the regex engine (and, compiled,
@@ -327,6 +339,7 @@ namespace Launcher.Core
                 string hbbtvLink = f.Length > 8 ? f[8].Trim() : ""; // #200: the HbbTV link of an app that is only a doorway (SVT Play)
                 string sourceIcon = f.Length > 9 ? f[9].Trim() : ""; // Samsung's source icon, independent of dock artwork
                 string sourceSvcId = f.Length > 10 ? f[10].Trim() : ""; // the antenna channel the TV source lands on (source 0 only)
+                string tvPlusWord = f.Length > 11 ? f[11].Trim() : "";
                 string key = null, panel = null, tile = null;
                 int sourceType = -1;
                 bool special = false, systemApp = false, usbTemplate = false;
@@ -385,9 +398,12 @@ namespace Launcher.Core
                 if (!seen.Add(slug)) { problems.Add("line " + (n + 1) + ": duplicate slug " + slug); continue; }
                 if (entries.Count >= MaxEntries) { problems.Add("line " + (n + 1) + ": more than " + MaxEntries + " entries, ignored"); continue; }
                 bool viaShard = via == "shard" && !special && !systemApp && !usbTemplate && appId.Length > 0;   // a plain app tile only
+                bool tvPlusTuner = tvPlusWord == TvPlusTunerWord && !special && !systemApp && !usbTemplate && !viaShard && appId == ViewerAppId && fallback.Length == 0
+                    && killFirst.Length == 0 && hbbtvLink.Length == 0;
+                if (tvPlusWord == TvPlusTunerWord && !tvPlusTuner) problems.Add("line " + (n + 1) + ": the TV Plus word belongs to the live TV app's own tile, the tile opens its app as before");
                 // A drive comes and goes, so its tiles never go in the user's row: the USB line carries no row key.
                 entries.Add(new AppEntry(slug, label, appId.Length > 0 ? appId : null, fallback.Length > 0 ? fallback : null, key, sourceType, panel, systemApp, icon.Length > 0 ? icon : null, killFirst.Length > 0 ? killFirst : null, viaShard,
-                    ValidRowKey(rowKey) && !usbTemplate ? rowKey : null, hbbtvLink.Length > 0 ? hbbtvLink : null, sourceIcon.Length > 0 ? sourceIcon : null, null, usbTemplate, tile, svcId));
+                    ValidRowKey(rowKey) && !usbTemplate ? rowKey : null, hbbtvLink.Length > 0 ? hbbtvLink : null, sourceIcon.Length > 0 ? sourceIcon : null, null, usbTemplate, tile, svcId, tvPlusTuner));
             }
             return new CatalogResult(entries.ToArray(), problems.ToArray());
         }
