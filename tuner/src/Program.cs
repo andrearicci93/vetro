@@ -1077,6 +1077,9 @@ namespace Tuner
         private static void HandleKey(int code, string from)
         {
             _inputAt = Environment.TickCount64;
+            // Another key after TTX (not TTX itself: a second TTX reaches Samsung's app and the check then finds the page open) is the viewer's
+            // own next step: the teletext key is not passed on behind it.
+            if (_ttxTimer != IntPtr.Zero && !Teletext.IsKey(code)) { Efl.ecore_timer_del(_ttxTimer); _ttxTimer = IntPtr.Zero; }
             Log("key " + code + (from != null ? " from " + from : ""));
             if (TvPlusAsk.Cancel()) Log("tvplus: key " + code + " came first, nothing tuned");
             if (code == KeyPower && _leftPlus) { _leftPlus = false; Log("live: Power, the TV input is read again"); }   // standby wakes on Samsung's last channel, maybe TV Plus
@@ -1088,9 +1091,10 @@ namespace Tuner
             }
             if (Teletext.IsKey(code))
             {
-                // The TV's own teletext opens over live TV (Samsung's app gets the same press): step aside for it and stay away, as the tuner
-                // replaces the TV tuner, not its teletext pages. CH+/- then turn the page in Samsung's teletext (see WakeOnKey).
-                if (_active) { Log("teletext: stepping aside for the TV's own teletext"); Deactivate(); }
+                // The TV's own teletext opens over live TV: step aside for it and stay away, as the tuner replaces the TV tuner, not its
+                // teletext pages. CH+/- then turn the page in Samsung's teletext (see WakeOnKey). While the tuner was on screen it had the keys,
+                // so Samsung's app may not have seen this press (Q80A): TeletextResend passes it on once if no page opened.
+                if (_active) { Log("teletext: stepping aside for the TV's own teletext"); Deactivate(); Restart(ref _ttxTimer, Teletext.ResendSeconds, OnTtxResend); }
                 return;
             }
             if (IsChannelKey(code) && TeletextOn())
@@ -1205,6 +1209,26 @@ namespace Tuner
         /// arrives while the tuner is hidden asks the application manager at once: if Samsung's live TV app is up, the tuner comes back
         /// and the key is its own. Only when takeover is on (--takeover) and the application manager can be asked.
         /// </summary>
+        private static IntPtr _ttxTimer;
+        private static readonly Efl.TaskCb OnTtxResend = d => { _ttxTimer = IntPtr.Zero; TeletextResend(); return 0; };
+
+        /// <summary>
+        /// The tuner stepped aside for TTX a moment ago. If no teletext page opened (the press reached only the tuner, which had the keys),
+        /// the key goes to Samsung's app now, once, through input_keyevent (the dock passes Vol on the same way).
+        /// </summary>
+        private static void TeletextResend()
+        {
+            int? mode = ReadTeletextMode();
+            FrontApp.Kind front = CurrentFront();
+            if (!Teletext.ShouldResend(mode, _active, front == FrontApp.Kind.Tv))
+            {
+                Log("teletext: not passed on (mode " + (mode.HasValue ? mode.Value.ToString() : "unknown") + ", front " + front + (_active ? ", tuner shown" : "") + ")");
+                return;
+            }
+            int rc = Libc.system("/usr/bin/input_keyevent " + Teletext.KeyName);
+            Log("teletext: no page after the press, " + Teletext.KeyName + " passed on to Samsung's app rc=" + rc);
+        }
+
         private static IntPtr _resyncTimer;
         private static int _resyncLeft;
         private static readonly Efl.TaskCb OnResync = d => { _resyncTimer = IntPtr.Zero; ResyncNow(); return 0; };

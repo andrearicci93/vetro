@@ -29,5 +29,14 @@ internal static partial class Tests
         session.Observe(1, true, true);
         Check(!session.Observe(3, true, true), "teletext: an unknown mode is not a confirmed close");
 
+        Check(Teletext.ShouldResend(0, false, true), "teletext: no page after stepping aside, Samsung's app in front: the key is passed on");
+        Check(!Teletext.ShouldResend(1, false, true), "teletext: the page opened by itself: no second key (it would switch to MIX)");
+        Check(!Teletext.ShouldResend(2, false, true), "teletext: teletext subtitles on: no second key");
+        Check(!Teletext.ShouldResend(null, false, true), "teletext: a mode that cannot be read sends nothing");
+        Check(!Teletext.ShouldResend(0, true, true), "teletext: the tuner is back on screen: nothing is passed on");
+        Check(!Teletext.ShouldResend(0, false, false), "teletext: another app or input in front: nothing is passed on");
+        Check(Teletext.KeyName == "XF86TTXMIX" && Teletext.ResendSeconds > 0.3 && Teletext.ResendSeconds < 1.5,
+            "teletext: XF86TTXMIX, checked after the window manager has handed the keys back");
+
     }
 }
