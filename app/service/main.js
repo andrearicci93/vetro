@@ -406,15 +406,15 @@ function downloadDiagnostics(res, withComponents) {
                     // The Home stores are asked whether or not the launcher is on (a launcher that is off has loaded no catalog): where Samsung
                     // Home's row could come from, not what the dock used.
                     var stores = dockCatalog.parse(parts[2] || '').homeStores;
-                    return Object.assign({}, d, {error: null, hasError: !!d.error, keyLog: parts[0] || '', openLog: parts[1] || '', apps: Object.assign({}, d.apps, {rowFrom: dockCatalog.rowFromStores(stores), homeStores: stores})}); }); }); }),
+                    return Object.assign({}, d, {error: null, hasError: !!d.error, keyLog: parts[0] || '', openLog: parts[1] || '', inputSwitch: inputSources.lastSelection(), apps: Object.assign({}, d.apps, {rowFrom: dockCatalog.rowFromStores(stores), homeStores: stores})}); }); }); }),
         // tunerLog: the tuner's start and its talk with Samsung's TV client (EFL start, which client was loaded, the first reads, a stall, an
-        // exception, its window), then its last show / hide / takeover lines; the report keeps fixed shapes only and cuts the channel name
+        // exception, its window), then its last show / hide / takeover lines and, since 0.7.6, its last teletext, subtitle, TV Plus and focus lines; the report keeps fixed shapes only and cuts the channel name
         // off the first read. tunerThreads: each thread of the running tuner as name|state|kernel wait (and the kernel stack's function
         // names for a thread stuck in D): which thread stops, and where, when the start stalls (S95B, 2022).
         tuner: later(function () { return tuner.status().then(function (d) {
             var log = tunerModule.LOG_FILE, pid = tunerModule.PID_FILE;
             return agentExecute('echo ' + Buffer.from("grep -E '^\\+[0-9]+ms (elm_init |tvs: |tvs worker: |start |window up |elm_win_add |pipe failed)' " + log + " | head -n 30; " +
-                "grep -E '^\\+[0-9]+ms (shown$|hidden$|not shown|takeover: |resume: |live: |input: source type |programme try [0-9]: none$)' " + log + " | tail -n 12; echo ---; " +
+                "grep -E '^\\+[0-9]+ms (shown$|hidden$|not shown|takeover: |resume: |live: |input: source type |programme try [0-9]: none$|teletext: |subtitles: |tvplus: |focus: )' " + log + " | tail -n 20; echo ---; " +
                 "p=$(cat " + pid + " 2>/dev/null); [ -n \"$p\" ] && for t in /proc/$p/task/*; do s=$(sed 's/.*) //' $t/stat | cut -d' ' -f1); k=''; " +
                 "[ \"$s\" = D ] && k=$(sed 's/.*] //' $t/stack 2>/dev/null | cut -d+ -f1 | head -n 8 | tr '\\n' ' '); echo \"$(cat $t/comm)|$s|$(cat $t/wchan 2>/dev/null)|$k\"; done; true").toString('base64') + ' | base64 -d | sh', 5000)
                 .then(function (r) { return r && r.stdout || ''; }, function () { return ''; })
@@ -468,6 +468,10 @@ function downloadDiagnostics(res, withComponents) {
                     recentKeys: (snap.events || []).filter(function (e) { return e && e.action === 'down'; }),
                     screenOffRules: remapStore.rules.filter(function (r) { return r.enabled && r.actions.some(function (a) { return a.type === 'screenoff'; }); }).length,
                     screenGuardRules: remapStore.rules.filter(function (r) { return r.enabled && remap.guardOf(r); }).length,
+                    // Double press and Hold (0.7.6): how many enabled rules of each, and the kind of the last rules the detector ran.
+                    doubleRules: remapStore.rules.filter(function (r) { return r.enabled && r.trigger && r.trigger.type === 'double'; }).length,
+                    holdRules: remapStore.rules.filter(function (r) { return r.enabled && r.trigger && r.trigger.type === 'hold'; }).length,
+                    lastGesture: lastGesture ? {type: lastGesture.type, ageSeconds: Math.round((Date.now() - lastGesture.at) / 1000)} : null,
                     screenGuard: screenGuardRun ? {result: screenGuardRun.result, ageSeconds: Math.round((Date.now() - screenGuardRun.at) / 1000)} : null,
                     screenOff: screenOffRun ? {result: screenOffRun.result, ageSeconds: Math.round((Date.now() - screenOffRun.at) / 1000)} : null,
                     volumeRoute: volumeRoute ? {route: volumeRoute.route, errno: volumeRoute.errno, ageSeconds: Math.round((Date.now() - volumeRoute.at) / 1000)} : null};
@@ -1290,7 +1294,9 @@ function duplicatePress(event){
 // Double press and Hold (remap-gestures.js): only an app key with one of them waits, and only on the events above, after the duplicate
 // press is dropped and for a key already held back for its Single press. Every other key goes on as before, at once. Its rules then
 // run through queueRules like a Single press. Cleared with every stop of the bridge (stopInput, physicalHooks.onStop).
-var pressGestures=remapGestures.detector({run:function(rules){queueRules(rules);},token:function(){return inputGeneration;},
+// lastGesture: the kind of the last rules the detector ran (a Double press, a Hold, or the Single press it held back), for the report.
+var lastGesture=null;
+var pressGestures=remapGestures.detector({run:function(rules){var t=rules&&rules[0]&&rules[0].trigger;lastGesture={type:t&&t.type,at:Date.now()};queueRules(rules);},token:function(){return inputGeneration;},
     now:function(){return Date.now();},setTimer:function(fn,ms){return setTimeout(fn,ms);},clearTimer:function(t){clearTimeout(t);}});
 function handlePhysicalEvent(source,event){
     if(!inputLifecycleActive||duplicatePress(event))return;

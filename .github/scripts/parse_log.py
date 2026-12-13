@@ -27,6 +27,7 @@ SIGNATURES = {
 SERVICE_METADATA = {'unsupported': 'Not needed: this firmware does not know the key', 'unregistered': 'Vetro\'s service is not in the TV registry', 'present': 'Already there', 'added': 'Added by Vetro', 'failed': 'The write did not stick'}
 SECTIONS = ('platform', 'device', 'inventory', 'settings', 'catalog', 'monitor', 'startup', 'network', 'dns', 'mqtt', 'privacy', 'hbbtv', 'launcher', 'tuner', 'input', 'selfUpdate', 'quickWins', 'firmware', 'factoryTest', 'components', 'probe', 'serviceApis')
 STATUSES = ('unavailable', 'timeout')
+INPUT_SWITCH_VIA = {'key': "by the TV's input key", 'launcher': "by the launcher's request", 'key-then-launcher': "by the launcher's request after the TV's key was not confirmed"}
 REASONS = {
     'no-root-agent': 'no root agent connected',
     'command-timeout': 'command timed out',
@@ -135,6 +136,20 @@ def analyze(text):
         if reg is not None:
             version = safe_token(reg.get('version')) if reg.get('version') else 'unknown version'
             findings.append(('Version in the TV registry', ('Written (' + version + ')' if reg.get('ok') is True else 'Write failed') + (', changed' if reg.get('changed') is True else '')))
+        # Since 0.7.6: the last input switch asked through Vetro and the tuner's teletext hand-over, fixed words and numbers only.
+        switch = data('launcher').get('inputSwitch')
+        if isinstance(switch, dict) and switch.get('via') in INPUT_SWITCH_VIA:
+            ms = switch.get('ms')
+            took = f', {ms} ms' if type(ms) is int and 0 <= ms <= 999999 else ''
+            findings.append(('Last input switch through Vetro', ('Confirmed ' if switch.get('ok') is True else 'Not confirmed ' if switch.get('ok') is False else 'Outcome unknown, ') + INPUT_SWITCH_VIA[switch['via']] + took))
+        events = data('tuner').get('events')
+        if isinstance(events, list):
+            lines = [e.get('line') for e in events if isinstance(e, dict) and isinstance(e.get('line'), str)]
+            passed = [re.fullmatch(r"teletext: no page after the press, XF86TTXMIX passed on to Samsung's app rc=(-?\d{1,6})", l) for l in lines]
+            passed = [m.group(1) for m in passed if m]
+            kept = sum(1 for l in lines if l.startswith('teletext: not passed on ('))
+            if passed or kept:
+                findings.append(('Teletext key passed on by the tuner', f'{len(passed)} time(s)' + (f' (return codes {", ".join(sorted(set(passed)))})' if passed else '') + (f'; {kept} time(s) not needed or not possible' if kept else '')))
         net = data('network')
         services = net.get('services', [])
         active = any(isinstance(x, dict) and x.get('state') in ('ready', 'online') for x in services) if isinstance(services, list) else False

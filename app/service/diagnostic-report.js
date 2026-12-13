@@ -134,11 +134,20 @@ var TUNER_EVENT_RES=[/^start pid=\d{1,7}(?: [a-z]{1,12})?$/,/^elm_init (?:start|
     // The programme lookup found nothing on that try (a line with a title is never kept: the title is what the user watches).
     /^programme try \d: none$/,
     // The guide's reads: a channel with no programmes, a read that failed, or its exception's type (the message is cut), with the count so far.
-    /^schedule: (?:empty reply|the TV service gave no schedule) \(\d{1,7} so far\)$/,/^schedule: [A-Za-z][A-Za-z0-9_.]{0,80}Exception$/];
+    /^schedule: (?:empty reply|the TV service gave no schedule) \(\d{1,7} so far\)$/,/^schedule: [A-Za-z][A-Za-z0-9_.]{0,80}Exception$/,
+    // Since 0.7.6. Teletext (#369): the tuner stepping aside, whether it passed TTX on to Samsung's live TV because no page had opened (with
+    // the return code), or why not (the teletext mode, the app in front as a kind), CH left to the page, the page closing. Subtitles: the
+    // tuner stepping aside and coming back (the lines with a channel or a track are not kept).
+    /^teletext: (?:stepping aside for the TV's own teletext|CH left to Samsung \(page up\/down\)|page closed, resuming live TV|no page after the press, XF86TTXMIX passed on to Samsung's app rc=-?\d{1,6}|not passed on \(mode (?:-?\d{1,3}|unknown), front (?:Unknown|Own|Tv|Other)(?:, tuner shown)?\))$/,
+    /^subtitles: (?:stepping aside for the TV's own subtitles|off again, resuming live TV|active selection unavailable \([A-Za-z][A-Za-z0-9_.]{0,80}Exception\))$/,
+    // The launcher's TV Plus tile through the tuner: waiting, what it tuned (a number, as the live lines), or why nothing was tuned.
+    /^tvplus: (?:the launcher's TV Plus tile, waiting for Samsung's app in front|no takeover or no front reading here, live TV as before|the current channel cannot be read|the TV is on \d{1,6} \((?:TV Plus|antenna)\)|no TV Plus channel in the list, live TV as before|the TV is already on TV Plus \d{1,6}, showing the tuner without a tune|tuning \d{1,6} \(the (?:last TV Plus channel on screen|first TV Plus channel of the list)\) and showing the tuner|(?:key \d{1,3}|hide|resume|live|tune) came first, nothing tuned|(?:no live TV within \d{1,3}(?:\.\d{1,3})? s|the input is -?\d{1,3}, not the TV|another app came in front), nothing tuned)$/,
+    // Which window has the keys while the tuner shows (on the Q80A the tuner keeps them, so a key meant for Samsung's app reaches only the tuner).
+    /^focus: (?:the tuner has the keys|another window has the keys|cannot be read \([A-Za-z][A-Za-z0-9_.]{0,80}Exception\), keys not gated)$/];
 function tunerEvents(text){return String(text||'').split('\n').map(function(l){
         var m=/^\+(\d{1,7})ms (.*)$/.exec(l.trim());if(!m)return null;
         var body=m[2].replace(/^(tvs: .*?) -> .*$/,'$1').replace(/^(tvs worker: [A-Za-z][A-Za-z0-9_.]{0,80}Exception)[:\s].*$/,'$1').replace(/^(schedule: [A-Za-z][A-Za-z0-9_.]{0,80}Exception)[:\s].*$/,'$1').trim();
-        return TUNER_EVENT_RES.some(function(re){return re.test(body);})?{ms:+m[1],line:body}:null;}).filter(Boolean).slice(0,40);}
+        return TUNER_EVENT_RES.some(function(re){return re.test(body);})?{ms:+m[1],line:body}:null;}).filter(Boolean).slice(0,50);}
 // The tuner's threads, one "name|state|wait|stack" line each (main.js): the thread's name, its state letter, the kernel function it waits
 // in, and for a thread stuck in D the function names of its kernel stack. Kernel and thread names only, nothing of the user's.
 function tunerThreads(text){return String(text||'').split('\n').map(function(l){var f=l.split('|');if(f.length<3)return null;
@@ -262,7 +271,11 @@ var projectors = {
          // Close idle Samsung Home (#41): how often it closed Home, how many closes in a row Samsung undid at once, and whether Vetro gave up.
          idleHomeClears:numeric(d.idleHomeClears),idleHomeReturns:numeric(d.idleHomeReturns),idleHomeStopped:boolean(d.idleHomeStopped),appStore:choice(d.appStore,['samsung','tvstore']),events:dockEvents(d.keyLog),
          bootTimeline:d.bootTimeline&&typeof d.bootTimeline==='object'?numbers(d.bootTimeline,['serviceStart','agentSeen','shownAtPowerOn']):null,
-         openings:dockOpenings(d.openLog)});},
+         openings:dockOpenings(d.openLog),
+         // The last input switch asked through Vetro (dashboard, Remapper, a custom tile; input-sources.js): by the TV's key, by the launcher's
+         // request, or by that request after the key was not confirmed (an app in front, 0.7.6), whether it was confirmed, its time and age.
+         inputSwitch:d.inputSwitch&&typeof d.inputSwitch==='object'?{via:choice(d.inputSwitch.via,['key','launcher','key-then-launcher']),ok:boolean(d.inputSwitch.ok),
+             ms:intIn(d.inputSwitch.ms,0,999999),ageSeconds:numeric(d.inputSwitch.at)===null?null:Math.min(9999999,Math.max(0,Math.round((Date.now()-d.inputSwitch.at)/1000)))}:null});},
     // Vetro TV Tuner: states and counts only. The error text and the log tail stay out. `prerequisites` says which of the four things
     // the tuner needs exist on this TV (the firmware's dotnet, Samsung's TV client, tvs-daemon, Samsung's live TV app) and `clientVersions`
     // the version folders of that client (numbers only), so a report from another TV shows what is different there.
@@ -344,6 +357,11 @@ var projectors = {
             screenOffRules:Number.isInteger(d.screenOffRules)&&d.screenOffRules>=0?Math.min(d.screenOffRules,50):null,
             // screenGuardRules: enabled rules with an "only when the screen is on / off" condition; screenGuard: how the last one was decided.
             screenGuardRules:Number.isInteger(d.screenGuardRules)&&d.screenGuardRules>=0?Math.min(d.screenGuardRules,50):null,
+            // Double press and Hold (0.7.6): enabled rules of each kind, and the last rules the gesture detector ran (single: the key's own
+            // Single press, held back while it waited for a second press) and how long ago. Never the key or the action.
+            doubleRules:intIn(d.doubleRules,0,50),holdRules:intIn(d.holdRules,0,50),
+            lastGesture:d.lastGesture&&typeof d.lastGesture==='object'?{type:(function(t){return t==='physical'?'single':t;})(choice(d.lastGesture.type,['double','hold','physical'])),
+                ageSeconds:Number.isInteger(d.lastGesture.ageSeconds)&&d.lastGesture.ageSeconds>=0?Math.min(d.lastGesture.ageSeconds,9999999):null}:null,
             screenGuard:d.screenGuard&&typeof d.screenGuard==='object'?{result:choice(d.screenGuard.result,['met','notMet','unreadable']),ageSeconds:Number.isInteger(d.screenGuard.ageSeconds)&&d.screenGuard.ageSeconds>=0?Math.min(d.screenGuard.ageSeconds,9999999):null}:null,
             screenOff:d.screenOff&&typeof d.screenOff==='object'?{result:choice(d.screenOff.result,['ok','refused','failed']),ageSeconds:Number.isInteger(d.screenOff.ageSeconds)&&d.screenOff.ageSeconds>=0?Math.min(d.screenOff.ageSeconds,9999999):null}:null,
             volumeRoute:d.volumeRoute&&typeof d.volumeRoute==='object'?{route:choice(d.volumeRoute.route,['dock','agent','native']),

@@ -269,11 +269,22 @@ function select(execute, type, options) {
         // The TV's own key goes to the app that has the keys: with an app such as YouTube in front, the Q80A ignores it and the input does
         // not change (2026-12-13). The launcher's request (the one its Live TV and input tiles use) works there, so it is tried once when
         // the key was not confirmed and the input has its icon.
-        if (legacy && item.sourceIcon) return attempt(legacy).catch(function () { return attempt(command(item)); });
-        return attempt(legacy || command(item));
+        // The diagnostic report says how the last switch went (lastSelection): by the TV's key, by the launcher's request, or by the
+        // launcher's request after the key was not confirmed; whether it was confirmed and how long it took. No input names.
+        var started = Date.now();
+        function note(via, ok) { last = {via: via, ok: ok, ms: Date.now() - started, at: Date.now()}; }
+        function done(via) { return function (v) { note(via, true); return v; }; }
+        function failed(via) { return function (e) { note(via, false); throw e; }; }
+        if (legacy && item.sourceIcon) return attempt(legacy).then(done('key'), function () {
+            return attempt(command(item)).then(done('key-then-launcher'), failed('key-then-launcher'));
+        });
+        var via = legacy ? 'key' : 'launcher';
+        return attempt(legacy || command(item)).then(done(via), failed(via));
     });
 }
+var last = null;
+function lastSelection() { return last; }
 function typeForKey(key) { var m = INPUT_KEY_RE.exec(String(key || '')); return m ? +m[1] : null; }
 module.exports = {deviceTwins: deviceTwins, normalize: normalize, mergeCaches: mergeCaches, newestWins: newestWins, isMonitor: isMonitor, sourceIconOk: sourceIconOk,
     read: read, select: select, readCurrent: readCurrent, parseCurrent: parseCurrent, readCommand: readCommand, parseRead: parseRead,
-    command: command, typeForKey: typeForKey};
+    command: command, typeForKey: typeForKey, lastSelection: lastSelection};

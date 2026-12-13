@@ -30,6 +30,7 @@ function tv(options) {
     let r = await sources.select(t.execute, 0);
     assert.equal(r.ok, true); assert.equal(r.currentSourceType, 0);
     assert.equal(t.calls.some(c => c.includes(' --switch-source ')), false, 'a confirmed key is all it takes');
+    assert.equal(sources.lastSelection().via, 'key'); assert.equal(sources.lastSelection().ok, true);
 
     // YouTube in front: the key changes nothing, the launcher's request switches.
     t = tv({icons: true, appInFront: true});
@@ -38,11 +39,16 @@ function tv(options) {
     const key = t.calls.findIndex(c => c.includes('XF86DiscretSourceTV')), helper = t.calls.findIndex(c => c.includes(' --switch-source 0 '));
     assert.ok(key >= 0 && helper > key, 'the key first, then the launcher request once');
     assert.equal(t.calls.filter(c => c.includes(' --switch-source ')).length, 1);
+    // The diagnostic report's inputSwitch: the way that worked, confirmed, with its time; never the input's name.
+    const last = sources.lastSelection();
+    assert.deepEqual(Object.keys(last).sort(), ['at', 'ms', 'ok', 'via']); assert.equal(last.via, 'key-then-launcher'); assert.equal(last.ok, true);
+    assert.ok(Number.isInteger(last.ms) && last.ms >= 1000, 'the key was waited for (six checks) before the request');
 
     // Neither works: the same error as before, after one try of each.
     t = tv({icons: true, appInFront: true, helperFails: true});
     await assert.rejects(sources.select(t.execute, 0), /did not confirm/);
     assert.equal(t.calls.filter(c => c.includes(' --switch-source ')).length, 1);
+    assert.equal(sources.lastSelection().via, 'key-then-launcher'); assert.equal(sources.lastSelection().ok, false);
     t = tv({icons: true, appInFront: true, helperRc: 1});
     await assert.rejects(sources.select(t.execute, 0), /selection failed/);
 
@@ -50,5 +56,6 @@ function tv(options) {
     t = tv({icons: false, appInFront: true});
     await assert.rejects(sources.select(t.execute, 0), /did not confirm/);
     assert.equal(t.calls.some(c => c.includes(' --switch-source ')), false);
+    assert.equal(sources.lastSelection().via, 'key'); assert.equal(sources.lastSelection().ok, false);
     console.log('PASS dashboard input switch: the launcher request when the TV key is not confirmed (app in front)');
 })().catch(e => { console.error(e); process.exitCode = 1; });

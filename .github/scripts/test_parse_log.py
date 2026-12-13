@@ -46,6 +46,15 @@ class ParserTests(unittest.TestCase):
         self.assertNotIn('<script>',s)
         self.assertNotIn('unrecognised)',s,'launcher, quickWins and components are known sections')
 
+    def test_input_switch_and_teletext_rows(self):
+        s = p.markdown(p.analyze(self.report(launcher={'inputSwitch':{'via':'key-then-launcher','ok':True,'ms':2330,'ageSeconds':5}},
+            tuner={'events':[{'ms':1,'line':"teletext: no page after the press, XF86TTXMIX passed on to Samsung's app rc=0"},{'ms':2,'line':'teletext: not passed on (mode 1, front Tv)'}]})))
+        self.assertIn("Last input switch through Vetro | Confirmed by the launcher's request after the TV's key was not confirmed, 2330 ms", s)
+        self.assertIn('Teletext key passed on by the tuner | 1 time(s) (return codes 0); 1 time(s) not needed or not possible', s)
+        old = p.markdown(p.analyze(self.report(launcher={'inputSwitch':{'via':'<b>','ok':True}}, tuner={'events':[{'line':'shown'}]})))
+        self.assertNotIn('Last input switch', old)
+        self.assertNotIn('Teletext key', old)
+
     def test_tizen_version_two_parts_and_unknown(self):
         s = p.markdown(p.analyze(self.report(device={'realModel':'QE65S95D','firmware':'T-PTMDDEUC-0090-2130.0','tizenVersion':'9.0','tizenVersionSource':'widget-capability'})))
         self.assertIn('| Tizen version | 9.0 |',s)
