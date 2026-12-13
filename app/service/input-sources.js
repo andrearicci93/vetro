@@ -251,19 +251,26 @@ function select(execute, type, options) {
         // icon is there, and the Remapper's tv-viewer command (#303) when it is not.
         var legacy = !inventory.monitor && item.key && (item.family !== 'displayport' || !item.sourceIcon) && control.injectCommand(control.nativeKey(item.key));
         if (!legacy && !item.sourceIcon) throw new Error('The input icon is missing on this firmware');
-        return execute(legacy || command(item), 10000).then(function (r) {
-            resultOk(r, 'Input selection failed');
-            var attempts = 0;
-            function verify() {
-                return readCurrent(execute).then(function (selected) {
-                    if (selected === type) return {ok: true, changed: true, sourceType: type, previousSourceType: inventory.currentSourceType,
-                        currentSourceType: selected, selected: item, items: inventory.items};
-                    if (++attempts >= 6) throw new Error('The display did not confirm the selected input');
-                    return new Promise(function (resolve) { setTimeout(resolve, 250); }).then(verify);
-                });
-            }
-            return verify();
-        });
+        function attempt(cmd) {
+            return execute(cmd, 10000).then(function (r) {
+                resultOk(r, 'Input selection failed');
+                var attempts = 0;
+                function verify() {
+                    return readCurrent(execute).then(function (selected) {
+                        if (selected === type) return {ok: true, changed: true, sourceType: type, previousSourceType: inventory.currentSourceType,
+                            currentSourceType: selected, selected: item, items: inventory.items};
+                        if (++attempts >= 6) throw new Error('The display did not confirm the selected input');
+                        return new Promise(function (resolve) { setTimeout(resolve, 250); }).then(verify);
+                    });
+                }
+                return verify();
+            });
+        }
+        // The TV's own key goes to the app that has the keys: with an app such as YouTube in front, the Q80A ignores it and the input does
+        // not change (2026-12-13). The launcher's request (the one its Live TV and input tiles use) works there, so it is tried once when
+        // the key was not confirmed and the input has its icon.
+        if (legacy && item.sourceIcon) return attempt(legacy).catch(function () { return attempt(command(item)); });
+        return attempt(legacy || command(item));
     });
 }
 function typeForKey(key) { var m = INPUT_KEY_RE.exec(String(key || '')); return m ? +m[1] : null; }
