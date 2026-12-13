@@ -80,6 +80,15 @@ namespace Launcher.Core
         }
 
         /// <summary>
+        /// A receiver on HDMI (2; TV + receiver 8 and 17; centre mode 12): Samsung drives it over HDMI-CEC, so the Volume bar's Soundbar level
+        /// option can send the key to the CEC service itself and read back the level the receiver reports.
+        /// </summary>
+        public static bool ReceiverOnHdmi(int selection)
+        {
+            return selection == 2 || selection == 8 || selection == 12 || selection == 17;
+        }
+
+        /// <summary>
         /// Whether Vetro's volume bar changes the level itself. A receiver on HDMI (2; TV + receiver and the centre mode: 8, 12, 17) and the
         /// optical outputs (1; TV + optical 9, 18; optical centre mode 11) send the key back to Samsung instead: Samsung passes it on over
         /// HDMI-CEC, or to an optical soundbar through its universal remote (IR) or Q-Symphony, while a change of the TV's own level does not

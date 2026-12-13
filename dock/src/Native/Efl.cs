@@ -137,6 +137,7 @@ namespace Launcher.Native
         [DllImport(AppControl)] public static extern int app_control_send_launch_request(IntPtr ac, IntPtr replyCb, IntPtr userData);
         [DllImport(AppControl)] public static extern int app_control_destroy(IntPtr ac);
         [DllImport(AppControl)] public static extern int app_control_add_extra_data(IntPtr ac, string key, string value);
+        [DllImport(AppControl)] public static extern int app_control_add_extra_data_array(IntPtr ac, string key, string[] value, int length);
         [DllImport("libvconf.so.0")] public static extern int vconf_get_int(string key, out int value);
         [DllImport("libvconf.so.0")] public static extern int vconf_get_bool(string key, out int value);
         /// <summary>Read-only: the app the TV treats as Home for the "main" operation (what the Home key launches).</summary>
