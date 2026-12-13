@@ -44,7 +44,7 @@ const tick = () => new Promise(r => setImmediate(r));
     const sentBodies = () => calls.filter(c => c.url === '/dock' && c.body).map(c => c.body);
     const settle = async () => { for (let i = 0; i < 4; i++) await tick(); };
     // Four sub-tabs: Row (open first), All apps, Control center, Settings; links that still name 0.7.5's tabs land on the new ones.
-    assert.match(html, /role="tab" id="dtab-row" data-dock-tab="row"[^>]*>Row<\/button><button type="button" role="tab" id="dtab-apps" data-dock-tab="apps"[^>]*>All apps<\/button><button type="button" role="tab" id="dtab-cards" data-dock-tab="cards"[^>]*>Control center<\/button><button type="button" role="tab" id="dtab-settings" data-dock-tab="settings"[^>]*>Settings<\/button><\/div>/);
+    assert.match(html, /role="tab" id="dtab-row" data-dock-tab="row"[^>]*>Row<span id="dtab-row-draft" class="tab-draft" hidden>Unsaved<\/span><\/button><button type="button" role="tab" id="dtab-apps" data-dock-tab="apps"[^>]*>All apps<\/button><button type="button" role="tab" id="dtab-cards" data-dock-tab="cards"[^>]*>Control center<span id="dtab-cards-draft" class="tab-draft" hidden>Unsaved<\/span><\/button><button type="button" role="tab" id="dtab-settings" data-dock-tab="settings"[^>]*>Home and sources<\/button><\/div>/);
     assert.doesNotMatch(html, /id="dockBody"|id="dockLook"|id="dockTiles"|id="dockCustom"/, 'the old panels are gone');
     assert.equal(sandbox.dockTab, 'row', 'Row is the tab open first');
     click({dockTab: 'custom'}); assert.equal(sandbox.dockTab, 'settings'); assert.equal(el('dockSettings').hidden, false); assert.equal(el('dockRow').hidden, true);
@@ -61,7 +61,7 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.match(page, /data-dock-fix[^>]*aria-label="Fix TizenTube"/); assert.doesNotMatch(page, /data-dock-fix[^>]* checked/);
     // The Row tab says where the row shows, and its controls wait for the launcher.
     let row = el('dockRow').innerHTML;
-    assert.match(row, /Home opens Samsung Home\./); assert.match(row, /data-dock-tab="settings">Change</);
+    assert.match(row, /Home opens Samsung Home\./); assert.match(row, /data-dock-tab="settings">Change Home</);
     assert.match(row, /The row shows on the TV once Home opens the Vetro launcher\./);
     assert.match(row, /data-row-add-open[^>]* disabled/, 'no row changes while the launcher is off');
 

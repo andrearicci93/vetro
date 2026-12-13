@@ -96,7 +96,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
  // Apps you don't use: an app on the TV is drawn with its switch; one that is not on the TV is left out, and with none the group goes
  sandbox.quickGroups.push({id:'test-app-on',label:'Netflix',section:'apps',ids:['org.tizen.netflix-app'],description:''},{id:'test-app-off',label:'Gallery',section:'apps',ids:['com.samsung.tv.gallery-absent'],description:''});
  sandbox.inventory.push({appId:'org.tizen.netflix-app',packageId:'org.tizen.netflix-app',name:'Netflix',disabled:false,area:'other',role:'optional'});sandbox.renderQuick();
- assert.match(el('quickApps').innerHTML,/<h3>Netflix<\/h3>[\s\S]*data-quick-toggle="test-app-on"/,'an app group on the TV is drawn with its switch');assert.equal(el('quickAppsGroup').hidden,false);
+ assert.match(el('quickApps').innerHTML,/<h3>Disable Netflix<\/h3>[\s\S]*data-quick-toggle="test-app-on"/,'an app group on the TV is drawn with its switch');assert.equal(el('quickAppsGroup').hidden,false);
  assert.doesNotMatch(el('quickApps').innerHTML,/test-app-off/,'an app group that is not on the TV is not drawn');
  sandbox.quickGroups.splice(-2,2);sandbox.inventory.pop();sandbox.renderQuick();assert.equal(el('quickAppsGroup').hidden,true,'no app on the TV, no group');
  await sandbox.loadKeep();   // read by the Uninstall tab, which the checks further down open on their own

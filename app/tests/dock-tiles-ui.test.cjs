@@ -209,7 +209,7 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     await el('dock').onchange({target: {dataset: {appVisible: 'app:org.example.netflix'}, checked: false}}); await tick(); await tick();
     assert.deepEqual(calls.filter(c => c.body).slice(-1)[0].body, {action: 'allAppsHidden', keys: ['app:org.example.netflix']});
     apps = el('dockApps').innerHTML;
-    assert.match(apps, /<small>Hidden<\/small>/); assert.match(apps, /data-apps-filter="hidden" aria-pressed="false">Hidden \(1\)</);
+    assert.match(apps, /aria-label="Show Netflix in All apps"><span>Hidden<\/span>/); assert.doesNotMatch(apps, /<small>Hidden<\/small>/); assert.match(apps, /data-apps-filter="hidden" aria-pressed="false">Hidden \(1\)</);
     await click({appsFilter: 'hidden'});
     assert.equal((el('dockApps').innerHTML.match(/data-app-visible=/g) || []).length, 1, 'Hidden: only the hidden ones');
     await el('dock').onchange({target: {dataset: {appVisible: 'app:org.example.netflix'}, checked: true}}); await tick(); await tick();
