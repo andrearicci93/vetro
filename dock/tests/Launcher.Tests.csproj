@@ -8,7 +8,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Only the pure logic: no P/Invoke, so it runs on a desktop. -->
     <Compile Include="../src/Core/*.cs" Link="Core/%(Filename)%(Extension)" />
+    <Compile Include="../src/Native/Libc.cs" Link="Native/Libc.cs" />
+    <Compile Include="../src/Native/ProcFile.cs" Link="Native/ProcFile.cs" />
   </ItemGroup>
 </Project>

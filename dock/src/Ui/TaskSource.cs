@@ -39,6 +39,8 @@ namespace Launcher.Ui
         private static readonly string[] HomeDataDirs = {
             "/opt/usr/home/owner/apps_rw/com.samsung.tv.csfs/data", "/opt/usr/home/owner/apps_rw/com.samsung.tv.home.media/data" };
         private readonly Action<string> _log;
+        private readonly ProcFile _proc = new ProcFile();
+        private bool _procBroken;
         private Dictionary<int, long> _prevTicks = new Dictionary<int, long>();
         private long _prevStamp;
         private TaskSnapshot _ready;
@@ -143,7 +145,7 @@ namespace Launcher.Ui
                 int pid;
                 if (!int.TryParse(Path.GetFileName(dir), NumberStyles.None, CultureInfo.InvariantCulture, out pid)) continue;
                 int p, pp; long ticks;
-                if (Tasks.ParseStat(ReadSmall(dir + "/stat"), out p, out pp, out ticks))
+                if (Tasks.ParseStat(ReadProc(dir + "/stat"), out p, out pp, out ticks))
                     procs[pid] = new ProcSample { Pid = pid, PPid = pp, Ticks = ticks };
             }
             var children = Tasks.ChildMap(procs.Values);
@@ -163,8 +165,8 @@ namespace Launcher.Ui
                 {
                     ProcSample s;
                     if (procs.TryGetValue(pid, out s)) ticks += s.Ticks;
-                    mem += Tasks.PrivateKbFromStatm(ReadSmall("/proc/" + pid + "/statm"), _pageKb);
-                    mem += Tasks.SwapKbFromStatus(ReadSmall("/proc/" + pid + "/status"));
+                    mem += Tasks.PrivateKbFromStatm(ReadProc("/proc/" + pid + "/statm"), _pageKb);
+                    mem += Tasks.SwapKbFromStatus(ReadProc("/proc/" + pid + "/status"));
                 }
                 ticksNow[r.Value] = ticks;
                 long before;
@@ -320,9 +322,9 @@ namespace Launcher.Ui
             }
         }
 
-        private static long MemAvailable()
+        private long MemAvailable()
         {
-            string m = ReadSmall("/proc/meminfo");
+            string m = ReadProc("/proc/meminfo");
             int at = m.IndexOf("MemAvailable:", StringComparison.Ordinal);
             if (at < 0) return -1;
             int end = m.IndexOf('\n', at);
@@ -333,6 +335,20 @@ namespace Launcher.Ui
         private static string ReadSmall(string path)
         {
             try { return File.ReadAllText(path); } catch (Exception) { return ""; }
+        }
+
+        private string ReadProc(string path)
+        {
+            if (!_procBroken)
+            {
+                try { return _proc.ReadText(path); }
+                catch (Exception ex)
+                {
+                    _procBroken = true;
+                    _log("tasks: libc /proc reads unavailable (" + ex.Message + "), using File.ReadAllText");
+                }
+            }
+            return ReadSmall(path);
         }
 
         [DllImport("libc", SetLastError = true)] private static extern IntPtr popen(string command, string mode);

@@ -11,6 +11,7 @@ namespace Launcher.Native
     {
         private const string C = "libc.so.6";
         public const int O_RDONLY = 0;
+        public const int O_CLOEXEC = 0x80000;
         public const int O_RDWR = 2;
         public const int O_NONBLOCK = 0x800;   // Linux (ARM and x86)
         public const int O_WRONLY = 1;
@@ -25,6 +26,7 @@ namespace Launcher.Native
         [DllImport(C, SetLastError = true)] public static extern int open(string path, int flags);
         [DllImport(C, SetLastError = true)] public static extern int close(int fd);
         [DllImport(C, SetLastError = true)] public static extern IntPtr read(int fd, byte[] buf, UIntPtr count);
+        [DllImport(C, SetLastError = true)] public static extern IntPtr read(int fd, ref byte buf, UIntPtr count);
         [DllImport(C, SetLastError = true)] public static extern IntPtr write(int fd, byte[] buf, UIntPtr count);
         [DllImport(C)] public static extern uint getuid();
         [DllImport(C)] public static extern int getpid();

@@ -88,4 +88,5 @@ Run `sh dock/build.sh` from the repository root to build and copy the native DLL
 into `app/native/dock/`. The package builder reads those copies; it does not compile C# automatically.
 After changing native sources, rebuild before packaging. Run `dotnet run --project dock/tests` for the
 pure logic, raw-input echo, Home guard cancellation and system-launch fallback checks (the shell
-fixtures run on a Unix desktop and never access a TV).
+fixtures run on a Unix desktop and never access a TV). On Linux the tests also exercise the Task
+manager's native procfs reader, including short reads, buffer reuse and the 64 KiB limit.
