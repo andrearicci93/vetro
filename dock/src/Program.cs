@@ -82,10 +82,12 @@ namespace Launcher
         private static TaskSource _taskSource;
         private static bool _tasksOn;
         private static List<RunningApp> _taskApps = new List<RunningApp>();
-        private static IntPtr _taskPoll, _taskRefresh;
+        private static IntPtr _taskPoll, _taskRefresh, _taskOpenRefreshTimer;
         private static readonly Efl.TaskCb TaskPollCb = OnTaskPoll;
         private static readonly Efl.TaskCb TaskRefreshCb = OnTaskRefresh;
+        private static readonly Efl.TaskCb TaskOpenRefreshCb = OnTaskOpenRefresh;
         private const double TaskRefreshSeconds = 1.5;
+        private const double TaskOpenRefreshDelaySeconds = 0.02;
         // OK on the task page: a tap opens the selected app, holding it closes the app.
         private static readonly HoldKey TaskOk = new HoldKey();
         private static RunningApp _taskOkApp;
@@ -994,6 +996,7 @@ namespace Launcher
         {
             ProbeBegin("control center");
             EndAppsWait(false);   // Down again before the dock came back: the window still has the cards' size
+            if (_taskOpenRefreshTimer != IntPtr.Zero) { Efl.ecore_timer_del(_taskOpenRefreshTimer); _taskOpenRefreshTimer = IntPtr.Zero; }
             float pop = Math.Min(_ctl.Presence, 0.55f);
             _ctl.Vanish();
             _dock.SetVisible(false);
@@ -1009,8 +1012,6 @@ namespace Launcher
             {
                 _taskUserMoved = false;
                 _tasksCtl.SetCount(_taskPanel.Count);
-                RefreshTasks(true);
-                if (_taskRefresh == IntPtr.Zero) _taskRefresh = Efl.ecore_timer_add(TaskRefreshSeconds, TaskRefreshCb, IntPtr.Zero);
             }
             if (HasCard(CardKind.Audio))
             {
@@ -1032,15 +1033,36 @@ namespace Launcher
                 if (choice.Count == 0) { choice.Clear(); _cardCtl[i].SetCount(0); }
                 else { choice.ClearBusy(); _cardCtl[i].SetCount(choice.Count); _cardCtl[i].Select(choice.ActiveRow); }
                 _choiceFresh[i] = true;
-                _choiceSrcs[i].Request();
             }
-            StartChoicePoll();
             ApplyCards();
             ShowCards(true);
             StartAnimator();
             ResetIdle();
+            // Defer background task/choice refreshes off the first Control center frame (same pattern as AudioOpenDelay).
+            _taskOpenRefreshTimer = Efl.ecore_timer_add(TaskOpenRefreshDelaySeconds, TaskOpenRefreshCb, IntPtr.Zero);
             Log("control center: " + string.Join(",", Array.ConvertAll(_cards, k => k.ToString())));
             ProbeHandlerDone();
+        }
+
+        private static byte OnTaskOpenRefresh(IntPtr data)
+        {
+            _taskOpenRefreshTimer = IntPtr.Zero;
+            try
+            {
+                if (!_tasksOn) return 0;
+                if (HasCard(CardKind.Tasks))
+                {
+                    RefreshTasks(true);
+                    if (_taskRefresh == IntPtr.Zero) _taskRefresh = Efl.ecore_timer_add(TaskRefreshSeconds, TaskRefreshCb, IntPtr.Zero);
+                }
+                for (int i = 0; i < _choiceSrcs.Length; i++)
+                {
+                    if (_choiceCards[i] != null && _choiceSrcs[i] != null) _choiceSrcs[i].Request();
+                }
+                StartChoicePoll();
+            }
+            catch (Exception ex) { Log("task open refresh: " + ex.Message); }
+            return 0;
         }
 
         /// <summary>Back to the apps row (<paramref name="rise"/>: it comes in at once), or put away while hidden.</summary>
@@ -1068,6 +1090,7 @@ namespace Launcher
 
         private static void StopTaskTimers()
         {
+            if (_taskOpenRefreshTimer != IntPtr.Zero) { Efl.ecore_timer_del(_taskOpenRefreshTimer); _taskOpenRefreshTimer = IntPtr.Zero; }
             if (_taskRefresh != IntPtr.Zero) { Efl.ecore_timer_del(_taskRefresh); _taskRefresh = IntPtr.Zero; }
             if (_taskPoll != IntPtr.Zero) { Efl.ecore_timer_del(_taskPoll); _taskPoll = IntPtr.Zero; }
         }
