@@ -2439,6 +2439,7 @@ namespace Launcher.Tests
 
             Console.WriteLine();
             LauncherRegressionTests.Run();
+            SoundbarTests.Run();
             Console.WriteLine(T.Checks + " checks, " + T.Failures + " failures");
             return T.Failures == 0 ? 0 : 1;
         }
