@@ -2095,6 +2095,12 @@ namespace Launcher
         private static readonly Efl.TaskCb SoundbarPollCb = OnSoundbarPoll;
         private const double SoundbarPollSeconds = 0.05, BannerAgainSeconds = 5;
         private const int SoundbarPollsMax = 40;   // 2 s for a Mute report; Vol presses time out on their own (CecPresses.Timeout)
+        // The receiver's level watched between Vetro's own presses (see ReceiverWatch): another remote changed it.
+        private static readonly ReceiverWatch ReceiverSeen = new ReceiverWatch();
+        private static readonly Efl.TaskCb ReceiverWatchCb = OnReceiverWatch;
+        private const double ReceiverWatchSeconds = 0.2, ReceiverOutputSeconds = 3, ReceiverRetrySeconds = 60;
+        private static bool _watchOn, _watchSaid;
+        private static double _watchOutputAt = double.MinValue, _watchRetryAt = double.MinValue;
         private static int _pillScreenW = DefaultScreenW, _pillScreenH = DefaultScreenH;
 
         private const string MuteKey = "memory/org.tizen.tv-viewer/mute_status";
@@ -2546,6 +2552,47 @@ namespace Launcher
                 return 0;   // ecore frees the timer
             }
             catch (Exception ex) { Log("soundbar poll: " + ex.Message); _sbTimer = IntPtr.Zero; return 0; }
+        }
+
+        /// <summary>
+        /// Draws the bar when the receiver reports a level no press of Vetro's asked for. The output is looked at every few seconds
+        /// (only a receiver on HDMI is watched), and a level that cannot be read is tried again a minute later, not at every tick.
+        /// </summary>
+        private static byte OnReceiverWatch(IntPtr data)
+        {
+            try
+            {
+                double now = Efl.ecore_time_get();
+                if (now - _watchOutputAt >= ReceiverOutputSeconds)
+                {
+                    _watchOutputAt = now;
+                    int output;
+                    bool on = Sound.TryGetSpeakerSelection(out output) && OutputPickerModel.ReceiverOnHdmi(output);
+                    if (on != _watchOn || !_watchSaid)
+                    {
+                        _watchOn = on; _watchSaid = true; ReceiverSeen.Forget();
+                        Log("soundbar: the receiver's level is " + (on ? "watched" : "not watched (sound on output " + output + ")"));
+                        if (!on) BannerOn();
+                    }
+                }
+                if (!_watchOn || now < _watchRetryAt) return 1;
+                if (_cec == null) _cec = new CecVolume(Log);
+                int level; bool muted;
+                if (!_cec.TryRead(out level, out muted)) { ReceiverSeen.Forget(); _watchRetryAt = now + ReceiverRetrySeconds; return 1; }
+                bool own = _sbTimer != IntPtr.Zero;
+                // Samsung's bar off before the other remote's first press, and asked again at each of its presses (the volume app forgets
+                // it when it starts again); not at every tick, each request is a launch of the volume app.
+                bool first = !ReceiverSeen.Known;
+                bool changed = ReceiverSeen.Changed(level, muted, own);
+                if (!own && (first || changed)) BannerOff();
+                if (changed)
+                {
+                    Log("soundbar: receiver reports " + level + (muted ? " muted" : "") + ", not Vetro's key");
+                    ShowPill(level, muted, 0);
+                }
+            }
+            catch (Exception ex) { Log("soundbar watch: " + ex.Message); }
+            return 1;
         }
 
         /// <summary>Samsung's volume banner off, asked again every few seconds (the volume app forgets it when it starts again).</summary>
@@ -3172,6 +3219,7 @@ namespace Launcher
                 if (_soundbarLevel) Log("soundbar: Soundbar level on");
 
                 Efl.elm_init(0, IntPtr.Zero);
+                if (_soundbarLevel) Efl.ecore_timer_add(ReceiverWatchSeconds, ReceiverWatchCb, IntPtr.Zero);
                 _win = Efl.elm_win_add(IntPtr.Zero, "tvlauncher", Efl.ElmWinNotification);
                 if (_win == IntPtr.Zero) { Log("elm_win_add failed"); return 2; }
 

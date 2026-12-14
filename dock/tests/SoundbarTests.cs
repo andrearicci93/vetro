@@ -100,6 +100,20 @@ namespace Launcher.Tests
                 T.True(!p.Busy, "Reset lets every press go");
             });
 
+            T.Run("soundbar: a level changed by another remote draws the bar, Vetro's own presses do not draw it twice", () =>
+            {
+                var w = new ReceiverWatch();
+                T.True(!w.Changed(14, false, false), "the first reading only sets the level known");
+                T.True(!w.Changed(14, false, false), "the same level: nothing");
+                T.True(w.Changed(16, false, false), "the Shield's remote: 14 to 16");
+                T.True(!w.Changed(16, false, false), "drawn once");
+                T.True(w.Changed(16, true, false), "muted from elsewhere");
+                T.True(!w.Changed(18, false, true), "a press of Vetro's is out: it draws the bar itself");
+                T.True(!w.Changed(18, false, false), "and its report is not taken for another remote's");
+                w.Forget();
+                T.True(!w.Changed(30, false, false), "after a gap in the readings the level is only learnt again");
+            });
+
             T.Run("soundbar: only a receiver on HDMI is driven over HDMI-CEC", () =>
             {
                 foreach (int s in new[] { 2, 8, 12, 17 }) T.True(OutputPickerModel.ReceiverOnHdmi(s), "receiver output " + s);

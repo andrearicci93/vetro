@@ -202,6 +202,33 @@ namespace Launcher.Core
         }
     }
 
+    /// <summary>
+    /// A receiver's level changed by something other than Vetro: another device's remote over HDMI-CEC (an NVIDIA Shield's remote sends
+    /// its Vol to the receiver itself), the receiver's own keys or its app. No key reaches the launcher then, and Samsung's bar is off,
+    /// so nothing was drawn (Shield TV and Sonos Arc, 2026-12-14). The launcher reads the reported level a few times a second and draws
+    /// the bar when it differs from the last one read; while a press of Vetro's own is out the readings are only remembered (that
+    /// press draws the bar itself).
+    /// </summary>
+    internal sealed class ReceiverWatch
+    {
+        private bool _known, _muted;
+        private int _level;
+
+        /// <summary>A level has been read since the last Forget.</summary>
+        public bool Known { get { return _known; } }
+
+        /// <summary>The next reading says nothing: the level could not be read, or the sound went elsewhere meanwhile.</summary>
+        public void Forget() { _known = false; }
+
+        /// <summary>One reading; true when the bar is to be drawn for it. <paramref name="own"/>: a press sent by Vetro is on its way.</summary>
+        public bool Changed(int level, bool muted, bool own)
+        {
+            bool changed = _known && !own && (level != _level || muted != _muted);
+            _known = true; _level = level; _muted = muted;
+            return changed;
+        }
+    }
+
     /// <summary>The little of a 32-bit little-endian ARM ELF executable the layout needs: its dynamic symbols and its loaded segments.</summary>
     internal sealed class Elf32
     {
