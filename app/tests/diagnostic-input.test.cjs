@@ -109,6 +109,10 @@ remapStore.input={enabled:true,device:'all'};`, service.context);
     assert.equal(report.projectors.input({failure: 'input helper disconnected; original keys released; input helper launch failed'}).failure, 'helper-disconnected');
     assert.equal(report.projectors.input({failure: 'something new; input helper launch failed'}).failure, 'other', 'an unknown first error stays other');
     assert.equal(report.projectors.input({failure: 'input helper launch failed twice; input helper launch failed'}).failure, 'other', 'only a whole known message names it');
+    // The restore loop throws the same words with a capital letter (main.js restoreInput) as the Remapper's listen does lowercase: both
+    // name the reason, so a report of a TV that holds nothing says no-remotes instead of the empty word other.
+    assert.equal(report.projectors.input({failure: 'No physical remote devices found'}).failure, 'no-remotes', 'the capitalised form names it too');
+    assert.equal(report.projectors.input({history: [{secondsAgo: 5, kind: 'failed', why: 'No physical remote devices found'}]}).history[0].event, 'failed no-remotes');
     assert.equal(parts[4], 'remocon phys: unset errno 22', 'a current helper\'s line wins over a newer .prev.log');
     assert.equal(parts[5], 'remocon copy: marked');
     // No log at all: every part empty, nothing read from the pipe.
