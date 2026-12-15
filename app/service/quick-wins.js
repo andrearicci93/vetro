@@ -87,6 +87,16 @@
 //                        the TV may stop working.
 //             Ideas from samshush (https://github.com/elithrar/samshush, BSD-3), checked against the Q80A (fw 2310.0, 2026-11-21).
 //
+//   reclaimd  Optional protection for Vetro's launcher (tvlauncher-dotn), remote input bridge (SamsungTvRemote), root agent
+//             (SamsungTvRootAg) and the TV compositor (enlightenment) against Samsung's memory reclaimer (reclaimd). Samsung protects
+//             its own launcher via /etc/reclaimd/block_list (first_screen 0, where 0 skips reclaim passes by 15-char
+//             /proc/<pid>/comm). Because the root agent runs in a private mount namespace, Vetro writes a copy in
+//             /run/vetro-reclaimd-block_list with the matching SMACK label ("_"), bind-mounts it over /etc/reclaimd/block_list
+//             inside PID 1's mount namespace via nsenter -t 1 -m, and restarts reclaimd.service. Everything lives in /run (gone
+//             on reboot unless re-applied at boot) and turns off cleanly via nsenter -t 1 -m -- umount + reclaimd restart.
+//             Measured on an S90C (Tizen 9): eliminates ~230 ms cold swap-in stalls (+1500-2800 majflt) when waking the Dock
+//             after idle and keeps enlightenment and SamsungTvRootAg out of idle swap-out passes.
+//
 // HbbTV has its own module (hbbtv.js) because its menu value must be restored exactly.
 var execError = require('./exec-error.js');
 var fs = require('fs');
@@ -246,7 +256,28 @@ var AIRPLAY_OFF = 'set -e\ntouch ' + AIRPLAY_FLAGS.join(' ') + '\n' +
     'sleep 1\n' + AIRPLAY_WEB_STOP + '\nsleep 1\ntrue';
 var AIRPLAY_ON = 'rm -f ' + AIRPLAY_FLAGS.join(' ') + '\nsystemctl reset-failed ' + AIRPLAY_UNITS.map(function (u) { return u + '.service'; }).join(' ') + ' >/dev/null 2>&1\n' +
     AIRPLAY_UNITS.map(function (u) { return 'systemctl start --no-block ' + u + '.service >/dev/null 2>&1 || true'; }).join('\n') + '\nsleep 1\ntrue';
-var IDS = ['firmware', 'quickboot', 'multiscreen', 'ambient', 'telemetry', 'airplay'].concat(MASK_IDS);
+var RECLAIMD_TARGET = '/etc/reclaimd/block_list';
+var RECLAIMD_STAGING = '/run/vetro-reclaimd-block_list';
+var RECLAIMD_SERVICE = 'reclaimd.service';
+var RECLAIMD_REV = 1;
+var RECLAIMD_ENTRIES = ['tvlauncher-dotn 0', 'SamsungTvRemote 0', 'SamsungTvRootAg 0', 'enlightenment 0'];
+var RECLAIMD_COMMS = RECLAIMD_ENTRIES.map(function (line) { return line.split(' ')[0]; });
+var RECLAIMD_MOUNT_RE = '\\/vetro-reclaimd-block_list(\\/\\/deleted)?$';
+var RECLAIMD_CHECK_EXPR = RECLAIMD_ENTRIES.map(function (line, i) {
+    var p = line.split(' ');
+    return 'if($1=="' + p[0] + '")e' + i + '=($2=="' + p[1] + '")';
+}).join(';');
+var RECLAIMD_ALL_ENTRIES = RECLAIMD_ENTRIES.map(function (_, i) { return 'e' + i; }).join('&&');
+var RECLAIMD_READ = [
+    'if command -v nsenter >/dev/null 2>&1 && systemctl show -p LoadState ' + RECLAIMD_SERVICE + ' 2>/dev/null | grep -q "^LoadState=loaded$" && nsenter -t 1 -m -- test -f ' + RECLAIMD_TARGET + ' 2>/dev/null; then',
+    '  rm_a=$(systemctl is-active ' + RECLAIMD_SERVICE + ' 2>/dev/null || true)',
+    '  rm_s=$(nsenter -t 1 -m -- awk \'NR==FNR{if($5=="' + RECLAIMD_TARGET + '"){m=1;v=($4 ~ /' + RECLAIMD_MOUNT_RE + '/)?1:0}next}{sub(/\\r$/,"");' + RECLAIMD_CHECK_EXPR + '}END{printf "1|%d|%d|%d",m+0,v+0,(' + RECLAIMD_ALL_ENTRIES + ')?1:0}\' /proc/self/mountinfo ' + RECLAIMD_TARGET + ' 2>/dev/null)',
+    '  [ -n "$rm_s" ] && echo "RC|$rm_s|$rm_a" || echo "RC|0|0|0|0|"',
+    'else',
+    '  echo "RC|0|0|0|0|"',
+    'fi'
+].join('\n');
+var IDS = ['firmware', 'quickboot', 'multiscreen', 'ambient', 'telemetry', 'airplay', 'reclaimd'].concat(MASK_IDS);
 // Every unit whose state the read needs: the update lock's, the telemetry masks and the mask switches'.
 var READ_UNITS = FWUNITS.concat(TELEMETRY_MASK).concat(MASK_IDS.reduce(function (all, id) { return all.concat(MASK_WINS[id].units); }, []))
     .filter(function (u, i, a) { return a.indexOf(u) === i; });
@@ -285,13 +316,14 @@ var READ = [
     'echo "GD|$(systemctl is-active ' + FW_GUARD + '.path 2>/dev/null)"',
     '[ -e ' + STANDALONE_FLAG + ' ] && echo "SF|1" || echo "SF|0"',
     'echo "SD|$(head -c 32 ' + LAST_SEARCH + ' 2>/dev/null)"',
+    RECLAIMD_READ,
     'true'
 ].join('\n');
 
 // Everything the wins depend on, from one read-only call. A line that is missing stays null.
 function parse(text) {
     var out = {autoupdate: null, fwService: null, fwUnits: {}, multiscreenFlag: null, multiscreenRunning: null, ambientRunning: null, telemetryBrakes: null, telemetryRunning: null,
-        airplayPresent: null, airplayFlag: null, airplayService: null, airplayWeb: null, quickbootHook: null, fwGuard: null, standaloneFlag: null, standaloneOtn: null, lastSearch: null, apps: {}};
+        airplayPresent: null, airplayFlag: null, airplayService: null, airplayWeb: null, quickbootHook: null, fwGuard: null, standaloneFlag: null, standaloneOtn: null, lastSearch: null, reclaimd: null, apps: {}};
     String(text || '').split('\n').forEach(function (line) {
         var f = line.replace(CR_END_RE, '').split('|');
         if (f[0] === 'AU') { var m = VCONF_INT32_RE.exec(f.slice(1).join('|')); if (m) out.autoupdate = Number(m[1]); }
@@ -311,6 +343,7 @@ function parse(text) {
         else if (f[0] === 'GD') out.fwGuard = (f[1] || '').trim() === 'active';
         else if (f[0] === 'SF') out.standaloneFlag = f[1] === '1';
         else if (f[0] === 'SD') { var d = LAST_SEARCH_RE.exec((f[1] || '').trim()); if (d) out.lastSearch = d[1] + '-' + d[2] + '-' + d[3]; }
+        else if (f[0] === 'RC' && f.length >= 6) out.reclaimd = {available: f[1] === '1', mounted: f[2] === '1', vetroMount: f[3] === '1', entries: f[4] === '1', active: (f[5] || '').trim() === 'active'};
         else if (f[0] === 'DA' && APP_ID_RE.test(f[1] || '')) out.apps[f[1]] = (f[2] || '').trim() === 'true';
     });
     return out;
@@ -349,7 +382,7 @@ Wins.prototype.load = function () {
         var o = JSON.parse(this.fs.readFileSync(this.file, 'utf8'));
         return {
             hbbtv: o.hbbtv === true, ambient: o.ambient === true, telemetry: o.telemetry === true, telemetryDns: o.telemetryDns === true, airplay: o.airplay === true,
-            firmware: o.firmware === true, quickboot: o.quickboot === true,
+            firmware: o.firmware === true, quickboot: o.quickboot === true, reclaimd: o.reclaimd === true,
             telemetryBoot: typeof o.telemetryBoot === 'string' ? o.telemetryBoot : null,
             autoupdatePrevious: Number.isInteger(o.autoupdatePrevious) && o.autoupdatePrevious > 0 ? o.autoupdatePrevious : null,
             fwServicePrevious: Number.isInteger(o.fwServicePrevious) ? o.fwServicePrevious : null,
@@ -357,6 +390,7 @@ Wins.prototype.load = function () {
             fwStandaloneOtnPrevious: o.fwStandaloneOtnPrevious === true,
             firmwareBoot: typeof o.firmwareBoot === 'string' ? o.firmwareBoot : null,
             ambientBoot: typeof o.ambientBoot === 'string' ? o.ambientBoot : null,
+            reclaimdBoot: typeof o.reclaimdBoot === 'string' ? o.reclaimdBoot : null,
             remotesupport: o.remotesupport === true, delivery: o.delivery === true, wifipresence: o.wifipresence === true,
             telemetryDnsWasOn: o.telemetryDnsWasOn === true,
             // The delivery apps Vetro disabled itself: only these are enabled again when the switch is off.
@@ -366,7 +400,7 @@ Wins.prototype.load = function () {
             firmwareDnsWasOn: o.firmwareDnsWasOn === true,
             firmwareRev: Number.isInteger(o.firmwareRev) && o.firmwareRev > 0 ? o.firmwareRev : 0
         };
-    } catch (e) { return {hbbtv: false, ambient: false, telemetry: false, telemetryDns: false, airplay: false, firmware: false, quickboot: false, telemetryBoot: null, autoupdatePrevious: null, fwServicePrevious: null, fwStandaloneOtnPrevious: false, firmwareBoot: null, ambientBoot: null,
+    } catch (e) { return {hbbtv: false, ambient: false, telemetry: false, telemetryDns: false, airplay: false, firmware: false, quickboot: false, reclaimd: false, telemetryBoot: null, autoupdatePrevious: null, fwServicePrevious: null, fwStandaloneOtnPrevious: false, firmwareBoot: null, ambientBoot: null, reclaimdBoot: null,
         remotesupport: false, delivery: false, wifipresence: false, deliveryApps: [], telemetryDnsWasOn: false, firmwareDnsAdded: [], firmwareDnsWasOn: false, firmwareRev: 0}; }
 };
 Wins.prototype.save = function (patch) {
@@ -403,8 +437,9 @@ Wins.prototype.read = function () {
                running: s.airplayService === true || s.airplayWeb === true};
         var quickboot = s.quickbootHook === null ? {status: 'unknown'}
             : {status: !mine.quickboot ? 'off' : s.quickbootHook ? 'on' : 'partial', chosen: mine.quickboot};
+        var reclaimd = reclaimdState(mine, s);
         telemetry.masked = TELEMETRY_MASK.filter(function (u) { return s.fwUnits[u] && s.fwUnits[u].load === 'masked'; }).length;
-        var wins = {firmware: firmware, quickboot: quickboot, multiscreen: multiscreen, ambient: ambient, telemetry: telemetry, airplay: airplay};
+        var wins = {firmware: firmware, quickboot: quickboot, multiscreen: multiscreen, ambient: ambient, telemetry: telemetry, airplay: airplay, reclaimd: reclaimd};
         MASK_IDS.forEach(function (id) { wins[id] = maskState(id, mine, s); });
         if (!dnsAsked) return {ts: Date.now(), wins: wins};
         return dnsAsked.then(function (d) {
@@ -422,7 +457,7 @@ Wins.prototype.apply = function (id, on) {
     if (this.busy) return Promise.reject(Error('A quick win is already being changed'));
     this.busy = true; this.changing = id;
     var task = Promise.resolve().then(function () {
-        return MASK_WINS[id] ? self.maskWin(id, on) : id === 'firmware' ? self.firmware(on) : id === 'quickboot' ? self.quickboot(on) : id === 'multiscreen' ? self.multiscreen(on) : id === 'telemetry' ? self.telemetry(on) : id === 'airplay' ? self.airplay(on) : self.ambient(on);
+        return MASK_WINS[id] ? self.maskWin(id, on) : id === 'firmware' ? self.firmware(on) : id === 'quickboot' ? self.quickboot(on) : id === 'multiscreen' ? self.multiscreen(on) : id === 'telemetry' ? self.telemetry(on) : id === 'airplay' ? self.airplay(on) : id === 'reclaimd' ? self.reclaimd(on) : self.ambient(on);
     });
     return task.then(function (result) { self.busy = false; self.changing = null; return result; }, function (e) { self.busy = false; self.changing = null; throw e; });
 };
@@ -889,13 +924,209 @@ Wins.prototype.maskWin = function (id, on) {
     });
 };
 
+// reclaimd protection: unavailable on TVs without nsenter, reclaimd.service, or /etc/reclaimd/block_list (or when
+// reclaimd.service is inactive and neither chosen nor mounted). Leftover Vetro mount while off reads partial so Restore cleans it.
+function reclaimdState(mine, s) {
+    var r = s.reclaimd;
+    if (!r) return {status: 'unknown'};
+    if (!r.available) return {status: 'unavailable'};
+    var chosen = !!mine.reclaimd;
+    if (!chosen && !r.vetroMount && !r.active) return {status: 'unavailable'};
+    var done = r.vetroMount && r.entries && r.active;
+    var status = chosen ? (done ? 'on' : 'partial') : (r.vetroMount ? 'partial' : 'off');
+    return {status: status, mounted: r.mounted, vetroMount: r.vetroMount, entries: r.entries, active: r.active, chosen: chosen};
+}
+
+function reclaimdApplyScript() {
+    var filterExpr = RECLAIMD_COMMS.map(function (c) { return '$1=="' + c + '"'; }).join(' || ');
+    var appendArgs = RECLAIMD_ENTRIES.map(function (line) { return '\'' + line + '\''; }).join(' ');
+    var topVetroAwk = '$5=="' + RECLAIMD_TARGET + '"{top=($4 ~ /' + RECLAIMD_MOUNT_RE + '/)} END{exit !top}';
+    return [
+        'set -e',
+        'command -v nsenter >/dev/null 2>&1 || { echo "nsenter unavailable" >&2; exit 1; }',
+        'systemctl show -p LoadState ' + RECLAIMD_SERVICE + ' 2>/dev/null | grep -q "^LoadState=loaded$" || { echo "reclaimd.service unavailable" >&2; exit 1; }',
+        'nsenter -t 1 -m -- /bin/sh -e <<\'VETRO_RECLAIMD_APPLY\'',
+        'TARGET=' + RECLAIMD_TARGET,
+        'STAGING=' + RECLAIMD_STAGING,
+        'TMP="$STAGING.tmp.$$"',
+        'trap \'rm -f "$TMP"\' EXIT',
+        '[ -f "$TARGET" ] || { echo "block_list missing" >&2; exit 1; }',
+        'st=$(awk \'$5=="' + RECLAIMD_TARGET + '"{m=1; if($4 ~ /' + RECLAIMD_MOUNT_RE + '/){v=1}else{o=1;v=0}} END{printf "%d|%d|%d", m+0, v+0, o+0}\' /proc/self/mountinfo)',
+        'case "$st" in',
+        '  *"|1") echo "block_list managed by another component" >&2; exit 1 ;;',
+        'esac',
+        'if [ "$st" = "1|1|0" ]; then',
+        '  if awk \'{sub(/\\r$/,"");' + RECLAIMD_CHECK_EXPR + '} END{exit !(' + RECLAIMD_ALL_ENTRIES + ')}\' "$TARGET"; then',
+        '    exit 0',
+        '  fi',
+        '  n=0',
+        '  while [ $n -lt 4 ] && awk \'' + topVetroAwk + '\' /proc/self/mountinfo; do',
+        '    umount "$TARGET"',
+        '    n=$((n+1))',
+        '  done',
+        '  if awk \'$5=="' + RECLAIMD_TARGET + '"{f=1} END{exit !f}\' /proc/self/mountinfo; then',
+        '    echo "could not replace existing block_list mount" >&2',
+        '    exit 1',
+        '  fi',
+        'fi',
+        'awk \'{sub(/\\r$/,"");if(!(' + filterExpr + '))print}\' "$TARGET" > "$TMP"',
+        'printf \'%s\\n\' ' + appendArgs + ' >> "$TMP"',
+        '[ -s "$TMP" ] || { echo "empty block_list" >&2; exit 1; }',
+        'chmod 644 "$TMP"',
+        'chown 0:0 "$TMP" 2>/dev/null || true',
+        'if [ -d /sys/fs/smackfs ] && command -v chsmack >/dev/null 2>&1; then',
+        '  lbl=$(chsmack "$TARGET" 2>/dev/null | sed -n \'s/.*access="\\([^"]*\\)".*/\\1/p\')',
+        '  [ -n "$lbl" ] || lbl="_"',
+        '  chsmack -a "$lbl" "$TMP"',
+        'fi',
+        'mv -f "$TMP" "$STAGING"',
+        'mount --bind "$STAGING" "$TARGET" || { rm -f "$STAGING"; exit 1; }',
+        'VETRO_RECLAIMD_APPLY',
+        'old_pid=$(systemctl show -p MainPID ' + RECLAIMD_SERVICE + ' 2>/dev/null | sed -n \'s/^MainPID=//p\')',
+        'systemctl restart --no-block ' + RECLAIMD_SERVICE,
+        'i=0',
+        'while [ $i -lt 16 ]; do',
+        '  cur_state=$(systemctl is-active ' + RECLAIMD_SERVICE + ' 2>/dev/null || true)',
+        '  cur_pid=$(systemctl show -p MainPID ' + RECLAIMD_SERVICE + ' 2>/dev/null | sed -n \'s/^MainPID=//p\')',
+        '  if [ "$cur_state" = "active" ] && [ -n "$cur_pid" ] && [ "$cur_pid" != "0" ] && [ "$cur_pid" != "$old_pid" ]; then',
+        '    break',
+        '  fi',
+        '  sleep 0.5',
+        '  i=$((i+1))',
+        'done',
+        'true'
+    ].join('\n');
+}
+
+function reclaimdRemoveScript() {
+    var topVetroAwk = '$5=="' + RECLAIMD_TARGET + '"{top=($4 ~ /' + RECLAIMD_MOUNT_RE + '/)} END{exit !top}';
+    var anyVetroAwk = '$5=="' + RECLAIMD_TARGET + '" && $4 ~ /' + RECLAIMD_MOUNT_RE + '/{f=1} END{exit !f}';
+    return [
+        'set -e',
+        'if command -v nsenter >/dev/null 2>&1; then',
+        '  nsenter -t 1 -m -- /bin/sh -e <<\'VETRO_RECLAIMD_REMOVE\'',
+        'TARGET=' + RECLAIMD_TARGET,
+        'STAGING=' + RECLAIMD_STAGING,
+        'n=0',
+        'while [ $n -lt 4 ] && awk \'' + topVetroAwk + '\' /proc/self/mountinfo 2>/dev/null; do',
+        '  umount "$TARGET"',
+        '  n=$((n+1))',
+        'done',
+        'rm -f "$STAGING".tmp "$STAGING".tmp.*',
+        'if ! awk \'' + anyVetroAwk + '\' /proc/self/mountinfo 2>/dev/null; then',
+        '  rm -f "$STAGING"',
+        'fi',
+        'if [ $n -gt 0 ]; then',
+        '  case "$(systemctl is-active ' + RECLAIMD_SERVICE + ' 2>/dev/null || true)" in',
+        '    active|activating|reloading)',
+        '      old_pid=$(systemctl show -p MainPID ' + RECLAIMD_SERVICE + ' 2>/dev/null | sed -n \'s/^MainPID=//p\')',
+        '      systemctl restart --no-block ' + RECLAIMD_SERVICE + ' >/dev/null 2>&1 || true',
+        '      i=0',
+        '      while [ $i -lt 16 ]; do',
+        '        cur_state=$(systemctl is-active ' + RECLAIMD_SERVICE + ' 2>/dev/null || true)',
+        '        cur_pid=$(systemctl show -p MainPID ' + RECLAIMD_SERVICE + ' 2>/dev/null | sed -n \'s/^MainPID=//p\')',
+        '        if [ "$cur_state" = "active" ] && [ -n "$cur_pid" ] && [ "$cur_pid" != "0" ] && [ "$cur_pid" != "$old_pid" ]; then',
+        '          break',
+        '        fi',
+        '        sleep 0.5',
+        '        i=$((i+1))',
+        '      done',
+        '      ;;',
+        '  esac',
+        'fi',
+        'true',
+        'VETRO_RECLAIMD_REMOVE',
+        'fi',
+        'true'
+    ].join('\n');
+}
+
+// Keep Vetro's launcher, input bridge, root agent and the TV compositor out of Samsung's reclaimd via a runtime /run bind mount over /etc/reclaimd/block_list.
+Wins.prototype.reclaimd = function (on) {
+    var self = this;
+    function current() { return self.execute(wrap(READ), 15000).then(function (r) { return parse(check(r)); }); }
+    var waitBoot = self.reclaimdBootPromise ? self.reclaimdBootPromise.catch(function () {}) : Promise.resolve();
+    return waitBoot.then(current).then(function (before) {
+        var mine = self.load(), st = reclaimdState(mine, before);
+        if (on && st.status === 'unavailable') { var e = Error('Not on this TV'); e.statusCode = 409; throw e; }
+        if (on && st.status === 'unknown') throw Error('reclaimd state could not be read');
+        if (on && st.status === 'on') {
+            var bid0 = self.bootId();
+            if (bid0 && mine.reclaimdBoot !== bid0 + '#' + RECLAIMD_REV) self.save({reclaimdBoot: bid0 + '#' + RECLAIMD_REV});
+            return {id: 'reclaimd', changed: false, status: 'on'};
+        }
+        if (!on && (st.status === 'off' || st.status === 'unavailable')) {
+            if (mine.reclaimd || mine.reclaimdBoot) self.save({reclaimd: false, reclaimdBoot: null});
+            return {id: 'reclaimd', changed: false, status: st.status};
+        }
+        if (on) self.save({reclaimd: true});
+        else self.save({reclaimd: false, reclaimdBoot: null});
+        return self.execute(wrap(on ? reclaimdApplyScript() : reclaimdRemoveScript()), 20000).then(check).then(current).then(function (after) {
+            var next = reclaimdState(self.load(), after);
+            if (on && next.status !== 'on') {
+                throw Error(!next.vetroMount ? 'The TV did not keep the reclaimd bind mount'
+                    : !next.entries ? 'The reclaimd block list is missing Vetro entries'
+                        : 'reclaimd did not become active after restart');
+            }
+            if (!on && next.status === 'unknown') throw Error('reclaimd state could not be read');
+            if (!on && next.vetroMount) throw Error('The TV did not unmount the reclaimd block list override');
+            if (on) {
+                var bid = self.bootId();
+                if (bid) self.save({reclaimdBoot: bid + '#' + RECLAIMD_REV});
+            }
+            return {id: 'reclaimd', changed: true, status: next.status};
+        }).catch(function (err) {
+            if (!on) throw err;
+            self.save({reclaimd: false, reclaimdBoot: null});
+            return self.execute(wrap(reclaimdRemoveScript()), 20000).then(current).then(function (now) {
+                var clean = !!(now.reclaimd && !now.reclaimd.vetroMount);
+                throw Error(err.message + (clean ? ' · previous state restored' : ' · restore not confirmed'));
+            }, function () {
+                throw Error(err.message + ' · restore not confirmed');
+            });
+        });
+    });
+};
+
+// The bind mount lives in /run (tmpfs), so after each boot re-apply it once if chosen.
+// Keyed by boot id + RECLAIMD_REV so an in-place Vetro update with new entries refreshes the mount on the same boot.
+Wins.prototype.bootReclaimd = function (mine, id, did) {
+    var self = this;
+    var key = id ? id + '#' + RECLAIMD_REV : null;
+    if (!mine.reclaimd || (key && mine.reclaimdBoot === key) || self.changing === 'reclaimd' || self.reclaimdBootPromise) return Promise.resolve();
+    var run = self.execute(wrap(reclaimdApplyScript()), 20000).then(function (r) {
+        if (!r || r.exit_code || r.timed_out) return;
+        if (self.changing === 'reclaimd') return;
+        if (!self.load().reclaimd) {
+            return self.execute(wrap(reclaimdRemoveScript()), 20000).catch(function () {});
+        }
+        return self.execute(wrap(READ), 15000).then(function (rd) {
+            if (self.changing === 'reclaimd') return;
+            if (!self.load().reclaimd) {
+                return self.execute(wrap(reclaimdRemoveScript()), 20000).catch(function () {});
+            }
+            if (!rd || rd.exit_code || rd.timed_out) return;
+            var after = parse(rd.stdout || '');
+            var next = reclaimdState(self.load(), after);
+            if (next.status === 'on') {
+                did.push('reclaimd');
+                if (key) self.save({reclaimdBoot: key});
+            } else if (after.reclaimd && after.reclaimd.vetroMount && !after.reclaimd.active) {
+                return self.execute(wrap(reclaimdRemoveScript()), 20000).catch(function () {});
+            }
+        }, function () {});
+    }, function () {}).then(function () { self.reclaimdBootPromise = null; }, function (e) { self.reclaimdBootPromise = null; throw e; });
+    self.reclaimdBootPromise = run;
+    return run;
+};
+
 // After each boot: HbbTV's flag lives in /tmp and AmbientApp is started by the firmware 15 s after boot,
 // so both are handled here, once the TV adapter is connected. AirPlay's files survive a boot; its web app is
 // stopped if something starts it in the first minutes. Resolves with what it did.
 Wins.prototype.boot = function (hbbtv) {
     var self = this, mine = this.load(), did = [], id = this.bootId();
     var start = mine.hbbtv && hbbtv ? hbbtv.enforce().then(function (r) { if (r && r.stopped) did.push('hbbtv'); }, function () {}) : Promise.resolve();
-    return Promise.all([start, self.bootFirmware(mine, id, did), self.bootTelemetry(mine, id, did), self.bootAmbient(mine, id, did), self.bootAirplay(mine, did)]).then(function () { return did; });
+    return Promise.all([start, self.bootFirmware(mine, id, did), self.bootTelemetry(mine, id, did), self.bootAmbient(mine, id, did), self.bootAirplay(mine, did), self.bootReclaimd(mine, id, did)]).then(function () { return did; });
 };
 
 // Runtime masks live in /run, so after a boot the update units are free again: the lock is applied once per boot,
@@ -1019,4 +1250,6 @@ Wins.prototype.bootAmbient = function (mine, id, did) {
 module.exports = {Wins: Wins, stop: stop, parse: parse, IDS: IDS, MASK_WINS: MASK_WINS, MASK_IDS: MASK_IDS, TELEMETRY_MASK: TELEMETRY_MASK,
     wantedMasks: wantedMasks, bootFactsScript: bootFactsScript, hookWanted: hookWanted, maskState: maskState, fwUnmaskScript: fwUnmaskScript, FILE: FILE, AUTOUPDATE: AUTOUPDATE, FWSERVICE: FWSERVICE, FWUNITS: FWUNITS, FWMARKERS: FWMARKERS, FW_HOOK: FW_HOOK, fwHookScript: fwHookScript, MULTISCREEN_FLAG: MULTISCREEN_FLAG, AMBIENT_ID: AMBIENT_ID, TELEMETRY_HOST: TELEMETRY_HOST, TELEMETRY_UNITS: TELEMETRY_UNITS, TELEMETRY_BRAKES: TELEMETRY_BRAKES, MULTISCREEN_ID: MULTISCREEN_ID,
     AIRPLAY_FLAGS: AIRPLAY_FLAGS, AIRPLAY_UNITS: AIRPLAY_UNITS, currentBoot: currentBoot,
-    STANDALONE_FLAG: STANDALONE_FLAG, FW_GUARD: FW_GUARD, FW_GUARD_DIR: FW_GUARD_DIR, FW_GUARD_FILES: FW_GUARD_FILES, FW_DNS_HOSTS: FW_DNS_HOSTS, FW_LOCK_REV: FW_LOCK_REV, FW_STANDALONE_OTN: FW_STANDALONE_OTN};
+    STANDALONE_FLAG: STANDALONE_FLAG, FW_GUARD: FW_GUARD, FW_GUARD_DIR: FW_GUARD_DIR, FW_GUARD_FILES: FW_GUARD_FILES, FW_DNS_HOSTS: FW_DNS_HOSTS, FW_LOCK_REV: FW_LOCK_REV, FW_STANDALONE_OTN: FW_STANDALONE_OTN,
+    RECLAIMD_TARGET: RECLAIMD_TARGET, RECLAIMD_STAGING: RECLAIMD_STAGING, RECLAIMD_SERVICE: RECLAIMD_SERVICE, RECLAIMD_REV: RECLAIMD_REV, RECLAIMD_ENTRIES: RECLAIMD_ENTRIES, RECLAIMD_READ: RECLAIMD_READ,
+    reclaimdState: reclaimdState, reclaimdApplyScript: reclaimdApplyScript, reclaimdRemoveScript: reclaimdRemoveScript};
