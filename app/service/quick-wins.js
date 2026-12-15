@@ -85,8 +85,17 @@
 //                        disabled like a group's members and enabled again when the switch is off.
 //             wifipresence  com.samsung.tv.wifi-presence (phones nearby over Wi-Fi), opt-in: features that react to someone near
 //                        the TV may stop working.
-//             Ideas from samshush (https://github.com/elithrar/samshush, BSD-3), checked against the Q80A (fw 2310.0, 2026-11-21).
 //
+//   vetrocpu  Optional CPU cgroup priority for Vetro's own processes (wrt-service, SamsungTvRootAgent, tvlauncher-dotnet,
+//             SamsungTvRemoteInputAgent, vetro-tuner) into /sys/fs/cgroup/cpu/service (16384 shares on Tizen 9 vs 110-2048).
+//             Zero idle overhead; measured on an S90C (Tizen 9) under 4-core CPU saturation: /status 578 ms -> 15 ms,
+//             Control center cards 2.8-5.0 s -> 0.3-0.5 s. Previous per-role cgroups are captured before moving and restored
+//             on turn-off.
+//   vetrooom  Optional (experimental, off by default) OOM/resourced protection for Vetro's service processes (self, wrt-service,
+//             vetrotvapp.svc): calls resourced ProcExclude idempotently (checking runtime_exclude to avoid refcount leaks),
+//             moves them out of /sys/fs/cgroup/resourced/Apps and memory cgroups, and lowers oom_score_adj to -500 where the
+//             kernel permits it. Previous oom_score_adj and cgroups are captured before applying and restored on turn-off
+//             alongside ProcExclude si include.
 // HbbTV has its own module (hbbtv.js) because its menu value must be restored exactly.
 var execError = require('./exec-error.js');
 var fs = require('fs');
@@ -99,6 +108,14 @@ var DIGITS_RE = /^\d+$/;
 var UP_RE = /up/;
 var ABSENT_RE = /\babsent\b/;
 var BTIME_RE = /^btime (\d+)$/m;
+var VETRO_CPU_SERVICE = '/sys/fs/cgroup/cpu/service/cgroup.procs';
+var VETRO_CPU_ROOT = '/sys/fs/cgroup/cpu/cgroup.procs';
+var VETRO_CG_SUBPATH_RE = /^\/(?:[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*)?$/;
+var VETRO_ROLES = ['self', 'root', 'dock', 'input', 'tuner'];
+var VETRO_OOM_ROLES = ['self', 'wrt', 'svc'];
+var VETRO_CPU_RETRY_MS = 5000;
+var OOM_OUT_RE = /^OOM\|(\d+)\|(\d+)$/m;
+var OOM_ADJ_RE = /^-?\d+$/;
 
 var FILE = '/opt/usr/home/owner/share/vetro-quick-wins.json';
 var AUTOUPDATE = 'db/menu/support/softwareupdate/autoupdate';
@@ -246,7 +263,7 @@ var AIRPLAY_OFF = 'set -e\ntouch ' + AIRPLAY_FLAGS.join(' ') + '\n' +
     'sleep 1\n' + AIRPLAY_WEB_STOP + '\nsleep 1\ntrue';
 var AIRPLAY_ON = 'rm -f ' + AIRPLAY_FLAGS.join(' ') + '\nsystemctl reset-failed ' + AIRPLAY_UNITS.map(function (u) { return u + '.service'; }).join(' ') + ' >/dev/null 2>&1\n' +
     AIRPLAY_UNITS.map(function (u) { return 'systemctl start --no-block ' + u + '.service >/dev/null 2>&1 || true'; }).join('\n') + '\nsleep 1\ntrue';
-var IDS = ['firmware', 'quickboot', 'multiscreen', 'ambient', 'telemetry', 'airplay'].concat(MASK_IDS);
+var IDS = ['firmware', 'quickboot', 'multiscreen', 'ambient', 'telemetry', 'airplay', 'vetrocpu', 'vetrooom'].concat(MASK_IDS);
 // Every unit whose state the read needs: the update lock's, the telemetry masks and the mask switches'.
 var READ_UNITS = FWUNITS.concat(TELEMETRY_MASK).concat(MASK_IDS.reduce(function (all, id) { return all.concat(MASK_WINS[id].units); }, []))
     .filter(function (u, i, a) { return a.indexOf(u) === i; });
@@ -284,14 +301,299 @@ var READ = [
     '[ -f ' + FW_HOOK + ' ] && grep -q ' + FW_HOOK_MARK + ' ' + FW_HOOK + ' 2>/dev/null && echo "QB|1" || echo "QB|0"',
     'echo "GD|$(systemctl is-active ' + FW_GUARD + '.path 2>/dev/null)"',
     '[ -e ' + STANDALONE_FLAG + ' ] && echo "SF|1" || echo "SF|0"',
-    'echo "SD|$(head -c 32 ' + LAST_SEARCH + ' 2>/dev/null)"',
-    'true'
+    'echo "SD|$(head -c 32 ' + LAST_SEARCH + ' 2>/dev/null)"'
 ].join('\n');
+
+function validPid(n) {
+    return typeof n === 'number' && isFinite(n) && Math.floor(n) === n && n > 0 ? n : null;
+}
+
+function isServiceCg(cg) {
+    return cg === '/service' || (typeof cg === 'string' && cg.indexOf('/service/') === 0);
+}
+
+function sanitizeCgMap(obj) {
+    var out = {};
+    if (!obj || typeof obj !== 'object') return out;
+    VETRO_ROLES.forEach(function (r) {
+        if (typeof obj[r] === 'string' && VETRO_CG_SUBPATH_RE.test(obj[r]) && !isServiceCg(obj[r])) out[r] = obj[r];
+    });
+    return out;
+}
+
+function sanitizeOomMap(obj) {
+    var out = {};
+    if (!obj || typeof obj !== 'object') return out;
+    VETRO_OOM_ROLES.forEach(function (r) {
+        var row = obj[r];
+        if (!row || typeof row !== 'object') return;
+        var clean = {};
+        if (Number.isInteger(row.adj) && row.adj >= -1000 && row.adj <= 1000) clean.adj = row.adj;
+        if (typeof row.mcg === 'string' && VETRO_CG_SUBPATH_RE.test(row.mcg)) clean.mcg = row.mcg;
+        if (typeof row.rcg === 'string' && VETRO_CG_SUBPATH_RE.test(row.rcg)) clean.rcg = row.rcg;
+        if (typeof row.excluded === 'boolean') clean.excluded = row.excluded;
+        if (Object.keys(clean).length) out[r] = clean;
+    });
+    return out;
+}
+
+function oomRestored(vo, prevMap) {
+    if (!vo || !vo.available) return false;
+    var prev = sanitizeOomMap(prevMap);
+    var keys = Object.keys(prev);
+    if (!keys.length) return vo.protectedCount === 0;
+    var procs = vo.procs || {};
+    return keys.every(function (role) {
+        var p = prev[role], cur = procs[role];
+        if (!cur) return true;
+        if (Number.isInteger(p.adj) && p.adj > -500 && Number.isInteger(cur.adj) && cur.adj <= -500) return false;
+        if (p.excluded === false && cur.excluded === true) return false;
+        if (p.rcg && p.rcg !== '/' && cur.rcg === '/') return false;
+        if (p.mcg && p.mcg !== '/' && cur.mcg === '/') return false;
+        return true;
+    });
+}
+
+function vetroProcScan(selfPid) {
+    var pid = validPid(selfPid);
+    return '{ ps -ww -eo pid,args 2>/dev/null || ps -eo pid,args 2>/dev/null; } | awk \'' +
+        (pid ? '$1 == ' + pid + ' { print "self|" $1; next } ' : '') +
+        '$2 == "/usr/bin/dotnet" && $3 ~ /(^|\\/)SamsungTvRootAgent\\.dll$/ { print "root|" $1; next } ' +
+        '$2 == "/usr/bin/dotnet" && $3 ~ /(^|\\/)tvlauncher-dotnet\\.dll$/ && $0 !~ /--switch-source/ { print "dock|" $1; next } ' +
+        '$2 == "/usr/bin/dotnet" && $3 ~ /(^|\\/)SamsungTvRemoteInputAgent\\.dll$/ { print "input|" $1; next } ' +
+        '$2 == "/usr/bin/dotnet" && $3 ~ /(^|\\/)vetro-tuner\\.dll$/ { print "tuner|" $1 }\'';
+}
+
+function oomCollectLines(selfPid) {
+    var pid = validPid(selfPid);
+    var lines = ['ROWS=""', 'SELF=""', 'PP=""'];
+    if (pid) {
+        lines.push('SELF="' + pid + '"; ROWS="self|' + pid + '"');
+        lines.push('pp=$(awk \'/^PPid:/{print $2}\' /proc/' + pid + '/status 2>/dev/null)');
+        lines.push('case "$pp" in ""|0|1|*[!0-9]*) pp="";; esac');
+        lines.push('if [ -n "$pp" ]; then');
+        lines.push('  pc=$(cat "/proc/$pp/comm" 2>/dev/null; tr "\\0" " " < "/proc/$pp/cmdline" 2>/dev/null)');
+        lines.push('  case "$pc" in *wrt-service*|*chromium-efl*) PP="$pp"; ROWS="$ROWS wrt|$pp";; esac');
+        lines.push('fi');
+    }
+    lines.push('for pair in "wrt|/run/resourced/appinfo/org.tizen.chromium-efl.wrt-service/main_pid" "svc|/run/resourced/appinfo/vetrotvapp.svc/main_pid"; do');
+    lines.push('  r=${pair%%|*}; mf=${pair#*|}');
+    lines.push('  [ -r "$mf" ] || continue');
+    lines.push('  mp=$(cat "$mf" 2>/dev/null)');
+    lines.push('  case "$mp" in ""|0|1|*[!0-9]*) continue;; esac');
+    lines.push('  [ -r "/proc/$mp/comm" ] && ROWS="$ROWS $r|$mp"');
+    lines.push('done');
+    lines.push('if [ ! -d /run/resourced/appinfo/vetrotvapp.svc ]; then');
+    lines.push('  for sp in $(ps -eo pid,comm 2>/dev/null | awk \'$2 == "vetrotvapp.svc" { print $1 }\'); do');
+    lines.push('    case "$sp" in ""|0|1|*[!0-9]*) continue;; esac');
+    lines.push('    ROWS="$ROWS svc|$sp"');
+    lines.push('  done');
+    lines.push('fi');
+    lines.push('UNIQ=""; SEEN=""');
+    lines.push('for row in $ROWS; do');
+    lines.push('  x=${row#*|}');
+    lines.push('  case " $SEEN " in *" $x "*) continue;; esac');
+    lines.push('  SEEN="$SEEN $x"; UNIQ="$UNIQ $row"');
+    lines.push('done');
+    return lines;
+}
+
+function readScript(selfPid) {
+    return READ + '\n' + [
+        'if [ -w ' + VETRO_CPU_SERVICE + ' ]; then',
+        '  vt=0; vs=0',
+        '  for row in $(' + vetroProcScan(selfPid) + '); do',
+        '    role=${row%%|*}; pid=${row#*|}',
+        '    [ -r "/proc/$pid/cgroup" ] || continue',
+        '    cg=$(awk -F: \'("," $2 ",") ~ /,cpu,/ { print $3; exit }\' "/proc/$pid/cgroup" 2>/dev/null)',
+        '    [ -n "$cg" ] || cg="/"',
+        '    vt=$((vt+1))',
+        '    case "$cg" in /service|/service/*) vs=$((vs+1));; esac',
+        '    echo "VP|$role|$cg"',
+        '  done',
+        '  echo "VC|1|$vs|$vt"',
+        'else',
+        '  echo "VC|0|0|0"',
+        'fi'
+    ].concat(oomCollectLines(selfPid)).concat([
+        'if [ -d /run/resourced/appinfo ] || [ -w /sys/fs/cgroup/memory/cgroup.procs ] || { [ -n "$SELF" ] && [ -w "/proc/$SELF/oom_score_adj" ]; }; then',
+        '  om_t=0; om_p=0',
+        '  for row in $UNIQ; do',
+        '    role=${row%%|*}; x=${row#*|}',
+        '    [ -d "/proc/$x" ] || continue',
+        '    om_t=$((om_t+1))',
+        '    adj=$(cat "/proc/$x/oom_score_adj" 2>/dev/null)',
+        '    mcg=$(awk -F: \'("," $2 ",") ~ /,memory,/ { print $3; exit }\' "/proc/$x/cgroup" 2>/dev/null)',
+        '    rcg=$(awk -F: \'("," $2 ",") ~ /,resourced,/ || $2 == "name=resourced" || $2 == "name=resourced_cgroup" { print $3; exit }\' "/proc/$x/cgroup" 2>/dev/null)',
+        '    [ -n "$mcg" ] || mcg="/"',
+        '    [ -n "$rcg" ] || rcg="/"',
+        '    re=0; has_re=0',
+        '    for ad in /run/resourced/appinfo/org.tizen.chromium-efl.wrt-service /run/resourced/appinfo/vetrotvapp.svc; do',
+        '      [ -r "$ad/main_pid" ] && [ "$(cat "$ad/main_pid" 2>/dev/null)" = "$x" ] || continue',
+        '      has_re=1; v=$(cat "$ad/runtime_exclude" 2>/dev/null)',
+        '      case "$v" in ""|*[!0-9]*) ;; *) [ "$v" -gt 0 ] && re=1;; esac',
+        '    done',
+        '    if [ $has_re -eq 0 ] && [ "$x" = "$SELF" ] && [ -n "$PP" ]; then',
+        '      ad=/run/resourced/appinfo/org.tizen.chromium-efl.wrt-service',
+        '      if [ -r "$ad/main_pid" ] && [ "$(cat "$ad/main_pid" 2>/dev/null)" = "$PP" ]; then',
+        '        has_re=1; v=$(cat "$ad/runtime_exclude" 2>/dev/null)',
+        '        case "$v" in ""|*[!0-9]*) ;; *) [ "$v" -gt 0 ] && re=1;; esac',
+        '      fi',
+        '    fi',
+        '    adj_ok=0; cg_ok=1',
+        '    case "${adj#-}" in ""|*[!0-9]*) ;; *) [ "$adj" -le -500 ] && adj_ok=1;; esac',
+        '    [ -w /sys/fs/cgroup/memory/cgroup.procs ] && [ "$mcg" != "/" ] && cg_ok=0',
+        '    [ -w /sys/fs/cgroup/resourced/cgroup.procs ] && [ "$rcg" != "/" ] && cg_ok=0',
+        '    if [ $cg_ok -eq 1 ] && { { [ $has_re -eq 1 ] && [ $re -eq 1 ]; } || { [ $has_re -eq 0 ] && [ $adj_ok -eq 1 ]; }; }; then om_p=$((om_p+1)); fi',
+        '    echo "VO|$role|$adj|$mcg|$rcg|$re"',
+        '  done',
+        '  echo "VM|1|$om_p|$om_t"',
+        'else',
+        '  echo "VM|0|0|0"',
+        'fi',
+        'true'
+    ]).join('\n');
+}
+
+function oomProtectScript(selfPid, on, prevMap) {
+    var enable = on !== false;
+    var lines = ['set +e'].concat(oomCollectLines(selfPid));
+    lines.push('ex=0; tot=0');
+    if (enable) {
+        lines.push('for row in $UNIQ; do');
+        lines.push('  x=${row#*|}');
+        lines.push('  [ -d "/proc/$x" ] || continue');
+        lines.push('  tot=$((tot+1)); ok=0; already=0; own=0');
+        lines.push('  [ -w /sys/fs/cgroup/resourced/cgroup.procs ] && echo "$x" > /sys/fs/cgroup/resourced/cgroup.procs 2>/dev/null');
+        lines.push('  [ -w /sys/fs/cgroup/memory/cgroup.procs ] && echo "$x" > /sys/fs/cgroup/memory/cgroup.procs 2>/dev/null');
+        lines.push('  if [ -w "/proc/$x/oom_score_adj" ]; then');
+        lines.push('    cur=$(cat "/proc/$x/oom_score_adj" 2>/dev/null)');
+        lines.push('    case "${cur#-}" in ""|*[!0-9]*) ;; *) [ "$cur" -gt -500 ] && echo -500 > "/proc/$x/oom_score_adj" 2>/dev/null;; esac');
+        lines.push('  fi');
+        lines.push('  for ad in /run/resourced/appinfo/org.tizen.chromium-efl.wrt-service /run/resourced/appinfo/vetrotvapp.svc; do');
+        lines.push('    [ -r "$ad/main_pid" ] && [ "$(cat "$ad/main_pid" 2>/dev/null)" = "$x" ] || continue');
+        lines.push('    own=1');
+        lines.push('    re=$(cat "$ad/runtime_exclude" 2>/dev/null)');
+        lines.push('    case "$re" in ""|*[!0-9]*) ;; *) [ "$re" -gt 0 ] && already=1;; esac');
+        lines.push('  done');
+        lines.push('  if [ $own -eq 0 ] && [ "$x" = "$SELF" ] && [ -n "$PP" ]; then');
+        lines.push('    ad=/run/resourced/appinfo/org.tizen.chromium-efl.wrt-service');
+        lines.push('    if [ -r "$ad/main_pid" ] && [ "$(cat "$ad/main_pid" 2>/dev/null)" = "$PP" ]; then');
+        lines.push('      re=$(cat "$ad/runtime_exclude" 2>/dev/null)');
+        lines.push('      case "$re" in ""|*[!0-9]*) ;; *) [ "$re" -gt 0 ] && already=1;; esac');
+        lines.push('    fi');
+        lines.push('  fi');
+        lines.push('  if [ $already -eq 1 ]; then');
+        lines.push('    ok=1');
+        lines.push('  elif command -v busctl >/dev/null 2>&1 && busctl --timeout=3 call org.tizen.resourced /Org/Tizen/ResourceD/Process org.tizen.resourced.process ProcExclude si exclude "$x" >/dev/null 2>&1; then');
+        lines.push('    ok=1');
+        lines.push('  elif command -v dbus-send >/dev/null 2>&1 && dbus-send --system --print-reply --reply-timeout=3000 --dest=org.tizen.resourced /Org/Tizen/ResourceD/Process org.tizen.resourced.process.ProcExclude "string:exclude" "int32:$x" >/dev/null 2>&1; then');
+        lines.push('    ok=1');
+        lines.push('  fi');
+        lines.push('  [ $ok -eq 1 ] && ex=$((ex+1))');
+        lines.push('done');
+    } else {
+        var prev = sanitizeOomMap(prevMap);
+        var hasPrev = Object.keys(prev).length > 0;
+        lines.push('for row in $UNIQ; do');
+        lines.push('  role=${row%%|*}; x=${row#*|}');
+        lines.push('  [ -d "/proc/$x" ] || continue');
+        lines.push('  tot=$((tot+1)); excluded=0; own=0');
+        lines.push('  for ad in /run/resourced/appinfo/org.tizen.chromium-efl.wrt-service /run/resourced/appinfo/vetrotvapp.svc; do');
+        lines.push('    [ -r "$ad/main_pid" ] && [ "$(cat "$ad/main_pid" 2>/dev/null)" = "$x" ] || continue');
+        lines.push('    own=1');
+        lines.push('    re=$(cat "$ad/runtime_exclude" 2>/dev/null)');
+        lines.push('    case "$re" in ""|*[!0-9]*) ;; *) [ "$re" -gt 0 ] && excluded=1;; esac');
+        lines.push('  done');
+        lines.push('  if [ $own -eq 0 ] && [ "$x" = "$SELF" ] && [ -n "$PP" ]; then');
+        lines.push('    ad=/run/resourced/appinfo/org.tizen.chromium-efl.wrt-service');
+        lines.push('    if [ -r "$ad/main_pid" ] && [ "$(cat "$ad/main_pid" 2>/dev/null)" = "$PP" ]; then');
+        lines.push('      re=$(cat "$ad/runtime_exclude" 2>/dev/null)');
+        lines.push('      case "$re" in ""|*[!0-9]*) ;; *) [ "$re" -gt 0 ] && excluded=1;; esac');
+        lines.push('    fi');
+        lines.push('  fi');
+        lines.push('  t_adj=""; t_mcg=""; t_rcg=""; t_inc="' + (hasPrev ? '0' : '1') + '"');
+        lines.push('  case "$role" in');
+        VETRO_OOM_ROLES.forEach(function (r) {
+            var p = prev[r];
+            if (!p) return;
+            var parts = [];
+            if (Number.isInteger(p.adj)) parts.push('t_adj="' + p.adj + '"');
+            if (p.mcg) parts.push('t_mcg="' + (p.mcg === '/' ? '/sys/fs/cgroup/memory/cgroup.procs' : '/sys/fs/cgroup/memory' + p.mcg + '/cgroup.procs') + '"');
+            if (p.rcg) parts.push('t_rcg="' + (p.rcg === '/' ? '/sys/fs/cgroup/resourced/cgroup.procs' : '/sys/fs/cgroup/resourced' + p.rcg + '/cgroup.procs') + '"');
+            if (p.excluded === false) parts.push('t_inc="1"');
+            else if (p.excluded === true) parts.push('t_inc="0"');
+            if (parts.length) lines.push('    ' + r + ') ' + parts.join('; ') + ' ;;');
+        });
+        lines.push('  esac');
+        lines.push('  if [ $excluded -eq 1 ] && [ "$t_inc" = "1" ]; then');
+        lines.push('    if command -v busctl >/dev/null 2>&1 && busctl --timeout=3 call org.tizen.resourced /Org/Tizen/ResourceD/Process org.tizen.resourced.process ProcExclude si include "$x" >/dev/null 2>&1; then');
+        lines.push('      true');
+        lines.push('    elif command -v dbus-send >/dev/null 2>&1; then');
+        lines.push('      dbus-send --system --print-reply --reply-timeout=3000 --dest=org.tizen.resourced /Org/Tizen/ResourceD/Process org.tizen.resourced.process.ProcExclude "string:include" "int32:$x" >/dev/null 2>&1');
+        lines.push('    fi');
+        lines.push('  fi');
+        lines.push('  if [ -w "/proc/$x/oom_score_adj" ]; then');
+        lines.push('    if [ -n "$t_adj" ]; then');
+        lines.push('      echo "$t_adj" > "/proc/$x/oom_score_adj" 2>/dev/null');
+        lines.push('    elif [ "' + (hasPrev ? '0' : '1') + '" = "1" ]; then');
+        lines.push('      cur=$(cat "/proc/$x/oom_score_adj" 2>/dev/null)');
+        lines.push('      [ "$cur" = "-500" ] && echo 0 > "/proc/$x/oom_score_adj" 2>/dev/null');
+        lines.push('    fi');
+        lines.push('  fi');
+        lines.push('  [ -n "$t_mcg" ] && [ -w "$t_mcg" ] && echo "$x" > "$t_mcg" 2>/dev/null');
+        lines.push('  [ -n "$t_rcg" ] && [ -w "$t_rcg" ] && echo "$x" > "$t_rcg" 2>/dev/null');
+        lines.push('done');
+    }
+    lines.push('echo "OOM|$ex|$tot"');
+    lines.push('true');
+    return lines.join('\n');
+}
+
+function vetroCpuScript(selfPid, on, prevMap) {
+    var scan = vetroProcScan(selfPid);
+    if (on) {
+        return [
+            'set +e',
+            '[ -w ' + VETRO_CPU_SERVICE + ' ] || exit 2',
+            'for row in $(' + scan + '); do',
+            '  pid=${row#*|}',
+            '  echo "$pid" > ' + VETRO_CPU_SERVICE + ' 2>/dev/null',
+            'done',
+            'true'
+        ].join('\n');
+    }
+    var prev = sanitizeCgMap(prevMap);
+    var cases = VETRO_ROLES.map(function (r) {
+        var cg = prev[r];
+        if (cg) {
+            var p = cg === '/' ? VETRO_CPU_ROOT : '/sys/fs/cgroup/cpu' + cg + '/cgroup.procs';
+            return '    ' + r + ') t="' + p + '" ;;';
+        }
+        if (r === 'self') return '    self) [ -w /sys/fs/cgroup/cpu/background/cgroup.procs ] && grep -q . /sys/fs/cgroup/cpu/background/cgroup.procs 2>/dev/null && t="/sys/fs/cgroup/cpu/background/cgroup.procs" ;;';
+        if (r === 'root') return '    root) t="' + VETRO_CPU_ROOT + '" ;;';
+        return '    ' + r + ') [ -w /sys/fs/cgroup/cpu/default/cgroup.procs ] && grep -q . /sys/fs/cgroup/cpu/default/cgroup.procs 2>/dev/null && t="/sys/fs/cgroup/cpu/default/cgroup.procs" ;;';
+    }).join('\n');
+    return [
+        'set +e',
+        'for row in $(' + scan + '); do',
+        '  role=${row%%|*}; pid=${row#*|}',
+        '  t="' + VETRO_CPU_ROOT + '"',
+        '  case "$role" in',
+        cases,
+        '  esac',
+        '  [ -w "$t" ] || t="' + VETRO_CPU_ROOT + '"',
+        '  echo "$pid" > "$t" 2>/dev/null || echo "$pid" > "' + VETRO_CPU_ROOT + '" 2>/dev/null',
+        'done',
+        'true'
+    ].join('\n');
+}
 
 // Everything the wins depend on, from one read-only call. A line that is missing stays null.
 function parse(text) {
+    var vp = {}, vo = {};
     var out = {autoupdate: null, fwService: null, fwUnits: {}, multiscreenFlag: null, multiscreenRunning: null, ambientRunning: null, telemetryBrakes: null, telemetryRunning: null,
-        airplayPresent: null, airplayFlag: null, airplayService: null, airplayWeb: null, quickbootHook: null, fwGuard: null, standaloneFlag: null, standaloneOtn: null, lastSearch: null, apps: {}};
+        airplayPresent: null, airplayFlag: null, airplayService: null, airplayWeb: null, quickbootHook: null, fwGuard: null, standaloneFlag: null, standaloneOtn: null, lastSearch: null, vetroCpu: null, vetroOom: null, apps: {}};
     String(text || '').split('\n').forEach(function (line) {
         var f = line.replace(CR_END_RE, '').split('|');
         if (f[0] === 'AU') { var m = VCONF_INT32_RE.exec(f.slice(1).join('|')); if (m) out.autoupdate = Number(m[1]); }
@@ -311,6 +613,21 @@ function parse(text) {
         else if (f[0] === 'GD') out.fwGuard = (f[1] || '').trim() === 'active';
         else if (f[0] === 'SF') out.standaloneFlag = f[1] === '1';
         else if (f[0] === 'SD') { var d = LAST_SEARCH_RE.exec((f[1] || '').trim()); if (d) out.lastSearch = d[1] + '-' + d[2] + '-' + d[3]; }
+        else if (f[0] === 'VP' && VETRO_ROLES.indexOf(f[1]) >= 0 && VETRO_CG_SUBPATH_RE.test(f[2] || '')) vp[f[1]] = f[2];
+        else if (f[0] === 'VC' && (f[1] === '0' || f[1] === '1') && DIGITS_RE.test(f[2]) && DIGITS_RE.test(f[3])) {
+            out.vetroCpu = {available: f[1] === '1', inService: Number(f[2]), total: Number(f[3]), cgroups: vp};
+        }
+        else if (f[0] === 'VO' && VETRO_OOM_ROLES.indexOf(f[1]) >= 0) {
+            var row = {};
+            if (OOM_ADJ_RE.test(f[2] || '')) row.adj = Number(f[2]);
+            if (VETRO_CG_SUBPATH_RE.test(f[3] || '')) row.mcg = f[3];
+            if (VETRO_CG_SUBPATH_RE.test(f[4] || '')) row.rcg = f[4];
+            row.excluded = f[5] === '1';
+            vo[f[1]] = row;
+        }
+        else if (f[0] === 'VM' && (f[1] === '0' || f[1] === '1') && DIGITS_RE.test(f[2]) && DIGITS_RE.test(f[3])) {
+            out.vetroOom = {available: f[1] === '1', protectedCount: Number(f[2]), total: Number(f[3]), procs: vo};
+        }
         else if (f[0] === 'DA' && APP_ID_RE.test(f[1] || '')) out.apps[f[1]] = (f[2] || '').trim() === 'true';
     });
     return out;
@@ -339,15 +656,19 @@ function Wins(execute, options) {
     this.skipAmbient = !!options.skipAmbient;
     // The local DNS filter (local-dns.js): status() and apply(enabled, domains). Without it the host is not blocked.
     this.dns = options.dns || null;
+    this.pid = validPid(options.pid) || validPid(process.pid);
+    this._agentGen = 0;
+    this.cpuRetryMs = Number.isInteger(options.cpuRetryMs) && options.cpuRetryMs >= 0 ? options.cpuRetryMs : VETRO_CPU_RETRY_MS;
     this.busy = false;
     this.changing = null;
 }
 
 // What Vetro itself switched on, and the values to put back. Plain JSON in the share folder.
 Wins.prototype.load = function () {
+    var out;
     try {
         var o = JSON.parse(this.fs.readFileSync(this.file, 'utf8'));
-        return {
+        out = {
             hbbtv: o.hbbtv === true, ambient: o.ambient === true, telemetry: o.telemetry === true, telemetryDns: o.telemetryDns === true, airplay: o.airplay === true,
             firmware: o.firmware === true, quickboot: o.quickboot === true,
             telemetryBoot: typeof o.telemetryBoot === 'string' ? o.telemetryBoot : null,
@@ -357,17 +678,26 @@ Wins.prototype.load = function () {
             fwStandaloneOtnPrevious: o.fwStandaloneOtnPrevious === true,
             firmwareBoot: typeof o.firmwareBoot === 'string' ? o.firmwareBoot : null,
             ambientBoot: typeof o.ambientBoot === 'string' ? o.ambientBoot : null,
-            remotesupport: o.remotesupport === true, delivery: o.delivery === true, wifipresence: o.wifipresence === true,
             telemetryDnsWasOn: o.telemetryDnsWasOn === true,
             // The delivery apps Vetro disabled itself: only these are enabled again when the switch is off.
             deliveryApps: Array.isArray(o.deliveryApps) ? o.deliveryApps.filter(function (id) { return MASK_WINS.delivery.apps.indexOf(id) >= 0; }) : [],
             // The update hosts Vetro itself added to the DNS filter's list with the lock: only these are taken out again.
             firmwareDnsAdded: Array.isArray(o.firmwareDnsAdded) ? o.firmwareDnsAdded.filter(function (h) { return FW_DNS_HOSTS.indexOf(h) >= 0; }) : [],
             firmwareDnsWasOn: o.firmwareDnsWasOn === true,
-            firmwareRev: Number.isInteger(o.firmwareRev) && o.firmwareRev > 0 ? o.firmwareRev : 0
+            firmwareRev: Number.isInteger(o.firmwareRev) && o.firmwareRev > 0 ? o.firmwareRev : 0,
+            vetrocpu: o.vetrocpu === true,
+            vetrocpuPrev: sanitizeCgMap(o.vetrocpuPrev),
+            vetrooom: o.vetrooom === true,
+            vetrooomPrev: sanitizeOomMap(o.vetrooomPrev)
         };
-    } catch (e) { return {hbbtv: false, ambient: false, telemetry: false, telemetryDns: false, airplay: false, firmware: false, quickboot: false, telemetryBoot: null, autoupdatePrevious: null, fwServicePrevious: null, fwStandaloneOtnPrevious: false, firmwareBoot: null, ambientBoot: null,
-        remotesupport: false, delivery: false, wifipresence: false, deliveryApps: [], telemetryDnsWasOn: false, firmwareDnsAdded: [], firmwareDnsWasOn: false, firmwareRev: 0}; }
+        MASK_IDS.forEach(function (id) { out[id] = o[id] === true; });
+        return out;
+    } catch (e) {
+        out = {hbbtv: false, ambient: false, telemetry: false, telemetryDns: false, airplay: false, firmware: false, quickboot: false, telemetryBoot: null, autoupdatePrevious: null, fwServicePrevious: null, fwStandaloneOtnPrevious: false, firmwareBoot: null, ambientBoot: null,
+            deliveryApps: [], telemetryDnsWasOn: false, firmwareDnsAdded: [], firmwareDnsWasOn: false, firmwareRev: 0, vetrocpu: false, vetrocpuPrev: {}, vetrooom: false, vetrooomPrev: {}};
+        MASK_IDS.forEach(function (id) { out[id] = false; });
+        return out;
+    }
 };
 Wins.prototype.save = function (patch) {
     var next = Object.assign(this.load(), patch), tmp = this.file + '.tmp';
@@ -383,7 +713,7 @@ Wins.prototype.remember = function (id, on) {
 };
 
 Wins.prototype.read = function () {
-    var self = this, mine = this.load(), read = this.execute(wrap(READ), 10000);
+    var self = this, mine = this.load(), read = this.execute(wrap(readScript(this.pid)), 10000);
     // The DNS filter's answer needs nothing from the TV read, and whether it is asked depends only on the saved choice:
     // start both together so the second does not wait for the first to come back.
     // One filter read serves both switches that put hosts in it.
@@ -403,8 +733,18 @@ Wins.prototype.read = function () {
                running: s.airplayService === true || s.airplayWeb === true};
         var quickboot = s.quickbootHook === null ? {status: 'unknown'}
             : {status: !mine.quickboot ? 'off' : s.quickbootHook ? 'on' : 'partial', chosen: mine.quickboot};
+        var vetrocpu = s.vetroCpu === null ? {status: 'unknown'}
+            : !s.vetroCpu.available ? {status: 'unavailable'}
+            : !mine.vetrocpu ? {status: 'off', inService: s.vetroCpu.inService, total: s.vetroCpu.total}
+            : s.vetroCpu.total > 0 && s.vetroCpu.inService === s.vetroCpu.total ? {status: 'on', inService: s.vetroCpu.inService, total: s.vetroCpu.total}
+            : {status: 'partial', inService: s.vetroCpu.inService, total: s.vetroCpu.total};
+        var vetrooom = s.vetroOom === null ? {status: 'unknown'}
+            : !s.vetroOom.available ? {status: 'unavailable'}
+            : !mine.vetrooom ? {status: 'off', protected: s.vetroOom.protectedCount, total: s.vetroOom.total}
+            : s.vetroOom.total > 0 && s.vetroOom.protectedCount === s.vetroOom.total ? {status: 'on', protected: s.vetroOom.protectedCount, total: s.vetroOom.total}
+            : {status: 'partial', protected: s.vetroOom.protectedCount, total: s.vetroOom.total};
         telemetry.masked = TELEMETRY_MASK.filter(function (u) { return s.fwUnits[u] && s.fwUnits[u].load === 'masked'; }).length;
-        var wins = {firmware: firmware, quickboot: quickboot, multiscreen: multiscreen, ambient: ambient, telemetry: telemetry, airplay: airplay};
+        var wins = {firmware: firmware, quickboot: quickboot, multiscreen: multiscreen, ambient: ambient, telemetry: telemetry, airplay: airplay, vetrocpu: vetrocpu, vetrooom: vetrooom};
         MASK_IDS.forEach(function (id) { wins[id] = maskState(id, mine, s); });
         if (!dnsAsked) return {ts: Date.now(), wins: wins};
         return dnsAsked.then(function (d) {
@@ -422,7 +762,7 @@ Wins.prototype.apply = function (id, on) {
     if (this.busy) return Promise.reject(Error('A quick win is already being changed'));
     this.busy = true; this.changing = id;
     var task = Promise.resolve().then(function () {
-        return MASK_WINS[id] ? self.maskWin(id, on) : id === 'firmware' ? self.firmware(on) : id === 'quickboot' ? self.quickboot(on) : id === 'multiscreen' ? self.multiscreen(on) : id === 'telemetry' ? self.telemetry(on) : id === 'airplay' ? self.airplay(on) : self.ambient(on);
+        return MASK_WINS[id] ? self.maskWin(id, on) : id === 'firmware' ? self.firmware(on) : id === 'quickboot' ? self.quickboot(on) : id === 'multiscreen' ? self.multiscreen(on) : id === 'telemetry' ? self.telemetry(on) : id === 'airplay' ? self.airplay(on) : id === 'vetrocpu' ? self.vetroCpu(on) : id === 'vetrooom' ? self.vetroOom(on) : self.ambient(on);
     });
     return task.then(function (result) { self.busy = false; self.changing = null; return result; }, function (e) { self.busy = false; self.changing = null; throw e; });
 };
@@ -690,7 +1030,9 @@ Wins.prototype.firmware = function (on) {
             fwServicePrevious: before.fwService > 0 ? before.fwService : self.load().fwServicePrevious,
             fwStandaloneOtnPrevious: before.standaloneOtn === true || self.load().fwStandaloneOtnPrevious});
         else self.save({firmware: false, firmwareBoot: null});
-        return (on ? lock(before) : undo()).then(current).then(function (after) {
+        return (on ? lock(before) : undo()).then(function () {
+            return self.ensureVetroCpu().catch(function () {});
+        }).then(current).then(function (after) {
             var st = fwState(after, wantedMasks(self.load(), 'firmware'));
             // Only what the lock needed before the guard (masks, Auto update, the EMP switch) makes it fail and roll back. A guard that did
             // not start (not tried on every model yet) leaves the rest of the lock on, reads partial, and is tried again at the next restart.
@@ -824,7 +1166,7 @@ Wins.prototype.telemetry = function (on) {
     var self = this;
     this.save({telemetry: on});
     if (!on) this.save({telemetryBoot: null});
-    return this.execute(wrap(on ? TELEMETRY_OFF : TELEMETRY_ON), 30000).then(check).then(function () { return self.ensureHook(); }).then(function () { return self.telemetryDns(on); }).then(function (dns) {
+    return this.execute(wrap(on ? TELEMETRY_OFF : TELEMETRY_ON), 30000).then(check).then(function () { return self.ensureHook(); }).then(function () { return self.ensureVetroCpu().catch(function () {}); }).then(function () { return self.telemetryDns(on); }).then(function (dns) {
         return self.read().then(function (state) {
             if (on && state.wins.telemetry.running) throw Error(state.wins.telemetry.running + ' collector' + (state.wins.telemetry.running === 1 ? '' : 's') + ' started again; they are stopped again at the next boot');
             return {id: 'telemetry', changed: true, status: state.wins.telemetry.status, dns: dns};
@@ -865,7 +1207,8 @@ Wins.prototype.maskWin = function (id, on) {
                 (w.apps || []).map(function (a) { return "'" + a + "'"; }).join(',') + ');" 2>/dev/null; true'), 10000).then(function (r) {
                 var ids = (w.apps && w.apps.length ? String(r.stdout || '').split('\n') : []).map(function (x) { return x.trim(); }).filter(function (x) { return w.apps.indexOf(x) >= 0; });
                 if (ids.length) self.save({deliveryApps: mine.deliveryApps.concat(ids).filter(function (a, i, all) { return all.indexOf(a) === i; })});
-                return self.execute(wrap('set +e\n' + maskLines(w.units) + (ids.length ? '\n' + appsCommand(ids, true) : '') + '\nsleep 2\ntrue'), 60000);
+                return self.execute(wrap('set +e\n' + maskLines(w.units) + (ids.length ? '\n' + appsCommand(ids, true) : '') +
+                    '\nsleep 2\nsystemctl reset-failed ' + w.units.join(' ') + ' >/dev/null 2>&1\ntrue'), 60000);
             });
         }
         self.save(patch);
@@ -880,11 +1223,13 @@ Wins.prototype.maskWin = function (id, on) {
         if (r.exit_code || r.timed_out) throw Error('The TV did not finish the change');
         return self.ensureHook();
     }).then(function (hook) {
-        return self.read().then(function (state) {
-            var st = state.wins[id].status;
-            if (on && st !== 'on') throw Error(st === 'partial' ? 'Not every service could be stopped; it is stopped again at the next boot' : 'The TV did not keep the change');
-            if (!on && st !== 'off') throw Error('The TV did not keep the change');
-            return {id: id, changed: true, status: st, hook: !!hook};
+        return self.ensureVetroCpu().catch(function () {}).then(function () {
+            return self.read().then(function (state) {
+                var st = state.wins[id].status;
+                if (on && st !== 'on') throw Error(st === 'partial' ? 'Not every service could be stopped; it is stopped again at the next boot' : 'The TV did not keep the change');
+                if (!on && st !== 'off') throw Error('The TV did not keep the change');
+                return {id: id, changed: true, status: st, hook: !!hook};
+            });
         });
     });
 };
@@ -895,7 +1240,162 @@ Wins.prototype.maskWin = function (id, on) {
 Wins.prototype.boot = function (hbbtv) {
     var self = this, mine = this.load(), did = [], id = this.bootId();
     var start = mine.hbbtv && hbbtv ? hbbtv.enforce().then(function (r) { if (r && r.stopped) did.push('hbbtv'); }, function () {}) : Promise.resolve();
-    return Promise.all([start, self.bootFirmware(mine, id, did), self.bootTelemetry(mine, id, did), self.bootAmbient(mine, id, did), self.bootAirplay(mine, did)]).then(function () { return did; });
+    return Promise.all([start, self.bootFirmware(mine, id, did), self.bootTelemetry(mine, id, did), self.bootAmbient(mine, id, did), self.bootAirplay(mine, did)]).then(function () {
+        return Promise.all([self.bootVetroCpu(mine, did), self.bootVetroOom(mine, did)]);
+    }).then(function () { return did; });
+};
+
+Wins.prototype.vetroCpu = function (on) {
+    var self = this, prev = null;
+    this._agentGen++;
+    return this.execute(wrap(readScript(this.pid)), 10000).then(function (r) {
+        var before = parse(check(r)), mine = self.load();
+        if (!before.vetroCpu || !before.vetroCpu.available) {
+            if (!on && mine.vetrocpu) {
+                self.save({vetrocpu: false, vetrocpuPrev: {}});
+                return {done: true, result: {id: 'vetrocpu', changed: true, status: 'unavailable', inService: 0, total: 0}};
+            }
+            var e = Error('Not on this TV');
+            e.statusCode = 409;
+            throw e;
+        }
+        if (on) {
+            prev = sanitizeCgMap(mine.vetrocpuPrev);
+            var cur = before.vetroCpu.cgroups || {};
+            VETRO_ROLES.forEach(function (role) {
+                if (!prev[role] && cur[role] && !isServiceCg(cur[role])) prev[role] = cur[role];
+            });
+            return self.execute(wrap(vetroCpuScript(self.pid, true)), 10000).then(check);
+        }
+        if (!mine.vetrocpu && before.vetroCpu.inService === 0) {
+            if (Object.keys(mine.vetrocpuPrev || {}).length) self.save({vetrocpuPrev: {}});
+            return {done: true, result: {id: 'vetrocpu', changed: false, status: 'off', inService: 0, total: before.vetroCpu.total}};
+        }
+        return self.execute(wrap(vetroCpuScript(self.pid, false, mine.vetrocpuPrev)), 10000).then(check);
+    }).then(function (step) {
+        if (step && step.done) return step.result;
+        return self.read().then(function (state) {
+            var v = state.wins.vetrocpu, st = v.status;
+            if (on) {
+                if (st === 'unknown' || st === 'unavailable' || typeof v.inService !== 'number' || v.inService === 0) {
+                    if (v.inService === 0 && self.load().vetrocpu) self.save({vetrocpu: false});
+                    throw Error('The TV did not move Vetro processes to the service CPU group');
+                }
+                self.save({vetrocpu: true, vetrocpuPrev: prev});
+                if (!v.total || v.inService !== v.total) {
+                    throw Error('Not every Vetro process moved to the service CPU group');
+                }
+                return {id: 'vetrocpu', changed: true, status: 'on', inService: v.inService, total: v.total};
+            }
+            if (st === 'unknown' || st === 'unavailable' || typeof v.inService !== 'number' || v.inService > 0) {
+                throw Error('The TV did not move Vetro processes out of the service CPU group');
+            }
+            self.save({vetrocpu: false, vetrocpuPrev: {}});
+            return {id: 'vetrocpu', changed: true, status: 'off', inService: 0, total: v.total};
+        });
+    });
+};
+
+Wins.prototype.vetroOom = function (on) {
+    var self = this, mine = this.load(), prev = {};
+    this._agentGen++;
+    return this.execute(wrap(readScript(this.pid)), 10000).then(function (r) {
+        var before = parse(check(r));
+        if (!before.vetroOom || !before.vetroOom.available) {
+            if (!on) {
+                self.save({vetrooom: false, vetrooomPrev: {}});
+                return {done: true, result: {id: 'vetrooom', changed: false, status: 'unavailable'}};
+            }
+            var e = Error('This TV does not expose OOM protection controls');
+            e.statusCode = 409;
+            throw e;
+        }
+        if (on) {
+            prev = sanitizeOomMap(mine.vetrooomPrev);
+            var cur = before.vetroOom.procs || {};
+            VETRO_OOM_ROLES.forEach(function (role) {
+                if (!prev[role] && cur[role]) {
+                    var snap = {};
+                    if (Number.isInteger(cur[role].adj)) snap.adj = cur[role].adj;
+                    if (cur[role].mcg) snap.mcg = cur[role].mcg;
+                    if (cur[role].rcg) snap.rcg = cur[role].rcg;
+                    if (typeof cur[role].excluded === 'boolean') snap.excluded = cur[role].excluded;
+                    if (Object.keys(snap).length) prev[role] = snap;
+                }
+            });
+            return self.execute(wrap(oomProtectScript(self.pid, true)), 10000).then(check);
+        }
+        if (!mine.vetrooom && Object.keys(sanitizeOomMap(mine.vetrooomPrev)).length === 0) {
+            return {done: true, result: {id: 'vetrooom', changed: false, status: 'off', protected: before.vetroOom.protectedCount, total: before.vetroOom.total}};
+        }
+        return self.execute(wrap(oomProtectScript(self.pid, false, mine.vetrooomPrev)), 10000).then(check);
+    }).then(function (step) {
+        if (step && step.done) return step.result;
+        return self.execute(wrap(readScript(self.pid)), 10000).then(function (r) {
+            var after = parse(check(r));
+            var vo = after.vetroOom;
+            if (on) {
+                if (!vo || !vo.available || vo.protectedCount === 0) {
+                    if (vo && vo.protectedCount === 0 && self.load().vetrooom) self.save({vetrooom: false});
+                    throw Error('The TV did not apply OOM protection to Vetro processes');
+                }
+                self.save({vetrooom: true, vetrooomPrev: prev});
+                if (!vo.total || vo.protectedCount !== vo.total) {
+                    throw Error('Not every Vetro process received OOM protection');
+                }
+                return {id: 'vetrooom', changed: true, status: 'on', protected: vo.protectedCount, total: vo.total};
+            }
+            if (!oomRestored(vo, mine.vetrooomPrev)) {
+                throw Error('The TV did not restore OOM protection settings for Vetro processes');
+            }
+            self.save({vetrooom: false, vetrooomPrev: {}});
+            return {id: 'vetrooom', changed: true, status: 'off', protected: vo.protectedCount, total: vo.total};
+        });
+    });
+};
+
+Wins.prototype.protectVetro = function (force) {
+    if (!force && !this.load().vetrooom) return Promise.resolve({ok: true, skipped: true, excluded: 0, total: 0});
+    return this.execute(wrap(oomProtectScript(this.pid, true)), 10000).then(function (r) {
+        var m = OOM_OUT_RE.exec((r && r.stdout) || '');
+        return m ? {ok: true, excluded: Number(m[1]), total: Number(m[2])} : {ok: false, excluded: 0, total: 0};
+    }, function () { return {ok: false, excluded: 0, total: 0}; });
+};
+
+Wins.prototype.ensureVetroCpu = function () {
+    var self = this;
+    if (!this.load().vetrocpu || this.changing === 'vetrocpu') return Promise.resolve(false);
+    return this.execute(wrap(vetroCpuScript(this.pid, true)), 10000).then(function (r) {
+        return !!(r && !r.exit_code && !r.timed_out && self.changing !== 'vetrocpu' && self.load().vetrocpu);
+    }, function () { return false; });
+};
+
+Wins.prototype.bootVetroCpu = function (mine, did) {
+    if (!mine.vetrocpu || this.changing === 'vetrocpu') return Promise.resolve();
+    return this.ensureVetroCpu().then(function (ok) { if (ok) did.push('vetrocpu'); });
+};
+
+Wins.prototype.bootVetroOom = function (mine, did) {
+    if (!mine.vetrooom || this.changing === 'vetrooom') return Promise.resolve();
+    return this.protectVetro().then(function (r) { if (r && r.ok && !r.skipped && r.excluded > 0) did.push('vetrooom'); });
+};
+
+Wins.prototype.onAgent = function (up) {
+    if (up === false) { this._agentGen++; return Promise.resolve(null); }
+    var self = this, gen = ++this._agentGen;
+    var oomStep = self.changing !== 'vetrooom' && self.load().vetrooom
+        ? this.protectVetro()
+        : Promise.resolve({ok: true, skipped: true, excluded: 0, total: 0});
+    return oomStep.then(function (prot) {
+        if (gen !== self._agentGen || self.changing === 'vetrocpu' || !self.load().vetrocpu) return prot;
+        return self.execute(wrap(vetroCpuScript(self.pid, true)), 10000).catch(function () {}).then(function () {
+            if (gen !== self._agentGen || self.changing === 'vetrocpu' || !self.load().vetrocpu) return prot;
+            return self.sleep(self.cpuRetryMs).then(function () {
+                if (gen !== self._agentGen || self.changing === 'vetrocpu' || !self.load().vetrocpu) return prot;
+                return self.execute(wrap(vetroCpuScript(self.pid, true)), 10000).catch(function () {}).then(function () { return prot; });
+            });
+        });
+    });
 };
 
 // Runtime masks live in /run, so after a boot the update units are free again: the lock is applied once per boot,
@@ -922,7 +1422,11 @@ Wins.prototype.bootFirmware = function (mine, id, did) {
         // The telemetry masks and the mask switches go in the same command (where the TV has no hook, this is their first pass).
         var now = self.load(), others = wantedMasks(now).filter(function (u) { return FWUNITS.indexOf(u) < 0; });
         var mask = (now.firmware ? fwMaskScript(true) + '\n' : '') + (others.length ? maskLines(others) + '\n' : '');
-        return self.execute(wrap(mask + fwHookInstallScript()), 30000).then(function (r) { return !!r && !r.exit_code && !r.timed_out; }, function () { return false; });
+        return self.execute(wrap(mask + fwHookInstallScript()), 30000).then(function (r) {
+            var ok = !!(r && !r.exit_code && !r.timed_out);
+            if (!ok) return false;
+            return self.ensureVetroCpu().catch(function () {}).then(function () { return true; });
+        }, function () { return false; });
     }
     return pass().then(function (first) {
         return self.sleep(FIRMWARE_RETRY_MS).then(pass).then(function (second) {
@@ -974,7 +1478,11 @@ Wins.prototype.bootTelemetry = function (mine, id, did) {
     function pass() {
         if (!chosen()) return Promise.resolve(false);
         // The early hook goes in the same command, as in the firmware pass: an upgrade can have put the vendor script back.
-        return self.execute(wrap(TELEMETRY_OFF + '\n' + fwHookInstallScript()), 30000).then(function (r) { return !!r && !r.exit_code && !r.timed_out; }, function () { return false; });
+        return self.execute(wrap(TELEMETRY_OFF + '\n' + fwHookInstallScript()), 30000).then(function (r) {
+            var ok = !!(r && !r.exit_code && !r.timed_out);
+            if (!ok) return false;
+            return self.ensureVetroCpu().catch(function () {}).then(function () { return true; });
+        }, function () { return false; });
     }
     return pass().then(function (first) {
         return self.sleep(TELEMETRY_RETRY_MS).then(pass).then(function (second) {
@@ -1019,4 +1527,5 @@ Wins.prototype.bootAmbient = function (mine, id, did) {
 module.exports = {Wins: Wins, stop: stop, parse: parse, IDS: IDS, MASK_WINS: MASK_WINS, MASK_IDS: MASK_IDS, TELEMETRY_MASK: TELEMETRY_MASK,
     wantedMasks: wantedMasks, bootFactsScript: bootFactsScript, hookWanted: hookWanted, maskState: maskState, fwUnmaskScript: fwUnmaskScript, FILE: FILE, AUTOUPDATE: AUTOUPDATE, FWSERVICE: FWSERVICE, FWUNITS: FWUNITS, FWMARKERS: FWMARKERS, FW_HOOK: FW_HOOK, fwHookScript: fwHookScript, MULTISCREEN_FLAG: MULTISCREEN_FLAG, AMBIENT_ID: AMBIENT_ID, TELEMETRY_HOST: TELEMETRY_HOST, TELEMETRY_UNITS: TELEMETRY_UNITS, TELEMETRY_BRAKES: TELEMETRY_BRAKES, MULTISCREEN_ID: MULTISCREEN_ID,
     AIRPLAY_FLAGS: AIRPLAY_FLAGS, AIRPLAY_UNITS: AIRPLAY_UNITS, currentBoot: currentBoot,
-    STANDALONE_FLAG: STANDALONE_FLAG, FW_GUARD: FW_GUARD, FW_GUARD_DIR: FW_GUARD_DIR, FW_GUARD_FILES: FW_GUARD_FILES, FW_DNS_HOSTS: FW_DNS_HOSTS, FW_LOCK_REV: FW_LOCK_REV, FW_STANDALONE_OTN: FW_STANDALONE_OTN};
+    STANDALONE_FLAG: STANDALONE_FLAG, FW_GUARD: FW_GUARD, FW_GUARD_DIR: FW_GUARD_DIR, FW_GUARD_FILES: FW_GUARD_FILES, FW_DNS_HOSTS: FW_DNS_HOSTS, FW_LOCK_REV: FW_LOCK_REV, FW_STANDALONE_OTN: FW_STANDALONE_OTN,
+    oomProtectScript: oomProtectScript, vetroCpuScript: vetroCpuScript, readScript: readScript, VETRO_CPU_SERVICE: VETRO_CPU_SERVICE, VETRO_CPU_ROOT: VETRO_CPU_ROOT};

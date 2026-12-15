@@ -1402,6 +1402,15 @@ var vetroUi=require('./vetro-ui.js'),vetroUiInputProblem=null;
 // that draws them comes on), never by the 5 s restore loop: a user who turns the interception off keeps it off. Like the
 // Remapper's switch it holds every remote (fillFilter). When the parts go off again, an interception Vetro UI started itself
 // is turned off, unless shortcuts of the user's own still need it.
+var vetroCpuDockChanges = dock.changes, vetroCpuTunerChanges = tuner.changes;
+function syncVetroCpu(force) {
+    if (!serviceOwner || !platform.status().agent.connected) return;
+    var moved = dock.changes !== vetroCpuDockChanges || tuner.changes !== vetroCpuTunerChanges;
+    vetroCpuDockChanges = dock.changes;
+    vetroCpuTunerChanges = tuner.changes;
+    if (!force && !moved) return;
+    try { if (wins && typeof wins.ensureVetroCpu === 'function') Promise.resolve(wins.ensureVetroCpu()).catch(function () {}); } catch (e) {}
+}
 function vetroUiInput(){
     inputRetryReset();
     var flags=keyFlags(),wants=flags.volume||flags.pad,pref=remapStore.input||{};
@@ -1425,7 +1434,7 @@ function vetroUiInput(){
         if(generation!==inputGeneration)throw new Error('Replaced by a newer input request');
         if(!s.policy.connected)throw new Error(s.error||'Input helpers unavailable');
         saveInputPreference(everyRemote(devices,remapStore.input,true));
-        inputPaused=false;vetroUiInputProblem=null;inputError=s.error;return true;
+        inputPaused=false;vetroUiInputProblem=null;inputError=s.error;syncVetroCpu(true);return true;
     }).catch(function(e){vetroUiInputProblem=e.message;return false;});
 }
 function restoreInput(){
@@ -1455,7 +1464,7 @@ function restoreInput(){
         if(!s||generation!==inputGeneration)return;
         if(!s.policy.connected)throw new Error(s.error||'Input helpers unavailable');
         // A remote that failed while others connected is tried again on the same backoff as a full failure.
-        inputError=s.error;if(s.error)inputRetryFailed();else inputRetryReset();
+        inputError=s.error;if(s.error)inputRetryFailed();else inputRetryReset();syncVetroCpu(true);
     }).catch(function(e){inputNote('failed',e.message);if(generation===inputGeneration){inputError=e.message;inputRetryFailed();}}).finally(function(){if(generation===inputGeneration)inputRestoring=false;});
 }
 function stopInput(why){inputNote('stop',why||'other');volumeRepeat.stop();pressGestures.cancel();++inputGeneration;inputRestoring=false;pressEchoes={};inputObservers.forEach(function(b){b.stop();});inputObservers=[];stopHelpers();}
@@ -1525,7 +1534,7 @@ function handleInput(req,res){
                 if(filterGeneration!==inputGeneration)throw superseded();
                 if(!s.policy.connected)throw new Error(s.error||'input helpers unavailable');
                 saveInputPreference(everyRemote(devices,remapStore.input,false));
-                inputPaused=false;inputError=s.error;
+                inputPaused=false;inputError=s.error;syncVetroCpu(true);
                 serveJson(res,{ok:true,persisted:true,status:inputSnapshot()});
             }).catch(function(e){
                 if(inputLifecycleActive&&filterGeneration!==inputGeneration)e=superseded();else stopInput('request');
@@ -1641,8 +1650,14 @@ var server = http.createServer(function (req, res) {
         if (url === '/restore') return handleRestore(req,res);
         if (url === '/factory-test') return handleFactoryTest(req,res);
         if (url === '/hbbtv') return readJsonBody(req,res,function(p){hbbtv.change(p.off,p.expected).then(function(d){privacy.cached=null;try{wins.remember('hbbtv',d.off);}catch(e){}serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},409);});});
-        if (url === '/dock') return plugins.dispatch('launcher', req, res, 'action', serveJson);
-        if (url === '/tuner') return plugins.dispatch('tuner', req, res, 'action', serveJson);
+        if (url === '/dock') {
+            if (typeof res.on === 'function') res.on('finish', function () { syncVetroCpu(false); });
+            return plugins.dispatch('launcher', req, res, 'action', serveJson);
+        }
+        if (url === '/tuner') {
+            if (typeof res.on === 'function') res.on('finish', function () { syncVetroCpu(false); });
+            return plugins.dispatch('tuner', req, res, 'action', serveJson);
+        }
         if (url === '/home-order') return readJsonBody(req,res,function(p){var t=p.action==='restore'?homeOrder.restore():p.action==='clean'?homeCleanup.sweep(agentExecute):homeOrder.write(p.entries);t.then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},409)});});
         if (url === '/tv-menu') return readJsonBody(req,res,function(p){menuSettings.write(p.id,p.value).then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{ok:false,error:e.message},409)});});
         if (url === '/tv-settings') return readJsonBody(req,res,function(p){tvSettings.write(p).then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{ok:false,error:e.message},409)});});
@@ -1772,15 +1787,16 @@ startListening();
 if(typeof platform.onAgent==='function')platform.onAgent(function(up){
     inputNote('agent',up?'up':'down');
     try{if(plugins&&typeof plugins.notifyAgent==='function')plugins.notifyAgent(!!up);}catch(e){/* plugin hook never blocks bridge restore */}
-    if(!up){bridgeWait=null;return;}
+    if(!up){bridgeWait=null;try{if(wins&&typeof wins.onAgent==='function')wins.onAgent(false);}catch(e){}return;}
     bridgeWait={agentAt:Date.now(),bridgeMs:null};
     inputRetryReset();
     try{restoreInput();}catch(e){/* the 5 s round tries again */}
+    try{if(wins&&typeof wins.onAgent==='function')Promise.resolve(wins.onAgent(true)).catch(function(){});}catch(e){/* protection never blocks bridge restore */}
 });
 // platform.start() and plugins.start() run in becomeOwner(), once this copy owns the port.
 // The launcher is started again after a boot or a crash while its switch is on: that supervision is the launcher plugin's (plugin-launcher.js).
 // Retry after boot and helper disconnects, including late adapter availability.
-var inputRestoreTimer=setInterval(function(){restoreInput();restoreKeyEvents();},5000);if(inputRestoreTimer.unref)inputRestoreTimer.unref();
+var inputRestoreTimer=setInterval(function(){restoreInput();restoreKeyEvents();syncVetroCpu(false);},5000);if(inputRestoreTimer.unref)inputRestoreTimer.unref();
 
 // MQTT bridge: publishes telemetry + Home Assistant discovery when a broker
 // is configured (persistent owner config, /tmp fallback). No-op without config.
@@ -1832,7 +1848,10 @@ function restartNativeAfterUpdate() {
     var launcher = dock.readState(), parts = [];
     if (launcher.enabled || launcher.customApp) parts.push(retry(dock, function () { return dock.restartAfterUpdate(); }));
     if (tuner.readState().enabled) parts.push(retry(tuner, function () { return tuner.restartAfterUpdate(); }));
-    return Promise.all(parts).then(function (how) { return how.length ? 'restarted' : 'off'; });
+    return Promise.all(parts).then(function (how) {
+        if (how.length) syncVetroCpu(true);
+        return how.length ? 'restarted' : 'off';
+    });
 }
 var updateConfirmAttempts = 0;
 var updateConfirmTimer = setInterval(function () {
