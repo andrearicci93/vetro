@@ -1,5 +1,5 @@
 'use strict';
-// The mask switches (remote support, app delivery, Wi-Fi presence) and the telemetry masks: state, apply, units two choices
+// The mask switches (remote support, app delivery, Wi-Fi presence, warm keep) and the telemetry masks: state, apply, units two choices
 // share (the update lock and delivery both mask was-background-update), the delivery apps, and the AT-HUB hook run for real (awk).
 const assert = require('assert').strict;
 const fs = require('fs');
@@ -11,7 +11,7 @@ const qw = require('../service/quick-wins.js');
 function tv(start) {
     const s = Object.assign({units: {}, apps: {}, calls: [], hook: false}, start);
     const units = ['remote-management.service', 'samsung-easy-support.service', 'remote-shop-care-hub.service', 'was-background-update.path',
-        'was-background-update.service', 'wifi-presence.path', 'wifi-presence.service'].concat(qw.FWUNITS, qw.TELEMETRY_MASK);
+        'was-background-update.service', 'wifi-presence.path', 'wifi-presence.service', 'org.tizen.litewebappservice.service'].concat(qw.FWUNITS, qw.TELEMETRY_MASK);
     units.forEach(u => { if (!s.units[u]) s.units[u] = s.absent && s.absent.includes(u) ? 'not-found' : 'loaded'; });
     const execute = async cmd => {
         const sh = Buffer.from(cmd.split(' ')[1], 'base64').toString(); s.calls.push(sh);
@@ -38,7 +38,7 @@ const noWait = () => Promise.resolve();
     assert.deepEqual(qw.wantedMasks({firmware: true, delivery: true}, 'delivery').filter(u => /was-background/.test(u)), ['was-background-update.path', 'was-background-update.service'],
         'delivery off while the lock is on: the lock still wants its units');
     assert.ok(!qw.wantedMasks({delivery: true}, 'delivery').length);
-    assert.ok(qw.hookWanted({telemetry: true}) && qw.hookWanted({wifipresence: true}) && !qw.hookWanted({ambient: true, airplay: true}));
+    assert.ok(qw.hookWanted({telemetry: true}) && qw.hookWanted({wifipresence: true}) && qw.hookWanted({warmkeep: true}) && !qw.hookWanted({ambient: true, airplay: true}));
     assert.ok(!qw.TELEMETRY_MASK.includes('data-service.service'), 'data-service is never masked');
     assert.ok(!qw.TELEMETRY_MASK.includes('org.tizen.tv.sp-kpi.service'), 'sp-kpi is the hardware fault monitor, not viewing data');
     assert.ok(qw.TELEMETRY_MASK.includes('issue_report_agent.service') && qw.TELEMETRY_MASK.includes('abnormal_user_behavior.service'));
@@ -77,6 +77,23 @@ const noWait = () => Promise.resolve();
     assert.equal(r.status, 'off', 'the lock is off even though delivery keeps two of its units masked');
     assert.equal(t.s.units['was-background-update.path'], 'masked'); assert.equal(t.s.units['swu-auto-upgrade.timer'], 'loaded');
     assert.equal((await w.read()).wins.delivery.status, 'on');
+
+    // warm keep: the service that starts closed apps again in the background; on masks and disables it, off puts back only what Vetro disabled
+    t = tv({apps: {'org.tizen.litewebappservice': 'false'}}); io = store(); w = new qw.Wins(t.execute, {fs: io, sleep: noWait});
+    assert.equal((await w.read()).wins.warmkeep.status, 'off');
+    r = await w.apply('warmkeep', true);
+    assert.equal(r.status, 'on'); assert.equal(r.hook, true, 'the early hook keeps the mask after a boot');
+    assert.equal(t.s.units['org.tizen.litewebappservice.service'], 'masked');
+    assert.equal(t.s.apps['org.tizen.litewebappservice'], 'true', 'the app is disabled so the TV does not start the service again');
+    assert.deepEqual(JSON.parse(io.data).warmkeepApps, ['org.tizen.litewebappservice'], 'the app Vetro disabled is on the list to put back');
+    r = await w.apply('warmkeep', false);
+    assert.equal(r.status, 'off');
+    assert.equal(t.s.units['org.tizen.litewebappservice.service'], 'loaded');
+    assert.equal(t.s.apps['org.tizen.litewebappservice'], 'false', 'the app Vetro disabled is enabled again');
+    assert.deepEqual(JSON.parse(io.data).warmkeepApps, []);
+    const offCmd = t.s.calls.filter(c => c.includes('pkgcmd -A')).pop();
+    assert.ok(offCmd && offCmd.includes('systemctl start') && offCmd.indexOf('pkgcmd -A') < offCmd.indexOf('systemctl start'),
+        'the app is enabled before the unit is started, so the start does not fail on a disabled app');
 
     // partial: chosen, but a service runs again
     t = tv({running: ['wifi-presence.service']}); io = store({wifipresence: true}); w = new qw.Wins(t.execute, {fs: io, sleep: noWait});
@@ -125,5 +142,5 @@ const noWait = () => Promise.resolve();
     assert.equal(lines.filter(l => /^mask --runtime remote-management\.service samsung-easy-support\.service remote-shop-care-hub\.service$/.test(l.split(' >')[0])).length, 1);
     fs.rmSync(root, {recursive: true, force: true});
     console.log('PASS mask switches: unavailable without their units, on/off with readback, units the lock shares kept masked, delivery apps put back only if Vetro disabled them, ' +
-        'boot pass, and the AT-HUB hook run for real with one mask call');
+        'warm keep masked and disabled with its app put back, boot pass, and the AT-HUB hook run for real with one mask call');
 })().catch(e => { console.error(e); process.exit(1); });
