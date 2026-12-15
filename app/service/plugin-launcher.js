@@ -112,6 +112,9 @@ function definition(dock, options) {
                 if (p.action === 'sourcesPage') return dock.setSourcesPage(p.on);
                 if (p.action === 'controlCenterHint') return dock.setControlCenterHint(p.on);
                 if (p.action === 'clock') return dock.setClock(p.clock);
+                if (p.action === 'hdrDim') return dock.setHdrDim(p.on, p.brightness);
+                if (p.action === 'hdrBrightness') return dock.setHdrBrightness(p.brightness);
+                if (p.action === 'uiBrightness') return dock.setUiBrightness(p.brightness);
                 if (p.action === 'closeIdleHome') return dock.setCloseIdleHome(p.on);
                 if (p.action === 'volumePill') return dock.setVolumePill(p.on);
                 if (p.action === 'volumeEdge') return dock.setVolumeEdge(p.edge);

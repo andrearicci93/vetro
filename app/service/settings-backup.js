@@ -12,7 +12,7 @@
 var FORMAT = 'vetro-settings', SCHEMA = 1, MAX_BYTES = 256 * 1024;
 var WIN_IDS = ['firmware', 'quickboot', 'multiscreen', 'ambient', 'telemetry', 'airplay', 'remotesupport', 'delivery', 'wifipresence'];
 // Launcher switches, in the order they are applied (before the launcher itself is switched on, which then starts with them).
-var DOCK_SWITCHES = ['fixTizenTube', 'closeIdleHome', 'volumePill', 'numberPad', 'noMotion', 'nameLabels', 'sourcesPage', 'controlCenterHint', 'useSourceImages', 'connectedSourcesOnly', 'hideTvSource'];
+var DOCK_SWITCHES = ['fixTizenTube', 'closeIdleHome', 'volumePill', 'numberPad', 'noMotion', 'nameLabels', 'sourcesPage', 'controlCenterHint', 'hdrDim', 'useSourceImages', 'connectedSourcesOnly', 'hideTvSource'];
 var DOCK_ROOT = {useSourceImages: true, connectedSourcesOnly: true, hideTvSource: true};     // these read the TV's sources even with the launcher off
 var EDGES = ['left', 'right', 'top', 'bottom', 'hidden'], STORES = ['tvstore', 'samsung'], CLOCKS = ['off', '12', '24'];
 var ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/, CARD_RE = /^(?:tasks|audio|picture|sleep|shard:[A-Za-z0-9._-]{1,64})$/;
@@ -23,7 +23,7 @@ var WIN_LABELS = {firmware: 'Block firmware and software updates', quickboot: 'Q
     telemetry: 'Stop viewing-data collection', airplay: 'Disable AirPlay', remotesupport: 'Disable Samsung remote support', delivery: 'Disable background app delivery',
     wifipresence: 'Disable Wi-Fi presence'};
 var DOCK_LABELS = {fixTizenTube: 'Fix TizenTube', closeIdleHome: 'Close idle Samsung Home', volumePill: 'Volume bar', numberPad: 'Number pad',
-    noMotion: 'Reduce motion', nameLabels: 'Name of the selected tile', sourcesPage: 'Sources page', controlCenterHint: '“Control center” under the bar', useSourceImages: 'Samsung’s pictures for HDMI tiles', connectedSourcesOnly: 'Only connected inputs', hideTvSource: 'Hide TV'};
+    noMotion: 'Reduce motion', nameLabels: 'Name of the selected tile', sourcesPage: 'Sources page', controlCenterHint: '“Control center” under the bar', hdrDim: 'Dim UI in HDR', useSourceImages: 'Samsung’s pictures for HDMI tiles', connectedSourcesOnly: 'Only connected inputs', hideTvSource: 'Hide TV'};
 var MQTT_FIELDS = ['enabled', 'host', 'port', 'tls', 'ca', 'username', 'topicPrefix', 'deviceName', 'keyEvents'];
 // Groups loading never switches off: Samsung Home has its own warning (the TV may not start without it).
 var QUICK_NEVER = ['samsung-home'];
@@ -31,6 +31,11 @@ var QUICK_NEVER = ['samsung-home'];
 var ROOT_READ = ['quickSettings', 'dns'];
 
 function bool(v) { return v === true; }
+function brightnessInt(v, fallback) {
+    if (typeof v !== 'number' || !isFinite(v) || Math.floor(v) !== v || v < 0 || v > 100) return fallback;
+    return v < 20 ? 20 : v;
+}
+function isValidBrightness(v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 20 && v <= 100; }
 function str(v, max) { return typeof v === 'string' && v.length <= max ? v : null; }
 function ids(list, re, max) {
     return (Array.isArray(list) ? list : []).filter(function (x, i, a) { return typeof x === 'string' && re.test(x) && a.indexOf(x) === i; }).slice(0, max);
@@ -44,7 +49,7 @@ function build(src) {
     var d = src.dock;
     if (d) s.launcher = {mode: d.customApp ? 'custom' : d.enabled ? 'vetro' : 'off', customApp: d.customApp || null,
         fixTizenTube: bool(d.fixTizenTube), closeIdleHome: d.closeIdleHome !== false, volumePill: bool(d.volumePill), numberPad: bool(d.numberPad),
-        noMotion: bool(d.noMotion), nameLabels: bool(d.nameLabels), sourcesPage: d.sourcesPage !== false, controlCenterHint: d.controlCenterHint !== false, useSourceImages: d.useSourceImages !== false, connectedSourcesOnly: bool(d.connectedSourcesOnly), hideTvSource: bool(d.hideTvSource),
+        noMotion: bool(d.noMotion), nameLabels: bool(d.nameLabels), sourcesPage: d.sourcesPage !== false, controlCenterHint: d.controlCenterHint !== false, hdrDim: bool(d.hdrDim), hdrBrightness: brightnessInt(d.hdrBrightness, 60), uiBrightness: brightnessInt(d.uiBrightness, 100), useSourceImages: d.useSourceImages !== false, connectedSourcesOnly: bool(d.connectedSourcesOnly), hideTvSource: bool(d.hideTvSource),
         volumeEdge: EDGES.indexOf(d.volumeEdge) >= 0 ? d.volumeEdge : 'left', appStore: d.appStore === 'samsung' ? 'samsung' : 'tvstore', clock: CLOCKS.indexOf(d.clock) >= 0 ? d.clock : 'off',
         cards: ids(d.cards, CARD_RE, 4)};
     else notRead.launcher = 'unreadable';
@@ -93,6 +98,8 @@ function parse(file) {
     take('launcher', function (v) {
         return obj(v) && ['vetro', 'custom', 'off'].indexOf(v.mode) >= 0 && (v.mode !== 'custom' || (typeof v.customApp === 'string' && ID_RE.test(v.customApp))) &&
             DOCK_SWITCHES.every(function (k) { return v[k] === undefined || isBool(v[k]); }) &&
+            (v.hdrBrightness === undefined || isValidBrightness(v.hdrBrightness)) &&
+            (v.uiBrightness === undefined || isValidBrightness(v.uiBrightness)) &&
             (v.volumeEdge === undefined || EDGES.indexOf(v.volumeEdge) >= 0) && (v.appStore === undefined || STORES.indexOf(v.appStore) >= 0) && (v.clock === undefined || CLOCKS.indexOf(v.clock) >= 0) &&
             (v.cards === undefined || (Array.isArray(v.cards) && v.cards.length <= 4 && v.cards.every(function (c) { return typeof c === 'string' && CARD_RE.test(c); })));
     });
@@ -160,8 +167,15 @@ function plan(want, cur) {
         var running = now.mode !== 'off';
         DOCK_SWITCHES.forEach(function (k) {
             if (f[k] === undefined || f[k] === now[k]) return;
-            step('launcher', DOCK_LABELS[k] + (f[k] ? ' on' : ' off'), '/dock', {action: k, on: f[k]}, DOCK_ROOT[k] || (running && (k === 'noMotion' || k === 'nameLabels' || k === 'sourcesPage' || k === 'controlCenterHint')));
+            step('launcher', DOCK_LABELS[k] + (f[k] ? ' on' : ' off'), '/dock', {action: k, on: f[k]}, DOCK_ROOT[k] || (running && (k === 'noMotion' || k === 'nameLabels' || k === 'sourcesPage' || k === 'controlCenterHint' || k === 'hdrDim')));
         });
+        if (f.hdrBrightness !== undefined && f.hdrBrightness !== now.hdrBrightness) {
+            var hdrWillRun = f.hdrDim !== undefined ? f.hdrDim : now.hdrDim;
+            step('launcher', 'HDR overlay brightness: ' + f.hdrBrightness + '%', '/dock', {action: 'hdrBrightness', brightness: f.hdrBrightness}, running && hdrWillRun);
+        }
+        if (f.uiBrightness !== undefined && f.uiBrightness !== now.uiBrightness) {
+            step('launcher', 'UI overlay brightness: ' + f.uiBrightness + '%', '/dock', {action: 'uiBrightness', brightness: f.uiBrightness}, running);
+        }
         if (f.volumeEdge && f.volumeEdge !== now.volumeEdge) step('launcher', 'Volume bar position: ' + f.volumeEdge, '/dock', {action: 'volumeEdge', edge: f.volumeEdge}, running);
         if (f.clock && f.clock !== now.clock) step('launcher', 'Clock: ' + (f.clock === 'off' ? 'off' : f.clock + '-hour'), '/dock', {action: 'clock', clock: f.clock}, running);
         if (f.appStore && f.appStore !== now.appStore) step('launcher', 'Store in All apps: ' + (f.appStore === 'samsung' ? 'Samsung' : 'TV-Store'), '/dock', {action: 'appStore', store: f.appStore}, false);
