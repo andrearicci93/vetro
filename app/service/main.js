@@ -1364,7 +1364,7 @@ function saveInputPreference(preference){
 function inputTokens(){return volumeKeys.withTokens(remapStore.rules.filter(function(r){return r.enabled&&r.trigger.type==='physical';}).map(function(r){return r.trigger.value;}),keyFlags());}
 // Every selectable remote node. Several interfaces can share a name; duplicatePress keeps one press from running twice.
 // An IR receiver whose key map is empty (sdp-mcirb as rc-empty) never reports a key, so it gets no helper. A node that also moves a
-// pointer (physical-input.js blockHasPointer) is left to the TV while a node without a pointer can be held instead: the helper's copy
+// pointer (physical-input.js blockHasPointer: EV_ABS, or EV_REL with a mouse handler) is left to the TV while a node without a pointer can be held instead: the helper's copy
 // has keys only, so its pointer and scroll would stop. On a TV whose remote nodes ALL move a pointer there is nothing to hold but them
 // (The Frame LS03B on 1720.7: its three remote nodes each report EV_REL or EV_ABS), and holding nothing at all is worse: the interception
 // starts no helper, the TV screen says "Remote not found", and the 5 s restore reads the device list forever (32 failed tries in an hour
