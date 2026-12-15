@@ -464,7 +464,7 @@ function downloadDiagnostics(res, withComponents) {
                     unheldPointerNodes: unheld.filter(function (d) { return d.pointer; }).length,
                     keyedSameNameCount: keyed ? keyed.length : null, savedNodePresent: named && pref.node ? named.some(function (d) { return d.node === pref.node; }) : null,
                     savedPresent: named ? named.some(function (d) { return d.selectable; }) : null, sameNameCount: named ? named.length : null,
-                    selectableCount: all.filter(function (d) { return d.selectable; }).length, volumeKeys: keys.volume, padKey: keys.pad, problem: !!vetroUiInputProblem, failure: inputError || (snap.error || null), helperLog: helperLog, prevHelperLog: prevHelperLog, remoconSubtype: subtype.trim(), remoconNode: remoconNode.trim(), remoconPhys: remoconPhys.trim(), remoconCopy: remoconCopy.trim(), loop: loop, history: history,
+                    selectableCount: all.filter(function (d) { return d.selectable; }).length, volumeKeys: keys.volume, padKey: keys.pad, backHoldKey: keys.backHold, problem: !!vetroUiInputProblem, failure: inputError || (snap.error || null), helperLog: helperLog, prevHelperLog: prevHelperLog, remoconSubtype: subtype.trim(), remoconNode: remoconNode.trim(), remoconPhys: remoconPhys.trim(), remoconCopy: remoconCopy.trim(), loop: loop, history: history,
                     recentKeys: (snap.events || []).filter(function (e) { return e && e.action === 'down'; }),
                     screenOffRules: remapStore.rules.filter(function (r) { return r.enabled && r.actions.some(function (a) { return a.type === 'screenoff'; }); }).length,
                     screenGuardRules: remapStore.rules.filter(function (r) { return r.enabled && remap.guardOf(r); }).length,
@@ -1221,6 +1221,7 @@ function runActions(actions, direct, dispatchGuard) {
             var claimed=plugins&&typeof plugins.intercepted==='function'?plugins.intercepted():{};
             var targetId=shardLaunchTarget(claimed,a.appId);
             if(targetId&&typeof plugins.launch==='function'){
+                if(dock&&typeof dock.notifyAppLaunch==='function')dock.notifyAppLaunch(true,targetId);
                 // A Shard may need up to a minute to get ready, and the rule actions run one after another: waiting here would hold every
                 // other key and rule behind it (the dock answers at once and starts afterwards for the same reason). The app still starts
                 // by itself when the plugin cannot.
@@ -1232,6 +1233,7 @@ function runActions(actions, direct, dispatchGuard) {
                 sent++;
                 return;
             }
+            if(dock&&typeof dock.notifyAppLaunch==='function')dock.notifyAppLaunch(false,a.appId);
             command=hbbtvLink.launchCommand(a.appId);
         }
         // A named key goes to the window with the focus; with Vetro TV Tuner on screen that is the tuner's, so its keys go to it (key-routing.js).
@@ -1250,7 +1252,7 @@ var volumeKeys=require('./volume-keys.js');
 // The colour keys of a real remote (#369) are held back only while Vetro's tuner is on, and never over a Remapper rule of the
 // user's own that already answers that key.
 function colourRemapped(){var codes=volumeKeys.GROUPS.colour;return (remapStore.rules||[]).some(function(r){return r&&r.enabled&&r.trigger&&r.trigger.type==='physical'&&codes.indexOf(String(r.trigger.value))>=0;});}
-function keyFlags(){var s=dock.readState(),live=s.enabled===true||!!s.customApp,guide=false;try{guide=tuner.readState().enabled===true;}catch(e){}return {volume:live&&s.volumePill===true,pad:live&&s.numberPad===true,guide:guide,colour:guide&&!colourRemapped()};}
+function keyFlags(){var s=dock.readState(),live=s.enabled===true||!!s.customApp,guide=false;try{guide=tuner.readState().enabled===true;}catch(e){}return {volume:live&&s.volumePill===true,pad:live&&s.numberPad===true,guide:guide,colour:guide&&!colourRemapped(),backHold:s.enabled===true&&!s.customApp&&s.idleMode!=='off'&&(s.idleBackHoldMode==='minimize'||s.idleBackHoldMode==='force-close')};}
 var keyRouting=require('./key-routing.js');
 // volumeRoute (diagnostics): which way the last Vol / 123 key went to the launcher (its FIFO opened by the service, or written by the root
 // agent once the service was refused), or back to Samsung, with the service's errno for its own open. In memory only.
@@ -1303,8 +1305,9 @@ function handlePhysicalEvent(source,event){
     // MQTT key events: while the interception holds the remote, its own events (every key, blocked or not) are the ones sent.
     if(source.status().policy.mode==='filter'){try{bridge.publishKey(event);}catch(e){}}
     if(pressGestures.event(event,remapStore.rules))return;
-    if(volumeKeys.wants(event,keyFlags())){
-        volumeRepeat.event(event);
+    var flags=keyFlags();
+    if(volumeKeys.wants(event,flags)){
+        volumeRepeat.event(event,flags);
         return;
     }
     if(event.action!=='down'||event.decision!=='blocked')return;
@@ -1404,7 +1407,7 @@ var vetroUi=require('./vetro-ui.js'),vetroUiInputProblem=null;
 // is turned off, unless shortcuts of the user's own still need it.
 function vetroUiInput(){
     inputRetryReset();
-    var flags=keyFlags(),wants=flags.volume||flags.pad,pref=remapStore.input||{};
+    var flags=keyFlags(),wants=flags.volume||flags.pad||flags.backHold,pref=remapStore.input||{};
     if(!wants){
         vetroUiInputProblem=null;
         var own=remapStore.rules.some(function(r){return r.enabled&&r.trigger.type==='physical';});
@@ -1417,7 +1420,7 @@ function vetroUiInput(){
     return physical.inventory().then(function(list){
         devices=filterRemotes(list);
         if(!devices.length)throw new Error('No remote was found to listen to.');
-        var still=keyFlags();if(!still.volume&&!still.pad)return null;   // switched off again while the remotes were being listed
+        var still=keyFlags();if(!still.volume&&!still.pad&&!still.backHold)return null;   // switched off again while the remotes were being listed
         stopInput('vetro-ui');generation=inputGeneration;
         return fillFilter(devices,inputTokens(),list);
     }).then(function(s){
