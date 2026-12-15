@@ -1,0 +1,70 @@
+AKUC build-family variant for the TU7092 / TU700D port (apply after
+compatibility.patch). Measured on UN55TU700DFXZA / T-KTSU2AKUC-2743.0
+(Vetro 0.7.6); the DEUC wrapper path is unchanged.
+
+On AKUC builds the dotnet-launcher wrapper hands the request to
+launchpad-process-pool and the spawned child only ever receives "0", so the
+dock never starts. The fix keys off the build family (BUILD_ID from
+/etc/tizen-build.conf, the same source tizenpwn preflight reads) and calls
+dotnet-launcher-inhouse directly — Samsung's own policy-checker unit shape —
+with an AUL_APPID the AUL registry resolves. The interception helper launch
+gets the same treatment; SamsungTvRemoteInputAgent.dll must be rebuilt for
+netcoreapp3.0 (the shipped 3.1 assembly will not load on this TV CLR).
+
+diff --git a/app/service/dock.js b/app/service/dock.js
+index 239a2cc..06a44c9 100644
+--- a/app/service/dock.js
++++ b/app/service/dock.js
+@@ -247,11 +247,22 @@ Dock.prototype.startScript = function () {
+     // the shared-home group supplies traversal and /run holds writable state.
+     if (!fs.existsSync('/usr/bin/dotnet') && fs.existsSync('/usr/bin/dotnet-launcher')) {
+         args = q(path.join(this.dir, DLL)) + args.slice(DLL.length);
++        // AKUC builds (UN55TU700DFXZA / T-KTSU2AKUC): the dotnet-launcher wrapper
++        // hands the request to launchpad-process-pool and the child only ever
++        // receives "0". Call dotnet-launcher-inhouse directly (Samsung's own
++        // policy-checker unit shape) with an AUL_APPID the AUL registry resolves;
++        // on this build only com.samsung.tv.dotnet-policy-checker does. DEUC keeps
++        // the wrapper, so the build family is read from /etc/tizen-build.conf.
++        var akuc = false;
++        try { akuc = /BUILD_ID=T-KTSU2AKUC/.test(fs.readFileSync('/etc/tizen-build.conf', 'utf8')); } catch (ignored) {}
++        var hostCmd = akuc
++            ? ' AUL_APPID=com.samsung.tv.dotnet-policy-checker /usr/bin/dotnet-launcher-inhouse --standalone '
++            : ' APP_ID=vetrotvapp.svc AUL_APPID=vetrotvapp.svc /usr/bin/dotnet-launcher --standalone ';
+         return [this.stopLines(), 'mkdir -p -m 700 ' + RUN_DIR,
+             'rm -f ' + FIFO, 'systemctl reset-failed ' + UNIT + '.service >/dev/null 2>&1 || true',
+             'systemd-run --unit=' + UNIT + ' -p Group=system_share -p WorkingDirectory=' + q(this.dir) +
+             ' -p KillSignal=SIGKILL -p StandardOutput=null -p StandardError=null /usr/bin/env ' + env +
+-            ' APP_ID=vetrotvapp.svc AUL_APPID=vetrotvapp.svc /usr/bin/dotnet-launcher --standalone ' + args
++            hostCmd + args
+         ].join('\n');
+     }
+     return [
+diff --git a/app/service/physical-input.js b/app/service/physical-input.js
+index 763937f..48f226b 100644
+--- a/app/service/physical-input.js
++++ b/app/service/physical-input.js
+@@ -1,7 +1,7 @@
+ 'use strict';
+ // Local authenticated evdev bridge. The optional integration supplies the native
+ // helper; this feature never acquires privileges or uses the LAN remote API.
+-var net = require('net'), crypto = require('crypto'), path = require('path');
++var net = require('net'), crypto = require('crypto'), path = require('path'), fs = require('fs');
+ // Regular expressions compiled once at module load, not on every call.
+ var QUOTE_RE = /'/g;
+ var BLANK_LINE_RE = /\n\s*\n/;
+@@ -109,7 +109,14 @@ Bridge.prototype.start = function (device, mode, tokens) {
+                 var token='/tmp/vetro-input-'+crypto.randomBytes(12).toString('hex')+'.token';
+                 var helper=path.join(__dirname,'..','payload','SamsungTvRemoteInputAgent.dll');
+                 var args=['127.0.0.1',String(address.port),token,selected.name+'@'+selected.node,'evdev','TV',mode,mode==='filter'?tokens.join(','):''];
+-                var command='umask 077; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; nohup /usr/bin/dotnet '+quote(helper)+' '+args.map(quote).join(' ')+' </dev/null >/tmp/vetro-input.log 2>&1 &';
++                // AKUC builds have no /usr/bin/dotnet; the helper runs through the
++                // inhouse host (it dlopens libcoreclr directly). Rebuild
++                // SamsungTvRemoteInputAgent.dll for netcoreapp3.0 — the shipped 3.1
++                // assembly will not load on this TV's CLR.
++                var akuc=false;
++                try { akuc = /BUILD_ID=T-KTSU2AKUC/.test(fs.readFileSync('/etc/tizen-build.conf', 'utf8')); } catch (ignored) {}
++                var runner = akuc ? '/usr/bin/dotnet-launcher-inhouse --standalone' : '/usr/bin/dotnet';
++                var command='umask 077; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; nohup '+runner+' '+quote(helper)+' '+args.map(quote).join(' ')+' </dev/null >/tmp/vetro-input.log 2>&1 &';
+                 self.execute(command,5000,active).then(function(r){if(r.exit_code||r.timed_out)fail(new Error('input helper launch failed'));}).catch(fail);
+             });
+         });

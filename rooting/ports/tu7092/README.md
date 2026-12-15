@@ -1,9 +1,12 @@
-# UE55TU7092UXXH / T-KTSU2DEUC-2743.0 local port
+# UE55TU7092UXXH / T-KTSU2DEUC-2743.0 local port (+ AKUC sibling variant)
 
 This opt-in port documents the launcher and external root-agent adaptations
 tested on **UE55TU7092UXXH**, build **T-KTSU2DEUC-REL-202607022000**, Tizen 5.5,
 ARMv7, Node 4.4.3. It is pinned to Vetro 0.5.0, commit
-`81e16b164236e2fd1edae50a06d986da5e607469`.
+`81e16b164236e2fd1edae50a06d986da5e607469`. The optional `--akuc` variant
+covers the **T-KTSU2AKUC** build family (measured on UN55TU700DFXZA); the
+DEUC-tested path is unchanged. See [AKUC build-family
+variant](#akuc-build-family-variant).
 
 The ordinary Vetro package's Tizen 5.5 root limitation still applies. Nothing
 in this directory enables a new route in the default package. Other TU7000
@@ -47,6 +50,13 @@ For the full launcher appearance used on the tested TV, use this instead:
 python3 "$PORT_DIR/prepare.py" --source ../vetro-tu7092-build --with-launcher-preferences
 ```
 
+On an **AKUC**-family TV (UN55TU700DFXZA / T-KTSU2AKUC), add `--akuc` to
+either apply command; it composes with `--with-launcher-preferences`:
+
+```sh
+python3 "$PORT_DIR/prepare.py" --source ../vetro-tu7092-build --akuc
+```
+
 All patches are checked before applying them, and an existing external-agent
 marker is refused. The preparation tool remains in the contribution checkout;
 subsequent package build steps use the separate `vetro-tu7092-build` directory.
@@ -68,7 +78,8 @@ No patched assembly, Samsung firmware, signed WGT or signing profile is shipped.
 
 The fallback host selection checks for an absent ordinary dotnet executable
 and a present Samsung host. It was hardware-tested only on this target; it is
-not a general compatibility guarantee for every TV with those paths.
+not a general compatibility guarantee for every TV with those paths. On AKUC
+builds that wrapper path fails even when present; see the AKUC section below.
 
 The external agent must authenticate using the existing `SAMSUNG-TV-ROOT/1`
 HMAC protocol and full root identity checks. It waits for the per-start private
@@ -78,6 +89,36 @@ its own SMACK context and reconnects after Vetro service restarts. Its source
 and cold-boot procedure are in the companion rooting contribution.
 `rootMethod: manual-external-agent` is the historical adapter label; actual
 persistence is established separately by the boot marker and agent readback.
+
+## AKUC build-family variant
+
+`akuc.patch` (apply with `--akuc`, after `compatibility.patch`) covers the
+**T-KTSU2AKUC** build family, measured on **UN55TU700DFXZA** /
+**T-KTSU2AKUC-2743.0**, Tizen 5.5, ARMv7, Node 4.4.3 — a fingerprint-confirmed
+sibling of the DEUC target above.
+
+| Failure on AKUC builds | Variant behavior |
+| --- | --- |
+| `/usr/bin/dotnet-launcher` wrapper hands the request to launchpad-process-pool; the spawned child only ever receives "0", so the dock never starts | Detects the build family at launch and calls `/usr/bin/dotnet-launcher-inhouse --standalone` directly — Samsung's own policy-checker unit shape — with `AUL_APPID=com.samsung.tv.dotnet-policy-checker`, the only AUL_APPID that resolves on this build |
+| The interception helper launches via `/usr/bin/dotnet`, which AKUC builds do not ship | Same detection extends to the helper launch: it runs through `dotnet-launcher-inhouse --standalone` instead |
+
+The discriminator is the build family, read at launch time from
+`BUILD_ID=` in `/etc/tizen-build.conf` (the same source tizenpwn's preflight
+reads) and matched against `T-KTSU2AKUC`. Nothing hard-codes a TV model, and
+the DEUC wrapper path is untouched: a DEUC build never matches, so it keeps
+`APP_ID=vetrotvapp.svc AUL_APPID=vetrotvapp.svc /usr/bin/dotnet-launcher`.
+
+One build requirement follows from this TV's CLR: only `netcoreapp3.0` is
+installed, so `SamsungTvRemoteInputAgent.dll` must be rebuilt for
+`netcoreapp3.0` alongside the dock assembly (the shipped `netcoreapp3.1`
+assembly will not load). The same `dotnet/build.sh` source-build path covers
+it.
+
+Evidence: the variant was measured on the AKUC TV with a Vetro 0.7.6 source
+rebuild for `netcoreapp3.0` (SDK 8.0.428): the dock window appears with the
+full app list, and cold-boot persistence of the dock and root agent was
+re-verified. The patch anchors here are the pinned 0.5.0 tree; the runtime
+detection path is read-verified on the TV.
 
 ## Build and install
 
