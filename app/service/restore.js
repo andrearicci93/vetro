@@ -18,6 +18,7 @@
 
 var debloat = require('./debloat.js');
 var quickSettings = require('./quick-settings.js');
+var quickWins = require('./quick-wins.js');
 var homeOrder = require('./home-order.js');
 var ledger = require('./disabled-ledger.js');
 // Regular expressions compiled once at module load, not on every call.
@@ -180,11 +181,19 @@ Restore.prototype.plan = function () {
             ['airplay', 'AirPlay receiver', w && w.airplay && w.airplay.status !== 'off', 'Removes the do-not-start files, so the AirPlay receiver can start again.'],
             ['remotesupport', 'Samsung remote support', w && w.remotesupport && w.remotesupport.status !== 'off', 'Unmasks the remote management, Easy Support and remote shop care services.'],
             ['delivery', 'Background app delivery', w && w.delivery && w.delivery.status !== 'off', 'Unmasks the background app update service and enables the delivery apps Vetro switched off.'],
-            ['wifipresence', 'Wi-Fi presence', w && w.wifipresence && w.wifipresence.status !== 'off', 'Unmasks and starts Samsung’s Wi-Fi presence service again.']
+            ['wifipresence', 'Wi-Fi presence', w && w.wifipresence && w.wifipresence.status !== 'off', 'Unmasks and starts Samsung’s Wi-Fi presence service again.'],
+            ['tagpro', 'TagPro profiler', w && w.tagpro && w.tagpro.status !== 'off', 'Unmasks and starts Samsung’s TagPro profiler service again.'],
+            ['cidaemon', 'CI+ / CAM daemon', w && w.cidaemon && w.cidaemon.status !== 'off', 'Unmasks and starts the Common Interface daemon again.'],
+            ['wirelesscam', 'Wireless camera service', w && w.wirelesscam && w.wirelesscam.status !== 'off', 'Unmasks and starts Samsung’s wireless camera service and timer again.'],
+            ['displayrotator', 'Auto Rotating Mount', w && w.displayrotator && w.displayrotator.status !== 'off', 'Unmasks and starts the display-rotator socket and service again.'],
+            ['sddp', 'Control4 discovery (SDDP)', w && w.sddp && w.sddp.status !== 'off', 'Unmasks and starts the Control4 SDDP service again.'],
+            ['gamebar', 'Game Bar service', w && w.gamebar && w.gamebar.status !== 'off', 'Unmasks and starts Samsung’s Game Bar service again.'],
+            ['browserpreload', 'Browser preloading', w && w.browserpreload && w.browserpreload.status !== 'off', 'Unmasks Samsung’s browser preloading service so it can preload again at the next restart.'],
+            ['quicklaunch', 'Quick Launch preloading', w && w.quicklaunch && w.quicklaunch.status !== 'off', 'Unmasks Samsung’s Quick Launch preloading service so it can preload again at the next restart.']
         ].filter(function (c) {
             // A TV without the AirPlay receiver, or without a mask switch's services, has nothing to put back, so it gets no row.
             if (c[0] === 'airplay') return wins.error || (w && w.airplay && w.airplay.status !== 'unknown');
-            if (['remotesupport', 'delivery', 'wifipresence'].indexOf(c[0]) >= 0) return wins.error || (w && w[c[0]] && w[c[0]].status !== 'unavailable');
+            if (quickWins.MASK_IDS.indexOf(c[0]) >= 0) return wins.error || (w && w[c[0]] && w[c[0]].status !== 'unavailable');
             return true;
         }).forEach(function (c) {
             var item = add('win-' + c[0], c[1], c[3], wins);
@@ -283,6 +292,14 @@ Restore.prototype.run = function () {
             ['win-remotesupport', function () { return self.runWin('remotesupport', 'Samsung’s remote support services can start again.'); }],
             ['win-delivery', function () { return self.runWin('delivery', 'Background app delivery can run again.'); }],
             ['win-wifipresence', function () { return self.runWin('wifipresence', 'Wi-Fi presence is back.'); }],
+            ['win-tagpro', function () { return self.runWin('tagpro', 'TagPro profiler can run again.'); }],
+            ['win-cidaemon', function () { return self.runWin('cidaemon', 'CI+ / CAM daemon can run again.'); }],
+            ['win-wirelesscam', function () { return self.runWin('wirelesscam', 'Wireless camera service can run again.'); }],
+            ['win-displayrotator', function () { return self.runWin('displayrotator', 'Auto Rotating Mount can run again.'); }],
+            ['win-sddp', function () { return self.runWin('sddp', 'Control4 discovery (SDDP) can run again.'); }],
+            ['win-gamebar', function () { return self.runWin('gamebar', 'Game Bar service can run again.'); }],
+            ['win-browserpreload', function () { return self.runWin('browserpreload', 'Browser preloading can run again from the next restart.'); }],
+            ['win-quicklaunch', function () { return self.runWin('quicklaunch', 'Quick Launch preloading can run again from the next restart.'); }],
             ['keep-removed', function () { return self.runKeepRemoved(); }],
             ['hbbtv', function () { return self.runHbbtv(); }],
             ['dns', function () {

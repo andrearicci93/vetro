@@ -93,6 +93,17 @@ const tick=()=>new Promise(r=>setImmediate(r));
  assert.match(html,/id="qtab-memory"[^>]*>Disable</);assert.doesNotMatch(html,/>Free memory</);assert.match(html,/Disable what you don’t use/);
  assert.match(el('quickMemory').innerHTML,/<h3>Disable AirPlay<\/h3>/);assert.match(el('quickMemory').innerHTML,/data-win-switch="airplay"(?! checked)/,'AirPlay running: its switch is off');
  assert.match(el('quickMemory').innerHTML,/Casting from an Apple device to this TV does not work while this is on/);
+ // Optional hardware and profiler mask wins: hidden when unavailable/absent; rendered in Disable (#quickMemory) and Privacy and ads (#quickTracking) when present
+ ['tagpro','cidaemon','wirelesscam','displayrotator','sddp','gamebar','browserpreload','quicklaunch'].forEach(id=>assert.doesNotMatch(html,new RegExp('data-win-switch="'+id+'"'),'hidden when absent'));
+ Object.assign(sandbox.quickData.wins.wins,{tagpro:{status:'off'},cidaemon:{status:'off'},wirelesscam:{status:'off'},displayrotator:{status:'off'},sddp:{status:'off'},gamebar:{status:'off'},browserpreload:{status:'off'},quicklaunch:{status:'off'}});
+ sandbox.renderQuick();
+ ['browserpreload','quicklaunch'].forEach(id=>assert.match(el('quickMemory').innerHTML,new RegExp('data-win-switch="'+id+'"'),id+' renders in Disable'));
+ ['tagpro','cidaemon','wirelesscam','displayrotator','sddp','gamebar'].forEach(id=>assert.match(el('quickExperimental').innerHTML,new RegExp('data-win-switch="'+id+'"'),id+' renders in Experimental'));
+ const tp={dataset:{winSwitch:'tagpro'},checked:true};await el('quick').onchange({target:tp});await tick();await tick();
+ assert.deepEqual(calls.filter(c=>c.url==='/wins'&&c.body).at(-1).body,{id:'tagpro',on:true});
+ assert.match(sandbox.operationEntries[0].message,/Disable TagPro profiler: stopped and masked/);
+ ['tagpro','cidaemon','wirelesscam','displayrotator','sddp','gamebar','browserpreload','quicklaunch'].forEach(id=>delete sandbox.quickData.wins.wins[id]);
+ sandbox.renderQuick();
  // Apps you don't use: an app on the TV is drawn with its switch; one that is not on the TV is left out, and with none the group goes
  sandbox.quickGroups.push({id:'test-app-on',label:'Netflix',section:'apps',ids:['org.tizen.netflix-app'],description:''},{id:'test-app-off',label:'Gallery',section:'apps',ids:['com.samsung.tv.gallery-absent'],description:''});
  sandbox.inventory.push({appId:'org.tizen.netflix-app',packageId:'org.tizen.netflix-app',name:'Netflix',disabled:false,area:'other',role:'optional'});sandbox.renderQuick();
