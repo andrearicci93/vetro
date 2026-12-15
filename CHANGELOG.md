@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Live TV and remote
+
+- **A TV whose remote nodes all move a pointer is intercepted again.** 0.7.6 leaves a node that reports pointer movement beside its keys to the TV, since the helper's copy has keys only; on a TV where *every* remote node does that, nothing was left that Vetro could hold: no helper started at all, the TV screen said *Remote input: Remote not found*, the Remapper listed no remote, and the restore loop read the device list every round with the same answer (32 failed tries in one report, a root command every 30 seconds while the TV ran). Nodes with a pointer are now held when no node with keys only exists; wherever such a node exists it is still preferred and the pointer node stays the TV's. Found on a Frame LS03B (GQ75LS03B, T-PTMDEUC-1720.7, Tizen 6.5), whose three remote nodes each report `EV_REL` or `EV_ABS`; 0.7.5 held one of them, which is why the interception worked before 0.7.6. Covered by unit tests.
+- **The report names a remote that was not found instead of "other".** The restore loop throws `No physical remote devices found` with a capital letter and the Remapper's listen the same words lowercase; only the lowercase form was known to the report, so every report of a TV holding no remote said `failure: other`. The word now matches whatever its first letter, and such a report says `no-remotes`. Covered by unit tests.
+
 ## 0.7.6 — 2026-12-13
 
 ### Performance and memory
