@@ -483,6 +483,22 @@ function downloadDiagnostics(res, withComponents) {
         // "name|value", every value cut down to a number, a yes/no or a fixed word by the report (diagnostic-report.js FIRMWARE). No paths, names
         // or text of the user's: the app in front is reported as a kind (Samsung's Home, live TV, Vetro, another app).
         firmware: later(function () {
+            // Read-only look at the compositor's blur (diagnostic-report.js compositorFacts): which libraries and entry points this firmware has.
+            // Nothing is called and no window is made; whether a client may use it is a question for a probe the owner runs on purpose.
+            var compositorLines = function () {
+                var W = '/usr/lib/libecore_wl2.so.1', E = '/usr/bin/enlightenment', has1 = function (cmd) { return '$(' + cmd + ' 2>/dev/null && echo 1 || echo 0)'; };
+                var grep = function (what, file) { return has1('grep -q ' + what + ' ' + file); }, sum = function (file) { return '$(sha256sum ' + file + " 2>/dev/null | cut -d' ' -f1)"; };
+                return [
+                    'eflWl2|$(ls ' + W + '.* 2>/dev/null | head -n 1)', 'wl2Sha|' + sum(W), 'enlightenmentSha|' + sum(E),
+                    'wl2BehindBlur|' + grep('ecore_wl2_window_behind_blur_set', W), 'wl2BackgroundBlur|' + grep('ecore_wl2_window_background_blur_set', W),
+                    'elmWlWindowGet|' + grep('elm_win_wl_window_get', '/usr/lib/libelementary.so.1'),
+                    'blurClientLib|' + has1('ls /usr/lib/libwtz-blur-client.so* >/dev/null'), 'blurServerLib|' + has1('ls /usr/lib/libwtz-blur-server.so* >/dev/null'),
+                    'blurClientSha|' + sum('/usr/lib/libwtz-blur-client.so.0'),
+                    'blurProtocol|' + grep('wtz_blur_manager', E), 'blurRectangle|' + grep('E_Blur_Rectangle', E), 'blurVideoCapture|' + grep("'Blur Video Capture'", E),
+                    // How many running processes have the client library mapped: Samsung's own apps use it on the firmware that has it.
+                    'blurClients|$(grep -l libwtz-blur-client /proc/[0-9]*/maps 2>/dev/null | wc -l)'
+                ];
+            };
             var tvStateFile = path.join(__dirname, '..', 'native', 'TvState.dll').split("'").join("'\\''");
             var v = function (k) { return '$(vconftool get ' + k + ' 2>/dev/null | sed -n "s/.*value = \\(.*\\) (.*)$/\\1/p" | head -n 1)'; };
             var has = function (p) { return '$([ -e ' + p + ' ] && echo 1 || echo 0)'; };
@@ -514,7 +530,7 @@ function downloadDiagnostics(res, withComponents) {
                 'uptime|$(cut -d. -f1 /proc/uptime 2>/dev/null)',
                 // Samsung's boot gate (1 = the delayed target was reported done, 3 = its 30 s wait ran out); Quick boot's own facts follow below.
                 'bootingStatus|' + v('memory/sysman/booting_status')
-            ];
+            ].concat(compositorLines());
             var script = lines.map(function (l) { var i = l.indexOf('|'); return 'echo "' + l.slice(0, i) + '|' + l.slice(i + 1) + '"'; }).join('\n') +
                 '\n' + require('./quick-wins.js').bootFactsScript();
             return agentExecute('echo ' + Buffer.from(script).toString('base64') + ' | base64 -d | sh', 15000).then(function (r) {

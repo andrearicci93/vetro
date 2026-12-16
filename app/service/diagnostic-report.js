@@ -180,6 +180,16 @@ function bootFacts(d){
         markers:/^[01]{4}$/.test(String(d.qbMarkers||''))?String(d.qbMarkers).split('').map(function(c){return c==='1';}):null,
         targetsMs:Object.keys(t).length?t:null};
 }
+// The compositor's blur on this firmware (read-only; the lines come from main.js compositorLines). Only yes/no, an EFL version, a count and the
+// sha256 of system libraries (the same on every TV of a firmware, so they tell the builds apart; no path, no name). Whether a client may
+// actually use the blur is not read here: that needs a window and is left to a probe the owner starts.
+function compositorFacts(d){
+    var efl=/(\d{1,2}\.\d{1,3}\.\d{1,3})$/.exec(String(d.eflWl2||'').trim());
+    return {eflVersion:efl?efl[1]:null,wl2Sha:sha(d.wl2Sha),enlightenmentSha:sha(d.enlightenmentSha),
+        wl2BehindBlur:bit(d.wl2BehindBlur),wl2BackgroundBlur:bit(d.wl2BackgroundBlur),elmWlWindowGet:bit(d.elmWlWindowGet),
+        blurClientLib:bit(d.blurClientLib),blurServerLib:bit(d.blurServerLib),blurClientSha:sha(d.blurClientSha),
+        blurProtocol:bit(d.blurProtocol),blurRectangle:bit(d.blurRectangle),blurVideoCapture:bit(d.blurVideoCapture),blurClients:intIn(d.blurClients,0,999)};
+}
 function firmwareSection(d){
     var pm=/^ii (\d{1,7}) (-?\d{1,4})$/.exec(String(d.pictureMode||'')),nc=/(\d{1,2}\.\d{1,2}\.\d{1,3})\/?$/.exec(String(d.netcoreapp||''));
     return {rootApp:bit(d.rootApp),rootColdBoot:intIn(d.rootColdBoot,0,9),homeApp:d.homeApp?(['com.samsung.tv.csfs','org.tizen.tv-viewer'].indexOf(d.homeApp)>=0?d.homeApp:'other'):null,
@@ -192,7 +202,7 @@ function firmwareSection(d){
             settingsMenuGuide:bit(d.settingsMenuGuide),oobStatus:intIn(d.oobStatus,-9,99)},
         dotnetRuntime:nc?nc[1]:null,inputKeyevent:bit(d.inputKeyevent),volumeApp:bit(d.volumeApp),functionOsd:bit(d.functionOsd),quicklaunch:bit(d.quicklaunch),
         hbbtvApp:bit(d.hbbtvApp),inputHelpers:intIn(d.inputHelpers,0,99),uptimeMinutes:intIn(d.uptime,0,99999999)!==null?Math.round(+d.uptime/60):null,
-        boot:bootFacts(d)};
+        boot:bootFacts(d),compositor:compositorFacts(d)};
 }
 var KEY_NAME_RE=/^[A-Z][A-Z0-9_]{1,31}$/, SCAN_RE=/^0x[0-9A-F]{8}$/;
 // Linux key codes that type something: the digits (KEY_1..KEY_0, the keypad's, KEY_NUMERIC_0..9) and the letters.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.7 — unreleased
+
+### Diagnostics
+
+- **The report says whether this firmware has the compositor's blur.** The Firmware section gains a `compositor` block, read as root and only read: the EFL version, whether the blur client library and the two window calls (`ecore_wl2_window_behind_blur_set`, `ecore_wl2_window_background_blur_set`) are there, whether the compositor carries the blur protocol, its rounded rectangle and its video capture, how many running processes use the client library, and the sha256 of those system libraries (the same on every TV of one firmware, so they tell builds apart). Nothing is called and no window is made, so it cannot disturb the TV. Yes/no, a version, a count and hashes only: no path or name. Why: a glass look with a real blur of what is behind the bar is only possible where the firmware has it; the firmware images checked so far (Tizen 6.0 and 6.5 without, Tizen 9 and 10 with) say so, but no TV of 7 or 8 has been read, and the reports will tell. Whether a client other than Samsung's may use it is not read here.
+
 ## 0.7.6 — 2026-12-13
 
 ### Performance and memory

@@ -26,6 +26,16 @@ fs.writeFileSync(path.join(bin, 'busctl'), '#!/bin/sh\necho "ii 327705 0"\n', {m
 fs.writeFileSync(path.join(bin, 'readlink'), '#!/bin/sh\necho /usr/share/dotnet/shared/Microsoft.NETCore.App/6.0.9/\n', {mode: 0o755});
 fs.writeFileSync(path.join(bin, 'dotnet'), '#!/bin/sh\ncase "$1:$2" in\n  */TvState.dll:--otn-support) echo 0;;\n  *) exit 1;;\nesac\n', {mode: 0o755});
 
+// A TV with the compositor's blur: Tizen 9 style files (EFL 1.25.1, the blur client library, enlightenment with its blur strings), under a fake /usr.
+const fx = path.join(dir, 'usr');
+fs.mkdirSync(path.join(fx, 'lib'), {recursive: true}); fs.mkdirSync(path.join(fx, 'bin'));
+fs.writeFileSync(path.join(fx, 'lib', 'libecore_wl2.so.1.25.1'), 'xx ecore_wl2_window_behind_blur_set yy ecore_wl2_window_background_blur_set zz');
+fs.symlinkSync('libecore_wl2.so.1.25.1', path.join(fx, 'lib', 'libecore_wl2.so.1'));
+fs.writeFileSync(path.join(fx, 'lib', 'libelementary.so.1'), 'elm_win_wl_window_get');
+fs.writeFileSync(path.join(fx, 'lib', 'libwtz-blur-client.so.0.0.0'), 'client'); fs.symlinkSync('libwtz-blur-client.so.0.0.0', path.join(fx, 'lib', 'libwtz-blur-client.so.0'));
+fs.writeFileSync(path.join(fx, 'lib', 'libwtz-blur-server.so.0.0.0'), 'server');
+fs.writeFileSync(path.join(fx, 'bin', 'enlightenment'), 'wtz_blur_manager E_Blur_Rectangle:%p Create Blur Video Capture Start');
+fs.writeFileSync(path.join(bin, 'sha256sum'), '#!/bin/sh\nshasum -a 256 "$@"\n', {mode: 0o755});
 const service = require('./service-harness.cjs')(path.resolve(__dirname, '..'));
 vm.runInContext(`
 state={settings:{model:'Q65D'}};
@@ -44,7 +54,7 @@ service.context.agentExecute = function (command) {
     const script = Buffer.from(m[1], 'base64').toString();
     if (script.indexOf('rootApp|') < 0) return Promise.reject(Error('not in this test'));
     assert.match(script, /DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 \/usr\/bin\/dotnet '[^']*TvState\.dll' --otn-support/);
-    return Promise.resolve({exit_code: 0, stdout: execFileSync('/bin/sh', ['-c', script.replace('/usr/bin/dotnet ', 'dotnet ')], {env: {PATH: bin + ':/usr/bin:/bin'}}).toString()});
+    return Promise.resolve({exit_code: 0, stdout: execFileSync('/bin/sh', ['-c', script.replace('/usr/bin/dotnet ', 'dotnet ').split('/usr/lib').join(fx + '/lib').split('/usr/bin/enlightenment').join(fx + '/bin/enlightenment')], {env: {PATH: bin + ':/usr/bin:/bin'}}).toString()});
 };
 function request() {
     return new Promise(resolve => {
@@ -95,6 +105,23 @@ function request() {
         assert.equal(report.projectors.firmware({}).otnSupport, null);
         assert.equal(report.projectors.firmware({front: 'vetrotvapp.app'}).front, 'vetro');
         assert.equal(report.projectors.firmware({front: 'org.tizen.tv-viewer'}).front, 'tv-viewer');
+
+        // The compositor's blur, read from the fake files: yes/no and the build's hashes, never a path.
+        const c = d.compositor;
+        assert.equal(c.eflVersion, '1.25.1'); assert.match(c.wl2Sha, /^[0-9a-f]{64}$/); assert.match(c.enlightenmentSha, /^[0-9a-f]{64}$/); assert.match(c.blurClientSha, /^[0-9a-f]{64}$/);
+        assert.deepEqual([c.wl2BehindBlur, c.wl2BackgroundBlur, c.elmWlWindowGet, c.blurClientLib, c.blurServerLib, c.blurProtocol, c.blurRectangle, c.blurVideoCapture],
+            [true, true, true, true, true, true, true, true]);
+        assert.ok(c.blurClients === null || Number.isInteger(c.blurClients), 'a count, or nothing without /proc');
+        assert.ok(JSON.stringify(c).indexOf(fx) < 0 && JSON.stringify(c).indexOf('/usr') < 0, 'no path');
+        // A firmware without it (Tizen 6): the lines are no, the hashes of the libraries that exist stay.
+        const none = report.projectors.firmware({eflWl2: '/usr/lib/libecore_wl2.so.1.25.1', wl2Sha: 'c'.repeat(64), wl2BehindBlur: '0', wl2BackgroundBlur: '0', elmWlWindowGet: '1',
+            blurClientLib: '0', blurServerLib: '0', blurClientSha: '', blurProtocol: '0', blurRectangle: '0', blurVideoCapture: '0', blurClients: '0'}).compositor;
+        assert.deepEqual(none, {eflVersion: '1.25.1', wl2Sha: 'c'.repeat(64), enlightenmentSha: null, wl2BehindBlur: false, wl2BackgroundBlur: false, elmWlWindowGet: true,
+            blurClientLib: false, blurServerLib: false, blurClientSha: null, blurProtocol: false, blurRectangle: false, blurVideoCapture: false, blurClients: 0});
+        // Hostile or odd values become null.
+        const bad = report.projectors.firmware({eflWl2: '/home/owner/libx.so', wl2Sha: 'zz', wl2BehindBlur: 'yes', blurClients: '-3', blurProtocol: '/etc/passwd', enlightenmentSha: 'A'.repeat(64)}).compositor;
+        assert.deepEqual([bad.eflVersion, bad.wl2Sha, bad.wl2BehindBlur, bad.blurClients, bad.blurProtocol, bad.enlightenmentSha], [null, null, null, null, null, null]);
+        assert.equal(report.projectors.firmware({}).compositor.eflVersion, null);
 
         // The tuner's log: fixed shapes, the channel name cut, an exception's message cut.
         const ev = report.projectors.tuner({tunerLog: [
