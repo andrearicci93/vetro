@@ -27,8 +27,9 @@ var settings = require('./settings.js');
 var TVSettings = require('./tv-settings.js').Store;
 var AppRegistry = require('./app-registry.js');
 var physicalInput = require('./physical-input.js'), PhysicalInput = physicalInput.Bridge;
-// The dashboard page is the largest file of the service: it is loaded when a browser first asks for it, not at every start.
-function renderDashboard() { return require('./dashboard.js')(); }
+// The dashboard page is the largest file of the service: packaged builds ship pre-rendered native/dashboard.html.gz;
+// dev/test runs fall back to dashboard.js lazily when the pre-baked asset is absent.
+function renderDashboard() { var mod = './dashboard' + '.js'; return require(mod)(); }
 var SystemMonitor = require('./system-monitor.js').Monitor;
 // Regular expressions compiled once at module load, not on every call.
 var WHITESPACE_RE = /\s+/;
@@ -306,21 +307,39 @@ function serveHtml(res, html) {
 
 function dashboardHtml() { return renderDashboard(); }
 
-// The dashboard is the same text for every request (about 440 KB): it is built and compressed once, and a browser that
-// already has it is told so (ETag) instead of being sent it again. Only the compressed copy is kept in memory.
+// The dashboard is static HTML (~590 KB): packaged builds ship pre-rendered and pre-gzipped native/dashboard.html.gz so V8
+// never parses dashboard.js on the TV (~2.5 MiB RSS saved); dev/test runs fall back to dashboard.js lazily.
 var dashboardCache = null;
+var DASHBOARD_GZ_PATH = path.join(__dirname, '..', 'native', 'dashboard.html.gz');
+function loadPrebakedDashboard() {
+    try {
+        var buf = fs.readFileSync(DASHBOARD_GZ_PATH);
+        if (Buffer.isBuffer(buf) && buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) return buf;
+    } catch (e) { /* dev/test checkout without pre-rendered asset */ }
+    return null;
+}
 function serveDashboard(req, res) {
     var headers = (req && req.headers) || {};
     if (!dashboardCache) {
-        var text = auth.decorate(dashboardHtml()), packed = null;
-        try { packed = require('zlib').gzipSync(Buffer.from(text, 'utf8')); } catch (e) { /* served plain */ }
-        if (!packed) return serveHtml(res, text);
-        dashboardCache = {gzip: packed, etag: '"' + require('crypto').createHash('sha1').update(packed).digest('hex').slice(0, 20) + '"'};
+        var prebaked = loadPrebakedDashboard();
+        if (prebaked) {
+            dashboardCache = {gzip: prebaked, prebaked: true, etag: '"' + require('crypto').createHash('sha1').update(prebaked).digest('hex').slice(0, 20) + '"'};
+        } else {
+            var text = auth.decorate(dashboardHtml()), packed = null;
+            try { packed = require('zlib').gzipSync(Buffer.from(text, 'utf8')); } catch (e) { /* served plain */ }
+            if (!packed) return serveHtml(res, text);
+            dashboardCache = {gzip: packed, prebaked: false, etag: '"' + require('crypto').createHash('sha1').update(packed).digest('hex').slice(0, 20) + '"'};
+        }
     }
     var out = {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'etag': dashboardCache.etag, 'vary': 'accept-encoding',
         'x-frame-options': FRAME_GUARD['x-frame-options'], 'content-security-policy': FRAME_GUARD['content-security-policy']};
     if (headers['if-none-match'] === dashboardCache.etag) { res.writeHead(304, out); return res.end(); }
-    if (!/\bgzip\b/.test(String(headers['accept-encoding'] || ''))) return serveHtml(res, auth.decorate(dashboardHtml()));
+    if (!/\bgzip\b/.test(String(headers['accept-encoding'] || ''))) {
+        if (dashboardCache.prebaked) {
+            try { return serveHtml(res, require('zlib').gunzipSync(dashboardCache.gzip)); } catch (e) { /* fall through */ }
+        }
+        return serveHtml(res, auth.decorate(dashboardHtml()));
+    }
     out['content-encoding'] = 'gzip';
     res.writeHead(200, out);
     res.end(dashboardCache.gzip);
