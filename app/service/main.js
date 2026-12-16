@@ -1747,7 +1747,6 @@ function startBridge() {
     if (bridgeStarted) return;
     bridgeStarted = true;
     bridge.start();
-    syncNativeReport();
 }
 // The same goes for everything that acts on the TV: the root agent, the launcher's and the tuner's supervision and the remote
 // interception belong to the copy that owns the port. A second copy that ran them too got its own root agent and, worse, ended
@@ -1759,6 +1758,7 @@ function becomeOwner() {
     serviceOwner = true;
     updater.notePid(process.pid);
     startBridge();
+    syncNativeReport();
     platform.start();
     plugins.start();
 }
