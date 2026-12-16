@@ -30,6 +30,8 @@ var SDB_ACCESS_FILE = '/opt/usr/home/owner/share/vetro-sdb-access.json';
 var debloatCommands = require('./debloat-commands.js');
 var STAGE = '/home/owner/share/tmp/sdk_tools';
 var VDDEBUG_AGENT_PORT = 26202;
+var PHYSMAP_AGENT_FILE = '/opt/usr/home/owner/share/vetro-physmap-agent.json';
+var PHYSMAP_FIRMWARE = /^T-[A-Z0-9]{2,12}(?:-\d{4})?-(\d{1,5})\.\d{1,3}$/;
 var PROBE_FILE = '/opt/usr/home/owner/share/vetro-probe.json';
 
 function platformMajor(value) {
@@ -42,6 +44,33 @@ function backendForPlatformVersion(value) {
     if (major === 10) return 'vddebugmenu';
     if (major !== null) return 'sdb-archive';
     return null;
+}
+
+// Firmware patch 1722.x (T-KSU2EBUABC-1722.0, Tizen 6.5): the SDB archive route and the vddebugmenu route are both
+// closed, so root comes from the companion dotnet TPK (appid org.vetro.physmap): it patches its own credentials and
+// connects back to this service as the root agent on 127.0.0.1:26202 (same protocol as the archive/vddebug agent).
+// /etc/prd_info.ini is world-readable text and names the patch version.
+function firmwareVersion() {
+    try {
+        var text = fs.readFileSync('/etc/prd_info.ini', 'utf8');
+        var m = /^Version=([^;\r\n]+)/m.exec(String(text || ''));
+        return m ? m[1].trim() : null;
+    } catch (e) { return null; }
+}
+
+function backendForFirmware(fw) {
+    var m = PHYSMAP_FIRMWARE.exec(String(fw || ''));
+    if (!m) return null;
+    return Number(m[1]) === 1722 ? 'physmap' : null;
+}
+
+// The widget posts the firmware (webapis.productinfo.getFirmware, index.html) into the stored probe: a fallback for
+// when the service may not read /etc/prd_info.ini under its SMACK label.
+function storedFirmware() {
+    try {
+        var report = JSON.parse(fs.readFileSync(PROBE_FILE, 'utf8'));
+        return (report && report.settings && report.settings.firmware) || null;
+    } catch (e) { return null; }
 }
 
 // The runtime bundle the agent is built for, chosen by the OS generation and
@@ -92,6 +121,17 @@ function detectRootBackend() {
     }
     if (process.env.VETRO_ROOT_BACKEND === 'sdb-archive') {
         return {backend: 'sdb-archive', source: 'environment', platformVersion: null};
+    }
+    if (process.env.VETRO_ROOT_BACKEND === 'physmap') {
+        return {backend: 'physmap', source: 'environment', platformVersion: null};
+    }
+    var fw = firmwareVersion();
+    if (backendForFirmware(fw)) {
+        return {backend: 'physmap', source: 'firmware', platformVersion: fw};
+    }
+    var sfw = storedFirmware();
+    if (backendForFirmware(sfw)) {
+        return {backend: 'physmap', source: 'stored-probe-firmware', platformVersion: sfw};
     }
     var version = storedPlatformVersion();
     var backend = backendForPlatformVersion(version);
@@ -190,6 +230,17 @@ function prepareHostBootstrap(agentPort) {
     fs.writeFileSync(agentDir + '/l.sh', agentLaunch, { mode: 493 /* 0o755 */ });
     try { fs.unlinkSync(VDDEBUG_SHORT_LINK); } catch (e) { /* absent is fine */ }
     fs.symlinkSync(agentDir, VDDEBUG_SHORT_LINK);
+}
+
+// The physmap TPK (root, CAP_MAC_OVERRIDE after its own cred patch) reads this file and connects to the listener.
+// Written atomically with mode 0600; rewritten on every service start because the HMAC secret is per service life.
+function writePhysmapAgentFile(port) {
+    var dir = path.dirname(PHYSMAP_AGENT_FILE);
+    try { fs.mkdirSync(dir, 493); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    var tmp = PHYSMAP_AGENT_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({port: port, secret: secretB64}) + '\n', {mode: 384});
+    fs.renameSync(tmp, PHYSMAP_AGENT_FILE);
+    try { fs.chmodSync(PHYSMAP_AGENT_FILE, 384); } catch (e) {}
 }
 
 // Start the agent with detached standard streams so the archive launcher
@@ -517,7 +568,7 @@ function startAgent(resetFallback) {
     bootstrapLog('service-start', 'backend=' + ROOT_BACKEND + ' agentPort=' + VDDEBUG_AGENT_PORT);
     bootstrapStep('service', 'started', 'pid=' + process.pid + ' node=' + process.version);
     var server = new RootAgentServer({
-        port: ROOT_BACKEND === 'vddebugmenu' ? VDDEBUG_AGENT_PORT : 0,
+        port: (ROOT_BACKEND === 'vddebugmenu' || ROOT_BACKEND === 'physmap') ? VDDEBUG_AGENT_PORT : 0,
         secret: secret,
         onConnect: function (conn) {
             if (agentServer !== server || !state.running) { conn._socket.destroy(); return; }
@@ -578,7 +629,7 @@ function startAgent(resetFallback) {
             if (launchClient) { try { sdb.close(launchClient); } catch (e) {} launchClient = null; }
             persist();
             notifyAgent(false);
-            scheduleRelaunch();
+            if (ROOT_BACKEND !== 'physmap') scheduleRelaunch();
         }
     });
     agentServer = server;
@@ -592,6 +643,20 @@ function startAgent(resetFallback) {
             if (!startHr) startHr = process.hrtime();
             state.agentPort = port;
             bootstrapStep('agent-listener', 'listening', '127.0.0.1:' + port);
+            if (ROOT_BACKEND === 'physmap') {
+                // No SDB, no local launch: the companion TPK (started by the boot hook or opened by the owner) connects.
+                try {
+                    writePhysmapAgentFile(port);
+                    bootstrapStep('physmap-agent', 'waiting', '127.0.0.1:' + port + ' token=' + PHYSMAP_AGENT_FILE);
+                    rootPhase('agent-callback');
+                } catch (e) {
+                    state.prepareError = String(e.message || e);
+                    bootstrapStep('physmap-agent', 'failed', state.prepareError);
+                    rootFailure('preparation', 'prepare-failed');
+                    rootPhase('unsupported');
+                }
+                return;
+            }
             if (ROOT_BACKEND === 'vddebugmenu') {
                 // The TV cannot reach its own network SDB endpoint on this
                 // firmware. Prepare the agent locally and let the trusted
@@ -625,7 +690,7 @@ function startAgent(resetFallback) {
 }
 
 function setRootBackend(backend, platformVersion, source) {
-    if (backend !== 'vddebugmenu' && backend !== 'sdb-archive') return false;
+    if (backend !== 'vddebugmenu' && backend !== 'sdb-archive' && backend !== 'physmap') return false;
     if (ROOT_BACKEND === backend) return false;
     ROOT_BACKEND = backend;
     state.rootBackendDetection = {backend: backend, source: source || 'widget-platform-capability', platformVersion: platformVersion || null};
@@ -639,6 +704,8 @@ function setRootBackend(backend, platformVersion, source) {
 }
 
 function setRootBackendFromPlatformVersion(value) {
+    // 1722 firmware pins the physmap backend; the Tizen major (6.5) must not move it back to the closed SDB route.
+    if (ROOT_BACKEND === 'physmap') return false;
     var backend = backendForPlatformVersion(value);
     // A fallback to vddebugmenu already happened on this TV; a late probe must
     // not move it back to the archive path that just failed.
@@ -675,7 +742,7 @@ function refuseRoute() {
 }
 
 function scheduleRelaunch() {
-    if (!state.running || state.unsupported || relaunchTimer) return;
+    if (!state.running || state.unsupported || relaunchTimer || ROOT_BACKEND === 'physmap') return;
     rootPhase('retrying');
     relaunchTimer = setTimeout(function () {
         relaunchTimer = null;
@@ -684,6 +751,7 @@ function scheduleRelaunch() {
 }
 
 function relaunch() {
+    if (ROOT_BACKEND === 'physmap') return;
     if (launching || agentConnected || !agentServer || !state.running || state.unsupported) return;
     launching = true;
     clearCallbackTimer();
@@ -993,5 +1061,6 @@ module.exports = {start: startAgent, stop: stop, status: status, execute: agentE
     sdbAccess: sdbAccess, setSdbAccess: setSdbAccess, install: install, setApplicationsEnabled: setApplicationsEnabled,
     setRootBackend: setRootBackend, setRootBackendFromPlatformVersion: setRootBackendFromPlatformVersion,
     backendForPlatformVersion: backendForPlatformVersion, payloadRuntimeForPlatform: payloadRuntimeForPlatform,
+    firmwareVersion: firmwareVersion, storedFirmware: storedFirmware, backendForFirmware: backendForFirmware,
     archiveGateRefused: archiveGateRefused,
     parseReleasePlatformVersion: parseReleasePlatformVersion, releasePlatformVersion: releasePlatformVersion};
