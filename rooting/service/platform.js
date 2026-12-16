@@ -238,7 +238,7 @@ function writePhysmapAgentFile(port) {
     var dir = path.dirname(PHYSMAP_AGENT_FILE);
     try { fs.mkdirSync(dir, 493); } catch (e) { if (e.code !== 'EEXIST') throw e; }
     var tmp = PHYSMAP_AGENT_FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify({port: port, secret: secretB64}) + '\n', {mode: 384});
+    fs.writeFileSync(tmp, JSON.stringify({port: port, secret: secretB64, secret_hex: secret.toString('hex')}) + '\n', {mode: 384});
     fs.renameSync(tmp, PHYSMAP_AGENT_FILE);
     try { fs.chmodSync(PHYSMAP_AGENT_FILE, 384); } catch (e) {}
 }

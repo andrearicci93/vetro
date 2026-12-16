@@ -44,6 +44,7 @@ assert.ok(files[cfgPath], 'agent token file written');
 const cfg = JSON.parse(files[cfgPath]);
 assert.equal(cfg.port, 26202);
 assert.ok(Buffer.from(cfg.secret, 'base64').length >= 32, 'secret is at least 32 bytes');
+assert.equal(cfg.secret_hex, Buffer.from(cfg.secret, 'base64').toString('hex'), 'secret_hex matches the base64 secret');
 assert.equal(platform.status().rooting.phase, 'agent-callback');
 assert.equal(platform.status().rooting.backend, 'physmap');
 platform.stop();
