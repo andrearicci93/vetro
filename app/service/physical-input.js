@@ -31,6 +31,28 @@ var DEVICE_BUS_RE = /^I: Bus=([0-9a-f]{4})\b/mi;
 var NON_ZERO_HEX_RE = /[1-9a-f]/i;
 var KEY_CODE_RE = /^\d{1,3}$/;
 var MAC_HEX_RE = /^[a-f0-9]{64}$/;
+function normalizeNativeReport(policy) {
+    if (policy === false) return 'none';
+    if (policy === true || policy == null) return 'all';
+    if (typeof policy === 'string') {
+        var trimmed = policy.trim();
+        if (trimmed === 'none') return 'none';
+        if (trimmed === 'all') return 'all';
+        policy = trimmed;
+    }
+    var raw = Array.isArray(policy) ? policy : typeof policy === 'string' ? policy.split(',') : null;
+    if (!raw) throw new Error('invalid native report policy');
+    var out = [], seen = {};
+    for (var i = 0; i < raw.length; i++) {
+        var s = String(raw[i]).trim();
+        if (!s) continue;
+        if (!KEY_CODE_RE.test(s) || +s > 767) throw new Error('invalid native report policy');
+        var code = String(+s);
+        if (!seen[code]) { seen[code] = true; out.push(code); }
+    }
+    out.sort(function (a, b) { return (+a) - (+b); });
+    return out.length ? out.join(',') : 'none';
+}
 function quote(s) { return "'" + String(s).replace(QUOTE_RE, "'\\''") + "'"; }
 function blockHasKeys(block) {
     var key = DEVICE_KEY_RE.exec(block);
@@ -78,6 +100,7 @@ function devices(text) {
 function Bridge(execute, onEvent, hooks) {
     this.execute = execute; this.onEvent = onEvent; this.current = {mode:'off',connected:false};
     this.events = []; this.server = null; this.socket = null; this.generation = 0; this.lastError=null; this.cancel=null;
+    this.control = null; this.nativeReport = 'all'; this.nativeGen = 0;
     this.hooks = hooks || {};
 }
 function callHook(fn, arg){if(typeof fn==='function'){try{fn(arg);}catch(e){}}}
@@ -91,28 +114,47 @@ Bridge.prototype.status = function () {return {policy:this.current,events:this.e
 Bridge.prototype.stop = function (reason) {
     ++this.generation;
     var cancel=this.cancel, socket=this.socket, server=this.server, connected=!!this.current.connected;
-    this.cancel=null; this.socket=null; this.server=null;
+    this.cancel=null; this.socket=null; this.server=null; this.control=null;
     this.current = {mode:'off',connected:false};
     if(cancel)cancel();
     if(socket)socket.destroy();
     if(server)server.close();
     callHook(this.hooks.onStop,reason?{reason:reason,connected:connected}:null);
 };
+// Dynamically updates which unblocked "native" keys a connected filter helper reports over TCP.
+// Safe no-op on older helpers that do not advertise the "ctl" capability in AUTH.
+Bridge.prototype.setNativeReport = function (policy) {
+    var spec = normalizeNativeReport(policy);
+    this.nativeReport = spec;
+    this.nativeGen++;
+    if (!this.control || !this.current.connected || this.current.mode !== 'filter' || this.socket !== this.control.socket || this.control.socket.destroyed) return false;
+    if (this.control.sent === spec) return true;
+    var seq = this.control.seq + 1;
+    var payload = 'NATIVE\t' + seq + '\t' + spec;
+    var mac = crypto.createHmac('sha256', this.control.secret).update(this.control.nonce).update(Buffer.from([0])).update(payload).digest('hex');
+    try { this.control.socket.write(payload + '\t' + mac + '\n'); this.control.seq = seq; this.control.sent = spec; return true; }
+    catch (e) { return false; }
+};
 // A helper whose remote is gone: stop it and drop its last error, which no longer describes a remote.
 Bridge.prototype.retire = function () {this.stop(); this.lastError=null;};
 // list (optional): the device list the caller has just read (restoreInput, Vetro UI), so it is not read a second time.
-Bridge.prototype.start = function (device, mode, tokens, list) {
+// options (optional): {nativeReport: 'none'|'all'|codeList} for filter mode (suppresses unblocked native TCP events when unneeded).
+Bridge.prototype.start = function (device, mode, tokens, list, options) {
     var self=this;
     if (mode==='off') {self.stop(); return Promise.resolve(self.status());}
     if (mode!=='observe' && mode!=='filter') return Promise.reject(new Error('invalid input mode'));
     if (!Array.isArray(tokens) || tokens.some(function(t){return !KEY_CODE_RE.test(t) || +t>767;})) return Promise.reject(new Error('invalid input codes'));
     if (mode==='filter' && !tokens.length) return Promise.reject(new Error('save a physical rule before enabling interception'));
-    var requestGeneration=self.generation;
+    var nativeSpec;
+    try { nativeSpec = mode==='filter' ? normalizeNativeReport(options && options.nativeReport) : 'all'; }
+    catch (e) { return Promise.reject(e); }
+    var requestGeneration=self.generation, startNativeGen=self.nativeGen;
     return (Array.isArray(list) ? Promise.resolve(list) : self.inventory()).then(function(list){
         if(requestGeneration!==self.generation)throw new Error('input request cancelled');
         var selected=list.find(function(d){return (d.node===device || d.unique && d.name===device) && d.selectable;});
         if (!selected) throw new Error('select a unique physical remote device');
-        self.stop(); self.events=[]; self.lastError=null; var generation=self.generation, secret=crypto.randomBytes(32), nonce=crypto.randomBytes(32), seq=0, authenticated=false;
+        var launchSpec=mode==='filter'?(self.nativeGen===startNativeGen?nativeSpec:self.nativeReport):'all';
+        self.stop(); self.events=[]; self.lastError=null; self.nativeReport=launchSpec; var generation=self.generation, secret=crypto.randomBytes(32), nonce=crypto.randomBytes(32), seq=0, authenticated=false;
         self.current={mode:mode,device:selected.name,node:selected.node,connected:false,blocked:mode==='filter'?tokens:[]};
         return new Promise(function(resolve,reject){
             var settled=false, timer, server, connection=null;
@@ -136,8 +178,12 @@ Bridge.prototype.start = function (device, mode, tokens, list) {
                         if(!MAC_HEX_RE.test(mac)||!crypto.timingSafeEqual(expected,Buffer.from(mac,'hex'))){fail(new Error('invalid input authentication'));return;}
                         var fields=payload.split('\t');
                         if(!authenticated){
-                            if(fields.length!==9||fields[0]!=='AUTH'||fields[2]!=='0'||fields[3]!=='0'||Buffer.from(fields[4],'base64').toString()!==selected.name||Buffer.from(fields[5],'base64').toString()!==selected.node||fields[8]!==mode){fail(new Error('unexpected input helper identity'));return;}
-                            authenticated=true;self.current.connected=true;clearTimeout(timer);settled=true;resolve(self.status());
+                            var hasControl=fields.length===10&&fields[9]==='ctl';
+                            if((fields.length!==9&&!hasControl)||fields[0]!=='AUTH'||fields[2]!=='0'||fields[3]!=='0'||Buffer.from(fields[4],'base64').toString()!==selected.name||Buffer.from(fields[5],'base64').toString()!==selected.node||fields[8]!==mode){fail(new Error('unexpected input helper identity'));return;}
+                            authenticated=true;self.current.connected=true;
+                            self.control=hasControl?{socket:socket,secret:secret,nonce:nonce,seq:0,sent:launchSpec}:null;
+                            if(self.control&&mode==='filter'&&self.nativeReport!==launchSpec)self.setNativeReport(self.nativeReport);
+                            clearTimeout(timer);settled=true;resolve(self.status());
                             callHook(self.hooks.onConnect,self.status());
                         }else{
                             try{
@@ -178,7 +224,8 @@ Bridge.prototype.start = function (device, mode, tokens, list) {
                 // otherwise replace them. The node is /dev/input/eventN (devices()), so the name needs no quoting.
                 var log=helperLog(selected.node);
                 if(!log){fail(new Error('invalid input node'));return;}
-                var command=stale+'umask 077; mv -f '+log+' '+log.replace(LOG_SUFFIX_RE,'.prev.log')+' 2>/dev/null; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 nohup /usr/bin/dotnet '+quote(helper)+' '+args.map(quote).join(' ')+' </dev/null >'+log+' 2>&1 &';
+                var env='DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0'+(mode==='filter'?' VETRO_INPUT_NATIVE='+launchSpec:'');
+                var command=stale+'umask 077; mv -f '+log+' '+log.replace(LOG_SUFFIX_RE,'.prev.log')+' 2>/dev/null; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; '+env+' nohup /usr/bin/dotnet '+quote(helper)+' '+args.map(quote).join(' ')+' </dev/null >'+log+' 2>&1 &';
                 self.execute(command,5000,active).then(function(r){if(r.exit_code||r.timed_out)fail(new Error('input helper launch failed'));}).catch(fail);
             });
         });
@@ -192,4 +239,4 @@ var HELPER_LOGS = '/tmp/vetro-input-event*[0-9].log', HELPER_PREV_LOGS = '/tmp/v
 // The bus of an input node as a fixed word (the diagnostics never carry a remote's name, which can be personal).
 var BUS_KINDS = {'0003': 'usb', '0005': 'bluetooth', '0006': 'virtual', '0019': 'host'};
 function busKind(bus) { return typeof bus === 'string' ? (Object.prototype.hasOwnProperty.call(BUS_KINDS, bus) ? BUS_KINDS[bus] : 'other') : null; }
-module.exports={Bridge:Bridge,devices:devices,busKind:busKind,INVENTORY_COMMAND:INVENTORY_COMMAND,COPY_MARK:COPY_MARK,helperLog:helperLog,HELPER_LOGS:HELPER_LOGS,HELPER_PREV_LOGS:HELPER_PREV_LOGS};
+module.exports={Bridge:Bridge,devices:devices,busKind:busKind,normalizeNativeReport:normalizeNativeReport,INVENTORY_COMMAND:INVENTORY_COMMAND,COPY_MARK:COPY_MARK,helperLog:helperLog,HELPER_LOGS:HELPER_LOGS,HELPER_PREV_LOGS:HELPER_PREV_LOGS};

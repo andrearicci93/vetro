@@ -74,12 +74,20 @@ function detector(opts) {
     var now = opts.now || Date.now, setTimer = opts.setTimer || setTimeout, clearTimer = opts.clearTimer || clearTimeout;
     var token = opts.token || function () { return 0; };
     var seq = null;   // {code, node, phase: 'down'|'gap'|'done', at, plan, timer, token}
+    var waiting = false;
+    function syncWaiting() {
+        var next = !!(seq && (seq.phase === 'down' || seq.phase === 'gap'));
+        if (next === waiting) return;
+        waiting = next;
+        if (typeof opts.onWaiting === 'function') { try { opts.onWaiting(waiting); } catch (e) {} }
+    }
     function stopTimer(s) { if (s && s.timer) { clearTimer(s.timer); s.timer = null; } }
     function fire(s, rules) { if (rules && rules.length && s.token === token()) opts.run(rules); }
     function decide() {
         var s = seq; seq = null;
         if (!s) return;
         stopTimer(s);
+        syncWaiting();
         if (s.phase === 'down' || s.phase === 'gap') fire(s, s.plan.single);
     }
     function expire(press) {
@@ -87,6 +95,7 @@ function detector(opts) {
         stopTimer(press);
         press.phase = 'done';
         press.at = now();
+        syncWaiting();
         fire(press, press.plan.hold ? [press.plan.hold] : press.plan.single);
     }
     function arm(press, ms) {
@@ -97,6 +106,7 @@ function detector(opts) {
     function start(plan, event) {
         seq = {code: String(event.code), node: event.node, phase: 'down', plan: plan, timer: null, token: token()};
         arm(seq, HOLD_MS);
+        syncWaiting();
     }
     // True when the event belongs to a key that waits (the caller then does nothing more with it).
     function event(ev, rules) {
@@ -111,6 +121,7 @@ function detector(opts) {
             if (seq && seq.code === code && seq.phase === 'gap') {
                 var s = seq;
                 stopTimer(s); s.phase = 'done'; s.at = now();
+                syncWaiting();
                 fire(s, [s.plan.double]);
                 return true;
             }
@@ -119,7 +130,7 @@ function detector(opts) {
             return true;
         }
         if (!seq || seq.code !== code || seq.node !== ev.node || ev.action !== 'up') return true;
-        if (seq.phase === 'done') { seq = null; return true; }
+        if (seq.phase === 'done') { seq = null; syncWaiting(); return true; }
         if (seq.phase !== 'down') return true;
         var cur = seq;
         stopTimer(cur);
@@ -128,13 +139,14 @@ function detector(opts) {
             arm(cur, DOUBLE_MS);
         } else {
             seq = null;
+            syncWaiting();
             fire(cur, cur.plan.single);
         }
         return true;
     }
     return {
         event: event,
-        cancel: function () { var s = seq; seq = null; stopTimer(s); },
+        cancel: function () { var s = seq; seq = null; stopTimer(s); syncWaiting(); },
         // For the diagnostics and the tests: what is pending, without the rules.
         pending: function () { return seq ? {code: seq.code, phase: seq.phase, timer: !!seq.timer} : null; }
     };
