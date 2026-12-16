@@ -6,6 +6,9 @@
       "version": "3.1.0"
     },
     "configProperties": {
+      "System.GC.Concurrent": false,
+      "System.GC.ConserveMemory": 9,
+      "System.GC.Server": false,
       "System.Reflection.Metadata.MetadataUpdater.IsSupported": false
     }
   }

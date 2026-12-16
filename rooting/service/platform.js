@@ -133,7 +133,6 @@ function bootstrapLog(event, detail) {
 function bootstrapStep(step, status, detail) {
     state.bootstrap = { step: step, status: status, detail: detail === undefined ? null : String(detail).slice(0, 1600), at: Date.now() };
     bootstrapLog('step-' + step, status + (detail === undefined ? '' : ': ' + detail));
-    persist();
 }
 
 function selfIdentity() {
@@ -226,6 +225,17 @@ function removeTree(p) {
         fs.rmdirSync(p);
     } else fs.unlinkSync(p);
 }
+function cleanGates(tmpDir) {
+    var dir = tmpDir || '/tmp';
+    var removed = 0, remaining = 0;
+    try {
+        fs.readdirSync(dir).forEach(function (n) {
+            if (!/^s-[0-9a-f]{16}$/.test(n)) return;
+            try { fs.rmdirSync(dir + '/' + n); removed++; } catch (e) { remaining++; }
+        });
+    } catch (e) {}
+    return { removed: removed, remaining: remaining };
+}
 function cleanStage(keep) {
     var removed = [];
     var onDemand = STAGE + '/on-demand';
@@ -250,32 +260,33 @@ function cleanStage(keep) {
             if (m && !spared[m[1]]) { try { fs.unlinkSync(onDemand + '/' + n); } catch (e) {} }
         });
     } catch (e) {}
+    // Sweep stale SDB gate directories only during stage cleanup (never inside buildInjection).
+    cleanGates('/tmp');
     return removed;
 }
 
-function prepare(agentPort, runtime) {
+function prepare(agentPort, runtime, vdOnly) {
+    var skipArchive = !!vdOnly;
     // crypto.generateKeyPairSync and KeyObject.export need Node 10.12+. Tizen 4
     // and 5.5 run Node 4.4, where the adapter must not touch the file system or
     // keep retrying: report it once and leave the rest of the service running.
-    if (typeof crypto.generateKeyPairSync !== 'function') {
+    if (!skipArchive && typeof crypto.generateKeyPairSync !== 'function') {
         var unsupported = new Error('root agent needs Node 10.12+ (this runtime has ' + process.version + ')');
         unsupported.code = 'platformUnsupported';
         throw unsupported;
     }
 
     var staging = ensureDir(STAGE + '/' + pkg);
-    var onDemand = ensureDir(STAGE + '/on-demand');
-
-    var keys = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-    var publicPem = keys.publicKey.export({ type: 'spki', format: 'pem' });
-    var privatePem = keys.privateKey.export({ type: 'pkcs8', format: 'pem' });
+    var onDemand = skipArchive ? null : ensureDir(STAGE + '/on-demand');
 
     var bundle = path.join(__dirname, '..', 'payload');
     if (runtime === '6.0') bundle = path.join(bundle, 'net6');
-    var names = [
-        'SamsungTvArchiveRoot.dll', 'SamsungTvArchiveRoot.runtimeconfig.json', 'SamsungTvArchiveRoot.deps.json',
-        'SamsungTvRootAgent.dll', 'SamsungTvRootAgent.runtimeconfig.json', 'SamsungTvRootAgent.deps.json'
-    ];
+    var names = skipArchive
+        ? ['SamsungTvRootAgent.dll', 'SamsungTvRootAgent.runtimeconfig.json', 'SamsungTvRootAgent.deps.json']
+        : [
+            'SamsungTvArchiveRoot.dll', 'SamsungTvArchiveRoot.runtimeconfig.json', 'SamsungTvArchiveRoot.deps.json',
+            'SamsungTvRootAgent.dll', 'SamsungTvRootAgent.runtimeconfig.json', 'SamsungTvRootAgent.deps.json'
+        ];
     names.forEach(function (n) {
         var data = fs.readFileSync(path.join(bundle, n));
         if (/\.runtimeconfig\.json$/.test(n)) {
@@ -286,22 +297,27 @@ function prepare(agentPort, runtime) {
         fs.writeFileSync(path.join(staging, n), data);
     });
 
-    fs.writeFileSync(path.join(staging, 'public.pem'), publicPem);
-    fs.writeFileSync(path.join(staging, 'passwd'), 'owner:x:0:0:owner:/home/owner:/bin/sh\n');
+    if (!skipArchive) {
+        var keys = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+        var publicPem = keys.publicKey.export({ type: 'spki', format: 'pem' });
+        var privatePem = keys.privateKey.export({ type: 'pkcs8', format: 'pem' });
+        fs.writeFileSync(path.join(staging, 'public.pem'), publicPem);
+        fs.writeFileSync(path.join(staging, 'passwd'), 'owner:x:0:0:owner:/home/owner:/bin/sh\n');
 
-    var launch = buildLaunchScript(agentPort);
-    var tarBuf = tarGz([{ name: 'launch.sh', data: launch, mode: 448 /* 0o700 */, mtime: 0 }]);
-    var signature = crypto.sign('RSA-SHA256', tarBuf, privatePem);
+        var launch = buildLaunchScript(agentPort);
+        var tarBuf = tarGz([{ name: 'launch.sh', data: launch, mode: 448 /* 0o700 */, mtime: 0 }]);
+        var signature = crypto.sign('RSA-SHA256', tarBuf, privatePem);
 
-    fs.writeFileSync(path.join(onDemand, pkg + '.tar.gz'), tarBuf);
-    fs.writeFileSync(path.join(onDemand, pkg + '.tar.gz.signature'), signature);
+        fs.writeFileSync(path.join(onDemand, pkg + '.tar.gz'), tarBuf);
+        fs.writeFileSync(path.join(onDemand, pkg + '.tar.gz.signature'), signature);
+    }
 
     // Housekeeping only: a failure here must never fail the preparation.
     var removed = 0;
     try { removed = cleanStage(pkg).length; } catch (e) {}
     state.preparedRuntime = runtime;
     state.prepared = true;
-    state.staging = { pkg: pkg, dir: staging, onDemand: path.join(onDemand, pkg + '.tar.gz'), removedOld: removed };
+    state.staging = { pkg: pkg, dir: staging, onDemand: onDemand ? path.join(onDemand, pkg + '.tar.gz') : null, removedOld: removed };
 }
 
 // --- root agent lifecycle -------------------------------------------------
@@ -316,6 +332,7 @@ var vdProfileNext = null;      // use this profile for the next vddebugmenu atte
 var vdGenericTried = false;    // the fallback already tried the one-shot profile after the paced one
 var relaunchTimer = null;
 var callbackTimer = null;
+var cachedPreflight = null; // per-boot SDB preflight cache; invalidated on archive launch failure or stop()
 var launchGen = 0;        // invalidates stale retry timers
 var launchFailures = 0;   // consecutive failed launches since the agent last connected: drives the retry delay
 
@@ -553,6 +570,11 @@ function startAgent(resetFallback) {
             persist();
             // The agent has detached; release any remaining launch connection.
             if (launchClient) { try { sdb.close(launchClient); } catch (e) {} launchClient = null; }
+            // Sweep stale /tmp/s-* gate dirs only after agentConnected (never inside buildInjection).
+            var gates = cleanGates('/tmp');
+            if (gates.remaining > 0 && typeof conn.execute === 'function') {
+                conn.execute('rmdir /tmp/s-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f] 2>/dev/null; true', 5000).catch(function () {});
+            }
             notifyAgent(true);
         },
         onClose: function () {
@@ -603,8 +625,8 @@ function startAgent(resetFallback) {
                     // runs on Tizen 10.
                     var vdRuntime = payloadRuntimeForPlatform(state.rootBackendDetection.platformVersion) || '6.0';
                     bootstrapStep('preparation', 'started', 'runtime=' + vdRuntime + ' backend=vddebugmenu stage=' + STAGE + '/' + pkg);
-                    prepare(port, vdRuntime);
-                    bootstrapStep('preparation', 'ok', JSON.stringify({runtime: state.preparedRuntime, staging: state.staging, files: ['SamsungTvRootAgent.dll', 'SamsungTvRootAgent.runtimeconfig.json', 'public.pem', 'passwd']}));
+                    prepare(port, vdRuntime, true);
+                    bootstrapStep('preparation', 'ok', JSON.stringify({runtime: state.preparedRuntime, staging: state.staging, files: ['SamsungTvRootAgent.dll', 'SamsungTvRootAgent.runtimeconfig.json', 'SamsungTvRootAgent.deps.json']}));
                     prepareHostBootstrap(port);
                     bootstrapStep('host-bootstrap', 'ready', 'launcher=/tmp/vetro/l.sh token=staging/root-agent.token symlink=' + VDDEBUG_SHORT_LINK);
                     bootstrapStep('local-sdb', 'starting', 'attempting TV-local SDB at 127.0.0.1:26101');
@@ -615,6 +637,7 @@ function startAgent(resetFallback) {
                     bootstrapStep('preparation', 'failed', state.prepareError);
                     rootFailure('preparation', e.code || 'prepare-failed');
                     rootPhase('unsupported');
+                    persist();
                 }
                 return;
             }
@@ -672,6 +695,7 @@ function refuseRoute() {
     if (relaunchTimer) { clearTimeout(relaunchTimer); relaunchTimer = null; }
     if (launchClient) { try { sdb.close(launchClient); } catch (e) {} launchClient = null; }
     bootstrapStep('vddebugmenu', 'refused', 'the debug menu refuses the task name on this firmware; not tried again until the service restarts');
+    persist();
 }
 
 function scheduleRelaunch() {
@@ -726,7 +750,13 @@ function relaunch() {
             bootstrapStep('preflight', 'bypassed', 'local SDB handshake ok; using the vddebugmenu backend');
             return { runtime: state.preparedRuntime || '6.0', source: 'verified-vddebugmenu-local-sdb', skipped: true };
         }
-        return checkTarget({run: createPreflightRunner(client, buildInjection)});
+        if (cachedPreflight) {
+            return Object.assign({}, cachedPreflight, { source: 'cached' });
+        }
+        return checkTarget({run: createPreflightRunner(client, buildInjection)}).then(function (result) {
+            if (state.running && gen === launchGen) cachedPreflight = result;
+            return result;
+        });
     }).then(function (assessment) {
         if (!state.running || gen !== launchGen || agentConnected) return;
         lap('preflightMs');
@@ -736,7 +766,7 @@ function relaunch() {
         rootPhase('preparing');
         if (!state.prepared || state.preparedRuntime !== assessment.runtime) {
             state.prepared = false;
-            try { prepare(state.agentPort, assessment.runtime); } catch (e) {
+            try { prepare(state.agentPort, assessment.runtime, ROOT_BACKEND === 'vddebugmenu'); } catch (e) {
                 state.prepareError = String(e.message || e);
                 e.code = 'prepare-failed';
                 throw e;
@@ -780,6 +810,7 @@ function relaunch() {
             // cannot start a second attempt while a 60s dispatch is still in flight.
             var callbackExpired = false;
             function retryAfterTimeout() {
+                if (ROOT_BACKEND === 'sdb-archive') cachedPreflight = null;
                 if (ROOT_BACKEND === 'vddebugmenu' && state.vdProfile === 'paced' && !vdGenericTried
                     && /^archive-/.test(state.rootBackendDetection.source || '') && !entry.err) {
                     vdGenericTried = true;
@@ -809,6 +840,7 @@ function relaunch() {
             // connection closed (which ends the stream) and the lock released.
             dispatchGuard = setTimeout(function () {
                 if (dispatchSettled || gen !== launchGen) return;
+                if (ROOT_BACKEND === 'sdb-archive') cachedPreflight = null;
                 entry.err = entry.err || 'launch command did not settle';
                 bootstrapLog('launch-error', entry.err);
                 if (launchClient) { try { sdb.close(launchClient); } catch (e) {} launchClient = null; }
@@ -838,18 +870,20 @@ function relaunch() {
                 }
                 return sdb.exec(client, 'shell:0 appinstall tpk ' + injection, { timeout: 60000 });
             }).then(function (out) {
-                entry.output = out;
+                entry.output = out === undefined || out === null ? '' : String(out).slice(0, 512);
                 bootstrapLog(ROOT_BACKEND === 'vddebugmenu' ? 'vddebugmenu-return' : 'archive-return', out);
                 if (gen === launchGen) { lap('dispatchMs'); times.dispatchHr = times.hr; }
                 if (state.running && gen === launchGen && !agentConnected
-                    && ROOT_BACKEND === 'sdb-archive' && archiveGateRefused(out)
-                    && tryVddebugFallback('archive-gate', 'the TV refuses .NET appinstall')) {
-                    return;
+                    && ROOT_BACKEND === 'sdb-archive' && archiveGateRefused(out)) {
+                    cachedPreflight = null;
+                    if (tryVddebugFallback('archive-gate', 'the TV refuses .NET appinstall')) return;
                 }
                 if (state.running && gen === launchGen && !agentConnected) rootPhase('agent-callback');
             }).catch(function (e) {
+                if (ROOT_BACKEND === 'sdb-archive') cachedPreflight = null;
                 entry.err = String(e.message || e);
                 bootstrapLog('launch-error', entry.err);
+                if (gen === launchGen && launchClient) { try { sdb.close(launchClient); } catch (ignored) {} launchClient = null; }
                 if (e.code === 'vddebugTaskRefused' && state.running && gen === launchGen && !agentConnected) {
                     callbackExpired = false;
                     refuseRoute();
@@ -957,6 +991,7 @@ function stop() {
     state.sdbTunnel = { listening: false };
     launching = false;
     launchFailures = 0;
+    cachedPreflight = null;
     vdGenericTried = false;
     vdProfileNext = null;
     state.vdProfile = null;
