@@ -163,7 +163,7 @@ Bridge.prototype.start = function (device, mode, tokens, list, options) {
             self.cancel=function(){if(!settled){settled=true;clearTimeout(timer);reject(new Error('input request cancelled'));}};
             timer=setTimeout(function(){fail(new Error('native input helper did not connect'));},12000);
             server=net.createServer(function(socket){
-                if(!active()||connection){socket.destroy();return;} connection=socket;self.socket=socket;var buffer='';
+                if(!active()||connection){socket.destroy();return;} connection=socket;self.socket=socket;if(typeof socket.setNoDelay==='function')socket.setNoDelay(true);var buffer='';
                 socket.write('SAMSUNG-TV-REMOTE/1\t'+nonce.toString('hex')+'\n');
                 socket.on('error',function(e){fail(e);});
                 socket.on('close',function(){fail(new Error('input helper disconnected; original keys released'));});

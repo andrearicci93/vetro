@@ -40,8 +40,16 @@ const settle = () => new Promise(r => setImmediate(r));
     async function runBridgeSession(opts) {
         let peerSocket = null, peerSecret = null, peerNonce = null, launchCmd = null;
         const hostFrames = [];
+        const waiters = [];
         let resolveConnect;
         const connectedP = new Promise(r => { resolveConnect = r; });
+        function waitForFrames(count, timeoutMs) {
+            if (hostFrames.length >= count) return Promise.resolve();
+            return new Promise(resolve => {
+                const timer = setTimeout(() => resolve(), timeoutMs || 500);
+                waiters.push({ count, resolve: () => { clearTimeout(timer); resolve(); } });
+            });
+        }
         const bridge = new pi.Bridge(cmd => {
             if (cmd.indexOf('cat /proc/bus/input/devices') === 0) {
                 if (opts.onInventory) opts.onInventory(bridge);
@@ -69,6 +77,9 @@ const settle = () => new Promise(r => setImmediate(r));
                         resolveConnect();
                     } else {
                         hostFrames.push(line);
+                        for (let i = waiters.length - 1; i >= 0; i--) {
+                            if (hostFrames.length >= waiters[i].count) { const w = waiters.splice(i, 1)[0]; w.resolve(); }
+                        }
                     }
                 }
             });
@@ -77,7 +88,7 @@ const settle = () => new Promise(r => setImmediate(r));
         await bridge.start('Smart Control', opts.mode, opts.tokens, null, opts.startOpts);
         await connectedP;
         return {
-            bridge, launchCmd, hostFrames,
+            bridge, launchCmd, hostFrames, waitForFrames,
             verifyFrame(line, expectedSeq, expectedSpec) {
                 const last = line.lastIndexOf('\t');
                 const payload = line.slice(0, last), mac = line.slice(last + 1);
@@ -96,7 +107,7 @@ const settle = () => new Promise(r => setImmediate(r));
         assert.equal(sNew.bridge.setNativeReport([103, 28]), true);
         assert.equal(sNew.bridge.setNativeReport('all'), true);
         assert.equal(sNew.bridge.setNativeReport('none'), true);
-        await new Promise(r => setTimeout(r, 40));
+        await sNew.waitForFrames(3, 500);
         assert.equal(sNew.hostFrames.length, 3, 'exact 3 NATIVE frames sent (unchanged no-op skipped)');
         sNew.verifyFrame(sNew.hostFrames[0], 1, '28,103');
         sNew.verifyFrame(sNew.hostFrames[1], 2, 'all');
@@ -109,7 +120,7 @@ const settle = () => new Promise(r => setImmediate(r));
         onHello(bridge) { bridge.setNativeReport([103]); }
     });
     try {
-        await new Promise(r => setTimeout(r, 40));
+        await sRace.waitForFrames(1, 500);
         assert.equal(sRace.hostFrames.length, 1, 'mid-connect policy update flushed immediately after AUTH');
         sRace.verifyFrame(sRace.hostFrames[0], 1, '103');
     } finally { sRace.close(); }
