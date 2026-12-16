@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
@@ -111,8 +112,10 @@ internal static class SamsungTvRootAgent
             connect.GetAwaiter().GetResult();
             client.NoDelay = true;
             using (NetworkStream stream = client.GetStream())
+            using (IncrementalHash hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, secret))
             {
-                string hello = ReadLine(stream);
+                BufferedFrameReader reader = new BufferedFrameReader(stream);
+                string hello = reader.ReadLine();
                 string[] helloFields = hello.Split('\t');
                 if (helloFields.Length != 2
                     || helloFields[0] != ProtocolVersion)
@@ -136,7 +139,7 @@ internal static class SamsungTvRootAgent
                     ReadStatusValue("CapEff"),
                     Convert.ToBase64String(
                         Encoding.UTF8.GetBytes(ReadText("/proc/self/attr/current"))));
-                WriteAuthenticated(stream, nonce, secret, authPayload);
+                WriteAuthenticated(stream, hmac, nonce, authPayload);
                 WriteStatus(
                     string.Format(
                         "connected pid={0} uid={1} gid={2}",
@@ -147,8 +150,8 @@ internal static class SamsungTvRootAgent
                 long previousSequence = 0;
                 while (true)
                 {
-                    string line = ReadLine(stream);
-                    string payload = VerifyAuthenticated(line, nonce, secret);
+                    string line = reader.ReadLine();
+                    string payload = VerifyAuthenticated(line, hmac, nonce);
                     string[] fields = payload.Split('\t');
                     if (fields.Length < 2)
                     {
@@ -167,8 +170,8 @@ internal static class SamsungTvRootAgent
                     {
                         WriteAuthenticated(
                             stream,
+                            hmac,
                             nonce,
-                            secret,
                             string.Join(
                                 "\t",
                                 "PONG",
@@ -183,8 +186,8 @@ internal static class SamsungTvRootAgent
                     {
                         WriteAuthenticated(
                             stream,
+                            hmac,
                             nonce,
-                            secret,
                             "BYE\t" + fields[1]);
                         return;
                     }
@@ -222,8 +225,8 @@ internal static class SamsungTvRootAgent
                         }
                         WriteAuthenticated(
                             stream,
+                            hmac,
                             nonce,
-                            secret,
                             string.Join(
                                 "\t",
                                 "FILE",
@@ -257,7 +260,7 @@ internal static class SamsungTvRootAgent
                             throw new InvalidDataException(
                                 "WRITEFILE path is outside the allowed directories");
                         }
-                        byte[] data = ReadExact(stream, length);
+                        byte[] data = reader.ReadExact(length);
                         string digest;
                         using (SHA256 sha256 = SHA256.Create())
                         {
@@ -289,8 +292,8 @@ internal static class SamsungTvRootAgent
                         }
                         WriteAuthenticated(
                             stream,
+                            hmac,
                             nonce,
-                            secret,
                             string.Join(
                                 "\t",
                                 "WROTE",
@@ -319,18 +322,7 @@ internal static class SamsungTvRootAgent
                     }
                     string command = Encoding.UTF8.GetString(commandBytes);
                     CommandResult result = Execute(command, timeout);
-                    WriteAuthenticated(
-                        stream,
-                        nonce,
-                        secret,
-                        string.Join(
-                            "\t",
-                            "RESULT",
-                            fields[1],
-                            result.ExitCode.ToString(),
-                            result.TimedOut ? "1" : "0",
-                            Convert.ToBase64String(result.StandardOutput),
-                            Convert.ToBase64String(result.StandardError)));
+                    WriteResult(stream, hmac, nonce, fields[1], result);
                 }
             }
         }
@@ -396,28 +388,35 @@ internal static class SamsungTvRootAgent
 
     private static async Task<CapturedOutput> CaptureOutput(Stream stream)
     {
-        byte[] chunk = new byte[8192];
+        byte[] chunk = ArrayPool<byte>.Shared.Rent(8192);
         bool truncated = false;
-        using (MemoryStream retained = new MemoryStream())
+        try
         {
-            while (true)
+            using (MemoryStream retained = new MemoryStream())
             {
-                int count = await stream.ReadAsync(chunk, 0, chunk.Length);
-                if (count == 0)
+                while (true)
                 {
-                    break;
+                    int count = await stream.ReadAsync(chunk, 0, chunk.Length);
+                    if (count == 0)
+                    {
+                        break;
+                    }
+                    int remaining = MaximumCommandOutputBytes - (int)retained.Length;
+                    if (remaining > 0)
+                    {
+                        retained.Write(chunk, 0, Math.Min(count, remaining));
+                    }
+                    if (count > remaining)
+                    {
+                        truncated = true;
+                    }
                 }
-                int remaining = MaximumCommandOutputBytes - (int)retained.Length;
-                if (remaining > 0)
-                {
-                    retained.Write(chunk, 0, Math.Min(count, remaining));
-                }
-                if (count > remaining)
-                {
-                    truncated = true;
-                }
+                return new CapturedOutput(retained.ToArray(), truncated);
             }
-            return new CapturedOutput(retained.ToArray(), truncated);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunk);
         }
     }
 
@@ -437,89 +436,335 @@ internal static class SamsungTvRootAgent
         return result;
     }
 
+    private static readonly byte[] ZeroByte = { 0 };
+    private static readonly byte[] TabByte = { (byte)'\t' };
+    private static readonly byte[] HexAscii =
+    {
+        (byte)'0', (byte)'1', (byte)'2', (byte)'3', (byte)'4', (byte)'5', (byte)'6', (byte)'7',
+        (byte)'8', (byte)'9', (byte)'a', (byte)'b', (byte)'c', (byte)'d', (byte)'e', (byte)'f'
+    };
+
+    private static void WriteHexAscii(byte[] digest, byte[] target, int offset)
+    {
+        for (int i = 0; i < digest.Length; i++)
+        {
+            byte value = digest[i];
+            target[offset + (i * 2)] = HexAscii[value >> 4];
+            target[offset + (i * 2) + 1] = HexAscii[value & 0x0F];
+        }
+    }
+
     private static void WriteAuthenticated(
         Stream stream,
+        IncrementalHash hmac,
         byte[] nonce,
-        byte[] secret,
         string payload)
     {
-        string line = payload + "\t" + Authenticate(nonce, secret, payload);
-        byte[] bytes = Encoding.UTF8.GetBytes(line + "\n");
-        stream.Write(bytes, 0, bytes.Length);
-        stream.Flush();
+        int payloadLen = Encoding.UTF8.GetByteCount(payload);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(payloadLen + 66);
+        try
+        {
+            int written = Encoding.UTF8.GetBytes(payload, 0, payload.Length, buffer, 0);
+            hmac.AppendData(nonce, 0, nonce.Length);
+            hmac.AppendData(ZeroByte, 0, 1);
+            hmac.AppendData(buffer, 0, written);
+            byte[] mac = hmac.GetHashAndReset();
+            buffer[written] = (byte)'\t';
+            WriteHexAscii(mac, buffer, written + 1);
+            buffer[written + 65] = (byte)'\n';
+            stream.Write(buffer, 0, written + 66);
+            stream.Flush();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    // Streams EXEC RESULT frames (header + chunked base64 stdout/stderr + trailer HMAC) with zero LOH allocations
+    // and an 8 KiB output buffer so typical replies go out in a single TCP segment even with NoDelay = true.
+    private static void WriteResult(
+        Stream stream,
+        IncrementalHash hmac,
+        byte[] nonce,
+        string sequence,
+        CommandResult result)
+    {
+        const int RawChunk = 3072;   // exact multiple of 3 -> 4096 base64 ASCII bytes per chunk
+        const int OutCapacity = 8192;
+        byte[] outBuf = ArrayPool<byte>.Shared.Rent(OutCapacity);
+        byte[] encodeBuf = ArrayPool<byte>.Shared.Rent(4096);
+        char[] charBuf = ArrayPool<char>.Shared.Rent(4096);
+        try
+        {
+            int outPos = 0;
+            hmac.AppendData(nonce, 0, nonce.Length);
+            hmac.AppendData(ZeroByte, 0, 1);
+
+            string header = "RESULT\t" + sequence + "\t" + result.ExitCode.ToString()
+                + "\t" + (result.TimedOut ? "1" : "0") + "\t";
+            int headerLen = Encoding.UTF8.GetByteCount(header);
+            if (headerLen <= encodeBuf.Length)
+            {
+                int written = Encoding.UTF8.GetBytes(header, 0, header.Length, encodeBuf, 0);
+                hmac.AppendData(encodeBuf, 0, written);
+                WriteBuffered(stream, outBuf, OutCapacity, ref outPos, encodeBuf, 0, written);
+            }
+            else
+            {
+                byte[] bigHeader = Encoding.UTF8.GetBytes(header);
+                hmac.AppendData(bigHeader, 0, bigHeader.Length);
+                WriteBuffered(stream, outBuf, OutCapacity, ref outPos, bigHeader, 0, bigHeader.Length);
+            }
+
+            WriteBase64Chunked(stream, hmac, result.StandardOutput, RawChunk, charBuf, encodeBuf, outBuf, OutCapacity, ref outPos);
+
+            hmac.AppendData(TabByte, 0, 1);
+            WriteBuffered(stream, outBuf, OutCapacity, ref outPos, TabByte, 0, 1);
+
+            WriteBase64Chunked(stream, hmac, result.StandardError, RawChunk, charBuf, encodeBuf, outBuf, OutCapacity, ref outPos);
+
+            byte[] mac = hmac.GetHashAndReset();
+            if (outPos + 66 > OutCapacity)
+            {
+                stream.Write(outBuf, 0, outPos);
+                outPos = 0;
+            }
+            outBuf[outPos] = (byte)'\t';
+            WriteHexAscii(mac, outBuf, outPos + 1);
+            outBuf[outPos + 65] = (byte)'\n';
+            outPos += 66;
+            stream.Write(outBuf, 0, outPos);
+            stream.Flush();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(outBuf);
+            ArrayPool<byte>.Shared.Return(encodeBuf);
+            ArrayPool<char>.Shared.Return(charBuf);
+        }
+    }
+
+    private static void WriteBuffered(
+        Stream stream,
+        byte[] outBuf,
+        int outCapacity,
+        ref int outPos,
+        byte[] src,
+        int offset,
+        int count)
+    {
+        if (count <= 0)
+        {
+            return;
+        }
+        if (outPos + count <= outCapacity)
+        {
+            Buffer.BlockCopy(src, offset, outBuf, outPos, count);
+            outPos += count;
+            return;
+        }
+        if (outPos > 0)
+        {
+            int space = outCapacity - outPos;
+            Buffer.BlockCopy(src, offset, outBuf, outPos, space);
+            stream.Write(outBuf, 0, outCapacity);
+            outPos = 0;
+            offset += space;
+            count -= space;
+        }
+        while (count >= outCapacity)
+        {
+            stream.Write(src, offset, outCapacity);
+            offset += outCapacity;
+            count -= outCapacity;
+        }
+        if (count > 0)
+        {
+            Buffer.BlockCopy(src, offset, outBuf, 0, count);
+            outPos = count;
+        }
+    }
+
+    private static void WriteBase64Chunked(
+        Stream stream,
+        IncrementalHash hmac,
+        byte[] data,
+        int rawChunk,
+        char[] charBuf,
+        byte[] encodeBuf,
+        byte[] outBuf,
+        int outCapacity,
+        ref int outPos)
+    {
+        if (data == null || data.Length == 0)
+        {
+            return;
+        }
+        for (int offset = 0; offset < data.Length; offset += rawChunk)
+        {
+            int take = Math.Min(rawChunk, data.Length - offset);
+            int chars = Convert.ToBase64CharArray(data, offset, take, charBuf, 0);
+            for (int i = 0; i < chars; i++)
+            {
+                encodeBuf[i] = (byte)charBuf[i];
+            }
+            hmac.AppendData(encodeBuf, 0, chars);
+            WriteBuffered(stream, outBuf, outCapacity, ref outPos, encodeBuf, 0, chars);
+        }
     }
 
     private static string VerifyAuthenticated(
         string line,
-        byte[] nonce,
-        byte[] secret)
+        IncrementalHash hmac,
+        byte[] nonce)
     {
         int separator = line.LastIndexOf('\t');
         if (separator < 1)
         {
             throw new InvalidDataException("missing frame authenticator");
         }
-        string payload = line.Substring(0, separator);
         byte[] observed = HexDecode(line.Substring(separator + 1));
-        byte[] expected = HexDecode(Authenticate(nonce, secret, payload));
+        byte[] expected;
+        byte[] chunk = ArrayPool<byte>.Shared.Rent(8192);
+        try
+        {
+            hmac.AppendData(nonce, 0, nonce.Length);
+            hmac.AppendData(ZeroByte, 0, 1);
+            int pos = 0;
+            while (pos < separator)
+            {
+                int take = Math.Min(2048, separator - pos);
+                // Avoid splitting a UTF-16 surrogate pair across chunk boundaries.
+                if (pos + take < separator && char.IsHighSurrogate(line[pos + take - 1]))
+                {
+                    take--;
+                }
+                int bytes = Encoding.UTF8.GetBytes(line, pos, take, chunk, 0);
+                hmac.AppendData(chunk, 0, bytes);
+                pos += take;
+            }
+            expected = hmac.GetHashAndReset();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunk);
+        }
         if (observed.Length != expected.Length
             || !FixedTimeEquals(observed, expected))
         {
             throw new InvalidDataException("invalid frame authenticator");
         }
-        return payload;
+        return line.Substring(0, separator);
     }
 
-    private static string Authenticate(
-        byte[] nonce,
-        byte[] secret,
-        string payload)
+    private sealed class BufferedFrameReader
     {
-        byte[] payloadBytes = Encoding.UTF8.GetBytes(payload);
-        byte[] message = new byte[nonce.Length + 1 + payloadBytes.Length];
-        Buffer.BlockCopy(nonce, 0, message, 0, nonce.Length);
-        Buffer.BlockCopy(payloadBytes, 0, message, nonce.Length + 1, payloadBytes.Length);
-        using (HMACSHA256 hmac = new HMACSHA256(secret))
+        private readonly Stream stream;
+        private readonly byte[] buffer = new byte[8192];
+        private int position;
+        private int length;
+
+        public BufferedFrameReader(Stream stream)
         {
-            return HexEncode(hmac.ComputeHash(message));
+            this.stream = stream;
         }
-    }
 
-    private static string ReadLine(Stream stream)
-    {
-        using (MemoryStream buffer = new MemoryStream())
+        public string ReadLine()
         {
-            while (buffer.Length <= MaximumLineBytes)
+            MemoryStream overflow = null;
+            try
             {
-                int value = stream.ReadByte();
-                if (value < 0)
+                while (true)
                 {
-                    throw new EndOfStreamException("root-agent peer disconnected");
+                    if (position >= length)
+                    {
+                        position = 0;
+                        length = stream.Read(buffer, 0, buffer.Length);
+                        if (length <= 0)
+                        {
+                            throw new EndOfStreamException("root-agent peer disconnected");
+                        }
+                    }
+
+                    int available = length - position;
+                    int newline = Array.IndexOf(buffer, (byte)'\n', position, available);
+                    if (newline >= 0)
+                    {
+                        int segmentLength = newline - position;
+                        if (overflow == null)
+                        {
+                            if (segmentLength > MaximumLineBytes)
+                            {
+                                throw new InvalidDataException("root-agent frame exceeds size limit");
+                            }
+                            int end = segmentLength;
+                            while (end > 0 && buffer[position + end - 1] == '\r')
+                            {
+                                end--;
+                            }
+                            string line = Encoding.UTF8.GetString(buffer, position, end);
+                            position = newline + 1;
+                            return line;
+                        }
+                        if (overflow.Length + segmentLength > MaximumLineBytes)
+                        {
+                            throw new InvalidDataException("root-agent frame exceeds size limit");
+                        }
+                        if (segmentLength > 0)
+                        {
+                            overflow.Write(buffer, position, segmentLength);
+                        }
+                        position = newline + 1;
+                        return Encoding.UTF8.GetString(
+                            overflow.GetBuffer(),
+                            0,
+                            (int)overflow.Length).TrimEnd('\r');
+                    }
+
+                    if (overflow == null)
+                    {
+                        overflow = new MemoryStream(available * 2);
+                    }
+                    if (overflow.Length + available > MaximumLineBytes)
+                    {
+                        throw new InvalidDataException("root-agent frame exceeds size limit");
+                    }
+                    overflow.Write(buffer, position, available);
+                    position = length;
                 }
-                if (value == '\n')
+            }
+            finally
+            {
+                if (overflow != null)
                 {
-                    return Encoding.UTF8.GetString(buffer.ToArray()).TrimEnd('\r');
+                    overflow.Dispose();
                 }
-                buffer.WriteByte((byte)value);
             }
         }
-        throw new InvalidDataException("root-agent frame exceeds size limit");
-    }
 
-    private static byte[] ReadExact(Stream stream, int length)
-    {
-        byte[] data = new byte[length];
-        int offset = 0;
-        while (offset < length)
+        public byte[] ReadExact(int count)
         {
-            int count = stream.Read(data, offset, length - offset);
-            if (count <= 0)
+            byte[] data = new byte[count];
+            int offset = 0;
+            if (position < length)
             {
-                throw new EndOfStreamException("root-agent payload was truncated");
+                int buffered = Math.Min(count, length - position);
+                Buffer.BlockCopy(buffer, position, data, 0, buffered);
+                position += buffered;
+                offset += buffered;
             }
-            offset += count;
+            while (offset < count)
+            {
+                int read = stream.Read(data, offset, count - offset);
+                if (read <= 0)
+                {
+                    throw new EndOfStreamException("root-agent payload was truncated");
+                }
+                offset += read;
+            }
+            return data;
         }
-        return data;
     }
 
     private static byte[] ReadAndRemoveSecret(string path)

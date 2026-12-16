@@ -139,6 +139,38 @@ async function main() {
     assert.equal(socket.destroyed, false, 'and the channel stays up');
     socket.destroy(); server.close();
   });
+  await check('ROOT-04: chunked Buffer framing handles large multi-chunk frames, 1-byte chunks, CRLF, and oversized frame rejection', async () => {
+    const server = new RootAgentServer({graceMs: 200, lateMaxMs: 500});
+    const socket = new Socket(); server._handle(socket); authenticate(server, socket);
+    // 300 KiB stdout split across 16 KiB TCP chunks
+    const bigText = 'A'.repeat(300 * 1024);
+    const b64 = Buffer.from(bigText, 'utf8').toString('base64');
+    const p1 = server.execute('big', 5000);
+    const wire1 = Buffer.from(frame(server, socket, 'RESULT\t1\t0\t0\t' + b64 + '\t'));
+    for (let off = 0; off < wire1.length; off += 16384) {
+      socket.emit('data', wire1.slice(off, Math.min(off + 16384, wire1.length)));
+    }
+    const r1 = await p1;
+    assert.equal(r1.stdout.length, bigText.length);
+    assert.equal(r1.stdout, bigText);
+
+    // Tiny 3-byte chunks + CRLF line ending
+    const p2 = server.execute('tiny', 5000);
+    const wire2 = Buffer.from(frame(server, socket, 'RESULT\t2\t0\t0\tb2s=\t').replace(/\n$/, '\r\n'));
+    for (let off = 0; off < wire2.length; off += 3) {
+      socket.emit('data', wire2.slice(off, Math.min(off + 3, wire2.length)));
+    }
+    assert.equal((await p2).stdout, 'ok');
+
+    // Oversized frame without newline rejected cleanly
+    const p3 = server.execute('huge', 5000);
+    p3.catch(() => {});
+    const meg = Buffer.alloc(1024 * 1024, 65);
+    for (let i = 0; i < 9 && !socket.destroyed; i++) socket.emit('data', meg);
+    assert.equal(socket.destroyed, true);
+    assert.equal(server.channel.drops[server.channel.drops.length - 1].reason, 'frame-too-large');
+    server.close();
+  });
   process.exitCode = failures ? 1 : 0;
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });
