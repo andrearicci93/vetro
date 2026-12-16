@@ -8,7 +8,7 @@ var http = require('http');
 var os = require('os');
 var path = require('path');
 var atomicFile = require('./atomic-file.js');
-var MqttBridge = require('./mqtt-bridge.js').MqttBridge;
+var mqttModule = require('./mqtt-bridge.js'), MqttBridge = mqttModule.MqttBridge;
 var PluginHost = require('./plugin-host.js').PluginHost;
 var Updater = require('./updater.js').Updater;
 var debloat = require('./debloat.js');
@@ -747,7 +747,7 @@ function handleMqttConfig(req,res){
  if(req.method==='GET')return serveJson(res,{config:mod.publicConfig(mod.readConfig()),status:bridge.status(),connected:bridge.connected});
  readJsonBody(req,res,function(p){var cfg;try{cfg=mod.validateConfig(p,mod.readConfig());}catch(e){return serveJson(res,{ok:false,error:e.message},400);}
   try{mod.saveConfig(cfg);}catch(e){return serveJson(res,{ok:false,error:'Configuration save failed'},500);}
-  bridge.configure(cfg);keyObserverRetryAt=0;restoreKeyEvents();serveJson(res,{ok:true,config:mod.publicConfig(cfg),status:bridge.status()});
+  bridge.configure(cfg);keyObserverRetryAt=0;syncNativeReport();restoreKeyEvents();serveJson(res,{ok:true,config:mod.publicConfig(cfg),status:bridge.status()});
  });
 }
 
@@ -1027,7 +1027,7 @@ function restoreOptions() { return {
     input: {active: function(){return inputPreference().enabled===true||inputObservers.length>0;},
         off: function(){stopInput('quick');inputPaused=false;saveInputPreference({enabled:false});}},
     mqtt: {enabled: function(){var c=require('./mqtt-bridge.js').readConfig();return !!c&&c.enabled!==false&&!!c.host;},
-        off: function(){var m=require('./mqtt-bridge.js'),c=Object.assign({},m.readConfig(),{enabled:false});m.saveConfig(c);bridge.configure(c);}},
+        off: function(){var m=require('./mqtt-bridge.js'),c=Object.assign({},m.readConfig(),{enabled:false});m.saveConfig(c);bridge.configure(c);syncNativeReport();restoreKeyEvents();}},
     // Pairing is not a Restore item since the republished 0.5.0: off is the default, and Restore must not switch off a protection the owner turned on.
     sdb: {status:sdbAccess, off:function(){return platform.setSdbAccess(false);}},
     afterHbbtv: function(){privacy.cached=null;},
@@ -1278,7 +1278,7 @@ var physicalHooks={onStop:function(lost){volumeRepeat.stop();pressGestures.cance
     onConnect:function(status){
         inputNote('connected',status&&status.policy&&status.policy.mode);
         if(bridgeWait&&status&&status.policy&&status.policy.mode==='filter'){bridgeWait.bridgeMs=Date.now()-bridgeWait.agentAt;bridgeTiming[bridgeTiming.first?'last':'first']=bridgeWait;bridgeWait=null;}
-        if(status&&status.policy&&status.policy.mode==='filter')agentExecute(keyRouting.rescanCommand(),5000).catch(function(){});}};
+        if(status&&status.policy&&status.policy.mode==='filter'){syncNativeReport();agentExecute(keyRouting.rescanCommand(),5000).catch(function(){});}}};
 // One remote can reach the TV on two interfaces (IR and Bluetooth), so the same press can arrive from a second node. A down
 // with the same code from a different node within 300 ms is that echo: it is dropped before MQTT, the volume repeat and the
 // shortcuts, and so are its repeats and its release. A second down from the same node is a real double press and still counts.
@@ -1297,6 +1297,7 @@ function duplicatePress(event){
 // lastGesture: the kind of the last rules the detector ran (a Double press, a Hold, or the Single press it held back), for the report.
 var lastGesture=null;
 var pressGestures=remapGestures.detector({run:function(rules){var t=rules&&rules[0]&&rules[0].trigger;lastGesture={type:t&&t.type,at:Date.now()};queueRules(rules);},token:function(){return inputGeneration;},
+    onWaiting:function(){syncNativeReport();},
     now:function(){return Date.now();},setTimer:function(fn,ms){return setTimeout(fn,ms);},clearTimer:function(t){clearTimeout(t);}});
 function handlePhysicalEvent(source,event){
     if(!inputLifecycleActive||duplicatePress(event))return;
@@ -1322,6 +1323,30 @@ function newHelper(){var b=new PhysicalInput(agentExecute,function(event){handle
 // extraInputs hold every other remote while the interception is on.
 var physical=newHelper(), extraInputs=[];
 function filterHelpers(){return [physical].concat(extraInputs);}
+// Which unblocked ("native") keys filter helpers must send over TCP. When MQTT keyEvents is off and no Double/Hold gesture
+// is mid-window, filter helpers suppress native keys before libvconf/JSON/HMAC/TCP (XLAYER-02).
+function desiredNativeReport(){
+    var pending=pressGestures.pending();
+    if(pending&&(pending.phase==='down'||pending.phase==='gap'))return 'all';
+    if(bridge&&typeof mqttModule.keyEventsOn==='function'&&mqttModule.keyEventsOn(bridge.config)){
+        var k=bridge.config.keyEvents;
+        if(k&&k.mode==='selected'){
+            if(!Array.isArray(k.keys))return 'all';
+            if(typeof physicalInput.normalizeNativeReport==='function'){
+                try{return physicalInput.normalizeNativeReport(k.keys);}catch(e){return 'all';}
+            }
+            return k.keys;
+        }
+        return 'all';
+    }
+    return 'none';
+}
+function syncNativeReport(){
+    var policy=desiredNativeReport();
+    filterHelpers().forEach(function(b){
+        if(b&&typeof b.setNativeReport==='function'){try{b.setNativeReport(policy);}catch(e){}}
+    });
+}
 var inputObservers=[], inputPaused=false, inputRestoring=false;
 // inputPaused is the user's own pause (listening mode) and lasts until they act. A fault is different: a rule's action failed
 // (broker down, TV busy, agent reconnecting), so the keys are given back to the TV at once, but only for a while. Without
@@ -1383,10 +1408,11 @@ function filterRemotes(list){
 // gone, so they are retired with their last error.
 function fillFilter(devices,tokens,list){
     var idle=filterHelpers().filter(function(b){return !b.status().policy.connected;});
+    var opts={nativeReport:desiredNativeReport()};
     var started=devices.map(function(d){
         var b=idle.shift();
         if(!b){b=newHelper();extraInputs.push(b);}
-        return b.start(d.node,'filter',tokens,list).catch(function(e){return {error:e.message};});
+        return b.start(d.node,'filter',tokens,list,opts).catch(function(e){return {error:e.message};});
     });
     idle.forEach(function(b){b.retire();});
     extraInputs=extraInputs.filter(function(b){return idle.indexOf(b)<0;});
@@ -1464,7 +1490,9 @@ function stopInput(why){inputNote('stop',why||'other');volumeRepeat.stop();press
 // published instead (above), so a press is sent once. The remote: the Remapper's saved one, else the only remote found.
 var keyObserver=null,keyObserverBusy=false,keyObserverRetryAt=0;
 function restoreKeyEvents(){
-    if(!serviceOwner||keyObserverBusy)return;
+    if(!serviceOwner)return;
+    syncNativeReport();
+    if(keyObserverBusy)return;
     var on=inputLifecycleActive&&require('./mqtt-bridge.js').keyEventsOn(bridge.config)&&platform.status().agent.connected;
     var running=!!keyObserver&&keyObserver.status().policy.mode!=='off';
     if(!on){if(running)keyObserver.stop();return;}
@@ -1730,6 +1758,7 @@ function becomeOwner() {
     serviceOwner = true;
     updater.notePid(process.pid);
     startBridge();
+    syncNativeReport();
     platform.start();
     plugins.start();
 }

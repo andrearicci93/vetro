@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -11,6 +12,7 @@ using System.Threading.Tasks;
 internal static class SamsungTvRemoteInputAgent
 {
     private const string ProtocolVersion = "SAMSUNG-TV-REMOTE/1";
+    private const string NativeReportEnvVar = "VETRO_INPUT_NATIVE";
     private const string Libc = "libc";
     private const string VconfApi = "/usr/lib/libvconf.so.0";
     private const string CurrentSourceTypeKey = "memory/system/source_type";
@@ -109,6 +111,64 @@ internal static class SamsungTvRemoteInputAgent
         public string FullscreenApplicationId = "";
         public string PartialApplicationId = "";
     }
+
+    private sealed class NativeReportPolicy
+    {
+        public bool ReportAll = true;
+        public HashSet<ushort> AllowedCodes;
+
+        public bool ShouldReport(ushort code)
+        {
+            return ReportAll || (AllowedCodes != null && AllowedCodes.Contains(code));
+        }
+
+        public static NativeReportPolicy Parse(string spec)
+        {
+            string normalized = (spec ?? "").Trim();
+            if (normalized == "all")
+            {
+                return new NativeReportPolicy { ReportAll = true };
+            }
+            if (normalized == "none")
+            {
+                return new NativeReportPolicy { ReportAll = false };
+            }
+            if (normalized.Length == 0)
+            {
+                throw new ArgumentException("invalid native report policy");
+            }
+            HashSet<ushort> codes = new HashSet<ushort>();
+            foreach (string part in normalized.Split(','))
+            {
+                string token = part.Trim();
+                int parsed;
+                if (token.Length == 0
+                    || !int.TryParse(
+                        token,
+                        NumberStyles.None,
+                        CultureInfo.InvariantCulture,
+                        out parsed)
+                    || parsed < 0
+                    || parsed > KeyMaximum)
+                {
+                    throw new ArgumentException("invalid native report policy");
+                }
+                codes.Add((ushort)parsed);
+            }
+            return new NativeReportPolicy
+            {
+                ReportAll = false,
+                AllowedCodes = codes,
+            };
+        }
+    }
+
+    // Nullable hooks used only by host-side unit tests where Linux libvconf/evdev are absent.
+    private static Func<bool> ScreenIsOffHook;
+    private static Action TurnScreenOnHook;
+    private static Action<ushort, int> FilteredActivityHook;
+    private static Func<int> ReadSourceTypeHook;
+    private static Func<PresentationSnapshot> ReadPresentationHook;
 
     private sealed class UinputForwarder : IDisposable
     {
@@ -602,6 +662,11 @@ internal static class SamsungTvRemoteInputAgent
             {
                 throw new ArgumentException("observe mode cannot block input tokens");
             }
+            string nativeEnv = Environment.GetEnvironmentVariable(NativeReportEnvVar);
+            bool supportsControl = nativeEnv != null;
+            NativeReportPolicy nativePolicy = filter && supportsControl && nativeEnv.Trim().Length > 0
+                ? NativeReportPolicy.Parse(nativeEnv)
+                : new NativeReportPolicy { ReportAll = true };
             secret = ReadAndRemoveSecret(arguments[2]);
             if (secret.Length < 32)
             {
@@ -616,7 +681,9 @@ internal static class SamsungTvRemoteInputAgent
                 arguments[4],
                 arguments[5],
                 filter,
-                blocked);
+                blocked,
+                supportsControl,
+                nativePolicy);
             return 0;
         }
         catch (Exception exception)
@@ -642,7 +709,9 @@ internal static class SamsungTvRemoteInputAgent
         string transport,
         string model,
         bool filter,
-        HashSet<string> blocked)
+        HashSet<string> blocked,
+        bool supportsControl,
+        NativeReportPolicy nativePolicy)
     {
         InputDevice device = FindInputDevice(deviceName);
         if (device == null)
@@ -715,17 +784,15 @@ internal static class SamsungTvRemoteInputAgent
                         stream,
                         nonce,
                         secret,
-                        string.Join(
-                            "\t",
-                            "AUTH",
-                            getpid().ToString(),
-                            getuid().ToString(),
-                            getgid().ToString(),
-                            Base64(device.Name),
-                            Base64(device.Node),
-                            Base64(transport),
-                            Base64(model),
-                            filter ? "filter" : "observe"));
+                        BuildAuthPayload(
+                            getpid(),
+                            getuid(),
+                            getgid(),
+                            device,
+                            transport,
+                            model,
+                            filter,
+                            supportsControl));
                     ForwardEvents(
                         client,
                         stream,
@@ -735,6 +802,8 @@ internal static class SamsungTvRemoteInputAgent
                         model,
                         filter,
                         blocked,
+                        supportsControl,
+                        nativePolicy,
                         forwarder,
                         nonce,
                         secret);
@@ -755,6 +824,320 @@ internal static class SamsungTvRemoteInputAgent
         }
     }
 
+    private static string BuildAuthPayload(
+        int pid,
+        int uid,
+        int gid,
+        InputDevice device,
+        string transport,
+        string model,
+        bool filter,
+        bool supportsControl)
+    {
+        string payload = string.Join(
+            "\t",
+            "AUTH",
+            pid.ToString(),
+            uid.ToString(),
+            gid.ToString(),
+            Base64(device.Name),
+            Base64(device.Node),
+            Base64(transport),
+            Base64(model),
+            filter ? "filter" : "observe");
+        return supportsControl ? payload + "\tctl" : payload;
+    }
+
+    private static bool ShouldEmitEvent(
+        bool filter,
+        bool wake,
+        bool block,
+        ushort code,
+        NativeReportPolicy nativePolicy)
+    {
+        if (!filter || wake || block)
+        {
+            return true;
+        }
+        return nativePolicy == null || nativePolicy.ShouldReport(code);
+    }
+
+    private static bool FixedTimeEqualsHex(string actual, string expected)
+    {
+        if (actual == null || expected == null || actual.Length != expected.Length)
+        {
+            return false;
+        }
+        int diff = 0;
+        for (int index = 0; index < actual.Length; index++)
+        {
+            diff |= actual[index] ^ expected[index];
+        }
+        return diff == 0;
+    }
+
+    private static void HandleControlLine(
+        string line,
+        byte[] nonce,
+        byte[] secret,
+        bool filter,
+        ref long controlSequence,
+        ref NativeReportPolicy nativePolicy)
+    {
+        int lastTab = line.LastIndexOf('\t');
+        if (lastTab <= 0)
+        {
+            throw new InvalidDataException("invalid remote-input control authentication");
+        }
+        string payload = line.Substring(0, lastTab);
+        string mac = line.Substring(lastTab + 1);
+        string expected = Authenticate(nonce, secret, payload);
+        if (!FixedTimeEqualsHex(mac, expected))
+        {
+            throw new InvalidDataException("invalid remote-input control authentication");
+        }
+        string[] fields = payload.Split('\t');
+        long seq;
+        if (fields.Length != 3
+            || fields[0] != "NATIVE"
+            || !long.TryParse(
+                fields[1],
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out seq)
+            || seq != controlSequence + 1)
+        {
+            throw new InvalidDataException("invalid remote-input control frame");
+        }
+        NativeReportPolicy next;
+        try
+        {
+            next = NativeReportPolicy.Parse(fields[2]);
+        }
+        catch (ArgumentException)
+        {
+            throw new InvalidDataException("invalid remote-input control policy");
+        }
+        controlSequence = seq;
+        if (filter)
+        {
+            nativePolicy = next;
+        }
+    }
+
+    private static void ProcessControlBuffer(
+        MemoryStream controlBuffer,
+        byte[] nonce,
+        byte[] secret,
+        bool filter,
+        ref long controlSequence,
+        ref NativeReportPolicy nativePolicy)
+    {
+        byte[] data = controlBuffer.ToArray();
+        int start = 0;
+        for (int index = 0; index < data.Length; index++)
+        {
+            if (data[index] != '\n')
+            {
+                continue;
+            }
+            int length = index - start;
+            if (length > 0 && data[index - 1] == '\r')
+            {
+                length--;
+            }
+            string line = Encoding.UTF8.GetString(data, start, length);
+            HandleControlLine(
+                line,
+                nonce,
+                secret,
+                filter,
+                ref controlSequence,
+                ref nativePolicy);
+            start = index + 1;
+        }
+        if (start > 0)
+        {
+            int remaining = data.Length - start;
+            controlBuffer.SetLength(0);
+            if (remaining > 0)
+            {
+                controlBuffer.Write(data, start, remaining);
+            }
+        }
+    }
+
+    private static bool ReadControlSocket(
+        Socket socket,
+        bool supportsControl,
+        MemoryStream controlBuffer,
+        byte[] nonce,
+        byte[] secret,
+        bool filter,
+        ref long controlSequence,
+        ref NativeReportPolicy nativePolicy)
+    {
+        int available = socket.Available;
+        if (available == 0)
+        {
+            byte[] probe = new byte[1];
+            int peek = socket.Receive(probe, 0, 1, SocketFlags.Peek);
+            if (peek == 0)
+            {
+                return false;
+            }
+            available = 1;
+        }
+        if (!supportsControl)
+        {
+            throw new InvalidDataException(
+                "remote-input host sent unexpected data");
+        }
+        byte[] chunk = new byte[Math.Min(available, 4096)];
+        int received = socket.Receive(chunk, 0, chunk.Length, SocketFlags.None);
+        if (received == 0)
+        {
+            return false;
+        }
+        if (controlBuffer.Length + received > MaximumLineBytes)
+        {
+            throw new InvalidDataException("remote-input frame exceeds size limit");
+        }
+        controlBuffer.Write(chunk, 0, received);
+        ProcessControlBuffer(
+            controlBuffer,
+            nonce,
+            secret,
+            filter,
+            ref controlSequence,
+            ref nativePolicy);
+        return true;
+    }
+
+    private static void HandleInputEvent(
+        byte[] buffer,
+        int typeOffset,
+        int codeOffset,
+        int valueOffset,
+        Stream stream,
+        InputDevice device,
+        string transport,
+        string model,
+        bool filter,
+        HashSet<string> blocked,
+        NativeReportPolicy nativePolicy,
+        Dictionary<int, string> keyNames,
+        Dictionary<ushort, bool> pressedBlocked,
+        HashSet<ushort> pressedWake,
+        Action<byte[]> forward,
+        byte[] nonce,
+        byte[] secret,
+        ref int? scanCode,
+        ref long sequence)
+    {
+        ushort type = BitConverter.ToUInt16(buffer, typeOffset);
+        ushort code = BitConverter.ToUInt16(buffer, codeOffset);
+        int value = BitConverter.ToInt32(buffer, valueOffset);
+        if (type == EventMiscellaneous && code == MiscellaneousScan)
+        {
+            scanCode = value;
+        }
+        string key;
+        if (!keyNames.TryGetValue(code, out key))
+        {
+            key = "";
+        }
+        bool block = false;
+        // With the screen off, Samsung turns it back on at the first key that is not a volume or power key and drops
+        // that key. A key re-emitted through uinput only moves deviced's state back to "lcdon" and leaves the panel
+        // dark (Q80A, 2026-11-19), so while this agent holds the remote it does the same itself: the key (down,
+        // repeats and up) goes nowhere, not even to a shortcut, and deviced is asked for "lcdon".
+        bool wake = false;
+        if (filter && type == EventKey)
+        {
+            if (value == 1 && !KeepsScreenOff(code) && ScreenIsOff())
+            {
+                pressedWake.Add(code);
+                TurnScreenOn();
+            }
+            wake = pressedWake.Contains(code);
+            if (wake && value == 0)
+            {
+                pressedWake.Remove(code);
+            }
+        }
+        if (type == EventKey && !wake)
+        {
+            bool first = blocked.Contains(code.ToString())
+                || (!string.IsNullOrEmpty(key) && blocked.Contains(key));
+            bool original;
+            if (value == 1)
+            {
+                block = first;
+                pressedBlocked[code] = block;
+            }
+            else if (pressedBlocked.TryGetValue(code, out original))
+            {
+                block = original;
+            }
+            else
+            {
+                block = first;
+            }
+        }
+        if (filter
+            && !block
+            && !wake
+            && (type == EventKey || type == EventSynchronization))
+        {
+            forward(buffer);
+        }
+        else if (filter
+            && block
+            && !wake
+            && type == EventKey
+            && (value == 1 || value == 2))
+        {
+            NotifyFilteredKeyActivity(code, value);
+        }
+        if (type == EventKey)
+        {
+            if (ShouldEmitEvent(filter, wake, block, code, nativePolicy))
+            {
+                sequence++;
+                WriteAuthenticated(
+                    stream,
+                    nonce,
+                    secret,
+                    "EVENT\t"
+                    + sequence
+                    + "\t"
+                    + Convert.ToBase64String(
+                        Encoding.UTF8.GetBytes(
+                            EventJson(
+                                sequence,
+                                buffer,
+                                device,
+                                transport,
+                                model,
+                                filter,
+                                code,
+                                value,
+                                key,
+                                wake ? "wake" : block ? "blocked" : "native",
+                                scanCode))));
+            }
+            if (value == 0)
+            {
+                pressedBlocked.Remove(code);
+            }
+        }
+        if (type == EventSynchronization)
+        {
+            scanCode = null;
+        }
+    }
+
     private static void ForwardEvents(
         TcpClient client,
         Stream stream,
@@ -764,6 +1147,8 @@ internal static class SamsungTvRemoteInputAgent
         string model,
         bool filter,
         HashSet<string> blocked,
+        bool supportsControl,
+        NativeReportPolicy nativePolicy,
         UinputForwarder forwarder,
         byte[] nonce,
         byte[] secret)
@@ -775,7 +1160,9 @@ internal static class SamsungTvRemoteInputAgent
         Dictionary<int, string> keyNames = ReadKeyNames();
         Dictionary<ushort, bool> pressedBlocked = new Dictionary<ushort, bool>();
         HashSet<ushort> pressedWake = new HashSet<ushort>();
+        Action<byte[]> forward = forwarder != null ? (Action<byte[]>)forwarder.Forward : null;
         long sequence = 0;
+        long controlSequence = 0;
         int? scanCode = null;
         byte[] buffer = new byte[eventSize];
         PollDescriptor[] descriptors = new PollDescriptor[]
@@ -787,148 +1174,77 @@ internal static class SamsungTvRemoteInputAgent
                 Events = PollIn,
             },
         };
-        while (true)
+        using (MemoryStream controlBuffer = new MemoryStream())
         {
-            descriptors[0].ReturnedEvents = 0;
-            descriptors[1].ReturnedEvents = 0;
-            int ready = poll(descriptors, 2, -1);
-            if (ready < 0)
+            while (true)
             {
-                if (Marshal.GetLastWin32Error() == InterruptedSystemCall)
+                descriptors[0].ReturnedEvents = 0;
+                descriptors[1].ReturnedEvents = 0;
+                int ready = poll(descriptors, 2, -1);
+                if (ready < 0)
                 {
-                    continue;
+                    if (Marshal.GetLastWin32Error() == InterruptedSystemCall)
+                    {
+                        continue;
+                    }
+                    throw NativeError("poll remote input");
                 }
-                throw NativeError("poll remote input");
-            }
-            if ((descriptors[1].ReturnedEvents
-                    & (PollError | PollHangup | PollInvalid)) != 0)
-            {
-                return;
-            }
-            if ((descriptors[1].ReturnedEvents & PollIn) != 0)
-            {
-                byte[] probe = new byte[1];
-                int count = client.Client.Receive(probe, 0, 1, SocketFlags.Peek);
-                if (count == 0)
+                if ((descriptors[1].ReturnedEvents
+                        & (PollError | PollHangup | PollInvalid)) != 0)
                 {
                     return;
                 }
-                throw new InvalidDataException(
-                    "remote-input host sent unexpected data");
-            }
-            if ((descriptors[0].ReturnedEvents
-                    & (PollError | PollHangup | PollInvalid)) != 0)
-            {
-                throw new IOException("remote input device disconnected");
-            }
-            if ((descriptors[0].ReturnedEvents & PollIn) == 0)
-            {
-                continue;
-            }
-            while (true)
-            {
-                int count = read(inputDescriptor, buffer, buffer.Length);
-                if (count != eventSize)
+                if ((descriptors[1].ReturnedEvents & PollIn) != 0)
                 {
-                    break;
-                }
-                ushort type = BitConverter.ToUInt16(buffer, typeOffset);
-                ushort code = BitConverter.ToUInt16(buffer, codeOffset);
-                int value = BitConverter.ToInt32(buffer, valueOffset);
-                if (type == EventMiscellaneous && code == MiscellaneousScan)
-                {
-                    scanCode = value;
-                }
-                string key;
-                if (!keyNames.TryGetValue(code, out key))
-                {
-                    key = "";
-                }
-                bool block = false;
-                // With the screen off, Samsung turns it back on at the first key that is not a volume or power key and drops
-                // that key. A key re-emitted through uinput only moves deviced's state back to "lcdon" and leaves the panel
-                // dark (Q80A, 2026-11-19), so while this agent holds the remote it does the same itself: the key (down,
-                // repeats and up) goes nowhere, not even to a shortcut, and deviced is asked for "lcdon".
-                bool wake = false;
-                if (filter && type == EventKey)
-                {
-                    if (value == 1 && !KeepsScreenOff(code) && ScreenIsOff())
+                    if (!ReadControlSocket(
+                            client.Client,
+                            supportsControl,
+                            controlBuffer,
+                            nonce,
+                            secret,
+                            filter,
+                            ref controlSequence,
+                            ref nativePolicy))
                     {
-                        pressedWake.Add(code);
-                        TurnScreenOn();
-                    }
-                    wake = pressedWake.Contains(code);
-                    if (wake && value == 0)
-                    {
-                        pressedWake.Remove(code);
+                        return;
                     }
                 }
-                if (type == EventKey && !wake)
+                if ((descriptors[0].ReturnedEvents
+                        & (PollError | PollHangup | PollInvalid)) != 0)
                 {
-                    bool first = blocked.Contains(code.ToString())
-                        || (!string.IsNullOrEmpty(key) && blocked.Contains(key));
-                    bool original;
-                    if (value == 1)
-                    {
-                        block = first;
-                        pressedBlocked[code] = block;
-                    }
-                    else if (pressedBlocked.TryGetValue(code, out original))
-                    {
-                        block = original;
-                    }
-                    else
-                    {
-                        block = first;
-                    }
+                    throw new IOException("remote input device disconnected");
                 }
-                if (filter
-                    && !block
-                    && !wake
-                    && (type == EventKey || type == EventSynchronization))
+                if ((descriptors[0].ReturnedEvents & PollIn) == 0)
                 {
-                    forwarder.Forward(buffer);
+                    continue;
                 }
-                else if (filter
-                    && block
-                    && !wake
-                    && type == EventKey
-                    && (value == 1 || value == 2))
+                while (true)
                 {
-                    NotifyFilteredKeyActivity(code, value);
-                }
-                if (type == EventKey)
-                {
-                    sequence++;
-                    WriteAuthenticated(
+                    int count = read(inputDescriptor, buffer, buffer.Length);
+                    if (count != eventSize)
+                    {
+                        break;
+                    }
+                    HandleInputEvent(
+                        buffer,
+                        typeOffset,
+                        codeOffset,
+                        valueOffset,
                         stream,
+                        device,
+                        transport,
+                        model,
+                        filter,
+                        blocked,
+                        nativePolicy,
+                        keyNames,
+                        pressedBlocked,
+                        pressedWake,
+                        forward,
                         nonce,
                         secret,
-                        "EVENT\t"
-                        + sequence
-                        + "\t"
-                        + Convert.ToBase64String(
-                            Encoding.UTF8.GetBytes(
-                                EventJson(
-                                    sequence,
-                                    buffer,
-                                    device,
-                                    transport,
-                                    model,
-                                    filter,
-                                    code,
-                                    value,
-                                    key,
-                                    wake ? "wake" : block ? "blocked" : "native",
-                                    scanCode))));
-                    if (value == 0)
-                    {
-                        pressedBlocked.Remove(code);
-                    }
-                }
-                if (type == EventSynchronization)
-                {
-                    scanCode = null;
+                        ref scanCode,
+                        ref sequence);
                 }
             }
         }
@@ -1020,6 +1336,10 @@ internal static class SamsungTvRemoteInputAgent
 
     private static bool ScreenIsOff()
     {
+        if (ScreenIsOffHook != null)
+        {
+            return ScreenIsOffHook();
+        }
         int state;
         return VconfGetInt(DisplayStateKey, out state) == 0 && state >= DisplayStateOff;
     }
@@ -1078,6 +1398,11 @@ internal static class SamsungTvRemoteInputAgent
     {
         if (IsPowerOrSleepKey(code) || ScreenIsOff())
         {
+            return;
+        }
+        if (FilteredActivityHook != null)
+        {
+            FilteredActivityHook(code, value);
             return;
         }
         double minSeconds = (value == 1 && ScreensaverIsActive())
@@ -1141,6 +1466,11 @@ internal static class SamsungTvRemoteInputAgent
 
     private static void TurnScreenOn()
     {
+        if (TurnScreenOnHook != null)
+        {
+            TurnScreenOnHook();
+            return;
+        }
         Task.Run(() =>
         {
             try
@@ -1166,6 +1496,10 @@ internal static class SamsungTvRemoteInputAgent
 
     private static int ReadCurrentSourceType()
     {
+        if (ReadSourceTypeHook != null)
+        {
+            return ReadSourceTypeHook();
+        }
         int sourceType;
         return VconfGetInt(CurrentSourceTypeKey, out sourceType) == 0
             ? sourceType
@@ -1174,6 +1508,10 @@ internal static class SamsungTvRemoteInputAgent
 
     private static PresentationSnapshot ReadPresentationSnapshot()
     {
+        if (ReadPresentationHook != null)
+        {
+            return ReadPresentationHook();
+        }
         string fullscreen;
         string partial;
         if (!TryReadVconfString(CurrentFullscreenAppIdKey, out fullscreen)
