@@ -658,4 +658,67 @@ function settle() { return new Promise(r => setImmediate(r)); }
         console.log('PASS 1722/1740: a refused task name stops the debug-menu route after one attempt, with a fixed code and no timer left');
     }
 
+    // --- ROOT-07: per-boot SDB preflight cache (invalidated on archive failure/stop) + post-connect /tmp/s-* sweep ---
+    {
+        let preflightCalls = 0, sdbConnects = 0, sdbExecs = 0, rootCleanCmds = [];
+        const tmpDirs = ['s-0123456789abcdef', 's-fedcba9876543210', 'not-a-gate'];
+        let rmdirShouldFail = false;
+        const removedGates = [];
+        const t = load({
+            fs: {
+                readFileSync: (p, enc) => { if (String(p).indexOf(root) === 0) return fs.readFileSync(p, enc); throw new Error('ENOENT'); },
+                writeFileSync: () => {}, appendFileSync: () => {},
+                statSync: () => { throw new Error('ENOENT'); },
+                mkdirSync: () => {}, existsSync: () => false, unlinkSync: () => {}, symlinkSync: () => {},
+                readdirSync: p => p === '/tmp' ? tmpDirs.slice() : [],
+                rmdirSync: p => { if (rmdirShouldFail) { const e = new Error('EPERM'); e.code = 'EPERM'; throw e; } removedGates.push(p); const i = tmpDirs.indexOf(path.basename(p)); if (i >= 0) tmpDirs.splice(i, 1); }
+            },
+            './root-preflight.js': {checkTarget: () => { preflightCalls++; return Promise.resolve({runtime: '3.1', source: 'detected'}); }},
+            './sdb.js': {connect: () => { sdbConnects++; return Promise.resolve({}); }, close: () => {}, exec: () => { sdbExecs++; return Promise.resolve('ok'); }}
+        });
+        // Verify buildInjection NEVER deletes its own /tmp/s-<gate> (deduplication invariant!)
+        const inj = t.context.buildInjection('echo hi');
+        const b64m = /%s\$\{IFS\}([A-Za-z0-9+/=]+)/.exec(inj);
+        assert.ok(b64m, 'buildInjection produces base64 payload');
+        const decodedInj = Buffer.from(b64m[1], 'base64').toString('utf8');
+        assert.ok(decodedInj.includes('/bin/mkdir /tmp/s-'), 'buildInjection creates gate dir');
+        assert.ok(!decodedInj.includes('rmdir') && !decodedInj.includes('rm -'), 'ROOT-07: buildInjection NEVER removes /tmp/s-<gate>');
+
+        // Boot attempt 1: preflight runs once
+        t.provider.start();
+        for (let i = 0; i < 8; i++) await settle();
+        assert.equal(preflightCalls, 1, 'initial boot runs SDB preflight');
+        assert.equal(t.provider.status().preflight.source, 'detected');
+        // Connect agent -> sweeps /tmp/s-* gates cleanly
+        t.agentOptions().onConnect({identity: {pid: 1, uid: 0, gid: 0, cap_eff: '0', smack: ''}, _socket: {destroy() {}},
+            execute: cmd => { rootCleanCmds.push(cmd); return Promise.resolve({exit_code: 0}); }});
+        assert.deepEqual(removedGates.sort(), ['/tmp/s-0123456789abcdef', '/tmp/s-fedcba9876543210'], 'onConnect sweeps only s-<16hex> dirs');
+        assert.equal(rootCleanCmds.length, 0, 'no root command needed when rmdirSync cleared all gates');
+
+        // Simulate wake from standby (disconnect -> relaunch): preflight MUST be served from cache!
+        t.agentOptions().onClose();
+        const wakeTimer = t.timers.filter(x => !x.cleared && !x.fired && x.ms === 8000).pop();
+        wakeTimer.fired = true; wakeTimer.cleared = true; wakeTimer.fn();
+        for (let i = 0; i < 8; i++) await settle();
+        assert.equal(preflightCalls, 1, 'ROOT-07: wake relaunch skips SDB preflight using cached assessment');
+        assert.equal(t.provider.status().preflight.source, 'cached');
+
+        // Simulate callback timeout (archive launch failure): invalidates cachedPreflight so retry re-runs checkTarget!
+        const cbWait = t.context.callbackTimer;
+        cbWait.fired = true; cbWait.fn();
+        for (let i = 0; i < 8; i++) await settle();
+        assert.equal(preflightCalls, 2, 'ROOT-07: archive launch failure invalidates preflight cache and re-probes');
+
+        // Root-owned /tmp/s-* gate fallback after agentConnected
+        tmpDirs.push('s-aaaa1111bbbb2222');
+        rmdirShouldFail = true;
+        t.agentOptions().onConnect({identity: {pid: 2, uid: 0, gid: 0, cap_eff: '0', smack: ''}, _socket: {destroy() {}},
+            execute: cmd => { rootCleanCmds.push(cmd); return Promise.resolve({exit_code: 0}); }});
+        assert.equal(rootCleanCmds.length, 1, 'root rmdir fallback runs after agentConnected when rmdirSync hits EPERM');
+        assert.ok(!rootCleanCmds[0].includes('\\'), 'root cleanup command is 100% backslash-free');
+        t.provider.stop();
+        assert.equal(t.context.cachedPreflight, null, 'stop() clears cachedPreflight');
+        console.log('PASS ROOT-07: SDB preflight cached across wake, invalidated on failure/stop, and stale /tmp/s-* swept only post-connect');
+    }
+
 })().catch(e => { console.error(e); process.exit(1); });

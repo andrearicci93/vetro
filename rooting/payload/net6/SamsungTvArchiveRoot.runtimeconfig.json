@@ -7,7 +7,11 @@
       "version": "6.0.0"
     },
     "configProperties": {
-      "System.Reflection.Metadata.MetadataUpdater.IsSupported": false
+      "System.GC.Concurrent": false,
+      "System.GC.ConserveMemory": 9,
+      "System.GC.Server": false,
+      "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+      "System.Runtime.TieredCompilation": true
     }
   }
 }
