@@ -13,6 +13,7 @@ const { Monitor } = require('../service/system-monitor.js');
 const { Catalog } = require('../service/menu-settings.js');
 const registry = require('../service/app-registry.js');
 const cleanup = require('../service/home-cleanup.js');
+const loadService = require('./service-harness.cjs');
 
 (async () => {
     // 1. SVC-08: direct Node /proc reads for scope=summary + per-path EACCES fallback
@@ -165,6 +166,19 @@ const cleanup = require('../service/home-cleanup.js');
         }
     }
 
-    console.log('PASS service-proc-sqlite-caches: direct /proc summary, TTL cache eviction, and sqlite3 batching/timeout');
+    // 4. Verify app/service/main.js enables directProc on its live SystemMonitor instance
+    {
+        const svc = loadService(path.resolve(__dirname, '..'), {
+            dependencies: {
+                './updater.js': { Updater: function () { this.pending = () => null; this.status = () => ({}); this.notePid = () => {}; }, packagePort: () => null },
+                './platform.js': { start() {}, onAgent() {}, status: () => ({ agent: { connected: false }, timing: {} }), execute: () => Promise.resolve({ exit_code: 0, stdout: '' }) }
+            },
+            setInterval: () => ({ unref() {} }),
+            setTimeout: () => ({ unref() {} })
+        });
+        assert.equal(svc.context.monitor.directProc, true, 'main.js constructs SystemMonitor with directProc: true');
+    }
+
+    console.log('PASS service-proc-sqlite-caches: direct /proc summary, main.js wiring, TTL cache eviction, and sqlite3 batching/timeout');
     process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

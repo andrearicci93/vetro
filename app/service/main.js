@@ -54,7 +54,7 @@ var COMPONENTS_QUERY_RE = /(?:\?|&)components=1(?:&|$)/;
 var MENU_ID_QUERY_RE = /[?&]id=([^&]+)/;
 var SCOPE_QUERY_RE = /[?&]scope=([^&]*)/;
 var MONITOR_SCOPE_RE = /^(summary|full)$/;
-var monitor = new SystemMonitor(agentExecute);
+var monitor = new SystemMonitor(agentExecute, { directProc: true });
 var ComponentActions = require('./component-actions.js');
 var ServiceMetadata = require('./service-metadata.js');
 var quickUninstall = require('./quick-uninstall.js');
