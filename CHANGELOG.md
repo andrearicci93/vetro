@@ -2,6 +2,11 @@
 
 ## 0.7.7 — unreleased
 
+### Restart and Home Assistant
+
+- **Restart the TV from the dashboard and the API** ([#6](https://github.com/andrearicci93/vetro/issues/6), asked by [PythEch](https://github.com/PythEch)). Quick settings → General has a *Restart the TV* card with an in-page confirmation (it says that anything started by hand stops), and `POST /reboot` with `{"confirm": true}` does the same for scripts. It is its own route, not a shortcut through `/exec`: it needs the root agent, refuses while an app change or an update is running, and runs `systemctl reboot` (the firmware's own restart, the one a Q80A took 104 s to come back from) detached, two seconds after the answer. The page then waits for the service to go away and come back with the root agent connected, and says if the TV never restarted or came back without root. Covered by tests; not tried on a TV yet.
+- **Panel brightness from Home Assistant** ([#64](https://github.com/andrearicci93/vetro/issues/64), asked by [antonio1475](https://github.com/antonio1475)). Vetro listens on `<prefix>/<identity>/backlight/set` (a whole number 0–50, the TV's own Backlight setting) and Home Assistant gets a *Panel brightness* slider from discovery. The value is read first, written with the one it replaces and read back, like the dashboard's Settings page; a payload that is not a number in range, or a TV without the control, writes nothing. The slider does not follow changes made on the TV. Documented in the MQTT guide. Covered by tests; not tried on a TV yet.
+
 
 ### Root access
 

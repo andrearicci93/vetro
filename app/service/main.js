@@ -26,7 +26,7 @@ var remapGestures = require('./remap-gestures.js');
 var dockCatalog = require('./dock-catalog.js');
 var hbbtvLink = dockCatalog.hbbtvLink;
 var settings = require('./settings.js');
-var TVSettings = require('./tv-settings.js').Store;
+var TVSettings = require('./tv-settings.js').Store, TVSettingsItems = require('./tv-settings.js').ITEMS;
 var AppRegistry = require('./app-registry.js');
 var physicalInput = require('./physical-input.js'), PhysicalInput = physicalInput.Bridge;
 // The dashboard page is the largest file of the service. A package carries it rendered and compressed at build time
@@ -1049,6 +1049,22 @@ function handlePairingMode(req,res) {
 function sdbAccess() {
     return platform.sdbAccess ? platform.sdbAccess() : {available:false,enabled:false,active:false,port:null};
 }
+// Restart the TV (#6). Its own route, a body that says confirm:true, and the root agent: never a shortcut through /exec. `systemctl reboot`
+// is the firmware's own way (a Q80A restarted with it in 104 s, 2026-11-20). The command runs detached after a short wait, so the answer
+// reaches the browser before the TV goes down; the dashboard then waits for the service and the root agent to come back.
+var REBOOT_COMMAND='setsid sh -c "sleep 2; sync; systemctl reboot || reboot" </dev/null >/dev/null 2>&1 &';
+function handleReboot(req,res) {
+    if(req.method!=='POST')return serveJson(res,{error:'Use POST'},405);
+    readJsonBody(req,res,function(p){
+        if(!p||p.confirm!==true)return serveJson(res,{error:'Restarting the TV needs {"confirm": true}'},400);
+        if(!platform.status().agent.connected)return serveJson(res,{error:'Restarting the TV needs the root agent, which is not connected'},503);
+        if(debloatBusy||updater&&updater.busy)return serveJson(res,{error:'Another change is in progress; wait for it to finish'},409);
+        agentExecute(REBOOT_COMMAND,8000).then(function(r){
+            if(r.exit_code||r.timed_out)return serveJson(res,{error:r.stderr||'The restart command was not accepted'},503);
+            serveJson(res,{ok:true,restarting:true,afterSeconds:2});
+        }).catch(function(e){serveJson(res,{error:e.message},503);});
+    });
+}
 function handleSdbAccess(req,res) {
     if(req.method==='GET') { try { return serveJson(res,sdbAccess()); } catch(e) { return serveJson(res,{error:e.message},503); } }
     readJsonBody(req,res,function(p){
@@ -1701,6 +1717,7 @@ var server = http.createServer(function (req, res) {
         if (url === '/dns') return readJsonBody(req,res,function(p){var task=p.action==='observe'?dnsFilter.observe():p.action==='apply'?dnsFilter.apply(p.enabled,p.domains):Promise.reject(Error('Invalid filter action'));task.then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});});
         if (url === '/pairing-mode') return handlePairingMode(req,res);
         if (url === '/sdb-access') return handleSdbAccess(req,res);
+        if (url === '/reboot') return handleReboot(req,res);
         if (url === '/wins') return handleWins(req,res);
         if (url === '/performance') return readJsonBody(req,res,function(p){
             var task=Array.isArray(p.keepOpen)?perfMode.setKeepOpen(p.keepOpen):perfMode.apply(p.on);
@@ -1862,8 +1879,24 @@ function runChannelCommand(m){
  mqttLastTrigger[m.topic]=now;pendingActions++;
  actionQueue=actionQueue.then(function(){return agentExecute(cmd,10000);}).then(function(r){if(r.exit_code||r.timed_out)throw new Error(r.stderr||'channel command failed');bridge.event('trigger','Channel '+n);}).catch(function(e){bridge.event('error','Channel command: '+e.message);}).finally(function(){pendingActions--;});
 }
+// <prefix>/<identity>/backlight/set with a whole number 0-50 (#64): the TV's own Backlight setting (tv-settings.js), read first so the write
+// carries the value it replaces, and read back after it. Same limits as the channel command.
+function runBacklightCommand(m){
+ var text=m.payload.toString('utf8').trim(),item=TVSettingsItems.find(function(x){return x.id==='backlight';});
+ var n=/^\d{1,2}$/.test(text)?+text:-1;
+ if(n<item.min||n>item.max){bridge.event('error','Brightness command ignored: '+text.slice(0,40));return;}
+ var now=Date.now();if(pendingActions>=8||now-(mqttLastTrigger[m.topic]||0)<500){bridge.event('throttled','Trigger rate limited: '+m.topic);return;}
+ mqttLastTrigger[m.topic]=now;pendingActions++;
+ actionQueue=actionQueue.then(function(){return tvSettings.read();}).then(function(d){
+  var row=(d.items||[]).find(function(x){return x.id==='backlight';});
+  if(!row||!row.writable||!Number.isInteger(row.value))throw new Error('this TV does not offer the panel brightness');
+  if(row.value===n)return null;
+  return tvSettings.write({id:'backlight',value:n,expected:row.value});
+ }).then(function(){bridge.event('trigger','Panel brightness '+n);}).catch(function(e){bridge.event('error','Brightness command: '+e.message);}).finally(function(){pendingActions--;});
+}
 var bridge = new MqttBridge(readTelemetry,function(m){
  if(m.topic===bridge.channelCommandTopic()){runChannelCommand(m);return;}
+ if(m.topic===bridge.backlightCommandTopic()){runBacklightCommand(m);return;}
  var matched=remap.matches(remapStore.rules,'mqtt',m.topic,m.payload.toString('utf8'));if(!matched.length)return;
  var now=Date.now();if(pendingActions>=8||now-(mqttLastTrigger[m.topic]||0)<500){bridge.event('throttled','Trigger rate limited: '+m.topic);return;}
  mqttLastTrigger[m.topic]=now;pendingActions++;
