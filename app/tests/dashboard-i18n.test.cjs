@@ -47,5 +47,6 @@ for (const [lang, dict] of Object.entries(s.I18N)) {
 // The page titles go through t(), and the frame of the page is translated once the DOM is there.
 assert.match(script, /Object\.keys\(titles\)\.forEach\(function\(k\)\{titles\[k\]=titles\[k\]\.map\(t\)\}\)/);
 assert.match(script, /\['sidebar','pageTitle','pageSubtitle','quickTabs'\]\.forEach\(function\(id\)\{translateStatic/);
+assert.ok(!/pageTitle'\)\.textContent=[^;]*'[A-Z][a-z]/.test(script), 'no page title is written as a fixed English literal');
 assert.match(html, /<html lang="en">/, 'the page is served in English; the script switches lang');
 console.log('PASS dashboard i18n: browser language, ?lang= override remembered, English fallback, keys match the page');
