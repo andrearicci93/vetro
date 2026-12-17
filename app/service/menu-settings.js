@@ -53,12 +53,34 @@ function parseValue(text) {
 
 function booleanValue(v){if(TRUE_RE.test(String(v)))return '1';if(FALSE_RE.test(String(v)))return '0';return null;}
 
-function Catalog(execute) { this.execute = execute; this.cache = null; this.busy = false; }
+var CACHE_TTL_MS = 5 * 60 * 1000;
+function Catalog(execute) { this.execute = execute; this.cache = null; this.cacheAt = 0; this.cacheTimer = null; this.busy = false; }
+
+Catalog.prototype._armCacheEvict = function () {
+    var self = this;
+    if (this.cacheTimer) clearTimeout(this.cacheTimer);
+    this.cacheTimer = setTimeout(function () {
+        self.cacheTimer = null;
+        self.cache = null;
+        self.cacheAt = 0;
+    }, CACHE_TTL_MS);
+    if (this.cacheTimer && this.cacheTimer.unref) this.cacheTimer.unref();
+};
 
 Catalog.prototype.load = function () {
     var self = this;
-    if (this.cache) return Promise.resolve(this.cache);
-    return this.execute(wrap('cat ' + MENU_PATH), 12000).then(function (r) { self.cache = parseMenu(check(r)); return self.cache; });
+    if (this.cache && Date.now() - this.cacheAt < CACHE_TTL_MS) {
+        this.cacheAt = Date.now();
+        this._armCacheEvict();
+        return Promise.resolve(this.cache);
+    }
+    this.cache = null;
+    return this.execute(wrap('cat ' + MENU_PATH), 12000).then(function (r) {
+        self.cache = parseMenu(check(r));
+        self.cacheAt = Date.now();
+        self._armCacheEvict();
+        return self.cache;
+    });
 };
 
 Catalog.prototype.find = function (id) {
