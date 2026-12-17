@@ -1,4 +1,5 @@
 'use strict';
+var dotnet = require('./dotnet.js');
 // Read-only TV audio/source state for MQTT, independent of the foreground widget. Asked every 10 s while a broker is connected.
 //
 // First choice: four vconf reads with buxton2ctl, about 34 ms on a Q80A (fw 2310.0, measured 2026-11-21), no dotnet process:
@@ -274,7 +275,7 @@ Store.prototype.read = function () {
     if (this.pending) return this.pending;
     var self = this;
     var file = path.join(__dirname, '..', 'native', 'TvState.dll');
-    var native = 'DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 /usr/bin/dotnet ' + "'" + file.replace(QUOTE_RE, "'\\''") + "'";
+    var native = 'DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 ' + dotnet.command() + ' ' + "'" + file.replace(QUOTE_RE, "'\\''") + "'";
     function viaDll() {
         return self.execute(native, 8000).then(function (r) {
             if (r.exit_code || r.timed_out) throw Error('TV audio/source state unavailable');

@@ -2,6 +2,7 @@
 var path = require('path');
 var control = require('./control.js');
 var tvState = require('./tv-state.js');
+var dotnet = require('./dotnet.js');
 var SOURCE_HELPER = path.join(__dirname, '..', 'native', 'dock', 'tvlauncher-dotnet.dll');
 
 // The monitor's physical inputs come from Samsung Home's source inventory. A
@@ -237,7 +238,7 @@ function command(item) {
     var n = String(item.sourceType);
     // Use the same app-control API as the launcher. This one-shot mode runs
     // before the dock's instance lock or window setup and works with the dock off.
-    return 'HOME=/home/owner XDG_RUNTIME_DIR=/run DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 /usr/bin/dotnet ' + q(SOURCE_HELPER) +
+    return 'HOME=/home/owner XDG_RUNTIME_DIR=/run DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 ' + dotnet.command() + ' ' + q(SOURCE_HELPER) +
         ' --switch-source ' + n + ' ' + q(item.label) + ' ' + q(item.sourceIcon);
 }
 function select(execute, type, options) {

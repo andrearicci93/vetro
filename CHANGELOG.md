@@ -2,7 +2,23 @@
 
 ## 0.7.7 — unreleased
 
+
+### Root access
+
+- **Tizen 6.5 / 1722 root through the physmap companion TPK.** A 1722 TV (T-KSU2EBUABC-1722.0, UA43BU8000 tested) can use the new `physmap` backend: Vetro listens on `127.0.0.1:26202` and publishes a per-start token, while the companion TPK `org.vetro.physmap` patches its own credentials through the TV's physical memory and connects back as the root agent. The TPK package now carries both the manual UI application and a `service-application` (`org.vetro.physmap.svc`, `on-boot`, `auto-restart`, no icon), so after install and one reboot the root agent starts by itself without opening the TPK. A recovered Tizen 3.1.3-compatible .NET host from the older T-PTMDEUC-1720.7 firmware is bundled in the WGT and copied to `/dev/shm` on 1722 (where the firmware has no `/usr/bin/dotnet`); it runs with UEP still enabled. All other TVs keep the existing SDB/debug-menu paths; `platform.js` and the old payloads are unchanged. Tested live on the 1722: automatic root connection 5 s after the service start, launcher running with no failures, remote input connected in filter mode, Shards and remapped apps launching.
+- **Launcher, remote input and helper DLLs on 1722.** The launcher, remote-input helper, input-source helper, TV state reader, tuner and diagnostics now use the recovered host (`app/service/dotnet.js`) instead of the missing `/usr/bin/dotnet` CLI. The TPK's helper and Agent processes also receive `PATH` and `LD_LIBRARY_PATH` with `/dev/shm` and `/usr/lib/systemd`, and the service app copies the bundled host and systemd library where root commands can use them.
+
+### TV Tuner
+
+- **Tuner rebuilt against the 1722 Samsung TV client and run with the `System` profile for its TV API check.** The 1722 `Tizen.TV.Broadcast.TVService.dll` requires the internal platform privilege checked through Cynara; a process under the app package label is refused. The tuner probe and launch now write `System` to `/proc/self/attr/current` before starting, and `vetro-tuner.dll` is built against the 1722 client instead of the Q80A copy. On the 1722 the earlier exception (`TVServiceAPI.Nested..ctor` / `MethodAccessException`) is diagnosed in the report; the fix is in the preview build and needs confirmation from more TVs.
+
+### Settings and controls
+
+- **Settings, Quick settings and systemd-backed tabs work on 1722.** The 1722 appzone hides `/usr/lib/systemd`, so `busctl` and `systemctl` could not load `libsystemd-shared-244.so` and Settings/Startup failed with exit 127. The WGT now bundles that library and copies it to `/dev/shm`; the TPK daemon/agent also set `DBUS_SYSTEM_BUS_ADDRESS` to the TV's kdbus system bus (`kernel:path=/sys/fs/kdbus/0-system/bus`) so `busctl` finds the system service. The fix is included in the preview; the diagnostics now report the library, the bus sockets, `busctlRc` and `systemctlRc` for confirmation.
+
 ### Diagnostics
+
+- **Better root/companion diagnostics for 1722 test builds.** The Firmware section gains a `systemd` block (`libShm`, `busctlRc`, `systemctlRc`, `dbusSock`, `kdbusSock`), a `serviceApp` block (running service process, lock/heartbeat, parsed service report flags) and a `shm` entry in the loader probe. The report deadline for settings, launcher, input, tuner and quick-wins is raised to 40 s, so slow root commands no longer cut off the sections that carry failure evidence. The existing loader probe also records the recovered `/dev/shm` host and puts its log under `/dev/shm` rather than `/tmp`.
 
 - **The report says whether this firmware has the compositor's blur.** The Firmware section gains a `compositor` block, read as root and only read: the EFL version, whether the blur client library and the two window calls (`ecore_wl2_window_behind_blur_set`, `ecore_wl2_window_background_blur_set`) are there, whether the compositor carries the blur protocol, its rounded rectangle and its video capture, how many running processes use the client library, and the sha256 of those system libraries (the same on every TV of one firmware, so they tell builds apart). Nothing is called and no window is made, so it cannot disturb the TV. Yes/no, a version, a count and hashes only: no path or name. Why: a glass look with a real blur of what is behind the bar is only possible where the firmware has it; the firmware images checked so far (Tizen 6.0 and 6.5 without, Tizen 9 and 10 with) say so, but no TV of 7 or 8 has been read, and the reports will tell. Whether a client other than Samsung's may use it is not read here.
 

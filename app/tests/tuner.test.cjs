@@ -55,7 +55,7 @@ const decode = cmd => Buffer.from(cmd.split(' ')[1], 'base64').toString();
     assert.deepEqual([s.installed, s.enabled, s.running, s.supported, s.unsupportedReason, s.samsungTunerFound, s.target],
         [true, false, false, true, null, true, TARGET_APP]);
     // What the diagnostic report learns about this TV: the four prerequisites and the version folders of Samsung's client (numbers only, five at most).
-    assert.deepEqual(s.prerequisites, {dotnet: true, client: true, tvs: true, viewer: true});
+    assert.deepEqual(s.prerequisites, {dotnet: true, launcher: false, client: true, tvs: true, viewer: true});
     assert.deepEqual(s.clientVersions, ['1.1.12']);
     f.tv.clientVersions = '1.0.3,2.0,../etc,latest,1.1.12,1.2,1.3,1.4,';
     assert.deepEqual((await f.tuner.status()).clientVersions, ['1.0.3', '2.0', '1.1.12', '1.2', '1.3']);

@@ -36,7 +36,7 @@ const PORT_FILES = ['config.xml', 'index.html'];
 function collectFiles() {
     const dockFiles = nativeResources('dock').concat(nativeResources('tuner'));
     const port = buildPort();
-    const names = ['config.xml', 'index.html', 'icon.png', 'native/TvState.dll', 'native/TvState.runtimeconfig.json',
+    const names = ['config.xml', 'index.html', 'icon.png', 'native/TvState.dll', 'native/TvState.runtimeconfig.json', 'native/dotnet1720', 'native/libsystemd-shared-244.so',
         'native/dock/tvlauncher-dotnet.dll', 'native/dock/tvlauncher-dotnet.runtimeconfig.json',
         'native/tuner/vetro-tuner.dll', 'native/tuner/vetro-tuner.runtimeconfig.json'].concat(
         fs.readdirSync(path.join(__dirname,'service')).filter(name => name.endsWith('.js')).sort().map(name => 'service/' + name));

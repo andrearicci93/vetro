@@ -13,6 +13,8 @@ var PluginHost = require('./plugin-host.js').PluginHost;
 var Updater = require('./updater.js').Updater;
 var debloat = require('./debloat.js');
 var control = require('./control.js');
+var dotnet = require('./dotnet.js');
+require('./systemd-lib.js').ensure();
 var inputSources = require('./input-sources.js');
 var packageInfo = require('./package-info.js');
 var platform = require('./platform.js');
@@ -509,7 +511,9 @@ function downloadDiagnostics(res, withComponents) {
                 'front|' + v('memory/appfw/current_fullscreen_appid'), 'homeShown|' + v('memory/avoc/home_shown'),
                 'pictureMode|$(busctl --timeout=3 call org.tizen.tv.avoc /org/tizen/tv/avoc org.tizen.tv.avoc.AvOutputControl GetPictureMode i 1 2>/dev/null)',
                 'speakerSelection|' + v('file/private/sound/feature/SpeakerSelection'),
-                "otnSupport|$(DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 /usr/bin/dotnet '" + tvStateFile + "' --otn-support 2>/dev/null)",
+                "otnSupport|$(DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 " + dotnet.command() + " '" + tvStateFile + "' --otn-support 2>/dev/null)",
+                // Loader probe from the root agent (same context that starts dock/tuner/input helper): dotnet-launcher needs an AUL appid, so record each host's exit code.
+                'loaderProbe|$(f=' + tvStateFile + '; probe(){ n=$1; shift; [ -x $1 ] || { echo $n=-2; return; }; $@ $f --otn-support >/dev/shm/vetro-loader-probe.log 2>&1 & p=$!; i=0; while kill -0 $p 2>/dev/null && [ $i -lt 5 ]; do sleep 1; i=$((i+1)); done; if kill -0 $p 2>/dev/null; then kill -9 $p 2>/dev/null; echo $n=124; else wait $p; echo $n=$?; fi; }; R=$(probe cli /usr/bin/dotnet); L=$(probe launcher /usr/bin/dotnet-launcher --standalone); S=$(probe shm /dev/shm/vetro-dotnet1720); D=$(probe loader /usr/bin/dotnet-loader); H=$(probe hydra /usr/bin/dotnet-hydra-loader); echo $R,$L,$S,$D,$H)',
                 // Samsung's universal remote (mbr-daemon) driving an optical soundbar by IR (Ghidra, Tizen 9, 2026-11-20): it takes Vol from
                 // volume-app only with the route on optical, an MBR activity whose input is optical and ext_bt_spp_spdif_status != 2. ext_volume is
                 // -1 / -2 once it has sent an IR Vol+ / Vol- since boot. The activity list leaves as base64 and the report keeps only its numbers.
@@ -527,6 +531,14 @@ function downloadDiagnostics(res, withComponents) {
                 'quicklaunch|$([ -d /usr/apps/com.samsung.tv.quicklaunch ] || [ -d /opt/usr/apps/com.samsung.tv.quicklaunch ] && echo 1 || echo 0)',
                 'hbbtvApp|$([ -d /usr/apps/org.tizen.hbbtv ] || [ -d /opt/usr/apps/org.tizen.hbbtv ] && echo 1 || echo 0)',
                 'inputHelpers|$(ps -eo args 2>/dev/null | grep -c "[S]amsungTvRemoteInputAgent.dll")',
+                'svcReport|$(grep -E "^(ROOT|SERVICE|DAEMON|AGENT)=" /opt/usr/media/vprobe/physmap-svc-report.txt 2>/dev/null | head -c 240 | tr "\n" " ")',
+                'svcProc|$(ps -eo args 2>/dev/null | grep -c "[P]hysmapSvc.dll")',
+                'agentLockAlive|$(p=$(cat /tmp/.vetro-agent.lock/pid 2>/dev/null); [ -n "$p" ] && kill -0 $p 2>/dev/null && echo 1 || echo 0)',
+                'libShm|$([ -f /dev/shm/libsystemd-shared-244.so ] && echo 1 || echo 0)',
+                'busctlRc|$(LD_LIBRARY_PATH=/dev/shm busctl --system --timeout=2 status >/dev/null 2>&1; echo $?)',
+                'systemctlRc|$(LD_LIBRARY_PATH=/dev/shm systemctl --version >/dev/null 2>&1; echo $?)',
+                'dbusSock|$([ -S /run/dbus/system_bus_socket ] && echo 1 || echo 0)',
+                'kdbusSock|$([ -e /sys/fs/kdbus/0-system/bus ] && echo 1 || echo 0)',
                 'uptime|$(cut -d. -f1 /proc/uptime 2>/dev/null)',
                 // Samsung's boot gate (1 = the delayed target was reported done, 3 = its 30 s wait ran out); Quick boot's own facts follow below.
                 'bootingStatus|' + v('memory/sysman/booting_status')

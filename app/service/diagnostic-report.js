@@ -190,6 +190,11 @@ function compositorFacts(d){
         blurClientLib:bit(d.blurClientLib),blurServerLib:bit(d.blurServerLib),blurClientSha:sha(d.blurClientSha),
         blurProtocol:bit(d.blurProtocol),blurRectangle:bit(d.blurRectangle),blurVideoCapture:bit(d.blurVideoCapture),blurClients:intIn(d.blurClients,0,999)};
 }
+function loaderFacts(v){
+    var out={cli:null,launcher:null,shm:null,loader:null,hydra:null};
+    String(v||'').split(',').forEach(function(p){var m=/^(cli|launcher|shm|loader|hydra)=(-?\d{1,3})$/.exec(p.trim());if(m)out[m[1]]=intIn(m[2],-99,255);});
+    return out;
+}
 function firmwareSection(d){
     var pm=/^ii (\d{1,7}) (-?\d{1,4})$/.exec(String(d.pictureMode||'')),nc=/(\d{1,2}\.\d{1,2}\.\d{1,3})\/?$/.exec(String(d.netcoreapp||''));
     return {rootApp:bit(d.rootApp),rootColdBoot:intIn(d.rootColdBoot,0,9),homeApp:d.homeApp?(['com.samsung.tv.csfs','org.tizen.tv-viewer'].indexOf(d.homeApp)>=0?d.homeApp:'other'):null,
@@ -197,12 +202,14 @@ function firmwareSection(d){
         showStatus:d.showStatus?choice(d.showStatus,['full','partial','none'])||'other':null,front:frontKind(d.front),homeShown:intIn(d.homeShown,-9,9),
         pictureMode:pm?+pm[1]:null,pictureModeResult:pm?+pm[2]:null,speakerSelection:intIn(d.speakerSelection,-1,99),extVolume:intIn(d.extVolume,-99999,99999)!==null?intIn(d.extVolume,-99999,99999):bit(d.extVolume),mbr:mbrSection(d),displayState:intIn(d.displayState,0,9),
         autoProtection:intIn(d.autoProtection,-1,999),screensaverOn:intIn(d.screensaverOn,-9,9),screensaverRunning:bit(d.screensaverRunning),
-        otnSupport:bit(d.otnSupport),
+        otnSupport:bit(d.otnSupport),loader:loaderFacts(d.loaderProbe),
         keyGuides:{volume:bit(d.guideVolume),viewer:bit(d.guideViewer),viewerDb:intIn(d.guideViewerDb,0,9)!==null?intIn(d.guideViewerDb,0,9)>0:bit(d.guideViewerDb),
             settingsMenuGuide:bit(d.settingsMenuGuide),oobStatus:intIn(d.oobStatus,-9,99)},
         dotnetRuntime:nc?nc[1]:null,inputKeyevent:bit(d.inputKeyevent),volumeApp:bit(d.volumeApp),functionOsd:bit(d.functionOsd),quicklaunch:bit(d.quicklaunch),
         hbbtvApp:bit(d.hbbtvApp),inputHelpers:intIn(d.inputHelpers,0,99),uptimeMinutes:intIn(d.uptime,0,99999999)!==null?Math.round(+d.uptime/60):null,
-        boot:bootFacts(d),compositor:compositorFacts(d)};
+        boot:bootFacts(d),compositor:compositorFacts(d),
+        systemd:{libShm:bit(d.libShm),busctlRc:intIn(d.busctlRc,-1,255),systemctlRc:intIn(d.systemctlRc,-1,255),dbusSock:bit(d.dbusSock),kdbusSock:bit(d.kdbusSock)},
+        serviceApp:{svcProc:intIn(d.svcProc,0,99),agentLockAlive:bit(d.agentLockAlive),rootReport:d.svcReport?/ROOT=YES/.test(String(d.svcReport)):null,serviceReport:d.svcReport?/SERVICE=physmap-svc/.test(String(d.svcReport)):null,daemonReport:d.svcReport?/DAEMON=INSTALLED/.test(String(d.svcReport)):null,agentReport:d.svcReport?/AGENT=/.test(String(d.svcReport)):null} };
 }
 var KEY_NAME_RE=/^[A-Z][A-Z0-9_]{1,31}$/, SCAN_RE=/^0x[0-9A-F]{8}$/;
 // Linux key codes that type something: the digits (KEY_1..KEY_0, the keypad's, KEY_NUMERIC_0..9) and the letters.
@@ -290,7 +297,7 @@ var projectors = {
     // the tuner needs exist on this TV (the firmware's dotnet, Samsung's TV client, tvs-daemon, Samsung's live TV app) and `clientVersions`
     // the version folders of that client (numbers only), so a report from another TV shows what is different there.
     tuner:function(d){return Object.assign({failures:numeric(d.failures),hasError:boolean(d.hasError)},flags(d,['installed','enabled','running','supported','busy','samsungTunerFound']),
-        {prerequisites:d.prerequisites?flags(d.prerequisites,['dotnet','client','tvs','viewer']):null,
+        {prerequisites:d.prerequisites?flags(d.prerequisites,['dotnet','launcher','client','tvs','viewer']):null,
          clientVersions:list(d.clientVersions,5).filter(function(v){return typeof v==='string'&&/^\d+(?:\.\d+){0,3}$/.test(v);}),
          clientFiles:list(d.clientFiles,12).filter(function(v){return typeof v==='string'&&CLIENT_FILE_RE.test(v)&&v.indexOf('..')<0;}),
          clientElsewhere:list(d.clientElsewhere,6).filter(function(v){return typeof v==='string'&&CLIENT_PATH_RE.test(v)&&v.indexOf('..')<0;}),
@@ -378,7 +385,7 @@ var projectors = {
                 errno:/^E[A-Z0-9]{1,15}$/.test(d.volumeRoute.errno)?d.volumeRoute.errno:null,ageSeconds:Number.isInteger(d.volumeRoute.ageSeconds)&&d.volumeRoute.ageSeconds>=0?Math.min(d.volumeRoute.ageSeconds,9999999):null}:null});}
 };
 // The startup listing needs about 13-17 s of systemctl work on a Q80A and more on slower TVs.
-var SLOW = {startup: 4, components: 3};
+var SLOW = {startup: 4, components: 3, settings: 2, launcher: 2, input: 2, tuner: 2, quickWins: 2};
 function collect(readers, timeoutMs) {
     return Promise.all(Object.keys(projectors).map(function(name){
         if(typeof readers[name]!=='function')return {name:name,status:'unavailable',reason:'no-reader'};
