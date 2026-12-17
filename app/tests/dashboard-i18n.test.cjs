@@ -51,15 +51,17 @@ assert.ok(!/pageTitle'\)\.textContent=[^;]*'[A-Z][a-z]/.test(script), 'no page t
 assert.match(html, /<html lang="en">/, 'the page is served in English; the script switches lang');
 
 // The language picker sits at the foot of the side menu and offers English plus every dictionary, each named in its own language.
-const picker = /<footer><span id="appVersion"><\/span><select id="langSelect" class="lang-pick" aria-label="Language">([\s\S]*?)<\/select><\/footer>/.exec(html);
-assert.ok(picker, 'the picker is in the side menu footer, next to the version');
-const offered = [...picker[1].matchAll(/<option value="(\w+)">/g)].map(m => m[1]);
-assert.deepEqual(offered.sort(), ['en'].concat(Object.keys(s.I18N)).sort(), 'one option per language, no more, no less');
-// It shows the language in use, and choosing another reloads the page with ?lang= (which remembers it).
-const ls = {value: ''}, loc = {search: ''};
+const picker = /<footer><div class="lang-row"><span id="langLabel">Language<\/span><div class="segmented lang-pick" id="langPick" role="group" aria-labelledby="langLabel">([\s\S]*?)<\/div><\/div><span id="appVersion"><\/span><\/footer>/.exec(html);
+assert.ok(picker, 'the picker is a labelled button group in the side menu footer, above the version');
+const offered = [...picker[1].matchAll(/<button type="button" data-lang="(\w+)" lang="\1" title="[^"]+" aria-pressed="false">([A-Z]{2})<\/button>/g)];
+assert.deepEqual(offered.map(m => m[1]).sort(), ['en'].concat(Object.keys(s.I18N)).sort(), 'one button per language, no more, no less');
+assert.ok(offered.every(m => m[2] === m[1].toUpperCase()), 'each button shows its language code');
+// The language in use is pressed; another button reloads the page with ?lang= (which remembers it); the pressed one does nothing.
+function button(code) { const a = {'data-lang': code}; return {getAttribute: k => a[k], setAttribute(k, v) { a[k] = v; }, attrs: a}; }
+const buttons = [button('en'), button('es')], loc = {search: ''};
 vm.runInNewContext(block, {location: loc, navigator: {language: 'es-ES'}, localStorage: {getItem: () => null, setItem() {}},
-  document: {getElementById: id => id === 'langSelect' ? ls : null}});
-assert.equal(ls.value, 'es');
-ls.value = 'en'; ls.onchange();
-assert.equal(loc.search, '?lang=en');
+  document: {getElementById: id => id === 'langPick' ? {querySelectorAll: () => buttons} : null}});
+assert.deepEqual(buttons.map(b => b.attrs['aria-pressed']), ['false', 'true']);
+buttons[1].onclick(); assert.equal(loc.search, '', 'the language in use does not reload the page');
+buttons[0].onclick(); assert.equal(loc.search, '?lang=en');
 console.log('PASS dashboard i18n: browser language, ?lang= override remembered, English fallback, keys match the page');
