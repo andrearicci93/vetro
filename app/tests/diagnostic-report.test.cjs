@@ -125,7 +125,17 @@ const probeStore=require('../service/probe');
  context.fetch=async()=>({ok:true,json:async()=>({format:'vetro-diagnostics',schemaVersion:1,sections:{platform:{status:'ok'},hbbtv:{status:'unavailable',reason:'command-failed'},components:{status:'unavailable',reason:'not-requested'}}})});fn.call(button);await new Promise(r=>setImmediate(r));
  assert(status.textContent.includes('1 / 2 sections')&&status.textContent.includes('Missing'),status.textContent);
  context.fetch=async()=>({ok:false});fn.call(button);await new Promise(r=>setImmediate(r));assert.equal(button.disabled,false);assert(status.textContent.includes('Download failed'));assert.equal(clicks,3,'a failed download saves no file');
- console.log('PASS diagnostic export: sensitive-field exclusion, technical fields, partial failure, timeout and browser JSON download');
+ // A raw-key or full download is encrypted in the browser to the developer's public key: the saved file is the
+ // envelope, the name ends in .enc; without WebCrypto nothing is saved and the status says why.
+ {
+  const fakeCrypto={subtle:{importKey:async()=>'rsa',generateKey:async()=>'aes',exportKey:async()=>new Uint8Array(32).buffer,encrypt:async()=>new Uint8Array(16).buffer},getRandomValues:a=>a};
+  const mk=(withCrypto)=>{let saved,clicks=0,status={},created=[];const ctx={fetch:async()=>({ok:true,json:async()=>({format:'vetro-diagnostics',schemaVersion:1,sections:{platform:{status:'ok'}}})}),$:id=>id==='diagnosticStatus'?status:(id==='diagKeyRaw'?{checked:true}:{disabled:false}),Blob:class{constructor(parts){saved=parts.join('');}},URL:{createObjectURL:()=>'blob:local',revokeObjectURL:()=>{}},document:{createElement:()=>{const a={click:()=>clicks++,remove:()=>{}};created.push(a);return a;},body:{appendChild:()=>{}}},setTimeout:()=>{},Error,JSON,Object,REPORT_PUBLIC_JWK:{kty:'RSA'},TextEncoder,btoa};if(withCrypto)ctx.crypto=fakeCrypto;return {ctx,done:()=>new Promise(r=>setImmediate(r)),get:()=>({saved,clicks,status,created})};};
+  const enc=mk(true),fnEnc=vm.runInNewContext('('+match[1]+')',enc.ctx);fnEnc.call({disabled:false});await enc.done();
+  const e=enc.get();assert.equal(e.clicks,1);const env=JSON.parse(e.saved);assert.equal(env.v,1);assert.equal(env.alg,'RSA-OAEP-SHA256+AES-256-GCM');assert.ok(env.k&&env.iv&&env.data,'envelope fields');assert.equal(e.created[0].download,'vetro-diagnostics.json.enc');assert(e.status.textContent.includes('Encrypted for the developer only'),e.status.textContent);
+  const noenc=mk(false),fnNo=vm.runInNewContext('('+match[1]+')',noenc.ctx);fnNo.call({disabled:false});await noenc.done();
+  const n=noenc.get();assert.equal(n.clicks,0,'nothing saved without WebCrypto');assert(n.status.textContent.includes('cannot encrypt'),n.status.textContent);
+ }
+ console.log('PASS diagnostic export: sensitive-field exclusion, technical fields, partial failure, timeout, browser JSON download and in-browser encryption');
 })().catch(e=>{console.error(e);process.exit(1);});
 
 // The root commands' parts split on "---" lines, empty parts kept in place (the helper's remocon lines came back null when the
