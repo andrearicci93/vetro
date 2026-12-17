@@ -37,6 +37,29 @@ var SEND_KEYS=[['Inputs',[['KEY_TV','TV'],['KEY_HDMI1','HDMI 1'],['KEY_HDMI2','H
  ['Colour keys',[['KEY_RED','Red (A)'],['KEY_GREEN','Green (B)'],['KEY_YELLOW','Yellow (C)'],['KEY_BLUE','Blue (D)']]]];
 function keyOptions(includeInputs){return SEND_KEYS.filter(function(g){return includeInputs!==false||g[0]!=='Inputs'}).map(function(g){return '<optgroup label="'+g[0]+'">'+g[1].map(function(k){return '<option value="'+k[0]+'">'+k[1]+'</option>'}).join('')+'</optgroup>'}).join('')}
 var sendKeyLabels={};SEND_KEYS.forEach(function(g){g[1].forEach(function(k){sendKeyLabels[k[0]]=k[1]})});
+// Dashboard translations (#409). Keys are the English text exactly as the page shows it; a missing key shows the English text,
+// so a language can be filled in one section at a time. Only the frame of the page is translated for now: the side menu,
+// the page titles and the Quick settings tabs.
+var I18N={es:{
+ 'Quick settings':'Ajustes rápidos','Remapper':'Remapeo','Apps and processes':'Apps y procesos','Resource monitor':'Monitor de recursos',
+ 'Settings and controls':'Ajustes y controles','DNS blocking':'Bloqueo DNS','Connections':'Conexiones','Session history':'Historial de la sesión',
+ 'About Vetro':'Acerca de Vetro','Close menu ×':'Cerrar menú ×','Preview':'Vista previa','Main':'Principal',
+ 'Vetro UI · Launcher, live TV, on-screen displays':'Vetro UI · Launcher, TV en directo, elementos en pantalla',
+ 'Vetro Shards · Plugin system':'Vetro Shards · Sistema de complementos',
+ 'Privacy and ads':'Privacidad y anuncios','Voice':'Voz','Disable':'Desactivar','Uninstall':'Desinstalar','Developer settings':'Opciones de desarrollador',
+ 'The launcher, live TV and on-screen displays that Vetro draws on the TV.':'El launcher, la TV en directo y los elementos en pantalla que Vetro dibuja en la TV.',
+ 'Plugins written by other people. They run on your TV with Vetro’s own access.':'Complementos escritos por otras personas. Se ejecutan en tu TV con el mismo acceso que Vetro.',
+ 'Privacy, background services and maintenance.':'Privacidad, servicios en segundo plano y mantenimiento.',
+ 'Changes made in this session.':'Cambios hechos en esta sesión.',
+ 'The TV in Home Assistant, through an MQTT broker.':'La TV en Home Assistant, a través de un broker MQTT.',
+ 'Picture, sound, network and privacy values, device information and remote keys.':'Valores de imagen, sonido, red y privacidad, información del dispositivo y teclas del mando.',
+ 'Blocks domains without changing DNS servers.':'Bloquea dominios sin cambiar los servidores DNS.',
+ 'Resource usage. Live updates run for 2 minutes.':'Uso de recursos. Las actualizaciones en vivo duran 2 minutos.',
+ 'Processes':'Procesos','Refreshed every 10 seconds during live updates.':'Se actualiza cada 10 segundos durante las actualizaciones en vivo.',
+ 'Apps, running processes and what starts with the TV.':'Apps, procesos en ejecución y lo que arranca con la TV.',
+ 'Startup':'Inicio','Startup flags and system services.':'Opciones de arranque y servicios del sistema.',
+ 'Make a remote button open an app or press another key.':'Haz que un botón del mando abra una app o pulse otra tecla.'
+}};
 var aboutPhoto=require('./about-photo.js');
 var tunerPage=require('./tuner-page.js');
 module.exports = function(){return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><title>Vetro · TV manager</title><link rel="icon" href="/icon.png"><style>
@@ -522,6 +545,17 @@ ${tunerPage.css}</style></head><body>
 </div></dialog>
 <script>
 'use strict';
+/* Language: ?lang=en|es (remembered in this browser), then the browser's language, then English. t() falls back to English. */
+var I18N=${JSON.stringify(I18N)};
+var LANG=(function(){var q=typeof location!=='undefined'&&/[?&]lang=([a-z]{2})(?:&|$)/.exec(location.search||''),saved=null,nav;
+ try{if(q&&(q[1]==='en'||I18N[q[1]]))localStorage.setItem('vetro.lang',q[1]);saved=localStorage.getItem('vetro.lang')}catch(e){}
+ if(saved==='en'||I18N[saved])return saved;nav=typeof navigator!=='undefined'&&String(navigator.language||'').slice(0,2).toLowerCase();return I18N[nav]?nav:'en'})();
+function t(s){var d=I18N[LANG];return d&&Object.prototype.hasOwnProperty.call(d,s)?d[s]:s}
+// Translates the text, title and aria-label of the elements under root whose whole text is a known string.
+function translateStatic(root){if(LANG==='en'||!root||typeof document.createTreeWalker!=='function')return;
+ var w=document.createTreeWalker(root,4),n,v;while((n=w.nextNode())){v=n.nodeValue.trim();if(v&&t(v)!==v)n.nodeValue=n.nodeValue.replace(v,t(v))}
+ [root].concat(Array.prototype.slice.call(root.querySelectorAll('[title],[aria-label]'))).forEach(function(e){['title','aria-label'].forEach(function(a){var x=e.getAttribute(a);if(x&&t(x)!==x)e.setAttribute(a,t(x))})})}
+if(LANG!=='en'&&typeof document!=='undefined'&&document.documentElement){document.documentElement.lang=LANG;['sidebar','pageTitle','pageSubtitle','quickTabs'].forEach(function(id){translateStatic(document.getElementById(id))})}
 /* Regular expressions are built once, here, before any function can run. */
 var HTML_SPECIAL_RE=/[&<>"']/g,MIXED_RE=/Mixed/,UNKNOWN_RE=/Unknown/,ENABLED_RE=/^enabled/,KEY_CODE_RE=/^\\d{1,3}$/,SPACES_RE=/\\s+/,NETWORK_QUERY_RE=/^(network)$/,SOURCES_QUERY_RE=/input|source|hdmi/,DEVICE_QUERY_RE=/model|firmware|region|smart hub/,VERSION_RE=/^\\d+(\\.\\d+)*$/,SHA256_I_RE=/^[0-9a-f]{64}$/i,SHA256_RE=/^[0-9a-f]{64}$/,UPDATE_FILE_RE=/^vetro-update-[0-9.]+[.]json$/;
 var inventory=[], appNameCount={}, rules=[], reservedKeys=[], remapTuner=false, selected=null, feedbackTimer, lastSeq=0, lastDevice=null, closeFocus=null;
@@ -693,6 +727,7 @@ var origins={installed:'Installed',preinstalled:'Preinstalled',system:'System',u
 var areaLabels=${JSON.stringify(require('./app-catalog.js').AREAS)},roleLabels=${JSON.stringify(Object.assign({},require('./app-catalog.js').ROLES,{unused:''}))},roleFilter='all';
 var processesByApp=new Map(),processData=null,processAt=0,sampleFetching=false,sampleFailedAt=0;var inventoryNeedsRefresh=false;var currentPanel='quick',liveUntil=0,liveData=null,histCpu=[],histRam=[],monitorBusy=false,bootData=null,bootMode='apps';
 var titles={vetroui:['Vetro UI','The launcher, live TV and on-screen displays that Vetro draws on the TV.'],plugins:['Vetro Shards','Plugins written by other people. They run on your TV with Vetro’s own access.'],quick:['Quick settings','Privacy, background services and maintenance.'],actions:['Session history','Changes made in this session.'],mqtt:['Home Assistant','The TV in Home Assistant, through an MQTT broker.'],tvsettings:['Settings and controls','Picture, sound, network and privacy values, device information and remote keys.'],dns:['DNS blocking','Blocks domains without changing DNS servers.'],dashboard:['Resource monitor','Resource usage. Live updates run for 2 minutes.'],processes:['Processes','Refreshed every 10 seconds during live updates.'],apps:['Apps and processes','Apps, running processes and what starts with the TV.'],startup:['Startup','Startup flags and system services.'],remote:['Remapper','Make a remote button open an app or press another key.']};
+Object.keys(titles).forEach(function(k){titles[k]=titles[k].map(t)});
 var numberFormats=[];
 function number(n,d){
  if(n==null||!isFinite(n))return '—';
