@@ -722,6 +722,8 @@ namespace Tuner
         }
 
         private static IntPtr _guideBuildTimer;
+        private static long _drawnStart = long.MinValue;                // the grid's window at the last draw (see DrawGuideNow)
+        private static int _drawnFirst = -1;
         private static bool _guideDrawn;                               // --perf: the first opening still fills every object for the first time
         private static long _inputAt = Environment.TickCount64;       // the last key or command
         private static readonly Efl.TaskCb OnGuideBuild = d => { _guideBuildTimer = IntPtr.Zero; try { MakeGuideWhenIdle(); } catch (Exception ex) { Log("guide build: " + ex.Message); } return 0; };
@@ -775,7 +777,10 @@ namespace Tuner
             GuideEvent fe = _grid.FocusEvent;
             string desc = "";
             if (fe != null) Details.TryGetValue(DetailKey(_grid.FocusChannel, fe), out desc);
-            _guideView.Draw(GuideScene.Build(_grid, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), _utcOffset, desc ?? "", LogosOn ? LogoOfFn : null, _guideMeasure, _guideScene));
+            // The focus glides to its new cell only when the grid did not page or scroll in time (the cells under it stand still).
+            bool still = _grid.WindowStart == _drawnStart && _grid.FirstRow == _drawnFirst;
+            _drawnStart = _grid.WindowStart; _drawnFirst = _grid.FirstRow;
+            _guideView.Draw(GuideScene.Build(_grid, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), _utcOffset, desc ?? "", LogosOn ? LogoOfFn : null, _guideMeasure, _guideScene), still);
         }
         // Made once: a method group passed as a delegate is a new object on every call.
         private static readonly Func<Channel, string> LogoOfFn = LogoOf;

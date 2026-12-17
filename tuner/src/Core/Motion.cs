@@ -4,19 +4,32 @@ namespace Tuner.Core
 {
     /// <summary>
     /// The tuner's motion (design/challenge/opus6, "coreografia del tuner"): only position, size, alpha and a uniform evas_map zoom move, and
-    /// every curve is a few straight stretches (no per-frame easing function): <see cref="Ease"/> is fast then slow, <see cref="In"/> slow then
+    /// every curve is straight stretches (no per-frame easing function): <see cref="Ease"/> is fast then slow, <see cref="In"/> slow then
     /// fast (things going away). The numbers are the mock-up's (D in body.html). Pure: the animator in Ui/Anim.cs runs it.
     /// </summary>
     internal static class Motion
     {
-        /// <summary>(time, progress) points, linear between them.</summary>
-        public static readonly double[][] Ease = { new[] { 0.0, 0.0 }, new[] { 1 / 3.0, 0.6 }, new[] { 2 / 3.0, 0.9 }, new[] { 1.0, 1.0 } };
-        public static readonly double[][] In = { new[] { 0.0, 0.0 }, new[] { 0.5, 0.25 }, new[] { 1.0, 1.0 } };
+        /// <summary>
+        /// (time, progress) points, linear between them. <see cref="Ease"/> and <see cref="In"/> are the mock-up's quadratics (its EASE went
+        /// .6/.75/.9 at a third/half/two thirds, its IN .25 at half: t^2) sampled in <see cref="Steps"/> stretches: with the mock-up's three
+        /// stretches the speed changed in steps a frame-by-frame check could see (a large move went 263, then 132, then 44 px a frame).
+        /// Still a table: nothing but a lookup per frame.
+        /// </summary>
+        public const int Steps = 12;
+        public static readonly double[][] Ease = Sample(t => 1 - (1 - t) * (1 - t));
+        public static readonly double[][] In = Sample(t => t * t);
         public static readonly double[][] Linear = { new[] { 0.0, 0.0 }, new[] { 1.0, 1.0 } };
 
         /// <summary>The veil and the shared elements (320 ms); entering and leaving (200 ms, after a 60 ms wait, plus 40 ms for a second group);
         /// what leaves when the guide comes or goes (140 ms); the cross-fade at the end of a flight between two fonts (80 ms).</summary>
         public const double VeilSeconds = 0.32, MorphSeconds = 0.32, FadeSeconds = 0.20, EnterDelay = 0.06, Stagger = 0.04, GuideOutSeconds = 0.14, SwapSeconds = 0.08;
+
+        private static double[][] Sample(Func<double, double> f)
+        {
+            var pts = new double[Steps + 1][];
+            for (int i = 0; i <= Steps; i++) { double t = i / (double)Steps; pts[i] = new[] { t, i == Steps ? 1.0 : f(t) }; }
+            return pts;
+        }
 
         /// <summary>The progress (0..1) of a curve at time <paramref name="t"/> (0..1, clamped).</summary>
         public static double At(double[][] curve, double t)
