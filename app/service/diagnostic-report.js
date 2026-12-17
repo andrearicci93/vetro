@@ -373,19 +373,24 @@ var projectors = {
 };
 // The startup listing needs about 13-17 s of systemctl work on a Q80A and more on slower TVs.
 var SLOW = {startup: 4, components: 3, firmwareKey: 4};
-function collect(readers, timeoutMs) {
+function collect(readers, timeoutMs, opts) {
+    // opts.full: the export asked for the unredacted report (full=1). Sections keep the readers' raw data and the
+    // privacy policy says so; the file is meant to be encrypted with a pgp key before it is posted anywhere.
+    var full = opts && opts.full === true;
     return Promise.all(Object.keys(projectors).map(function(name){
         if(typeof readers[name]!=='function')return {name:name,status:'unavailable',reason:'no-reader'};
         return new Promise(function(resolve){var done=false,timer=setTimeout(function(){finish({name:name,status:'timeout',reason:'report-deadline'});},(timeoutMs||20000)*(SLOW[name]||1));
             function finish(v){if(done)return;done=true;clearTimeout(timer);resolve(v);}
             function fail(e){var f=failure(e);finish({name:name,status:'unavailable',reason:f.reason,exitCode:f.exitCode});}
-            Promise.resolve().then(readers[name]).then(function(d){if(!d||d.error)throw Error('unavailable');finish({name:name,status:'ok',data:projectors[name](d)});},fail).catch(fail);
+            Promise.resolve().then(readers[name]).then(function(d){if(!d||d.error)throw Error('unavailable');finish({name:name,status:'ok',data:full?d:projectors[name](d)});},fail).catch(fail);
         });
     })).then(function(results){var sections={};results.forEach(function(r){sections[r.name]={status:r.status};if(r.reason)sections[r.name].reason=r.reason;if(r.exitCode!==undefined)sections[r.name].exitCode=r.exitCode;if(r.data)sections[r.name].data=r.data;});
-    // The raw firmware key leaves the TV only through the export's explicit raw toggle; the report says so itself.
+    // The raw firmware key leaves the TV only through the export's explicit raw toggle (or the full report); the report says so itself.
     var warnings=[];
     if(sections.firmwareKey&&sections.firmwareKey.data&&typeof sections.firmwareKey.data.hex==='string')warnings.push('sections.firmwareKey.data.hex: the raw firmware package key is in this file because the export was asked for it; diagnostic reports are often posted publicly');
-    var privacy={policy:'allowlist-v1',excluded:['credentials','network addresses','serial numbers','device identity','hostnames','user names','custom display names','URLs','MQTT topics and payloads','command lines','raw logs and errors','viewing history','action history'],note:'Installed package IDs and current process names are included. This is a technical snapshot, not a record of watched content.'};
+    var privacy=full
+        ?{policy:'full-unredacted',note:'Unredacted export: raw command output, logs, serials, addresses, MQTT payloads and the firmware key are included. Encrypt this file with a pgp key before posting it anywhere public.'}
+        :{policy:'allowlist-v1',excluded:['credentials','network addresses','serial numbers','device identity','hostnames','user names','custom display names','URLs','MQTT topics and payloads','command lines','raw logs and errors','viewing history','action history'],note:'Installed package IDs and current process names are included. This is a technical snapshot, not a record of watched content.'};
     if(warnings.length)privacy.warnings=warnings;
     return {format:'vetro-diagnostics',schemaVersion:1,appVersion:buildInfo.version,sourceRevision:buildInfo.sourceRevision,sourceDirty:boolean(buildInfo.sourceDirty),privacy:privacy,limitations:['One snapshot; not a performance benchmark. CPU rates come from two samples taken a moment apart and may be unavailable.','Catalog entries describe firmware capabilities, not confirmed working controls.','Dependencies are declared registry links only.','Model, firmware and API probes are reported by the Vetro widget and may be out of date; see probeAgeMinutes.','Settings marked implemented have a write path in Vetro; they were not written during this export or tested on this TV.'],sections:sections};});
 }

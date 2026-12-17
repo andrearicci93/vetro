@@ -202,5 +202,13 @@ const probeStore=require('../service/probe');
     assert.ok(raw.privacy.warnings[0].indexOf('firmwareKey') >= 0);
     const refused = await report.collect({firmwareKey: () => { throw require('../service/exec-error.js').coded('ta-refused', 'x'); }}, 50);
     assert.deepStrictEqual([refused.sections.firmwareKey.status, refused.sections.firmwareKey.reason], ['unavailable', 'ta-refused']);
-    console.log('PASS firmwareKey section: gated hash/raw, privacy warning, ta-refused');
+    // full=1: raw reader data, policy full-unredacted; default stays allowlisted
+    const poison = 'RAW@SENTINEL';
+    const f = await report.collect({device: () => ({model: poison, secret: poison})}, 50, {full: true});
+    assert.equal(f.privacy.policy, 'full-unredacted');
+    assert.equal(f.sections.device.data.model, poison, 'full mode keeps the raw data');
+    const r = await report.collect({device: () => ({model: poison, secret: poison})}, 50);
+    assert.equal(r.privacy.policy, 'allowlist-v1');
+    assert.equal(r.sections.device.data.model, null, 'default export stays allowlisted');
+    console.log('PASS firmwareKey section: gated hash/raw, privacy warning, ta-refused, full mode');
 })().catch(e => { console.error(e); process.exit(1); });

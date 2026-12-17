@@ -53,6 +53,7 @@ var PLUGIN_SESSION_API_RE = /^\/plugins\/[^\/]+\/s\/[0-9a-f]{32}\/api(?:\/|$)/;
 var COMPONENTS_QUERY_RE = /(?:\?|&)components=1(?:&|$)/;
 var KEYHASH_QUERY_RE = /(?:\?|&)keyhash=1(?:&|$)/;
 var KEYRAW_QUERY_RE = /(?:\?|&)keyraw=1(?:&|$)/;
+var FULL_QUERY_RE = /(?:\?|&)full=1(?:&|$)/;
 var MENU_ID_QUERY_RE = /[?&]id=([^&]+)/;
 var SCOPE_QUERY_RE = /[?&]scope=([^&]*)/;
 var MONITOR_SCOPE_RE = /^(summary|full)$/;
@@ -367,16 +368,16 @@ function settingsNow(forPlan) {
 
 var diagnosticPending = null, diagnosticSig = null;
 function diagnosticParts(text) { return require('./diagnostic-report.js').parts(text); }
-function downloadDiagnostics(res, withComponents, keyHash, keyRaw) {
+function downloadDiagnostics(res, withComponents, keyHash, keyRaw, full) {
     // The CPU rate needs a second sample 1.5 s after the first, and the TV runs its commands one after the other:
     // read together, the sample waited behind the 13 s startup listing and came back without a rate (4 of 7 reports).
     // The other reads start once the second sample is queued, so it runs right after the first.
     function later(fn) { return function () { return new Promise(function (r) { setTimeout(r, 1700); }).then(fn); }; }
     withComponents = withComponents === true;
-    keyHash = keyHash === true; keyRaw = keyRaw === true;
+    keyHash = keyHash === true; keyRaw = keyRaw === true; full = full === true;
     // A download never joins one already running with different report options, and the other way round.
-    var sig = (withComponents ? 'c' : '') + (keyHash ? 'h' : '') + (keyRaw ? 'r' : '');
-    if (diagnosticPending && diagnosticSig !== sig) return diagnosticPending.then(function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw); }, function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw); });
+    var sig = (withComponents ? 'c' : '') + (keyHash ? 'h' : '') + (keyRaw ? 'r' : '') + (full ? 'f' : '');
+    if (diagnosticPending && diagnosticSig !== sig) return diagnosticPending.then(function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw, full); }, function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw, full); });
     diagnosticSig = sig;
     if (!diagnosticPending) diagnosticPending = require('./diagnostic-report.js').collect({
         platform: function () { return Object.assign({}, platform.status(), {serviceMetadata: serviceMetadataState}); },
@@ -532,7 +533,8 @@ function downloadDiagnostics(res, withComponents, keyHash, keyRaw) {
         // keyraw=1 (which also adds a privacy.warnings entry, see diagnostic-report.js).
         firmwareKey: function () {
             if (!platform.status().agent.connected) throw require('./exec-error.js').coded('no-root-agent', 'no root agent connected');
-            return require('./firmware-key.js').read(agentExecute, {hash: keyHash, raw: keyRaw});
+            // The full report takes everything, including the raw key.
+            return require('./firmware-key.js').read(agentExecute, {hash: keyHash || full, raw: keyRaw || full});
         },
         factoryTest: later(function () { return factoryTest.read(); }),
         // Opt-in: the manifests of the components the catalog does not know. Without the box ticked the section says so.
@@ -541,7 +543,7 @@ function downloadDiagnostics(res, withComponents, keyHash, keyRaw) {
             : function () { throw require('./exec-error.js').coded('not-requested', 'not requested'); },
         probe: function () { return state; },
         serviceApis: serviceApiProbe
-    }).finally(function () { diagnosticPending = null; });
+    }, undefined, {full: full}).finally(function () { diagnosticPending = null; });
     return diagnosticPending.then(function (report) {
         if (res.destroyed || res.writableEnded) return;
         res.setHeader('Content-Disposition', 'attachment; filename="vetro-diagnostics.json"');
@@ -1620,7 +1622,7 @@ var server = http.createServer(function (req, res) {
     }
     if (url === '/diagnostics/download') {
         if (req.method !== 'GET') return serveJson(res, {error:'Use GET to download diagnostics'}, 405);
-        return downloadDiagnostics(res, COMPONENTS_QUERY_RE.test(req.url || ''), KEYHASH_QUERY_RE.test(req.url || ''), KEYRAW_QUERY_RE.test(req.url || ''));
+        return downloadDiagnostics(res, COMPONENTS_QUERY_RE.test(req.url || ''), KEYHASH_QUERY_RE.test(req.url || ''), KEYRAW_QUERY_RE.test(req.url || ''), FULL_QUERY_RE.test(req.url || ''));
     }
     // Packaged widget documents use an opaque (null) origin, or on some runtimes a non-web scheme. Allow
     // only its probe/status exchange, including the JSON POST preflight. The sign-in gate already decided
