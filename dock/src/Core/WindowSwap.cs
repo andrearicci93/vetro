@@ -55,6 +55,12 @@ namespace Launcher.Core
             return true;
         }
 
+        /// <summary>
+        /// True while a change waits and the page coming in is still rising (<paramref name="showing"/>): the host does not advance its
+        /// entrance, which starts with the first frame in the new size. A hide is not held (it ends the wait when the page is gone).
+        /// </summary>
+        public bool Holds(bool showing) { return Pending && showing; }
+
         /// <summary>Ends the wait at once (the window is going away, or another page takes it over): true if a change was waiting.</summary>
         public bool Take()
         {

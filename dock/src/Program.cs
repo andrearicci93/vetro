@@ -545,7 +545,7 @@ namespace Launcher
         private static TaskController LeadCtl { get { return _cards.Length == 0 ? _tasksCtl : _cardCtl[0]; } }
         private static bool CardsActive { get { return LeadCtl.IsActive; } }
 
-        private static void OpenCards(float pop) { foreach (TaskController c in _cardCtl) c.Open(pop); }
+        private static void OpenCards(float pop, float chrome) { foreach (TaskController c in _cardCtl) c.Open(pop, chrome); }
         private static bool HideCards() { bool any = false; foreach (TaskController c in _cardCtl) any |= c.Hide(); return any; }
         private static void DropCards() { foreach (TaskController c in _cardCtl) c.Drop(); }
         private static bool TickCards(double dt)
@@ -621,7 +621,7 @@ namespace Launcher
                 Efl.evas_object_move(_carouselLeftCue, leftSlot + (30 - _carouselLeftW) / 2, midY - _carouselLeftH / 2);
                 Efl.evas_object_move(_carouselRightCue, rightSlot + (30 - _carouselRightW) / 2, midY - _carouselRightH / 2);
             }
-            int a = (int)Math.Round(255f * LeadCtl.Presence);
+            int a = (int)Math.Round(255f * LeadCtl.ChromePresence);   // the cues sit on the glass
             int ca = a * 70 / 100;
             int key = ca * 4 + (showLeft ? 1 : 0) + (showRight ? 2 : 0);
             if (key == _carouselCueKey) return;
@@ -994,7 +994,7 @@ namespace Launcher
         {
             ProbeBegin("control center");
             EndAppsWait(false);   // Down again before the dock came back: the window still has the cards' size
-            float pop = Math.Min(_ctl.Presence, 0.55f);
+            float pop = Math.Min(_ctl.Presence, 0.55f), chrome = _ctl.ChromePresence;
             _ctl.Vanish();
             _dock.SetVisible(false);
             MoveWindow(_taskLayout.WinX, _taskLayout.WinY, _taskLayout.WinW, _taskLayout.WinH);
@@ -1004,7 +1004,7 @@ namespace Launcher
             _cardScrollFrom = 0f;
             _cardScrollTarget = 0;
             _cardScrollT = 0;
-            OpenCards(pop);
+            OpenCards(pop, chrome);
             if (HasCard(CardKind.Tasks))
             {
                 _taskUserMoved = false;
@@ -1046,7 +1046,7 @@ namespace Launcher
         /// <summary>Back to the apps row (<paramref name="rise"/>: it comes in at once), or put away while hidden.</summary>
         private static void LeaveTasks(bool rise)
         {
-            float pop = Math.Min(LeadCtl.Presence, 0.55f);
+            float pop = Math.Min(LeadCtl.Presence, 0.55f), chrome = LeadCtl.ChromePresence;
             StopTaskTimers();
             CancelTaskOk();
             CancelAudioReread();
@@ -1059,7 +1059,7 @@ namespace Launcher
             else { WatchFlush(true); StartAnimator(); }
             if (rise)
             {
-                _ctl.Rise(pop);
+                _ctl.Rise(pop, chrome);
                 _dock.Apply(_ctl);
                 StartAnimator();
                 ResetIdle();
@@ -1822,7 +1822,9 @@ namespace Launcher
                     _anim = IntPtr.Zero;
                     return 0;
                 }
-                more = _ctl.Tick(dt);
+                // While the window waits for the frame without the cards (#433) the dock is not drawn yet: its rise waits too, or a
+                // TV slow to flush would show it already risen, popping in without its entrance (preview with a late flush, 2026-12-17).
+                more = _toApps.Holds(_ctl.Phase == Phase.Showing) || _ctl.Tick(dt);
                 _dock.Apply(_ctl);
                 if (_ctl.Phase == Phase.Hidden && _dockMapped)
                 {
@@ -2968,7 +2970,7 @@ namespace Launcher
             // The Control center's cards too, with empty lists (they are drawn hidden: the clippers are off).
             if (_cards.Length > 0)
             {
-                OpenCards(0f);
+                OpenCards(0f, 0f);
                 for (int i = 0; i < 20; i++) { TickCards(1.0 / 60.0); ApplyCards(); }
                 DropCards();
             }

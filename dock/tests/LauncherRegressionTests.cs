@@ -376,6 +376,98 @@ namespace Launcher.Tests
                 s.Request(true);
                 T.True(!s.Due(), "a second request starts a fresh wait: a flush seen before it does not count");
             });
+
+            T.Run("#433 late flush: the dock's rise waits for the window's new size, so it is seen from the start", () =>
+            {
+                var layout = new DockLayout(5, 1920, 1080);
+                var apps = new Controller(layout);
+                apps.Rise(0.55f);
+                var s = new WindowSwap();
+                s.Request(true);
+                for (int tick = 0; tick < 6; tick++)          // a TV that takes six frames to flush
+                {
+                    T.True(!s.Due(), "still waiting");
+                    if (!s.Holds(apps.Phase == Phase.Showing)) apps.Tick(1.0 / 60.0);
+                }
+                T.True(Math.Abs(apps.Presence - 0.55f) < 1e-4, "the hidden dock did not rise while it waited (was 0.88 after six frames)");
+                s.Flushed();
+                T.True(s.Due() && !s.Holds(true), "the window changes, and nothing holds the rise any more");
+                apps.Tick(1.0 / 60.0);
+                T.True(apps.Presence > 0.55f && apps.Presence < 0.65f, "it rises from where it was tucked in");
+                s.Request(true);
+                T.True(!s.Holds(false), "a hide during the wait is not held: the page fades and the wait ends with it");
+            });
+
+            T.Run("#433 no flush at all: after MaxTicks the window changes anyway and the rise is no longer held", () =>
+            {
+                var layout = new DockLayout(5, 1920, 1080);
+                var apps = new Controller(layout);
+                apps.Rise(0.55f);
+                var s = new WindowSwap();
+                s.Request(true);
+                int ticks = 0;
+                while (!s.Due() && ticks < 100) { ticks++; if (!s.Holds(apps.Phase == Phase.Showing)) apps.Tick(1.0 / 60.0); }
+                T.True(ticks == WindowSwap.MaxTicks - 1, "the window waits MaxTicks ticks, no more (waited " + ticks + ")");
+                T.True(!s.Pending && !s.Holds(true), "nothing holds the dock once the wait is over");
+                for (int i = 0; i < 60; i++) apps.Tick(1.0 / 60.0);
+                T.True(apps.Phase == Phase.Shown, "the dock rises all the way");
+            });
+
+            T.Run("Page switch: the glass keeps the opacity of the page left, the items still rise from the pop", () =>
+            {
+                var layout = new DockLayout(5, 1920, 1080);
+                var apps = new Controller(layout);
+                apps.Show();
+                for (int i = 0; i < 60; i++) apps.Tick(1.0 / 60.0);
+                var inputs = new Controller(layout, PageKind.Panel);
+                inputs.AdoptVisibility(apps, 0.55f);
+                T.True(Math.Abs(inputs.Presence - 0.55f) < 1e-4, "the new page starts tucked in");
+                T.True(inputs.ChromePresence > 0.999f, "its glass does not dip to the pop (was 0.55: a flash at half opacity on every switch)");
+                for (int i = 0; i < 60; i++) { inputs.Tick(1.0 / 60.0); T.True(inputs.ChromePresence > 0.999f, "the glass holds while the page rises"); }
+                T.True(inputs.Presence > 0.999f, "the page is up");
+
+                // Back from the Control center: the cards' glass is carried to the bar.
+                var cards = new TaskController();
+                cards.Open(0.55f, inputs.ChromePresence);
+                T.True(cards.ChromePresence > 0.999f && cards.Presence < 0.6f, "the cards' glass comes in at the bar's opacity, their texts at the pop");
+                inputs.Vanish();
+                T.True(inputs.ChromePresence == 0f, "the page left is gone at once");
+                apps.Vanish();
+                apps.Rise(0.55f, cards.ChromePresence);
+                T.True(apps.ChromePresence > 0.999f, "the bar comes back at the cards' opacity");
+            });
+
+            T.Run("Glass floor: a fresh show starts from nothing, a hide fades the glass from where it is to nothing", () =>
+            {
+                var layout = new DockLayout(5, 1920, 1080);
+                var a = new Controller(layout);
+                a.Show();
+                T.True(a.ChromePresence == a.Presence, "no floor on a show from hidden");
+                for (int i = 0; i < 60; i++) a.Tick(1.0 / 60.0);
+                var b = new Controller(layout, PageKind.Panel);
+                b.AdoptVisibility(a, 0.55f);
+                b.Tick(1.0 / 60.0);
+                float before = b.ChromePresence;
+                b.Hide();
+                T.True(Math.Abs(b.ChromePresence - before) < 1e-4, "the hide starts at the glass's opacity, no jump");
+                float last = before;
+                for (int i = 0; i < 60 && b.Phase == Phase.Hiding; i++)
+                {
+                    b.Tick(1.0 / 60.0);
+                    T.True(b.ChromePresence <= last + 1e-5, "the glass only fades during a hide");
+                    last = b.ChromePresence;
+                }
+                T.True(b.Phase == Phase.Hidden && b.ChromePresence == 0f, "gone at the end");
+                b.Show();
+                T.True(b.ChromePresence == b.Presence, "the next show from hidden has no floor left over");
+
+                var t = new TaskController();
+                t.Open(0.55f, 0.9f);
+                t.Tick(1.0 / 60.0);
+                float tb = t.ChromePresence;
+                t.Hide();
+                T.True(Math.Abs(t.ChromePresence - tb) < 1e-4, "the cards' hide starts where their glass is");
+            });
         }
     }
 }
