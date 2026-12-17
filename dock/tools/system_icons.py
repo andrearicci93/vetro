@@ -339,9 +339,20 @@ def render_live(slug, path):
     _render(LIVE[slug], _phosphor("television-simple-bold", 66), path)
 
 
+# Samsung's store as an app tile of All apps, written there when TV-Store has the store pill (app/service/dock-catalog.js): the
+# store package ships no icon file, so the tile gets the pill's bag glyph on an app tile.
+STORE_TILE = {"samsung-store": (110, 160, 255)}
+
+
+def render_store_tile(slug, path):
+    _render(STORE_TILE[slug], _glyph_bag, path)
+
+
 def render_all(icons_dir):
     for slug in LIVE:
         render_live(slug, os.path.join(icons_dir, slug + ".png"))
+    for slug in STORE_TILE:
+        render_store_tile(slug, os.path.join(icons_dir, slug + ".png"))
     for slug in SYSTEM:
         render(slug, os.path.join(icons_dir, slug + ".png"))
     for slug in INPUTS:

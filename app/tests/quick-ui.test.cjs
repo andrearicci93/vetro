@@ -101,7 +101,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
  sandbox.quickGroups.splice(-2,2);sandbox.inventory.pop();sandbox.renderQuick();assert.equal(el('quickAppsGroup').hidden,true,'no app on the TV, no group');
  await sandbox.loadKeep();   // read by the Uninstall tab, which the checks further down open on their own
  assert.doesNotMatch(el('quickMemory').innerHTML,/Keep removed apps removed/,'it sits in the Uninstall tab, not in the Disable tab');assert.match(el('quickKeep').innerHTML,/<h3>Keep removed apps removed<\/h3>/);assert.match(el('quickKeep').innerHTML,/data-keep-switch[^>]*checked/);assert.match(el('quickKeep').innerHTML,/On · 2 apps on the list/);
- assert.match(el('quickKeep').innerHTML,/data-keep-allow="MCmYXNxgcu"/);assert.match(el('quickKeep').innerHTML,/Select Allow again before reinstalling/);
+ assert.match(el('quickKeep').innerHTML,/data-keep-allow="MCmYXNxgcu"/);assert.match(el('quickKeep').innerHTML,/Install one again yourself and Vetro takes it off the list/);
  const kp={dataset:{keepSwitch:''},checked:false};await el('quick').onchange({target:kp});await tick();await tick();
  assert.deepEqual(keepPost,{action:'disable'},'the global switch posts enable or disable');
  assert.match(sandbox.operationEntries[0].message,/Off: the ids Vetro added are taken out of Samsung’s list/);

@@ -161,7 +161,9 @@ var SYSTEM_ROWS = [
 // The All apps page ends with two pills: Settings sends the System Menu key, which the TV routes to Samsung's own menu
 // app (org.tizen.menu, menu.json; starting csfs would only show Home); the App store is Samsung's store app, or TV-Store.
 var SETTINGS_ROW = 'settings\tSettings\tkey:XF86SysMenu\torg.tizen.menu';
-var SAMSUNG_STORE_ROW = 'store\tApp store\tsys:com.samsung.tv.store';
+var SAMSUNG_STORE = 'com.samsung.tv.store';
+var SAMSUNG_STORE_LABEL = 'Samsung app store';
+var SAMSUNG_STORE_ROW = 'store\tApp store\tsys:' + SAMSUNG_STORE;
 // TV-Store (Apps2Samsung's store of Tizen apps, a web app) takes the store pill when it is installed and switched on, unless the
 // user chose Samsung's store (dock state appStore 'samsung'). Samsung's store is the fallback when TV-Store does not start.
 var TV_STORE = 'A2STVStore.Store';
@@ -596,13 +598,26 @@ function build(parsed, options) {
     var offAll = {};
     (Array.isArray(options.allAppsHidden) ? options.allAppsHidden : []).forEach(function (k) { if (typeof k === 'string') offAll[k] = true; });
     var byLabel = function (a, b) { return a.label.localeCompare(b.label); };
-    var allApps = poolList.filter(function (e) { return !offAll[e.key]; }).sort(byLabel).slice(0, MAX_ENTRIES - 2);
-    var allAppsHidden = poolList.filter(function (e) { return offAll[e.key]; }).sort(byLabel);
     // Only a package list that came back whole says TV-Store is there; without it the pill stays Samsung's store.
     var tvStore = !!(parsed.installed && parsed.installed[TV_STORE]) && !offApps[TV_STORE];
+    var appStore = tvStore && options.appStore !== 'samsung' ? 'tvstore' : 'samsung';
+    // When TV-Store has the store pill, Samsung's store keeps a tile in the A-Z list: it used to be only the pill's fallback, so with
+    // TV-Store chosen there was no way into Samsung's store from the launcher (Q80A, 2026-12-17). A system launch, as its pill is.
+    // Not in poolList: it is no row tile, only a way into the store from All apps.
+    var allPool = poolList;
+    if (appStore === 'tvstore' && parsed.installed && parsed.installed[SAMSUNG_STORE] && !offApps[SAMSUNG_STORE]) {
+        var samsungStore = make('samsung-store', SAMSUNG_STORE_LABEL, 'sys:' + SAMSUNG_STORE, parsed.packageIcons[SAMSUNG_STORE], 'app:' + SAMSUNG_STORE);
+        allPool = poolList.concat([samsungStore]);
+    }
+    var allApps = allPool.filter(function (e) { return !offAll[e.key]; }).sort(byLabel).slice(0, MAX_ENTRIES - 2);
+    // The dock draws the system entries that end the list as pills (Catalog.GroupStart): the store tile, a system launch, must not be
+    // the last app or it would join Settings and the store pill. It goes one place up then.
+    var last = allApps.length - 1;
+    if (last > 0 && allApps[last].appId === 'sys:' + SAMSUNG_STORE) allApps.splice(last - 1, 2, allApps[last], allApps[last - 1]);
+    var allAppsHidden = allPool.filter(function (e) { return offAll[e.key]; }).sort(byLabel);
     var usbDrives = parsed.installedCount >= MIN_PACKAGES && !!(parsed.installed && parsed.installed[MY_CONTENTS]) && !offApps[MY_CONTENTS];
     return {entries: entries, allApps: allApps, allAppsHidden: allAppsHidden, samsungKeys: samsungKeys, inputs: inputs, connectedSourcesOnly: options.connectedSourcesOnly === true, hideTvSource: options.hideTvSource === true, skipped: skipped, homeApp: parsed.homeApp || null,
-        tvStoreInstalled: tvStore, appStore: tvStore && options.appStore !== 'samsung' ? 'tvstore' : 'samsung', usbDrives: usbDrives};
+        tvStoreInstalled: tvStore, appStore: appStore, usbDrives: usbDrives};
 }
 
 // Fourth column: the app the dock tries when the tile's own app will not start (the standalone Samsung TV Plus app falls back to
