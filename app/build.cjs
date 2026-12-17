@@ -2,7 +2,14 @@
 // Dependency-free app-only ZIP builder. No signing or device integration.
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const crc32 = require('./service/package-info.js').crc32;
+// Dashboard modules rendered once at build time into native/dashboard.html.gz so the TV never parses 505 KB of JS in V8.
+const DASHBOARD_BUILD_ONLY = ['dashboard.js', 'tuner-page.js', 'osd-page.js', 'remote-icons.js'];
+function renderDashboardGz() {
+    const html = require('./service/auth.js').decorate(require('./service/dashboard.js')());
+    return zlib.gzipSync(Buffer.from(html, 'utf8'), {level: 9});
+}
 // The pictures of a native part live with its sources (../dock/res, ../tuner/res) and are packaged under native/<part>/res.
 function nativeResources(part) {
     const root = path.join(__dirname, '..', part, 'res'), found = [];
@@ -39,7 +46,7 @@ function collectFiles() {
     const names = ['config.xml', 'index.html', 'icon.png', 'native/TvState.dll', 'native/TvState.runtimeconfig.json', 'native/dotnet1720', 'native/libsystemd-shared-244.so',
         'native/dock/tvlauncher-dotnet.dll', 'native/dock/tvlauncher-dotnet.runtimeconfig.json',
         'native/tuner/vetro-tuner.dll', 'native/tuner/vetro-tuner.runtimeconfig.json'].concat(
-        fs.readdirSync(path.join(__dirname,'service')).filter(name => name.endsWith('.js')).sort().map(name => 'service/' + name));
+        fs.readdirSync(path.join(__dirname,'service')).filter(name => name.endsWith('.js') && !DASHBOARD_BUILD_ONLY.includes(name)).sort().map(name => 'service/' + name));
     const metadata = Object.assign({}, require('./service/build-info.js'));
     if (port !== DEFAULT_PORT) metadata.port = port;
     let revision = process.env.VETRO_SOURCE_REVISION;
@@ -56,6 +63,7 @@ function collectFiles() {
         : PORT_FILES.includes(name) && port !== DEFAULT_PORT
         ? Buffer.from(fs.readFileSync(path.join(__dirname,name),'utf8').replace(/\b8099\b/g, String(port)))
         : fs.readFileSync(path.join(__dirname,name))}))
+        .concat([{uri: encodeURIComponent('native/dashboard.html.gz'), data: renderDashboardGz()}])
         .concat(dockFiles.map(file => ({uri: encodeURIComponent(file.name), data: fs.readFileSync(file.source)})))
         .concat([
             {uri: 'LICENSE', data: fs.readFileSync(path.join(__dirname, '..', 'LICENSE'))},

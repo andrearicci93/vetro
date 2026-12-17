@@ -29,7 +29,9 @@ var settings = require('./settings.js');
 var TVSettings = require('./tv-settings.js').Store;
 var AppRegistry = require('./app-registry.js');
 var physicalInput = require('./physical-input.js'), PhysicalInput = physicalInput.Bridge;
-// The dashboard page is the largest file of the service: it is loaded when a browser first asks for it, not at every start.
+// The dashboard page is the largest file of the service. A package carries it rendered and compressed at build time
+// (native/dashboard.html.gz, app/build.cjs) and does NOT carry dashboard.js: only a source checkout renders it here, when
+// a browser first asks for it. build.test.cjs knows this one require is build-only and checks the package has the .gz.
 function renderDashboard() { return require('./dashboard.js')(); }
 var SystemMonitor = require('./system-monitor.js').Monitor;
 // Regular expressions compiled once at module load, not on every call.
@@ -308,21 +310,51 @@ function serveHtml(res, html) {
 
 function dashboardHtml() { return renderDashboard(); }
 
-// The dashboard is the same text for every request (about 440 KB): it is built and compressed once, and a browser that
-// already has it is told so (ETag) instead of being sent it again. Only the compressed copy is kept in memory.
+// The dashboard is static HTML (~590 KB): packaged builds ship pre-rendered and pre-gzipped native/dashboard.html.gz so V8
+// never parses dashboard.js on the TV (~2.5 MiB RSS saved); dev/test runs fall back to dashboard.js lazily.
 var dashboardCache = null;
+var DASHBOARD_GZ_PATH = path.join(__dirname, '..', 'native', 'dashboard.html.gz');
+function loadPrebakedDashboard() {
+    try {
+        var buf = fs.readFileSync(DASHBOARD_GZ_PATH);
+        if (Buffer.isBuffer(buf) && buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) return buf;
+    } catch (e) { /* dev/test checkout without pre-rendered asset */ }
+    return null;
+}
+// A package without a readable native/dashboard.html.gz has no way to build the page (dashboard.js is not packaged):
+// say so plainly instead of failing the request with a stack.
+function dashboardMissing(res, e) {
+    console.error('Dashboard page unavailable: ' + (e && e.message));
+    res.writeHead(500, {'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store'});
+    res.end('The dashboard page is missing from this install (native/dashboard.html.gz). Install Vetro again.');
+}
 function serveDashboard(req, res) {
     var headers = (req && req.headers) || {};
     if (!dashboardCache) {
-        var text = auth.decorate(dashboardHtml()), packed = null;
-        try { packed = require('zlib').gzipSync(Buffer.from(text, 'utf8')); } catch (e) { /* served plain */ }
-        if (!packed) return serveHtml(res, text);
-        dashboardCache = {gzip: packed, etag: '"' + require('crypto').createHash('sha1').update(packed).digest('hex').slice(0, 20) + '"'};
+        var prebaked = loadPrebakedDashboard();
+        if (prebaked) {
+            dashboardCache = {gzip: prebaked, prebaked: true, etag: '"' + require('crypto').createHash('sha1').update(prebaked).digest('hex').slice(0, 20) + '"'};
+        } else {
+            var text;
+            try { text = auth.decorate(dashboardHtml()); }
+            catch (e) { return dashboardMissing(res, e); }
+            var packed = null;
+            try { packed = require('zlib').gzipSync(Buffer.from(text, 'utf8')); } catch (e) { /* served plain */ }
+            if (!packed) return serveHtml(res, text);
+            dashboardCache = {gzip: packed, prebaked: false, etag: '"' + require('crypto').createHash('sha1').update(packed).digest('hex').slice(0, 20) + '"'};
+        }
     }
     var out = {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'etag': dashboardCache.etag, 'vary': 'accept-encoding',
         'x-frame-options': FRAME_GUARD['x-frame-options'], 'content-security-policy': FRAME_GUARD['content-security-policy']};
     if (headers['if-none-match'] === dashboardCache.etag) { res.writeHead(304, out); return res.end(); }
-    if (!/\bgzip\b/.test(String(headers['accept-encoding'] || ''))) return serveHtml(res, auth.decorate(dashboardHtml()));
+    if (!/\bgzip\b/.test(String(headers['accept-encoding'] || ''))) {
+        if (dashboardCache.prebaked) {
+            var plain;
+            try { plain = require('zlib').gunzipSync(dashboardCache.gzip); } catch (e) { return dashboardMissing(res, e); }
+            return serveHtml(res, plain);
+        }
+        try { return serveHtml(res, auth.decorate(dashboardHtml())); } catch (e) { return dashboardMissing(res, e); }
+    }
     out['content-encoding'] = 'gzip';
     res.writeHead(200, out);
     res.end(dashboardCache.gzip);
