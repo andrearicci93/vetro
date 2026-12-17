@@ -99,6 +99,11 @@ function inputErrorCode(v){
     if(typeof v!=='string'||!v)return null;
     if(Object.prototype.hasOwnProperty.call(INPUT_ERRORS,v))return INPUT_ERRORS[v];
     var first=Object.keys(INPUT_ERRORS).filter(function(k){return v.indexOf(k+'; ')===0;})[0];
+    if(first)return INPUT_ERRORS[first];
+    // The same reason with its first letter capitalized (restoreInput throws "No physical remote devices found", the Remapper's
+    // listen throws the same words lowercase): the report names the reason instead of falling back to "other", which says nothing.
+    var lower=v.toLowerCase();
+    first=Object.keys(INPUT_ERRORS).filter(function(k){return k.toLowerCase()===lower;})[0];
     return first?INPUT_ERRORS[first]:'other';
 }
 function helperError(text){var lines=String(text||'').split('\n').map(function(l){return l.replace(/\/dev\/input\/[A-Za-z0-9_-]{1,32}/g,'<node>').trim();}).filter(function(l){return HELPER_ERROR_RE.test(l);});

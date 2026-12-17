@@ -42,10 +42,20 @@ function blockHasKeys(block) {
 }
 // A node that also moves a pointer (EV_REL or EV_ABS): the helper's copy of a remote has keys only (UinputForwarder), so holding such
 // a node would stop its pointer and scroll. On the Q80A the Smart Control 2016 has one beside its key node (uhid, mouse2, REL=fe03).
-var POINTER_EV_BITS = 4 | 8;
+// Relative motion is only a pointer where the kernel made a mouse device for the node: on an S95B (QE65S95BATXXH, T-PTMDEUC-1720.7,
+// 2026-12-15) the IR receiver's node and the "Smart Control" node of the Bluetooth remote (both bus 0006) declare EV_REL with
+// "Handlers=kbd eventN" and no mouse handler, and no cursor moves on them. Read that way the two are ordinary key nodes, which is
+// what that TV has to hold; the uhid node with mouse2 stays the TV's as before.
+var POINTER_REL_BIT = 4, POINTER_ABS_BIT = 8;
+var MOUSE_HANDLER_RE = /\bmouse\d+\b/;
 function blockHasPointer(block) {
     var ev = DEVICE_EV_RE.exec(block);
-    return !!ev && (parseInt(ev[1].slice(-8), 16) & POINTER_EV_BITS) !== 0;
+    if (!ev) return false;
+    var bits = parseInt(ev[1].slice(-8), 16);
+    if (bits & POINTER_ABS_BIT) return true;
+    if ((bits & POINTER_REL_BIT) === 0) return false;
+    var handlers = DEVICE_HANDLERS_RE.exec(block);
+    return !!handlers && MOUSE_HANDLER_RE.test(handlers[1]);
 }
 function devices(text) {
     var parts = String(text).split(COPIES_LINE), copies = (parts[1] || '').split('\n').map(function (l) { return l.trim(); })

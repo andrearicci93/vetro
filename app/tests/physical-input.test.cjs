@@ -34,12 +34,15 @@ assert.deepEqual(devices(q80a).map(d=>[d.node,d.bus,busKind(d.bus)]),[['/dev/inp
 assert.equal(devices(remote)[0].bus,null,'no I: line, no bus');
 // A node that also moves a pointer (EV_REL or EV_ABS) is marked: the helper's copy has keys only, so holding it would stop the pointer.
 // Hand-written, shaped like a 2021 TV's list: the IR receiver's Smart Control node and the Bluetooth remote's key node have keys only; its
-// uhid node (mouse2, EV=120017: SYN KEY REL MSC LED) moves a pointer too, and so does a touch panel (EV=b: SYN KEY ABS).
+// uhid node (mouse2, EV=120017: SYN KEY REL MSC LED) moves a pointer too, and so does a touch panel (EV=b: SYN KEY ABS). Relative motion
+// without a mouse handler is no pointer: an S95B's IR receiver node (EV=100017, REL=3, Handlers=kbd event1) is a key node, and holding it
+// is what that TV needs (report of 2026-12-15, where 0.7.6 left it to the TV, so the remote's keys never reached a rule).
 const pointerList='I: Bus=0006 Vendor=0000 Product=0000 Version=0001\nN: Name="Smart Control"\nP: Phys=wt61p807/rc_sc\nH: Handlers=kbd event4 \nB: EV=100013\nB: KEY=800000 1 20183\n\n'+
  'I: Bus=0005 Vendor=04e8 Product=2075 Version=0000\nN: Name="Smart Control 2016"\nP: Phys=\nH: Handlers=kbd event5 \nB: EV=3\nB: KEY=10180 30000\n\n'+
  'I: Bus=0005 Vendor=0000 Product=0000 Version=0011\nN: Name="Smart Control 2016"\nP: Phys=\nH: Handlers=kbd mouse2 event18 \nB: EV=120017\nB: KEY=70000 0 0 0 0 e080ffdf\nB: REL=fe03\nB: MSC=10\nB: LED=1f\n\n'+
- 'I: Bus=0003 Vendor=0000 Product=0000 Version=0001\nN: Name="rc device touch"\nP: Phys=\nH: Handlers=kbd event9 \nB: EV=b\nB: KEY=400 0 0 0\nB: ABS=3\n';
-assert.deepEqual(devices(pointerList).map(d=>[d.node,d.selectable,d.pointer]),[['/dev/input/event4',true,false],['/dev/input/event5',true,false],['/dev/input/event18',true,true],['/dev/input/event9',true,true]]);
+ 'I: Bus=0003 Vendor=0000 Product=0000 Version=0001\nN: Name="rc device touch"\nP: Phys=\nH: Handlers=kbd event9 \nB: EV=b\nB: KEY=400 0 0 0\nB: ABS=3\n\n'+
+ 'I: Bus=0006 Vendor=0000 Product=0000 Version=0001\nN: Name="wt61p807 rc device"\nP: Phys=wt61p807/rc\nH: Handlers=kbd event1 \nB: EV=100017\nB: KEY=10001ffe\nB: REL=3\n';
+assert.deepEqual(devices(pointerList).map(d=>[d.node,d.selectable,d.pointer]),[['/dev/input/event4',true,false],['/dev/input/event5',true,false],['/dev/input/event18',true,true],['/dev/input/event9',true,true],['/dev/input/event1',true,false]]);
 assert.equal(devices(remote)[0].pointer,false,'no EV line: no pointer');
 // Each node's helper has its own log: with one helper per remote, a shared file would be moved aside by every other start.
 assert.equal(helperLog('/dev/input/event18'),'/tmp/vetro-input-event18.log');
