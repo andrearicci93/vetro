@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.7 — unreleased
+
+### Diagnostics
+
+- **The report can carry the firmware package key.** A new `firmwareKey` section reads it on the TV through the root agent: an embedded read-only TEEC helper (`app/service/firmware-key.js`, one command of about 27 KB, inside the root agent's 64 KiB body limit) is dropped into `/tmp/vetro-fwkey`, run with the TV's own .NET runtime against the SWU trusted app (`22222221-0000-0000-0000-000000000001`) asking for the `itemsAESPassphraseEncrypted.txt` blob, then removed. By default the section exports only `bytes`, the answer's length. Two switches in the existing Diagnostic report panel add more, per export: *Include firmware key hash* (`?keyhash=1`) adds `sha256`, so a report can be matched against a known key without revealing it (recommended), and *Include the raw firmware key* (`?keyraw=1`) adds the answer itself as `hex` and makes the report's `privacy.warnings` say that the raw key is in the file, since diagnostic reports are often posted publicly. The OpenAPI blob's per-device answer is never read. Without a root agent the section is `unavailable` with reason `no-root-agent`; when the trusted app answers the sweep but refuses the items blob (Tizen 10, firmware 1203.9) it is `unavailable` with the new reason `ta-refused`. The helper build is the v7 sweep that a community Tizen 10 TV already ran (the TA answered the OpenAPI blob and refused the items one); the report path itself is not tried on a TV yet.
+
 ## 0.7.6 — 2026-12-13
 
 ### Performance and memory

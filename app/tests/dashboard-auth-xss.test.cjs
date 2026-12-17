@@ -6,7 +6,7 @@ const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 // 1. All 6 direct same-origin fetch() calls include credentials:'same-origin'
 const sameOriginFetches = [
-    ["fetch('/diagnostics/download'+(more?'?components=1':''),{cache:'no-store',credentials:'same-origin'})", '/diagnostics/download'],
+    ["fetch('/diagnostics/download'+(q.length?'?'+q.join('&'):''),{cache:'no-store',credentials:'same-origin'})", '/diagnostics/download'],
     ["fetch('/quick/uninstall',{method:'POST',credentials:'same-origin',", '/quick/uninstall'],
     ["fetch('/plugins/install',{method:'POST',credentials:'same-origin',", '/plugins/install'],
     ["fetch('/status',{cache:'no-store',credentials:'same-origin'})", '/status'],

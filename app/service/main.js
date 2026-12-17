@@ -51,6 +51,8 @@ var KEY_CAPABILITY_RE = /[1-9a-f]/i;
 var RC_EMPTY_RE = /^NAME=rc-empty$/m;
 var PLUGIN_SESSION_API_RE = /^\/plugins\/[^\/]+\/s\/[0-9a-f]{32}\/api(?:\/|$)/;
 var COMPONENTS_QUERY_RE = /(?:\?|&)components=1(?:&|$)/;
+var KEYHASH_QUERY_RE = /(?:\?|&)keyhash=1(?:&|$)/;
+var KEYRAW_QUERY_RE = /(?:\?|&)keyraw=1(?:&|$)/;
 var MENU_ID_QUERY_RE = /[?&]id=([^&]+)/;
 var SCOPE_QUERY_RE = /[?&]scope=([^&]*)/;
 var MONITOR_SCOPE_RE = /^(summary|full)$/;
@@ -363,17 +365,19 @@ function settingsNow(forPlan) {
     });
 }
 
-var diagnosticPending = null, diagnosticComponents = false;
+var diagnosticPending = null, diagnosticSig = null;
 function diagnosticParts(text) { return require('./diagnostic-report.js').parts(text); }
-function downloadDiagnostics(res, withComponents) {
+function downloadDiagnostics(res, withComponents, keyHash, keyRaw) {
     // The CPU rate needs a second sample 1.5 s after the first, and the TV runs its commands one after the other:
     // read together, the sample waited behind the 13 s startup listing and came back without a rate (4 of 7 reports).
     // The other reads start once the second sample is queued, so it runs right after the first.
     function later(fn) { return function () { return new Promise(function (r) { setTimeout(r, 1700); }).then(fn); }; }
     withComponents = withComponents === true;
-    // A plain download never joins one that is already reading the manifests, and the other way round.
-    if (diagnosticPending && diagnosticComponents !== withComponents) return diagnosticPending.then(function () { return downloadDiagnostics(res, withComponents); }, function () { return downloadDiagnostics(res, withComponents); });
-    diagnosticComponents = withComponents;
+    keyHash = keyHash === true; keyRaw = keyRaw === true;
+    // A download never joins one already running with different report options, and the other way round.
+    var sig = (withComponents ? 'c' : '') + (keyHash ? 'h' : '') + (keyRaw ? 'r' : '');
+    if (diagnosticPending && diagnosticSig !== sig) return diagnosticPending.then(function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw); }, function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw); });
+    diagnosticSig = sig;
     if (!diagnosticPending) diagnosticPending = require('./diagnostic-report.js').collect({
         platform: function () { return Object.assign({}, platform.status(), {serviceMetadata: serviceMetadataState}); },
         // The user's choices as the Settings file would save them, from Vetro's own files only (Quick settings and DNS are in their own sections).
@@ -523,6 +527,13 @@ function downloadDiagnostics(res, withComponents) {
                 return out;
             });
         }),
+        // firmwareKey: the firmware package key from the SWU trusted app, via the embedded helper (firmware-key.js), root only.
+        // The section always says whether the TA answered; the hash goes in only with keyhash=1, the raw key only with
+        // keyraw=1 (which also adds a privacy.warnings entry, see diagnostic-report.js).
+        firmwareKey: function () {
+            if (!platform.status().agent.connected) throw require('./exec-error.js').coded('no-root-agent', 'no root agent connected');
+            return require('./firmware-key.js').read(agentExecute, {hash: keyHash, raw: keyRaw});
+        },
         factoryTest: later(function () { return factoryTest.read(); }),
         // Opt-in: the manifests of the components the catalog does not know. Without the box ticked the section says so.
         components: withComponents
@@ -1609,7 +1620,7 @@ var server = http.createServer(function (req, res) {
     }
     if (url === '/diagnostics/download') {
         if (req.method !== 'GET') return serveJson(res, {error:'Use GET to download diagnostics'}, 405);
-        return downloadDiagnostics(res, COMPONENTS_QUERY_RE.test(req.url || ''));
+        return downloadDiagnostics(res, COMPONENTS_QUERY_RE.test(req.url || ''), KEYHASH_QUERY_RE.test(req.url || ''), KEYRAW_QUERY_RE.test(req.url || ''));
     }
     // Packaged widget documents use an opaque (null) origin, or on some runtimes a non-web scheme. Allow
     // only its probe/status exchange, including the JSON POST preflight. The sign-in gate already decided
