@@ -2460,7 +2460,8 @@ namespace Launcher.Tests
                 T.Eq(WakeShow.Decide(tv, false, 15, 15, 0.1), WakeShow.Verdict.Show, "the same HDMI as before (an empty input too)");
                 T.Eq(WakeShow.Decide(tv, false, 14, 15, 0.1), WakeShow.Verdict.Skip, "another HDMI: a CEC device switched it");
                 T.Eq(WakeShow.Decide(tv, false, 0, 15, 0.1), WakeShow.Verdict.Show, "back on the TV source");
-                T.Eq(WakeShow.Decide(tv, false, 14, u, 0.1), WakeShow.Verdict.Show, "nothing noted: an input opens it");
+                T.Eq(WakeShow.Decide(tv, false, 14, u, 0.1), WakeShow.Verdict.Skip, "nothing noted (an app was in front): an input is left alone");
+                T.Eq(WakeShow.Decide(tv, false, 0, u, 0.1), WakeShow.Verdict.Show, "nothing noted: Live TV opens it");
                 T.Eq(WakeShow.Decide("com.samsung.tv.cobalt-yt", false, -1, 0, 0.5), WakeShow.Verdict.Wait, "an app in front: wait");
                 T.Eq(WakeShow.Decide("com.samsung.tv.cobalt-yt", false, -1, 0, WakeShow.SettleSeconds), WakeShow.Verdict.Skip, "and leave it to the app");
                 T.Eq(WakeShow.Decide(null, false, 0, 0, 0.5), WakeShow.Verdict.Wait, "unreadable: wait");
@@ -2471,6 +2472,7 @@ namespace Launcher.Tests
                 T.True(WakeShow.StillFits(tv, 15, 15), "the input it opened over keeps it");
                 T.True(!WakeShow.StillFits("com.samsung.tv.cobalt-yt", -1, 0), "a cast app coming up closes it");
                 T.True(!WakeShow.StillFits(tv, 13, 0), "a CEC device switching the input closes it");
+                T.True(!WakeShow.StillFits(tv, 13, u), "and so does any input when none was noted");
             });
             T.Run("design: one material for the panels", () =>
             {

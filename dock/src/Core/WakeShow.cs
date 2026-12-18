@@ -7,9 +7,10 @@ namespace Launcher.Core
     /// standby (4 or 5) seen, then on (1 or 2): Picture Off turning back on (3 to 1) is not one. The launcher is frozen with the rest
     /// of the TV while it sleeps, so the first reading after the thaw already says 1, about a second after the picture.
     /// After the wake it opens only over Live TV or an input (tv-viewer in front, no screensaver or Ambient), so a cast or an app the
-    /// wake brought up keeps the screen; and not when an external input other than the one the TV was on comes up (an HDMI-CEC
-    /// device that turned the TV on and switched it to its input). If that happens a moment after the launcher opened, and no key
-    /// was pressed since, it closes again.
+    /// wake brought up keeps the screen. Over an external input only when it is the one the TV was on before the screen went off (an
+    /// empty HDMI port the TV comes back to): another input, or any input when none was noted (an app was in front), may be an
+    /// HDMI-CEC device that turned the TV on and switched it to itself. If that happens a moment after the launcher opened, and no
+    /// key was pressed since, it closes again. Not told apart: a CEC device on the very input the TV was on.
     /// </summary>
     public sealed class WakeShow
     {
@@ -51,19 +52,19 @@ namespace Launcher.Core
         /// <summary>The input to remember when the screen goes off: an app in front (-1) keeps the input noted before.</summary>
         public static int NoteInput(int noted, int source) { return source >= 0 ? source : noted; }
 
-        /// <summary>Whether the screen after the wake is one the launcher may open over: Live TV or an input, no screensaver, and not
-        /// an external input other than the one the TV was on.</summary>
+        /// <summary>Whether the screen after the wake is one the launcher may open over: Live TV, or the external input the TV was on
+        /// before, with no screensaver.</summary>
         public static bool Fits(string front, bool screensaver, int source, int inputBefore)
         {
             if (screensaver || front != LiveTv) return false;
-            return !(source > 0 && inputBefore != Unknown && source != inputBefore);
+            return !(source > 0 && source != inputBefore);
         }
 
         /// <summary>What to do <paramref name="sinceWake"/> seconds after the wake: open now, look again, or give up.</summary>
         public static Verdict Decide(string front, bool screensaver, int source, int inputBefore, double sinceWake)
         {
             // Another input than before, in front of Live TV: something switched it at the wake. Final, the user's device keeps it.
-            if (front == LiveTv && !screensaver && source > 0 && inputBefore != Unknown && source != inputBefore) return Verdict.Skip;
+            if (front == LiveTv && !screensaver && source > 0 && source != inputBefore) return Verdict.Skip;
             if (Fits(front, screensaver, source, inputBefore)) return Verdict.Show;
             return sinceWake >= SettleSeconds ? Verdict.Skip : Verdict.Wait;
         }
@@ -73,7 +74,7 @@ namespace Launcher.Core
         public static bool StillFits(string front, int source, int inputBefore)
         {
             if (front != null && front != LiveTv) return false;
-            return !(source > 0 && inputBefore != Unknown && source != inputBefore);
+            return !(source > 0 && source != inputBefore);
         }
     }
 }

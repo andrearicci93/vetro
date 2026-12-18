@@ -28,7 +28,7 @@
 
 ### Launcher
 
-- **The launcher opens when the TV wakes from standby** ([#122](https://github.com/andrearicci93/vetro/issues/122), measured by [skjnldsv](https://github.com/skjnldsv), asked again by chlorhydrikk on Discord). With Instant On, pressing Power used to land on the last input, an empty HDMI port included, until you pressed Home. The launcher now opens about a second after the picture comes back, over Live TV or an input. A cast or an app the wake brings up keeps the screen, and so does a device that turns the TV on and switches it to its own input. *Open at wake* in Launcher → Settings turns it off.
+- **The launcher opens when the TV wakes from standby** ([#122](https://github.com/andrearicci93/vetro/issues/122), measured by [skjnldsv](https://github.com/skjnldsv), asked again by chlorhydrikk on Discord). With Instant On, pressing Power used to land on the last input, an empty HDMI port included, until you pressed Home. The launcher now opens as the picture comes back, over Live TV or the input the TV was on before standby. A cast or an app the wake brings up keeps the screen, and so does a device that turns the TV on and switches it to another input. *Open at wake* in Launcher → Settings turns it off.
 
 ### Launcher and tuner motion
 
