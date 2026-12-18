@@ -302,6 +302,8 @@ namespace Launcher
                 }
                 if (_dockMapped) OverlayFlag.Mark(OverlayFlag.DockPath, false, null);
                 if (_pad != null && _pad.IsOnScreen) OverlayFlag.Mark(OverlayFlag.PadPath, false, null);
+                // A stop inside the 1.5 s Bluetooth hold: Samsung's bar is put back now, not at the next start.
+                if (_bannerHold.Release()) { Efl.vconf_set_int(BluetoothVolume.BannerKey, 0); OverlayFlag.Mark(BluetoothVolume.HoldMarker, false, null); }
             }
             catch (Exception) { }
         }
@@ -2490,6 +2492,7 @@ namespace Launcher
             {
                 int rc = Efl.vconf_set_int(BluetoothVolume.BannerKey, 1);
                 if (rc != 0) { _bannerHold.Failed(); Log("volume: Samsung's bar cannot be kept away rc=" + rc); return false; }
+                OverlayFlag.Mark(BluetoothVolume.HoldMarker, true, Log);
                 Log("volume: sound on Bluetooth, Samsung's bar kept away");
             }
             if (_bannerTimer != IntPtr.Zero) Efl.ecore_timer_del(_bannerTimer);
@@ -2501,7 +2504,26 @@ namespace Launcher
         private static void GiveSamsungBarBack()
         {
             if (_bannerTimer != IntPtr.Zero) { Efl.ecore_timer_del(_bannerTimer); _bannerTimer = IntPtr.Zero; }
-            if (_bannerHold.Release()) Log("volume: Samsung's bar back rc=" + Efl.vconf_set_int(BluetoothVolume.BannerKey, 0));
+            if (_bannerHold.Release())
+            {
+                Log("volume: Samsung's bar back rc=" + Efl.vconf_set_int(BluetoothVolume.BannerKey, 0));
+                OverlayFlag.Mark(BluetoothVolume.HoldMarker, false, Log);
+            }
+        }
+
+        /// <summary>At start: a launcher that was killed while it held Samsung's bar away leaves it off; it comes back here.</summary>
+        private static void RecoverBannerHold()
+        {
+            try
+            {
+                if (!File.Exists(BluetoothVolume.HoldMarker)) return;
+                int key;
+                bool read = ReadInt(BluetoothVolume.BannerKey, out key);
+                if (BluetoothVolume.LeftHeld(true, read, key))
+                    Log("volume: Samsung's bar back after a launcher that held it rc=" + Efl.vconf_set_int(BluetoothVolume.BannerKey, 0));
+                OverlayFlag.Mark(BluetoothVolume.HoldMarker, false, Log);
+            }
+            catch (Exception ex) { Log("volume: " + ex.Message); }
         }
 
         private static byte OnBannerBack(IntPtr data)
@@ -3245,6 +3267,7 @@ namespace Launcher
             {
                 string engine = SetupEnvironment();
                 Log("start pid=" + Libc.getpid() + " uid=" + Libc.getuid() + " engine=" + engine);
+                RecoverBannerHold();
 
                 Efl.elm_init(0, IntPtr.Zero);
                 _win = Efl.elm_win_add(IntPtr.Zero, "tvlauncher", Efl.ElmWinNotification);

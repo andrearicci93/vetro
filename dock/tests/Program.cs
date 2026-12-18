@@ -845,6 +845,10 @@ namespace Launcher.Tests
                 var refused = new BannerHold();
                 refused.Take(0); refused.Failed();
                 T.True(!refused.Held && !refused.Release(), "a switch Vetro could not set is not held");
+                T.True(BluetoothVolume.LeftHeld(true, true, 1), "a launcher killed in the hold: the next start puts Samsung's bar back");
+                T.True(!BluetoothVolume.LeftHeld(false, true, 1), "no marker: a banner another app turned off stays off");
+                T.True(!BluetoothVolume.LeftHeld(true, true, 0) && !BluetoothVolume.LeftHeld(true, false, 1), "already back, or unreadable: nothing written");
+                T.True(BluetoothVolume.HoldMarker.StartsWith("/tmp/"), "the marker goes with the reboot, like the memory key");
             });
 
             T.Run("commands: partial lines wait, case and spaces tolerated", () =>

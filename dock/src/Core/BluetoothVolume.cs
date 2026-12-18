@@ -23,6 +23,17 @@ namespace Launcher.Core
         public const double RereadSeconds = 0.3;
         /// <summary>A press this soon after the last one steps from the level the bar shows: Samsung may not have written the last one yet.</summary>
         public const double RepeatSeconds = 0.5;
+        /// <summary>Present while Vetro holds <see cref="BannerKey"/> at 1. A launcher killed in the hold leaves it, and the next start puts
+        /// Samsung's bar back (<see cref="LeftHeld"/>): without it the key stayed at 1, every volume and mute banner off, until a reboot.
+        /// /tmp, like the key, is empty after a reboot.</summary>
+        public const string HoldMarker = "/tmp/vetro-volume-banner.held";
+
+        /// <summary>At start: Samsung's bar goes back to 0 only when an earlier launcher left the marker and the key still reads 1, so a
+        /// banner another app turned off is left alone.</summary>
+        public static bool LeftHeld(bool marker, bool keyRead, int key)
+        {
+            return marker && keyRead && key == 1;
+        }
 
         /// <summary>Vetro keeps Samsung's bar away for this press: Vol up or down (mute keeps Samsung's banner) with the sound on Bluetooth and
         /// Samsung's Bluetooth level readable (older firmware may not write it: then Samsung's bar shows, as before).</summary>
