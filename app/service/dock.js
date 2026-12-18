@@ -45,6 +45,16 @@ var FIFO = RUN_DIR + '/tvlauncher.fifo';
 var LOG_FILE = RUN_DIR + '/tvlauncher.log';
 var DLL = 'tvlauncher-dotnet.dll';
 var UNIT = 'vetro-dock';                              // the dock's own systemd unit
+var MARK_UNIT = 'vetro-dock-mark';                    // transient unit that records the hook-started pid (see startScript)
+// The quick-boot hook (quick-wins.js) runs this start script as root at ~T+12 s — the same script the service runs — so
+// the dock comes up before the service/agent/supervise chain. The root agent writes it (launch -> writeBootScript), so
+// it lives in a root-only directory next to the hook: the hook runs as root, and a file only root can write is safe for
+// root to run. Removed when the launcher is turned off and on Restore.
+var DOCK_BOOT_SH = '/opt/etc/vetro-dock-boot.sh';
+// The hook writes this marker with the pid of the dock it started (per boot, tmpfs /run, so gone at the next boot).
+// otherBuild() reads it: a running dock whose pid is the one the hook started is this build, so the pid mismatch does
+// not restart it. Only the hook writes it (the service's own launch does not), and only its exact pid counts as fresh.
+var HOOK_MARKER = '/run/vetro-dock-hook-started';
 var HOME_APP = 'com.samsung.tv.csfs';
 // 2025 (RSM/CoBA) firmware runs the sidebar and media rows as separate processes that stay on top of the dock
 // when only csfs is closed, so the guard and the enable-time kill target all three.
@@ -593,10 +603,27 @@ Dock.prototype.startScript = function () {
         ' --home-code ' + HOME_CODE + ' --kill-on-home ' + HOME_KILL.join(',') + (state.noMotion && !state.customApp ? ' --no-motion' : '') + (state.clock !== 'off' && !state.customApp ? ' --clock ' + state.clock : '') + (state.nameLabels && !state.customApp ? ' --name-labels' : '') + (!state.sourcesPage && !state.customApp ? ' --no-sources' : '') + (!state.controlCenterHint && !state.customApp ? ' --no-cards-hint' : '') + ' --volume-edge ' + state.volumeEdge +
         // The Control center (Down from the apps row) is opt-in: without a card the dock looks and acts as before.
         (!state.customApp && this.cardsArg(state) ? ' --cards ' + this.cardsArg(state) : ' --no-tasks');
+    // The quick-boot hook runs this script with VETRO_FROM_HOOK=1 (quick-wins.js), to record — in the per-boot marker —
+    // the pid the dock came up under, so otherBuild() can tell this hook-started dock from a stale same-version process
+    // and leave it alone. The service's own launch, run without the flag, leaves the marker untouched.
+    //
+    // The hook runs inside the AT-HUB boot step, which reaps the script's own background descendants when the step ends
+    // (~T+12 s) — so the marker cannot be written by a wait in this script; it is written by a transient systemd unit,
+    // which belongs to systemd and survives. That unit polls the launcher's MainPID (equal to the pid the launcher
+    // writes to PID_FILE, which is what otherBuild reads; it falls back to PID_FILE if the start used its detached path)
+    // and, once the process is up, writes it to the marker. The marker line is run *before* the launcher is started, so
+    // the transient unit is created inside the reap window (its own poll then runs under systemd, unaffected); run after
+    // the start, the step can end first and the unit never fires. The service start, with no flag, creates no such unit.
+    var poll = 'i=0; while [ $i -lt 300 ]; do p=$(systemctl show -p MainPID --value ' + UNIT + ' 2>/dev/null); ' +
+        'case "$p" in ""|0) p=$(cat ' + PID_FILE + ' 2>/dev/null) ;; esac; ' +
+        'if [ -n "$p" ] && [ "$p" != 0 ] && [ -e /proc/$p ]; then echo "$p" > ' + HOOK_MARKER + '; exit 0; fi; sleep 0.2; i=$((i+1)); done';
+    var markerLine = 'if [ "$VETRO_FROM_HOOK" = 1 ]; then systemctl reset-failed ' + MARK_UNIT + ' >/dev/null 2>&1 || true; ' +
+        'systemd-run --unit=' + MARK_UNIT + ' /bin/sh -c ' + q(poll) + ' >/dev/null 2>&1 || true; fi';
     return [
         this.stopLines(),
         'rm -f ' + FIFO,
         'cd ' + q(this.dir),
+        markerLine,
         'systemd-run --unit=' + UNIT + ' --collect -p WorkingDirectory=' + q(this.dir) + ' -p KillSignal=SIGKILL -p Nice=-10 -p StandardOutput=null -p StandardError=null -p Restart=on-failure -p RestartSec=200ms ' +
             '/usr/bin/env ' + env + ' /usr/bin/dotnet ' + args + ' >/dev/null 2>&1 || ' +
         '{ ' + env + ' nice -n -10 setsid nohup /usr/bin/dotnet ' + args + ' </dev/null >/dev/null 2>&1 & }',
@@ -689,8 +716,26 @@ Dock.prototype.launch = function (quick) {
         self.startedHere = true;
         if (self.build) { try { self.rememberBuild(p); } catch (e) {} }
         try { var st = self.readState(); if (!st.customApp) self.patchState({shownCards: self.cardsArg(st)}); } catch (e) { /* only decides whether a Shard's change restarts the launcher */ }
+        // Keep the quick-boot hook's copy of the start script current. Fire-and-forget after the dock is up, so it never
+        // sits in front of this boot's start; a failure just leaves the hook with its previous copy.
+        try { self.writeBootScript().catch(function () {}); } catch (e) {}
         return p;
     });
+};
+
+// Write the start script to the root-only DOCK_BOOT_SH through the root agent, so the quick-boot hook (which runs as
+// root) can start the dock early from a file only root can write. The service (uid 5001) never writes there, which is
+// why the root hook may run it. Best effort: the launch does not wait on it.
+Dock.prototype.writeBootScript = function () {
+    var body = Buffer.from(this.startScript()).toString('base64');
+    return this.execute('mkdir -p "$(dirname ' + DOCK_BOOT_SH + ')"; echo ' + body + ' | base64 -d > ' + DOCK_BOOT_SH +
+        '.tmp && chmod 700 ' + DOCK_BOOT_SH + '.tmp && mv -f ' + DOCK_BOOT_SH + '.tmp ' + DOCK_BOOT_SH, 8000);
+};
+
+// Remove the root-only start script through the root agent, so a launcher the user turned off (or a Restore) leaves the
+// hook nothing to run at the next boot.
+Dock.prototype.removeBootScript = function () {
+    return this.execute('rm -f ' + DOCK_BOOT_SH + ' ' + HOOK_MARKER, 8000);
 };
 
 Dock.prototype.dllStamp = function () {
@@ -710,9 +755,17 @@ Dock.prototype.rememberBuild = function (p) {
 Dock.prototype.otherBuild = function (state, p) {
     if (!this.build || this.startedHere) return false;
     var stamp = this.dllStamp();
+    // A dock the quick-boot hook started this boot (quick-wins.js runs the start script at ~T+12 s) is this build and this
+    // DLL, under a pid the saved state does not know; that pid mismatch alone must not restart it. The hook writes its
+    // started pid to HOOK_MARKER, and only a running dock whose pid is exactly that one counts as fresh — so a stale
+    // same-version process (go back, then the same update again) still has a pid that is not the hook's and is restarted.
+    var hookPid = null;
+    try { hookPid = parseInt(fs.readFileSync(HOOK_MARKER, 'utf8'), 10); } catch (e) {}
+    var fresh = !!stamp && state.build === this.build && state.dllStamp === stamp &&
+        !!hookPid && !!p && typeof p.pid === 'number' && p.pid === hookPid;
     return state.build !== this.build
         || (!!stamp && state.dllStamp !== stamp)
-        || (!!state.buildPid && !!p && typeof p.pid === 'number' && state.buildPid !== p.pid);
+        || (!fresh && !!state.buildPid && !!p && typeof p.pid === 'number' && state.buildPid !== p.pid);
 };
 
 // The saved list is rebuilt once the TV has settled: in the first minutes Samsung's Home may still
@@ -868,6 +921,9 @@ Dock.prototype.disable = function () {
     try { this.patchState({enabled: false}); }
     catch (e) { this.busy = false; return Promise.reject(e); }
     return this.stopDock().then(function () {
+        // The launcher is off: leave the quick-boot hook nothing to start at the next boot.
+        return self.removeBootScript().catch(function () {});
+    }).then(function () {
         return self.restoreAutorun().catch(function (e) { self.lastError = 'The launcher is off, but Autorun Smart Hub was not put back: ' + e.message; });
     }).then(function () { return self.status(); })
         .finally(function () { self.busy = false; });
@@ -1012,6 +1068,9 @@ Dock.prototype.leaveCustom = function (options) {
         self.patchState({customApp: null, customSince: null, customHomeDisabled: false});
         self.failures = 0; self.nextTry = 0; self.goneRounds = 0;
         return self.stopDock();
+    }).then(function () {
+        // The custom launcher is off: leave the quick-boot hook nothing to start at the next boot.
+        return self.removeBootScript().catch(function () {});
     }).then(function () {
         return self.restoreAutorun().catch(function (e) { self.lastError = 'The custom launcher is off, but Autorun Smart Hub was not put back: ' + e.message; });
     });
