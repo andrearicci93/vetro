@@ -13,12 +13,17 @@
 //   * The remote bridge makes a new forwarding node every time it starts. The launcher and the tuner look for new nodes every 3 s; for
 //     those seconds they heard nothing (the real remote is held by the bridge). `rescanCommand` tells both to look at once.
 //
-// The paths are the ones dock.js and tuner.js start the two processes with. A pipe is written only when its process is alive (pid) and
+// The paths are the ones dock.js and tuner.js start the two processes with — the dock's from dock-paths.js, so they
+// follow the launcher's runtime dir wherever it lives (/home/owner on the stock TVs, the root-only /run dir on the
+// ones whose stock wrapper dead-ends). A pipe is written only when its process is alive (pid) and
 // the path really is a pipe (a missing one would be created as a plain file), and through a read-write descriptor (`exec 3<>`), which
 // never blocks even if the reader died a moment ago: these lines run on the root agent, and a write stuck on a pipe would hold up its
 // queue until the timeout (the TV has no `timeout` command).
 
-var DOCK_PID = '/home/owner/tvlauncher.pid', DOCK_FIFO = '/home/owner/tvlauncher.fifo', DOCK_CLAIM = '/home/owner/tvlauncher.homeclaim';
+var dockPaths = require('./dock-paths.js');
+var DOCK_PID = dockPaths.PID_FILE, DOCK_FIFO = dockPaths.FIFO, DOCK_CLAIM = dockPaths.CLAIM;
+// The tuner keeps /home/owner for now: its prerequisites gate it off the standalone TVs (no /usr/bin/dotnet there),
+// so it never writes a file for the routing to miss; it follows the runtime dir when the tuner itself is ported.
 var TUNER_PID = '/home/owner/vetro-tuner.pid', TUNER_PIPE = '/tmp/vetro-tuner.ctl';
 var TUNER_SHOWN = TUNER_PIPE + '.shown';
 

@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert').strict;
-const {Restore, parseFlags, parseHome, ERASE_SCRIPT} = require('../service/restore.js');
+const {Restore, parseFlags, parseHome, ERASE_SCRIPT, eraseScript} = require('../service/restore.js');
 const quick = require('../service/quick-settings.js');
 const ledgerMod = require('../service/disabled-ledger.js');
 
@@ -130,6 +130,18 @@ function tv(start) {
   erased.finish(); assert.equal(t.s.authRemoved, 1);
   assert.ok(/tvlauncher\.homeclaim/.test(ERASE_SCRIPT) && /tvlauncher\.guard/.test(ERASE_SCRIPT), 'the launcher\'s Home markers go too (PR #287)');
   assert.ok(/vetro-auth\.json/.test(ERASE_SCRIPT) && /! -name 'vetro-auth.json'/.test(ERASE_SCRIPT), 'the session file is spared by the script');
+
+  // The wipe follows the launcher's runtime dir (dock-paths.js): on a standalone TV the root-only dir's files go
+  // too — the /home/owner copies go with them, since a standalone TV may carry them from a stock-shaped build —
+  // while a stock TV's wipe is the /home/owner files and nothing else.
+  const pathsMod = require('../service/dock-paths.js');
+  const standaloneScript = eraseScript(pathsMod.resolve(p => p === '/usr/bin/dotnet-launcher-inhouse'));
+  ['pid', 'fifo', 'log', 'homeclaim', 'guard'].forEach(f =>
+      assert.ok(standaloneScript.indexOf('/run/vetro-dock-tu7092/tvlauncher.' + f) >= 0, 'the standalone TV\'s ' + f + ' file goes'));
+  assert.ok(standaloneScript.indexOf('/home/owner/tvlauncher.pid') >= 0, 'the stock copies go too');
+  const stockScript = eraseScript(pathsMod.STOCK);
+  assert.ok(stockScript.indexOf('/run/vetro-dock-tu7092') < 0, 'a stock TV has no /run dir to wipe');
+  assert.ok(stockScript.indexOf('/home/owner/tvlauncher.fifo') >= 0, 'and the /home/owner files are the whole list');
 
   // A failing step is reported and the rest still runs; erasing then stays blocked
   t = tv({failStep: 'launcher'}); r = new Restore(t.deps);

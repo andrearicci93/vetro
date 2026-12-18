@@ -8,7 +8,10 @@
 
 var fs = require('fs');
 
-var FIFO = '/home/owner/tvlauncher.fifo';
+// The launcher's control FIFO, from the launcher's runtime dir (dock-paths.js): /home/owner on the stock TVs, the
+// root-only /run dir on the ones whose stock wrapper dead-ends — where the direct open below fails on the 700 dir
+// (EACCES) and every key goes through the root agent's relay instead, as it already does on the 2022+ exports.
+var FIFO = require('./dock-paths.js').FIFO;
 var KEYS = {
     '68': {word: 'volup', native: 'XF86AudioRaiseVolume'},
     '67': {word: 'voldown', native: 'XF86AudioLowerVolume'},
