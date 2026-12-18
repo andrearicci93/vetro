@@ -20,6 +20,10 @@ var debloat = require('./debloat.js');
 var quickSettings = require('./quick-settings.js');
 var homeOrder = require('./home-order.js');
 var ledger = require('./disabled-ledger.js');
+// Where the launcher's runtime files live (dock-paths.js): /home/owner on the stock TVs, the root-only /run dir
+// on the ones whose stock wrapper dead-ends. The wipe names both shapes' files, so it cannot miss the dock's
+// files wherever the dock actually keeps them (#455 review point 4).
+var dockPaths = require('./dock-paths.js');
 // Regular expressions compiled once at module load, not on every call.
 var HOME_LINE_RE = /^HO\|(\d+)\|(\d+)$/m;
 var CR_END_RE = /\r$/;
@@ -430,14 +434,29 @@ Restore.prototype.runFlags = function (rows) {
 // The files that hold the values above (autoupdatePrevious, quick-flags, startup-backups, the HbbTV value, the Home
 // backups) and Vetro's own settings. This is why it only runs once everything is restored. vetro-auth.json goes last,
 // after the answer is out, or the dashboard would lose its session in the middle of the call.
-var ERASE_SCRIPT = [
-    'find ' + SHARE + ' -maxdepth 1 -name \'vetro-*\' ! -name \'vetro-auth.json\' -exec rm -rf {} + 2>/dev/null',
-    'rm -rf /home/owner/share/vetro',
-    'rm -f /home/owner/tvlauncher.pid /home/owner/tvlauncher.fifo /home/owner/tvlauncher.log /home/owner/tvlauncher.homeclaim /home/owner/tvlauncher.guard /home/owner/vetro-tuner.pid /home/owner/vetro-tuner.log /home/owner/vetro-tuner.log.prev',
-    'for c in ' + homeOrder.BASE + ' ' + homeOrder.BASE_NEW_HOME + '; do rm -f "$c"/.appLayerCache.[12].vetro-bak "$c"/.appLayerCache.[12].vetro-txn "$c"/.appLayerCache.[12].vetro-missing "$c"/.appLayerCache.[12].vetro-tmp; done',
-    'echo left=$(find ' + SHARE + ' -maxdepth 1 -name \'vetro-*\' ! -name \'vetro-auth.json\' | wc -l)',
-    'true'
-].join('\n');
+
+// The launcher's runtime files of one shape: pid, fifo, log, Home-key claim and guard file.
+function runtimeFiles(shape) {
+    return [shape.PID_FILE, shape.FIFO, shape.LOG_FILE, shape.CLAIM, shape.GUARD].join(' ');
+}
+
+// The wipe, for the shape given (dock-paths.js's resolution on the TV). The stock shape's files always go: a
+// standalone TV may still carry the /home/owner copies from a stock-shaped build, and rm -f on a path that is not
+// there is quiet. On a standalone TV the root-only dir's files go too — otherwise the wipe left the dock's own
+// files behind, the one thing the erase step exists for.
+function eraseScript(shape) {
+    return [
+        'find ' + SHARE + ' -maxdepth 1 -name \'vetro-*\' ! -name \'vetro-auth.json\' -exec rm -rf {} + 2>/dev/null',
+        'rm -rf /home/owner/share/vetro',
+        'rm -f ' + runtimeFiles(dockPaths.STOCK) + (shape.standalone ? ' ' + runtimeFiles(shape) : '') +
+            ' /home/owner/vetro-tuner.pid /home/owner/vetro-tuner.log /home/owner/vetro-tuner.log.prev',
+        'for c in ' + homeOrder.BASE + ' ' + homeOrder.BASE_NEW_HOME + '; do rm -f "$c"/.appLayerCache.[12].vetro-bak "$c"/.appLayerCache.[12].vetro-txn "$c"/.appLayerCache.[12].vetro-missing "$c"/.appLayerCache.[12].vetro-tmp; done',
+        'echo left=$(find ' + SHARE + ' -maxdepth 1 -name \'vetro-*\' ! -name \'vetro-auth.json\' | wc -l)',
+        'true'
+    ].join('\n');
+}
+
+var ERASE_SCRIPT = eraseScript(dockPaths);
 
 // Refuses while anything is still to be put back. Resolves {ok, left, finish}: call finish() once the answer is sent.
 Restore.prototype.eraseData = function () {
@@ -457,4 +476,4 @@ Restore.prototype.eraseData = function () {
 };
 
 module.exports = {Restore: Restore, NOTES: NOTES, parseHome: parseHome, parseFlags: parseFlags, provenComponents: provenComponents,
-    groupMembers: groupMembers, ERASE_SCRIPT: ERASE_SCRIPT, HOME_SCRIPT: HOME_SCRIPT, FLAGS_SCRIPT: FLAGS_SCRIPT};
+    groupMembers: groupMembers, ERASE_SCRIPT: ERASE_SCRIPT, eraseScript: eraseScript, HOME_SCRIPT: HOME_SCRIPT, FLAGS_SCRIPT: FLAGS_SCRIPT};
