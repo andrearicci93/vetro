@@ -59,7 +59,8 @@ function refused(files, from) {
 function current(files) {
     const U = require('../app/service/updater.js');
     const D = require('../app/service/dock.js'), T = require('../app/service/tuner.js');
-    const dockStop = D.Dock.prototype.stopLines.call({}) + '\n' + T.Tuner.prototype.stopLines.call({});
+    // stopLines reads the launcher's runtime paths from the instance now (dock-paths.js), so it gets the module's resolution.
+    const dockStop = D.Dock.prototype.stopLines.call({paths: require('../app/service/dock-paths.js')}) + '\n' + T.Tuner.prototype.stopLines.call({});
     const names = files.map(f => f.name).filter(U.okPath).sort(), hashes = {};
     files.forEach(f => { hashes[f.name] = sha(f.data); });
     const existing = names.filter((n, i) => i % 2 === 0), added = names.filter((n, i) => i % 2 === 1);

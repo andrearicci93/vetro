@@ -24,6 +24,10 @@ var path = require('path');
 var catalog = require('./dock-catalog.js');
 var atomicFile = require('./atomic-file.js');
 var remap = require('./remap.js');
+// The launcher's runtime dir and its pid/fifo/log/claim/guard paths, computed once (dock-paths.js): /home/owner on
+// the stock TVs, the root-only /run dir on the ones whose stock wrapper dead-ends. Every module that names them
+// takes them from there (key-routing.js, volume-keys.js, restore.js), so they cannot drift apart again.
+var dockPaths = require('./dock-paths.js');
 // Regular expressions compiled once at module load, not on every call.
 var QUOTE_RE = /'/g;
 var AUTORUN_VALUE_RE = /value = (\d+)/;
@@ -39,10 +43,6 @@ var STATE_FILE = SHARE + '/vetro-dock.json';
 var APPS_FILE = SHARE + '/vetro-dock-apps.tsv';
 var CUSTOM_APPS_FILE = SHARE + '/vetro-dock-custom.tsv';      // the one-line list of the headless custom mode
 var APP_ID_RE = /^[A-Za-z0-9_.-]{1,120}$/;
-var RUN_DIR = '/home/owner';                          // the dock's own pid, fifo and log
-var PID_FILE = RUN_DIR + '/tvlauncher.pid';
-var FIFO = RUN_DIR + '/tvlauncher.fifo';
-var LOG_FILE = RUN_DIR + '/tvlauncher.log';
 var DLL = 'tvlauncher-dotnet.dll';
 var UNIT = 'vetro-dock';                              // the dock's own systemd unit
 var HOME_APP = 'com.samsung.tv.csfs';
@@ -108,6 +108,10 @@ function sourceImagesOn(s) { return !(s && s.useSourceImages === false && s.sour
 function Dock(options) {
     options = options || {};
     this.execute = options.execute;
+    // Where this dock's runtime files live (dock-paths.js): /home/owner on the stock TVs, the root-only /run dir
+    // on the ones whose stock wrapper dead-ends. The module's own resolution is what the TV gets; tests inject
+    // a shape (options.paths).
+    this.paths = options.paths || dockPaths;
     this.dir = options.dir || path.join(__dirname, '..', 'native', 'dock');
     this.stateFile = options.stateFile || STATE_FILE;
     this.appsFile = options.appsFile || APPS_FILE;
@@ -387,7 +391,7 @@ function check(r, what) {
 // What is running right now. Only the dock's own pid counts, and only if that pid is our dll.
 Dock.prototype.probe = function () {
     var script = [
-        'p=$(cat ' + PID_FILE + ' 2>/dev/null)',
+        'p=$(cat ' + this.paths.PID_FILE + ' 2>/dev/null)',
         'if [ -n "$p" ] && tr "\\0" " " < /proc/$p/cmdline 2>/dev/null | grep -q ' + DLL + '; then echo "dock=$p"; else echo "dock="; fi',
         // Samsung's Home is a .NET app: its process is the TV's dotnet launcher and its name the tail of the app id after "DN_"
         // (DN_sung.tv.csfs on a 2021 TV), so pidof never finds it and the name is not "csfs" alone. Both spellings count.
@@ -395,7 +399,7 @@ Dock.prototype.probe = function () {
         'if pidof ' + HOME_KILL.join(' ') + ' >/dev/null 2>&1 || grep -qE "(^|[._])(csfs|home\\.media|home\\.sidebar)$" /proc/[0-9]*/comm 2>/dev/null; then echo "home=1"; else echo "home=0"; fi',
         // No log file yet is normal. Without || true the missing file failed the whole read, and the user saw its raw
         // output, "dock= home=0 log:", as the error (#82).
-        'echo "log:"; tail -n 6 ' + LOG_FILE + ' 2>/dev/null || true'
+        'echo "log:"; tail -n 6 ' + this.paths.LOG_FILE + ' 2>/dev/null || true'
     ].join('\n');
     return this.execute(wrap(script), 8000).then(function (r) {
         var out = check(r, 'Status');
@@ -408,7 +412,7 @@ Dock.prototype.probe = function () {
 // Only "is it running": {running, pid, other, cheap: true}. See runningCheck().
 Dock.prototype.check = function () {
     var self = this;
-    return this.execute(runningCheck(PID_FILE, DLL, 'dock') + '; (' + HOME_PICTURE_SCRIPT + ') 2>/dev/null | sed -n "s/^cleared$/homepicture=cleared/p"; true', 6000).then(function (r) {
+    return this.execute(runningCheck(this.paths.PID_FILE, DLL, 'dock') + '; (' + HOME_PICTURE_SCRIPT + ') 2>/dev/null | sed -n "s/^cleared$/homepicture=cleared/p"; true', 6000).then(function (r) {
         var out = check(r, 'Status');
         if (/^homepicture=cleared$/m.test(out)) { self.homePictureClears = (self.homePictureClears || 0) + 1; self.homePictureAt = self.now(); }
         return parseCheck(out, PROBE_DOCK_RE);
@@ -580,7 +584,7 @@ Dock.prototype.cardsShown = function () {
 Dock.prototype.startScript = function () {
     // No .NET diagnostics IPC socket and thread, and no debugger thread, in the launcher (#278, #403): nothing attaches a debugger on a TV.
     // .NET Core 3.1 (Tizen 6.0 and 6.5) reads only COMPlus_EnableDiagnostics; .NET 6 and 8 (Tizen 9 and 10) read both spellings.
-    var env = 'HOME=/home/owner XDG_RUNTIME_DIR=/run WAYLAND_DISPLAY=wayland-0 TVLAUNCHER_ENGINE=egl TVLAUNCHER_DIR=' + RUN_DIR + ' DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0';
+    var env = 'HOME=/home/owner XDG_RUNTIME_DIR=/run WAYLAND_DISPLAY=wayland-0 TVLAUNCHER_ENGINE=egl TVLAUNCHER_DIR=' + this.paths.RUN_DIR + ' DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0';
     var state = this.readState();
     // Custom mode: headless. The one-line list only gives the process something to load; the window is never shown.
     var args = DLL + ' --apps ' + q(state.customApp ? this.customAppsFile : this.appsFile) + ' --inputs ' + q(this.inputListPath()) +
@@ -595,7 +599,7 @@ Dock.prototype.startScript = function () {
         (!state.customApp && this.cardsArg(state) ? ' --cards ' + this.cardsArg(state) : ' --no-tasks');
     return [
         this.stopLines(),
-        'rm -f ' + FIFO,
+        'rm -f ' + this.paths.FIFO,
         'cd ' + q(this.dir),
         'systemd-run --unit=' + UNIT + ' --collect -p WorkingDirectory=' + q(this.dir) + ' -p KillSignal=SIGKILL -p Nice=-10 -p StandardOutput=null -p StandardError=null -p Restart=on-failure -p RestartSec=200ms ' +
             '/usr/bin/env ' + env + ' /usr/bin/dotnet ' + args + ' >/dev/null 2>&1 || ' +
@@ -611,8 +615,8 @@ Dock.prototype.stopLines = function () {
     return 'systemctl stop --no-block ' + UNIT + '.service >/dev/null 2>&1; ' +
         'i=0; while [ $i -lt 30 ]; do case "$(systemctl is-active ' + UNIT + '.service 2>/dev/null)" in active|activating|deactivating|reloading) sleep 0.1; i=$((i+1)) ;; *) break ;; esac; done; ' +
         'systemctl reset-failed ' + UNIT + '.service >/dev/null 2>&1 || true; ' +
-        'p=$(cat ' + PID_FILE + ' 2>/dev/null || true); if [ -n "$p" ] && tr "\\0" " " < /proc/$p/cmdline 2>/dev/null | grep -q ' + DLL +
-        '; then kill -9 $p; sleep 0.3; fi; rm -f ' + PID_FILE;
+        'p=$(cat ' + this.paths.PID_FILE + ' 2>/dev/null || true); if [ -n "$p" ] && tr "\\0" " " < /proc/$p/cmdline 2>/dev/null | grep -q ' + DLL +
+        '; then kill -9 $p; sleep 0.3; fi; rm -f ' + this.paths.PID_FILE;
 };
 
 Dock.prototype.writeCatalog = function () {
@@ -1480,7 +1484,7 @@ Dock.prototype.relistLater = function () {
 // "reload" down the launcher's control pipe, when it runs: it reads its three lists again and makes its pages again if they changed.
 Dock.prototype.tellReload = function () {
     this.reloadedAt = this.now();
-    var line = 'p=$(cat ' + PID_FILE + ' 2>/dev/null); if [ -n "$p" ] && [ -d /proc/$p ] && [ -p ' + FIFO + ' ]; then ( exec 3<>' + FIFO + ' && echo reload >&3 ); fi; true';
+    var line = 'p=$(cat ' + this.paths.PID_FILE + ' 2>/dev/null); if [ -n "$p" ] && [ -d /proc/$p ] && [ -p ' + this.paths.FIFO + ' ]; then ( exec 3<>' + this.paths.FIFO + ' && echo reload >&3 ); fi; true';
     return this.execute(line, 5000).catch(function () {});
 };
 
@@ -1690,7 +1694,7 @@ Dock.prototype.showAtPowerOn = function (state) {
     var line = '[ -e /usr/bin/get_root_app ] || exit 0; ' +
         'case "$(vconftool get memory/window_system/screensaver_on_off 2>/dev/null)" in *"value = True"*|*"value = TRUE"*|*"value = 1 "*) exit 0;; esac; ' +
         'case "$(vconftool get memory/appfw/current_fullscreen_appid 2>/dev/null)" in *"value = org.tizen.tv-viewer ("*) ;; *) exit 0;; esac; ' +
-        'p=$(cat ' + PID_FILE + ' 2>/dev/null); if [ -n "$p" ] && [ -d /proc/$p ] && [ -p ' + FIFO + ' ]; then ( exec 3<>' + FIFO + ' && echo show >&3 ) && echo shown; fi; true';
+        'p=$(cat ' + this.paths.PID_FILE + ' 2>/dev/null); if [ -n "$p" ] && [ -d /proc/$p ] && [ -p ' + this.paths.FIFO + ' ]; then ( exec 3<>' + this.paths.FIFO + ' && echo show >&3 ) && echo shown; fi; true';
     var self = this;
     return this.execute(wrap(line), 6000).then(function (r) { if (r && /shown/.test(r.stdout || '')) self.mark('shownAtPowerOn'); }).catch(function () {});
 };
@@ -1784,4 +1788,4 @@ Dock.prototype.checkCustomApp = function (appId) {
 };
 
 module.exports = {MAX_TILES: MAX_TILES, MAX_LOOKS: MAX_LOOKS, checkPicture: checkPicture, cleanTiles: cleanTiles, cleanLooks: cleanLooks, HOME_PICTURE_SCRIPT: HOME_PICTURE_SCRIPT, HOME_ON_SCREEN_AWK: HOME_ON_SCREEN_AWK, idleHomeScript: idleHomeScript, parseAudio: parseAudio, rowAfter: rowAfter, cleanRow: cleanRow, Dock: Dock, runningCheck: runningCheck, parseCheck: parseCheck, STATE_FILE: STATE_FILE, APPS_FILE: APPS_FILE, CUSTOM_APPS_FILE: CUSTOM_APPS_FILE,
-    customCandidate: customCandidate, customAppCheck: customAppCheck, hexLabel: hexLabel, LOG_FILE: LOG_FILE, shardCardText: shardCardText, cleanCards: cleanCards};
+    customCandidate: customCandidate, customAppCheck: customAppCheck, hexLabel: hexLabel, LOG_FILE: dockPaths.LOG_FILE, shardCardText: shardCardText, cleanCards: cleanCards};

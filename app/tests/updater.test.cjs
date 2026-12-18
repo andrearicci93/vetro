@@ -172,7 +172,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         f = fixture('0.4.0');
         const bin = path.join(f.root, 'bin');
         fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\ncase "$1" in reset-failed) exit 1;; is-active) echo inactive; exit 3;; esac\nexit 0\n', { mode: 0o755 });
-        const stop = require('../service/dock.js').Dock.prototype.stopLines.call({}) + '\n' + require('../service/tuner.js').Tuner.prototype.stopLines.call({});
+        // stopLines reads the launcher's runtime paths from the instance now (dock-paths.js), so it gets the module's resolution.
+        const stop = require('../service/dock.js').Dock.prototype.stopLines.call({paths: require('../service/dock-paths.js')}) + '\n' + require('../service/tuner.js').Tuner.prototype.stopLines.call({});
         const r0 = cp.spawnSync('sh', ['-e', '-c', stop], { env: Object.assign({}, process.env, { PATH: bin + ':' + process.env.PATH }), encoding: 'utf8' });
         assert.equal(r0.status, 0, 'the stop lines themselves survive set -e');
         const run = script => new Promise(resolve => {
