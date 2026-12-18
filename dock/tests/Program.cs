@@ -818,6 +818,35 @@ namespace Launcher.Tests
                 for (int v = 2; v <= 100; v++) T.True(VolumeModel.FillHeight(v, false, 280) > VolumeModel.FillHeight(v - 1, false, 280), "every step moves the top edge at " + v); T.Eq(VolumeModel.FillHeight(100, false, 280), 280, "full");
             });
 
+            T.Run("Bluetooth volume: Vetro's bar, Samsung's level (U8000F + Echo Dot, 2026-12-18)", () =>
+            {
+                T.True(BluetoothVolume.Applies(5, false, true) && BluetoothVolume.Applies(6, false, true), "Vol on Bluetooth: Vetro's bar");
+                T.True(!BluetoothVolume.Applies(5, true, true), "mute on Bluetooth keeps Samsung's banner");
+                T.True(!BluetoothVolume.Applies(5, false, false), "no Bluetooth level to show: Samsung's bar, as before");
+                T.True(!BluetoothVolume.Applies(2, false, true) && !BluetoothVolume.Applies(1, false, true) && !BluetoothVolume.Applies(-1, false, true),
+                    "a receiver, an optical soundbar or an unknown output keep Samsung's bar");
+                T.Eq(BluetoothVolume.Predicted(60, -1, -1, 1), 61, "first press: one step up from Samsung's level");
+                T.Eq(BluetoothVolume.Predicted(60, -1, -1, -1), 59, "first press: one step down");
+                T.Eq(BluetoothVolume.Predicted(60, 61, 0.2, 1), 62, "a quick second press steps from the level the bar shows");
+                T.Eq(BluetoothVolume.Predicted(63, 61, 2.0, 1), 64, "a later press steps from Samsung's level again");
+                T.Eq(BluetoothVolume.Predicted(100, -1, -1, 1), 100, "no more than 100");
+                T.Eq(BluetoothVolume.Predicted(0, -1, -1, -1), 0, "no less than 0");
+                T.Eq(BluetoothVolume.BannerKey, "memory/volume-app/banner_disable", "the switch org.tizen.volume-app reads");
+                T.Eq(BluetoothVolume.LevelKey, "memory/menu/network/screenmirroring/get_volume_level_bt", "the level connectivity-common-daemon writes");
+
+                var hold = new BannerHold();
+                T.True(hold.Take(0) && hold.Held, "Samsung's banner on: Vetro turns it off and holds it");
+                T.True(!hold.Take(1), "a second press while held: nothing to write");
+                T.True(hold.Release() && !hold.Held, "given back once");
+                T.True(!hold.Release(), "given back only once");
+                var other = new BannerHold();
+                T.True(!other.Take(1) && !other.Held, "a banner another app turned off is not Vetro's");
+                T.True(!other.Release(), "and Vetro never turns it back on");
+                var refused = new BannerHold();
+                refused.Take(0); refused.Failed();
+                T.True(!refused.Held && !refused.Release(), "a switch Vetro could not set is not held");
+            });
+
             T.Run("commands: partial lines wait, case and spaces tolerated", () =>
             {
                 var b = new CommandBuffer();
