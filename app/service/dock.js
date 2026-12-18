@@ -597,6 +597,28 @@ Dock.prototype.startScript = function () {
         ' --home-code ' + HOME_CODE + ' --kill-on-home ' + HOME_KILL.join(',') + (state.noMotion && !state.customApp ? ' --no-motion' : '') + (state.clock !== 'off' && !state.customApp ? ' --clock ' + state.clock : '') + (state.nameLabels && !state.customApp ? ' --name-labels' : '') + (!state.sourcesPage && !state.customApp ? ' --no-sources' : '') + (!state.controlCenterHint && !state.customApp ? ' --no-cards-hint' : '') + ' --volume-edge ' + state.volumeEdge +
         // The Control center (Down from the apps row) is opt-in: without a card the dock looks and acts as before.
         (!state.customApp && this.cardsArg(state) ? ' --cards ' + this.cardsArg(state) : ' --no-tasks');
+    // The standalone shape (dock-paths' gate): on these builds the dotnet-launcher wrapper dead-ends into
+    // launchpad-process-pool — the child it spawns gets nothing — while dotnet-launcher-inhouse --standalone,
+    // called directly (Samsung's own policy-checker unit shape), runs, with a borrowed AUL_APPID the registry
+    // resolves. The root-only RUN_DIR is made 700 first (the CLR drops capabilities, so only root reaches the
+    // dock's files there, and the uid-5001 service gets to the FIFO through the root agent). No --collect: 5.5's
+    // systemd-run lacks it. No Restart=on-failure and no Nice: the inhouse host daemonizes, so the transient
+    // unit is not the dock's life to supervise. The assembly goes as an absolute path because the script does
+    // not cd into the dock dir — WorkingDirectory is the unit's.
+    if (this.paths.standalone) {
+        args = q(path.join(this.dir, DLL)) + args.slice(DLL.length);
+        return [
+            this.stopLines(),
+            'mkdir -p -m 700 ' + this.paths.RUN_DIR,
+            'rm -f ' + this.paths.FIFO,
+            'systemctl reset-failed ' + UNIT + '.service >/dev/null 2>&1 || true',
+            'systemd-run --unit=' + UNIT + ' -p Group=system_share -p WorkingDirectory=' + q(this.dir) +
+                ' -p KillSignal=SIGKILL -p StandardOutput=null -p StandardError=null /usr/bin/env ' + env +
+                ' AUL_APPID=com.samsung.tv.dotnet-policy-checker /usr/bin/dotnet-launcher-inhouse --standalone ' + args,
+            PREVIEW_OFF,
+            'echo started'
+        ].join('\n');
+    }
     return [
         this.stopLines(),
         'rm -f ' + this.paths.FIFO,
