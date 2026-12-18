@@ -51,9 +51,19 @@ function fixture(options) {
     assert.ok(apiAccessScript('TayroSmartTV', false).includes("User::Pkg::TayroSmartTV - w'"));
     for (const bad of ['', 'a b', "x'; reboot", 'vetrotvapp', null]) assert.throws(() => apiAccessScript(bad, true), /Not a package id/);
 
-    // On: the rules are written for the chosen app's package.
+    // Choosing the app grants nothing: the app gets Vetro's rights (root included) only when the owner turns customApi on.
     let f = fixture();
-    await f.dock.enableCustom('TayroSmartTV.Native');
+    let s = await f.dock.enableCustom('TayroSmartTV.Native');
+    assert.equal(s.customApi, false);
+    assert.equal(f.tv.smackCalls, 0, 'no rules until the owner allows it');
+    assert.equal(await f.dock.supervise(true), 'running');
+    assert.equal(f.tv.smackCalls, 0, 'supervision writes none either');
+    await assert.rejects(f.dock.setCustomApi('yes'), /Invalid value/);
+
+    // On: the rules are written for the chosen app's package.
+    s = await f.dock.setCustomApi(true);
+    assert.equal(s.customApi, true);
+    assert.equal(s.customApiActive, true);
     assert.equal(f.tv.rules.get('User::Pkg::vetrotvapp User::Pkg::TayroSmartTV'), 'w -');
     assert.equal(f.tv.rules.get('User::Pkg::TayroSmartTV User::Pkg::vetrotvapp'), 'w -');
     assert.deepEqual(f.dock.apiAccess, {appId: 'TayroSmartTV.Native', packageId: 'TayroSmartTV'});
@@ -64,21 +74,34 @@ function fixture(options) {
     assert.equal(await f.dock.supervise(true), 'running');
     assert.equal(f.tv.smackCalls, calls);
 
-    // Changing the app: the old package loses access, the new one gets it.
-    await f.dock.enableCustom('com.example.other');
+    // Changing the app: the old package loses access, and the new one gets none until the owner allows it.
+    s = await f.dock.enableCustom('com.example.other');
     assert.equal(f.tv.rules.get('User::Pkg::vetrotvapp User::Pkg::TayroSmartTV'), '- w');
+    assert.equal(f.tv.rules.has('User::Pkg::com.example User::Pkg::vetrotvapp'), false);
+    assert.equal(s.customApi, false);
+    await f.dock.setCustomApi(true);
     assert.equal(f.tv.rules.get('User::Pkg::com.example User::Pkg::vetrotvapp'), 'w -');
+
+    // The switch off takes access away and keeps the mode.
+    s = await f.dock.setCustomApi(false);
+    assert.equal(s.mode, 'custom');
+    assert.equal(f.tv.rules.get('User::Pkg::vetrotvapp User::Pkg::com.example'), '- w');
+    assert.equal(f.dock.apiAccess, null);
+    await f.dock.setCustomApi(true);
 
     // Off: access is taken away.
     await f.dock.disableCustom();
     assert.equal(f.tv.rules.get('User::Pkg::vetrotvapp User::Pkg::com.example'), '- w');
     assert.equal(f.tv.rules.get('User::Pkg::com.example User::Pkg::vetrotvapp'), '- w');
     assert.equal(f.dock.apiAccess, null);
+    assert.equal(f.dock.readState().customApi, false, 'the next custom launcher starts without access');
+    await assert.rejects(f.dock.setCustomApi(true), /custom launcher first/);
 
     // After a restart of the service (TV reboot: the kernel forgot the rules), the first supervision round writes them
     // again from the package id kept in the state, without a registry lookup.
     f = fixture();
     await f.dock.enableCustom('TayroSmartTV.Native');
+    await f.dock.setCustomApi(true);
     const again = () => new Dock({execute: f.dock.execute, dir: f.dock.dir, stateFile: f.dock.stateFile, appsFile: f.dock.appsFile,
         customAppsFile: f.dock.customAppsFile, home: {restore: async () => {}}, appCheck: f.dock.appCheck,
         sleep: async () => {}, now: () => f.tv.clock});
@@ -88,6 +111,13 @@ function fixture(options) {
     await restarted.supervise(true);
     assert.equal(f.tv.rules.get('User::Pkg::TayroSmartTV User::Pkg::vetrotvapp'), 'w -');
     assert.equal(f.tv.checks, checks, 'no registry lookup for the rules');
+
+    // A service restart while the rules were on, then the switch off: the stored package loses access even though this run wrote nothing.
+    restarted = again();
+    f.tv.rules.set('User::Pkg::TayroSmartTV User::Pkg::vetrotvapp', 'w -');
+    await restarted.setCustomApi(false);
+    assert.equal(f.tv.rules.get('User::Pkg::TayroSmartTV User::Pkg::vetrotvapp'), '- w');
+    await restarted.setCustomApi(true);
 
     // A state written by a build that kept no package id: the lookup made about once a minute fills it in, then the rules follow.
     restarted = again();
@@ -103,21 +133,27 @@ function fixture(options) {
     // A failed write is tried again on the next round.
     f = fixture({smackFails: true});
     await f.dock.enableCustom('TayroSmartTV.Native');
+    s = await f.dock.setCustomApi(true);
+    assert.equal(s.customApi, true);
+    assert.equal(s.customApiActive, false, 'allowed by the owner, not written yet');
     const tries = f.tv.smackCalls;
     await f.dock.supervise(true);
     assert.equal(f.tv.smackCalls, tries + 1);
 
     // Best effort: a failed write, an unknown or bad package id never stops the mode, and nothing is remembered.
     f = fixture({smackFails: true});
-    let s = await f.dock.enableCustom('TayroSmartTV.Native');
+    s = await f.dock.enableCustom('TayroSmartTV.Native');
+    await f.dock.setCustomApi(true);
     assert.equal(s.mode, 'custom');
     assert.equal(f.dock.apiAccess, null);
     f = fixture({noPackage: true});
     s = await f.dock.enableCustom('TayroSmartTV.Native');
+    await f.dock.setCustomApi(true);
     assert.equal(s.mode, 'custom');
     assert.equal(f.tv.smackCalls, 0);
     f = fixture();
     s = await f.dock.enableCustom('bad.app');
+    await f.dock.setCustomApi(true);
     assert.equal(s.mode, 'custom');
     assert.equal(f.tv.smackCalls, 0, 'a package id that is not one is never put into a command');
 

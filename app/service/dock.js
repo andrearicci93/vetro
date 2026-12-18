@@ -305,6 +305,7 @@ Dock.prototype.readState = function () {
             noMotion: s && s.noMotion === true, nameLabels: s && s.nameLabels === true, showOnWake: !(s && s.showOnWake === false), sourcesPage: !(s && s.sourcesPage === false), controlCenterHint: !(s && s.controlCenterHint === false), clock: s && CLOCKS.indexOf(s.clock) > 0 ? s.clock : 'off', volumePill: s && s.volumePill === true, volumeEdge: s && VOLUME_EDGES.indexOf(s.volumeEdge) >= 0 ? s.volumeEdge : 'left', numberPad: s && s.numberPad === true, taskManager: stateCards(s).indexOf('tasks') >= 0, cards: stateCards(s), closeIdleHome: s && typeof s.closeIdleHome === 'boolean' ? s.closeIdleHome : true, row: cleanRow(s && s.row), tiles: cleanTiles(s && s.tiles), looks: cleanLooks(s && s.looks), allAppsHidden: cleanKeys(s && s.allAppsHidden), autorunWas: s && s.autorunWas === 1 ? 1 : null,
             customApp: s && typeof s.customApp === 'string' && APP_ID_RE.test(s.customApp) ? s.customApp : null,
             customPackage: s && typeof s.customPackage === 'string' && SMACK_PKG_RE.test(s.customPackage) ? s.customPackage : null,   // its package id, for allowCustomApi
+            customApi: s && s.customApi === true,   // the owner let this app use Vetro's API (setCustomApi); off for every new app
             customSince: s && typeof s.customSince === 'number' ? s.customSince : null,
             customHomeDisabled: s && s.customHomeDisabled === true,
             build: s && typeof s.build === 'string' ? s.build : null,
@@ -322,7 +323,7 @@ Dock.prototype.readState = function () {
             hideTvSource: s && s.hideTvSource === true,
             // The store pill of All apps: TV-Store when it is installed (the default), or Samsung's store.
             appStore: s && s.appStore === 'samsung' ? 'samsung' : 'tvstore'};
-    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, showOnWake: true, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customSince: null, customHomeDisabled: false,
+    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, showOnWake: true, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customPackage: null, customApi: false, customSince: null, customHomeDisabled: false,
         showHomeSources: true, useSourceImages: true, sourceImagesChosen: false, connectedSourcesOnly: false, hideTvSource: false, appStore: 'tvstore'}; }
 };
 
@@ -518,8 +519,9 @@ Dock.prototype.statusNow = function () {
     var base = {installed: this.installed(), enabled: state.enabled, since: state.since, busy: this.busy,
         error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, showOnWake: state.showOnWake, sourcesPage: state.sourcesPage, controlCenterHint: state.controlCenterHint, clock: state.clock, volumePill: state.volumePill, volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, visibleCards: 3, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, idleHomeReturns: this.idleHomeReturns || 0, idleHomeStopped: !!this.idleHomeStopped, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, autorunSwitchedOff: state.autorunWas === 1,
         mode: state.customApp ? 'custom' : state.enabled ? 'vetro' : 'off', customApp: state.customApp, customSince: state.customSince,
+        customApi: state.customApi, customApiActive: !!this.apiAccess,
         customHomeDisabled: state.customHomeDisabled,
-        tiles: state.tiles, looks: state.looks, maxTiles: MAX_TILES, maxTileActions: MAX_TILE_ACTIONS, lastTilePress: this.lastTilePress || null, iconLibrary: this.iconLibrary,
+        tiles: state.tiles, looks: state.looks, maxTiles: MAX_TILES, maxTileActions: MAX_TILE_ACTIONS, lastTilePress: this.lastTilePress || null, lastHomeHandOff: this.lastHomeHandOff || null, iconLibrary: this.iconLibrary,
         entries: this.entries(), inputs: this.inputEntries(), allApps: this.allAppEntries(), allAppsHidden: this.hiddenAppEntries(), lastShardLaunch: this.lastShardLaunch, bootTimeline: this.timeline,
         runningCheck: this.cheapBroken ? 'full' : 'cheap'};   // which check the supervision uses (see runningNow)
     return this.probe().then(function (p) {
@@ -957,6 +959,8 @@ Dock.prototype.requireCustomParts = function () {
 // Tizen's SMACK keeps apart the sockets of different packages, so the service's replies to that app on 127.0.0.1 are dropped
 // (dmesg: smack_socket_sock_rcv_skb denied, subject User::Pkg::vetrotvapp, object User::Pkg::<the app's package>, w). Two rules,
 // write only, one each way between Vetro's package and the chosen app's, let the two talk over the loopback and nothing else.
+// The app gets the same rights over Vetro as the TV itself (auth.js selfTv): every route, /exec and its root shell included.
+// So the rules are written only when the owner turns on customApi for this app (setCustomApi), never by choosing it.
 // They live in the kernel only: written once per run of the service while the mode is on (a failed write is tried again on the next supervision round), taken out when it ends or the app
 // changes, and gone after a restart anyway. Best effort: without them the launcher works, it just cannot reach Vetro.
 var VETRO_SMACK = 'User::Pkg::vetrotvapp';
@@ -972,7 +976,7 @@ function apiAccessScript(packageId, allow) {
 // lookup to write the rules; a state written by an older build gets it from the lookup made about once a minute (checkCustomApp).
 Dock.prototype.allowCustomApi = function () {
     var self = this, state = this.readState(), appId = state.customApp, pkg = state.customPackage;
-    if (!appId || !pkg || /^vetrotvapp$/.test(pkg) || (this.apiAccess && this.apiAccess.packageId === pkg)) return Promise.resolve(null);
+    if (!state.customApi || !appId || !pkg || /^vetrotvapp$/.test(pkg) || (this.apiAccess && this.apiAccess.packageId === pkg)) return Promise.resolve(null);
     return this.execute(apiAccessScript(pkg, true), 8000).then(function (r) {
         if (!r || r.exit_code !== 0) return null;
         self.apiAccess = {appId: appId, packageId: pkg};
@@ -980,11 +984,25 @@ Dock.prototype.allowCustomApi = function () {
     }).catch(function () { return null; });
 };
 
-Dock.prototype.revokeCustomApi = function () {
-    var a = this.apiAccess;
+// packageId: the package to take access from when this run wrote no rules (the service restarted while they were on).
+Dock.prototype.revokeCustomApi = function (packageId) {
+    var a = this.apiAccess, pkg = a ? a.packageId : packageId;
     this.apiAccess = null;
-    if (!a) return Promise.resolve(null);
-    return this.execute(apiAccessScript(a.packageId, false), 8000).then(function () { return 'revoked'; }, function () { return null; });
+    if (!pkg || !SMACK_PKG_RE.test(pkg) || /^vetrotvapp$/.test(pkg)) return Promise.resolve(null);
+    return this.execute(apiAccessScript(pkg, false), 8000).then(function () { return 'revoked'; }, function () { return null; });
+};
+
+// The owner's switch: let the custom launcher's app use Vetro's API (rules written at once), or take it away.
+Dock.prototype.setCustomApi = function (on) {
+    var self = this;
+    if (typeof on !== 'boolean') return Promise.reject(new Error('Invalid value'));
+    if (this.busy) return Promise.reject(new Error('Another launcher change is in progress'));
+    var state = this.readState();
+    if (!state.customApp) return Promise.reject(new Error('Turn on the custom launcher first'));
+    try { this.patchState({customApi: on}); }
+    catch (e) { return Promise.reject(e); }
+    var change = on ? this.allowCustomApi() : this.revokeCustomApi(state.customPackage);
+    return change.then(function () { return self.status(); });
 };
 
 // Turn the custom launcher on, or change its app when it is on already. Order: the app is checked, the headless
@@ -1003,11 +1021,12 @@ Dock.prototype.enableCustom = function (appId) {
     return this.appCheck(appId, true).then(function (c) {
         if (!c || c.ok !== true) throw new Error((c && c.reason) || 'This app cannot be used as a launcher');
         // Written first: if this process dies now, supervision starts the headless dock for this app.
-        self.patchState({customApp: appId, customPackage: c.packageId || null, customSince: changing ? before.customSince : self.now()});
+        self.patchState({customApp: appId, customPackage: c.packageId || null, customApi: false, customSince: changing ? before.customSince : self.now()});
         return self.launch();
     }).then(function () {
         self.failures = 0; self.nextTry = 0; self.goneRounds = 0;
-        return self.revokeCustomApi().then(function () { return self.allowCustomApi(); });
+        return (before.customPackage && before.customPackage !== self.readState().customPackage ? self.revokeCustomApi(before.customPackage) : Promise.resolve())
+            .then(function () { return self.allowCustomApi(); });
     }).then(function () {
         if (changing) return null;
         return self.turnOffAutorun()
@@ -1027,10 +1046,10 @@ Dock.prototype.undoCustomStart = function (before) {
     var self = this;
     function failed(label) { return function (e) { self.lastError = (self.lastError ? self.lastError + ' · ' : '') + label + ': ' + e.message; }; }
     if (before.customApp) {                          // it was a change of app: the old app goes back
-        try { self.patchState({customApp: before.customApp, customPackage: before.customPackage}); } catch (e) { return Promise.resolve(); }
+        try { self.patchState({customApp: before.customApp, customPackage: before.customPackage, customApi: before.customApi === true}); } catch (e) { return Promise.resolve(); }
         return self.launch().catch(failed('The previous app was not started again'));
     }
-    try { self.patchState({customApp: null, customPackage: null, customSince: null, customHomeDisabled: false}); } catch (e) { failed('The setting was not cleared')(e); }
+    try { self.patchState({customApp: null, customPackage: null, customApi: false, customSince: null, customHomeDisabled: false}); } catch (e) { failed('The setting was not cleared')(e); }
     return self.revokeCustomApi().then(function () { return self.stopDock(); }).catch(function () {}).then(function () { return self.restoreAutorun(); }).catch(failed('Autorun Smart Hub was not put back'));
 };
 
@@ -1049,9 +1068,9 @@ Dock.prototype.leaveCustom = function (options) {
     var self = this, state = this.readState();
     var home = state.customHomeDisabled && !(options && options.keepHome) ? (this.home ? this.home.restore() : Promise.reject(new Error('Samsung Home cannot be put back from here'))) : Promise.resolve();
     return home.then(function () {
-        self.patchState({customApp: null, customPackage: null, customSince: null, customHomeDisabled: false});
+        self.patchState({customApp: null, customPackage: null, customApi: false, customSince: null, customHomeDisabled: false});
         self.failures = 0; self.nextTry = 0; self.goneRounds = 0;
-        return self.revokeCustomApi().then(function () { return self.stopDock(); });
+        return self.revokeCustomApi(state.customPackage).then(function () { return self.stopDock(); });
     }).then(function () {
         return self.restoreAutorun().catch(function (e) { self.lastError = 'The custom launcher is off, but Autorun Smart Hub was not put back: ' + e.message; });
     });
