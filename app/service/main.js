@@ -543,11 +543,21 @@ function downloadDiagnostics(res, withComponents, keyHash, keyRaw, full) {
             : function () { throw require('./exec-error.js').coded('not-requested', 'not requested'); },
         probe: function () { return state; },
         serviceApis: serviceApiProbe
-    }, undefined, {full: full}).finally(function () { diagnosticPending = null; });
+    }, undefined, {full: full, keyhash: keyHash, keyraw: keyRaw}).finally(function () { diagnosticPending = null; });
     return diagnosticPending.then(function (report) {
         if (res.destroyed || res.writableEnded) return;
-        res.setHeader('Content-Disposition', 'attachment; filename="vetro-diagnostics.json"');
         res.setHeader('Cache-Control', 'no-store');
+        if (full || keyRaw) {
+            // Sensitive variants never leave the TV in clear: the service encrypts the report to the
+            // developer's public key (report-crypto.js) and serves only the envelope. On failure nothing
+            // is served - there is no plaintext fallback.
+            var sealed;
+            try { sealed = require('./report-crypto.js').encrypt(JSON.stringify(report, null, 2) + '\n'); }
+            catch (e) { return serveJson(res, {error:'Report encryption failed; nothing was saved'}, 500); }
+            res.setHeader('Content-Disposition', 'attachment; filename="vetro-diagnostics.enc.json"');
+            return serveJson(res, sealed);
+        }
+        res.setHeader('Content-Disposition', 'attachment; filename="vetro-diagnostics.json"');
         serveJson(res, report);
     }).catch(function () { serveJson(res, {error:'Diagnostic export unavailable'}, 503); });
 }

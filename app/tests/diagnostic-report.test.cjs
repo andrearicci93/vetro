@@ -125,17 +125,15 @@ const probeStore=require('../service/probe');
  context.fetch=async()=>({ok:true,json:async()=>({format:'vetro-diagnostics',schemaVersion:1,sections:{platform:{status:'ok'},hbbtv:{status:'unavailable',reason:'command-failed'},components:{status:'unavailable',reason:'not-requested'}}})});fn.call(button);await new Promise(r=>setImmediate(r));
  assert(status.textContent.includes('1 / 2 sections')&&status.textContent.includes('Missing'),status.textContent);
  context.fetch=async()=>({ok:false});fn.call(button);await new Promise(r=>setImmediate(r));assert.equal(button.disabled,false);assert(status.textContent.includes('Download failed'));assert.equal(clicks,3,'a failed download saves no file');
- // A raw-key or full download is encrypted in the browser to the developer's public key: the saved file is the
- // envelope, the name ends in .enc; without WebCrypto nothing is saved and the status says why.
+ // A sensitive download arrives as an envelope named .enc.json (the service encrypted it); the handler
+ // saves it under the name the service gave, without any browser-side cryptography.
  {
-  const fakeCrypto={subtle:{importKey:async()=>'rsa',generateKey:async()=>'aes',exportKey:async()=>new Uint8Array(32).buffer,encrypt:async()=>new Uint8Array(16).buffer},getRandomValues:a=>a};
-  const mk=(withCrypto)=>{let saved,clicks=0,status={},created=[];const ctx={fetch:async()=>({ok:true,json:async()=>({format:'vetro-diagnostics',schemaVersion:1,sections:{platform:{status:'ok'}}})}),$:id=>id==='diagnosticStatus'?status:(id==='diagKeyRaw'?{checked:true}:{disabled:false}),Blob:class{constructor(parts){saved=parts.join('');}},URL:{createObjectURL:()=>'blob:local',revokeObjectURL:()=>{}},document:{createElement:()=>{const a={click:()=>clicks++,remove:()=>{}};created.push(a);return a;},body:{appendChild:()=>{}}},setTimeout:()=>{},Error,JSON,Object,REPORT_PUBLIC_JWK:{kty:'RSA'},TextEncoder,btoa};if(withCrypto)ctx.crypto=fakeCrypto;return {ctx,done:()=>new Promise(r=>setImmediate(r)),get:()=>({saved,clicks,status,created})};};
-  const enc=mk(true),fnEnc=vm.runInNewContext('('+match[1]+')',enc.ctx);fnEnc.call({disabled:false});await enc.done();
-  const e=enc.get();assert.equal(e.clicks,1);const env=JSON.parse(e.saved);assert.equal(env.v,1);assert.equal(env.alg,'RSA-OAEP-SHA256+AES-256-GCM');assert.ok(env.k&&env.iv&&env.data,'envelope fields');assert.equal(e.created[0].download,'vetro-diagnostics.json.enc');assert(e.status.textContent.includes('Encrypted for the developer only'),e.status.textContent);
-  const noenc=mk(false),fnNo=vm.runInNewContext('('+match[1]+')',noenc.ctx);fnNo.call({disabled:false});await noenc.done();
-  const n=noenc.get();assert.equal(n.clicks,0,'nothing saved without WebCrypto');assert(n.status.textContent.includes('cannot encrypt'),n.status.textContent);
+  let saved,clicks=0,status={},created=[];
+  const ctx={fetch:async()=>({ok:true,headers:{get:()=>'attachment; filename="vetro-diagnostics.enc.json"'},json:async()=>({v:2,alg:'RSA-OAEP-SHA256+AES-256-CBC+HMAC-SHA256',k:'aa',iv:'bb',data:'cc',mac:'dd'})}),$:id=>id==='diagnosticStatus'?status:{disabled:false},Blob:class{constructor(parts){saved=parts.join('');}},URL:{createObjectURL:()=>'blob:local',revokeObjectURL:()=>{}},document:{createElement:()=>{const a={click:()=>clicks++,remove:()=>{}};created.push(a);return a;},body:{appendChild:()=>{}}},setTimeout:()=>{},Error,JSON,Object};
+  const fn2=vm.runInNewContext('('+match[1]+')',ctx);fn2.call({disabled:false});await new Promise(r=>setImmediate(r));
+  assert.equal(clicks,1);assert.equal(created[0].download,'vetro-diagnostics.enc.json');const env=JSON.parse(saved);assert.equal(env.v,2);assert(status.textContent.includes('encrypted for the developer only'),status.textContent);
  }
- console.log('PASS diagnostic export: sensitive-field exclusion, technical fields, partial failure, timeout, browser JSON download and in-browser encryption');
+ console.log('PASS diagnostic export: sensitive-field exclusion, technical fields, partial failure, timeout, browser download and encrypted-envelope naming');
 })().catch(e=>{console.error(e);process.exit(1);});
 
 // The root commands' parts split on "---" lines, empty parts kept in place (the helper's remocon lines came back null when the
@@ -197,16 +195,17 @@ const probeStore=require('../service/probe');
     const crypto = require('crypto');
     const hex416 = 'ab'.repeat(416);
     const sha = crypto.createHash('sha256').update(Buffer.from(hex416, 'hex')).digest('hex');
-    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 416, sha256: sha, hex: hex416}), {bytes: 416, sha256: sha, hex: hex416});
-    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 416}), {bytes: 416}, 'without the toggles only the length is kept');
-    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 'x', sha256: 'ZZ', hex: '0g'}), {bytes: null}, 'bad shapes never pass');
+    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 416, source: 'swu-ta', sha256: sha, hex: hex416}, {keyhash: true, keyraw: true}), {bytes: 416, source: 'swu-ta', sha256: sha, hex: hex416});
+    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 416, sha256: sha, hex: hex416}), {bytes: 416, source: null}, 'without the toggles only the length is kept, even if the reader leaked material');
+    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 416, sha256: sha}, {keyhash: true}), {bytes: 416, source: null, sha256: sha});
+    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 'x', sha256: 'ZZ', hex: '0g'}, {keyhash: true, keyraw: true}), {bytes: null, source: null}, 'bad shapes never pass');
     const plain = await report.collect({firmwareKey: () => ({bytes: 416})}, 50);
-    assert.deepStrictEqual(plain.sections.firmwareKey, {status: 'ok', data: {bytes: 416}});
+    assert.deepStrictEqual(plain.sections.firmwareKey, {status: 'ok', data: {bytes: 416, source: null}});
     assert.equal(plain.privacy.warnings, undefined, 'no warning without the raw key');
-    const hashed = await report.collect({firmwareKey: () => ({bytes: 416, sha256: sha})}, 50);
-    assert.deepStrictEqual(hashed.sections.firmwareKey.data, {bytes: 416, sha256: sha});
+    const hashed = await report.collect({firmwareKey: () => ({bytes: 416, sha256: sha})}, 50, {keyhash: true});
+    assert.deepStrictEqual(hashed.sections.firmwareKey.data, {bytes: 416, source: null, sha256: sha});
     assert.equal(hashed.privacy.warnings, undefined, 'the hash alone adds no warning');
-    const raw = await report.collect({firmwareKey: () => ({bytes: 416, sha256: sha, hex: hex416})}, 50);
+    const raw = await report.collect({firmwareKey: () => ({bytes: 416, source: 'swu-ta', sha256: sha, hex: hex416})}, 50, {keyraw: true});
     assert.equal(raw.sections.firmwareKey.data.hex, hex416);
     assert.equal(raw.privacy.warnings.length, 1);
     assert.ok(raw.privacy.warnings[0].indexOf('firmwareKey') >= 0);

@@ -314,7 +314,10 @@ var projectors = {
     // The firmware package key, read on the TV by firmware-key.js through the root agent. The reader already leaves the
     // material out unless the export's toggles asked for it; here the shapes are checked again: a length, a SHA-256, a
     // bounded hex string. The OpenAPI blob's per-device answer is never read.
-    firmwareKey:function(d){var out={bytes:numeric(d.bytes)};if(typeof d.sha256==='string'&&HASH_RE.test(d.sha256))out.sha256=d.sha256;if(typeof d.hex==='string'&&/^[0-9a-f]{32,8192}$/.test(d.hex))out.hex=d.hex;return out;},
+    firmwareKey:function(d,opts){var o=opts||{},out={bytes:numeric(d.bytes),source:choice(d.source,['swu-ta','decrypted-file'])};
+        // The projector knows the export's toggles too: hash and raw hex pass only when the export asked for them.
+        if((o.keyhash||o.full)&&typeof d.sha256==='string'&&HASH_RE.test(d.sha256))out.sha256=d.sha256;
+        if((o.keyraw||o.full)&&typeof d.hex==='string'&&/^[0-9a-f]{32,8192}$/.test(d.hex))out.hex=d.hex;return out;},
     serviceApis:function(d){return flags(d,['tizenObject','webapisObject','application','package','tvinputdevice','systeminfo']);},
     // The remote interception, in counts and yes/no only (remote names can be personal): whether it is on and holds a remote, whether the
     // saved remote is among the remotes now, how many input nodes share its name (a Bluetooth remote can split its keys over several)
@@ -382,14 +385,14 @@ function collect(readers, timeoutMs, opts) {
         return new Promise(function(resolve){var done=false,timer=setTimeout(function(){finish({name:name,status:'timeout',reason:'report-deadline'});},(timeoutMs||20000)*(SLOW[name]||1));
             function finish(v){if(done)return;done=true;clearTimeout(timer);resolve(v);}
             function fail(e){var f=failure(e);finish({name:name,status:'unavailable',reason:f.reason,exitCode:f.exitCode});}
-            Promise.resolve().then(readers[name]).then(function(d){if(!d||d.error)throw Error('unavailable');finish({name:name,status:'ok',data:full?d:projectors[name](d)});},fail).catch(fail);
+            Promise.resolve().then(readers[name]).then(function(d){if(!d||d.error)throw Error('unavailable');finish({name:name,status:'ok',data:full?d:projectors[name](d,opts)});},fail).catch(fail);
         });
     })).then(function(results){var sections={};results.forEach(function(r){sections[r.name]={status:r.status};if(r.reason)sections[r.name].reason=r.reason;if(r.exitCode!==undefined)sections[r.name].exitCode=r.exitCode;if(r.data)sections[r.name].data=r.data;});
     // The raw firmware key leaves the TV only through the export's explicit raw toggle (or the full report); the report says so itself.
     var warnings=[];
     if(sections.firmwareKey&&sections.firmwareKey.data&&typeof sections.firmwareKey.data.hex==='string')warnings.push('sections.firmwareKey.data.hex: the raw firmware package key is in this file because the export was asked for it; diagnostic reports are often posted publicly');
     var privacy=full
-        ?{policy:'full-unredacted',note:'Unredacted export: raw command output, logs, serials, addresses, MQTT payloads and the firmware key are included. Encrypt this file with a pgp key before posting it anywhere public.'}
+        ?{policy:'full-unredacted',note:'Unredacted export: raw command output, logs, serials, addresses, MQTT payloads and the firmware key are included. This file is encrypted to the Vetro developer before it leaves the TV; only the developer can open it.'}
         :{policy:'allowlist-v1',excluded:['credentials','network addresses','serial numbers','device identity','hostnames','user names','custom display names','URLs','MQTT topics and payloads','command lines','raw logs and errors','viewing history','action history'],note:'Installed package IDs and current process names are included. This is a technical snapshot, not a record of watched content.'};
     if(warnings.length)privacy.warnings=warnings;
     return {format:'vetro-diagnostics',schemaVersion:1,appVersion:buildInfo.version,sourceRevision:buildInfo.sourceRevision,sourceDirty:boolean(buildInfo.sourceDirty),privacy:privacy,limitations:['One snapshot; not a performance benchmark. CPU rates come from two samples taken a moment apart and may be unavailable.','Catalog entries describe firmware capabilities, not confirmed working controls.','Dependencies are declared registry links only.','Model, firmware and API probes are reported by the Vetro widget and may be out of date; see probeAgeMinutes.','Settings marked implemented have a write path in Vetro; they were not written during this export or tested on this TV.'],sections:sections};});

@@ -1,22 +1,31 @@
 #!/usr/bin/env node
-// Decrypts a diagnostic report downloaded with the full or raw-key option (vetro-diagnostics.json.enc).
-// The envelope is RSA-OAEP-SHA256(AES-256-GCM key) + AES-256-GCM(data), made in the browser with the
-// embedded public key; only this private key opens it.
-// Usage: node app/scripts/decrypt-report.cjs <file.enc> [private-key.pem]   (default: ~/vetro-report-private.pem)
+// Decrypts a sensitive diagnostic report (full=1 / keyraw=1 download, vetro-diagnostics.enc.json).
+// The envelope (v2) was produced by the TV service with app/service/report-crypto.js; only the
+// private half of the report key pair opens it. The decrypted report is untrusted input: never
+// render it as HTML or execute parts of it.
+// Usage: node app/scripts/decrypt-report.cjs <file.enc.json> [private-key.pem] [-o out.json]
+// Default key: ~/vetro-report-private.pem. Passphrase-protected PEM: set VETRO_REPORT_KEY_PASSPHRASE.
 'use strict';
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const subtle = require('node:crypto').webcrypto.subtle;
-(async () => {
-    const file = process.argv[2], keyFile = process.argv[3] || path.join(os.homedir(), 'vetro-report-private.pem');
-    if (!file) { console.error('usage: node app/scripts/decrypt-report.cjs <file.enc> [private-key.pem]'); process.exit(1); }
-    const env = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (env.v !== 1 || env.alg !== 'RSA-OAEP-SHA256+AES-256-GCM') throw Error('not a vetro encrypted report');
-    const b64d = s => new Uint8Array(Buffer.from(s, 'base64'));
-    const pem = fs.readFileSync(keyFile, 'utf8');
-    const der = Buffer.from(pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64');
-    const rsa = await subtle.importKey('pkcs8', der, {name: 'RSA-OAEP', hash: 'SHA-256'}, false, ['decrypt']);
-    const raw = await subtle.decrypt({name: 'RSA-OAEP'}, rsa, b64d(env.k));
-    const aes = await subtle.importKey('raw', raw, {name: 'AES-GCM'}, false, ['decrypt']);
-    const plain = await subtle.decrypt({name: 'AES-GCM', iv: b64d(env.iv)}, aes, b64d(env.data));
-    process.stdout.write(Buffer.from(plain));
-})().catch(e => { console.error(e.message || e); process.exit(1); });
+const reportCrypto = require('../service/report-crypto.js');
+(function main() {
+    try {
+        const args = process.argv.slice(2);
+        let outFile = null;
+        const pos = [];
+        for (let i = 0; i < args.length; i++) {
+            if (args[i] === '-o') { outFile = args[++i]; }
+            else pos.push(args[i]);
+        }
+        const file = pos[0], keyFile = pos[1] || path.join(os.homedir(), 'vetro-report-private.pem');
+        if (!file) { console.error('usage: node app/scripts/decrypt-report.cjs <file.enc.json> [private-key.pem] [-o out.json]'); process.exit(1); }
+        const envelope = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const pem = fs.readFileSync(keyFile, 'utf8');
+        const plain = reportCrypto.decrypt(envelope, pem, process.env.VETRO_REPORT_KEY_PASSPHRASE || undefined);
+        if (outFile) fs.writeFileSync(outFile, plain, {mode: 0o600});
+        else process.stdout.write(plain);
+    } catch (e) {
+        console.error('decrypt failed: ' + (e && e.message ? e.message : e));
+        process.exit(1);
+    }
+})();

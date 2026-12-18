@@ -1,19 +1,19 @@
 #!/usr/bin/env node
-// One-time setup: generates the RSA-4096 key pair that full / raw-key diagnostic reports are encrypted to in the
-// browser (REPORT_PUBLIC_JWK in app/service/dashboard.js). The private key is written OUTSIDE the repo with
-// mode 0600 — never commit it. Rotate anytime by re-running this and pasting the new public JWK.
+// One-time setup / rotation: generates the RSA-4096 report-encryption key pair. The private key is
+// written OUTSIDE the repo with mode 0600 (never commit it, keep an offline backup); the public PEM is
+// printed to paste into app/service/report-key.js, the same pattern as rooting/release.cjs keygen for
+// the update-signing key. Runs on the maintainer's machine, not on the TV.
 // Usage: node app/scripts/gen-report-key.cjs [private-key-out.pem]   (default: ~/vetro-report-private.pem)
 'use strict';
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const subtle = require('node:crypto').webcrypto.subtle;
-(async () => {
+const crypto = require('node:crypto');
+(function main() {
     const out = process.argv[2] || path.join(os.homedir(), 'vetro-report-private.pem');
-    const pair = await subtle.generateKey({name: 'RSA-OAEP', modulusLength: 4096, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256'}, true, ['encrypt', 'decrypt']);
-    const pkcs8 = Buffer.from(await subtle.exportKey('pkcs8', pair.privateKey));
-    const pem = '-----BEGIN PRIVATE KEY-----\n' + pkcs8.toString('base64').replace(/.{64}/g, '$&\n') + '\n-----END PRIVATE KEY-----\n';
-    fs.writeFileSync(out, pem, {mode: 0o600});
-    const jwk = await subtle.exportKey('jwk', pair.publicKey);
-    console.log('private key written to ' + out + ' (mode 0600, keep it secret and outside the repo)');
-    console.log('paste this as REPORT_PUBLIC_JWK in app/service/dashboard.js:');
-    console.log(JSON.stringify(jwk));
-})().catch(e => { console.error(e); process.exit(1); });
+    if (fs.existsSync(out)) { console.error('Refusing to overwrite ' + out); process.exit(1); }
+    const keys = crypto.generateKeyPairSync('rsa', {modulusLength: 4096});
+    fs.writeFileSync(out, keys.privateKey.export({type: 'pkcs8', format: 'pem'}), {mode: 0o600});
+    const publicPem = keys.publicKey.export({type: 'spki', format: 'pem'});
+    console.log('Private key: ' + out + '  (mode 0600, never commit it, keep an offline backup)');
+    console.log('Paste this into app/service/report-key.js as the exported string:\n');
+    console.log(publicPem);
+})();
