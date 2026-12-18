@@ -156,6 +156,10 @@ var BOOT_MARKERS = ['/run/systemd/system/graphical.target.done', '/run/systemd/s
 // replacement does the same and applies quick boot and/or the update lock before the boot continues.
 var FW_HOOK = '/opt/etc/parseinfo.sh';
 var FW_HOOK_BAK = FW_HOOK + '.vetro-orig';
+// dock.js (the root agent) writes the dock's start script here, root-owned and root-only; while quick boot is on, the
+// hook runs it as root at ~T+12 s, before the service/agent/supervise chain exists. A root-only file is safe for the
+// root hook to run. dock.js removes it when the launcher is turned off and on Restore, so a disabled launcher stays off.
+var DOCK_BOOT_SH = '/opt/etc/vetro-dock-boot.sh';
 var FW_HOOK_MARK = 'VETRO_UPDATE_LOCK_HOOK';
 // parseinfo.sh of the Q80A dump and live Q80A (805 bytes); other firmware is accepted only if it is still the same
 // kind of script (bash, /proc/target_version, small), because the replacement is written over it.
@@ -548,6 +552,11 @@ function fwHookScript() {
         '        system("/usr/bin/touch ' + BOOT_MARKERS.join(' ') + ' 2>/dev/null")\n' +
         // 6.5/9 replaced the default-target file unit with an lwipc event; setting it here is what the vendor unit does.
         '        system("[ -x /usr/bin/ewaiter ] && /usr/bin/ewaiter -d /run/systemd/system/default.target.done >/dev/null 2>&1")\n' +
+        // Start the dock early from its own start script (dock.js keeps it current, root-only), before the service/agent/
+        // supervise chain. VETRO_FROM_HOOK tells the script to record the pid it started, so the service recognises this
+        // dock as its own and does not restart it (dock.js otherBuild). The script is there only while the launcher is on.
+        // UEP: the script runs only via -c "$(cat …)" — a bare script path trips [uep][bash]; a unit is not needed this early.
+        '        system("[ -s ' + DOCK_BOOT_SH + ' ] && ( VETRO_FROM_HOOK=1 setsid /bin/sh -c \\"$(cat ' + DOCK_BOOT_SH + ')\\" >/dev/null 2>&1 & )")\n' +
         '    }\n' +
         '    # Every unit the saved choices want masked, in ONE mask call: each call reloads systemd (~2 s this early).\n' +
         '    units = ""; stops = ""\n' +
