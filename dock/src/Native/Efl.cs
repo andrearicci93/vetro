@@ -139,6 +139,8 @@ namespace Launcher.Native
         [DllImport(AppControl)] public static extern int app_control_add_extra_data(IntPtr ac, string key, string value);
         [DllImport("libvconf.so.0")] public static extern int vconf_get_int(string key, out int value);
         [DllImport("libvconf.so.0")] public static extern int vconf_get_bool(string key, out int value);
+        /// <summary>Only for <c>memory/volume-app/banner_disable</c> (BluetoothVolume): the dock runs as root, as vconftool does.</summary>
+        [DllImport("libvconf.so.0")] public static extern int vconf_set_int(string key, int value);
         /// <summary>Read-only: the app the TV treats as Home for the "main" operation (what the Home key launches).</summary>
         [DllImport("libcapi-appfw-app-operation-tv.so.0")] public static extern int app_operation_get_current_app(string operation, out IntPtr appId);
 
