@@ -1836,7 +1836,7 @@ function customName(id){var a=(inventory||[]).filter(function(x){return x.appId=
 // Launcher > Settings. What Home opens is one choice of three; picking another shows what it does and asks before it changes.
 var homePick=null;
 // The custom launcher's app may use Vetro's API only when the owner says so: it then has Vetro's rights, root included.
-function customApiItem(d,dis){var name=esc(customName(d.customApp));return optItem('custom-api','Let '+customName(d.customApp)+' control Vetro',name+' can change any Vetro setting and run commands as root on the TV. Turn this on only for an app you trust.','data-custom-api',!!d.customApi,dis,d.customApi&&!d.customApiActive?chip('Not applied on the TV yet','partial'):'')}
+function customApiItem(d,dis){var name=esc(customName(d.customApp));return optItem('custom-api','Let '+customName(d.customApp)+' control Vetro',name+' can change any Vetro setting and run commands as root on the TV. Turn this on only for an app you trust.','data-custom-api',!!d.customApi,dis,d.customApi&&!d.customApiActive?chip('Not applied on the TV yet','partial'):!d.customApi&&d.customApiActive?chip('Still allowed on the TV; Vetro takes it back at the next check','partial'):'')}
 function homeMode(d){var m=uiLauncherMode(d);return m==='vetro'||m==='custom'?m:'samsung'}
 function renderSettings(){
  var box=$('dockSettings'),d=dockData;if(!box||!d)return;
@@ -1862,6 +1862,7 @@ function renderSettings(){
   detail='<div class="inline-confirm" role="group" aria-label="Confirm Samsung Home"><p><strong>Go back to Samsung Home?</strong> Home opens Samsung’s Home again. Your row, tiles and settings are kept for later.</p><div class="row"><button data-home-cancel>Cancel</button><button class="primary" data-home-samsung>Use Samsung Home</button></div></div>';
  }
  var problem=d.error?'<p class="quick-callout">'+esc(d.error)+'</p>':d.probeError?'<p class="quick-callout">The launcher state could not be read: '+esc(d.probeError)+'</p>':'';
+ if(cur!=='custom'&&d.customApiActive)problem+='<p class="quick-callout">An earlier launcher app can still control Vetro. Vetro takes this back at its next check, once root is connected.</p>';
  var home='<section class="quick-group" aria-labelledby="setHomeTitle"><h2 class="section-title" id="setHomeTitle">${sectionIcon('home')}Home button</h2><div class="quick-item" data-quick-item="launcher"><div><p>Home opens '+now+'.</p>'+(state?'<div class="quick-state">'+state+'</div>':'')+seg+detail+problem+'</div></div></section>';
  var sources='<section class="quick-group" aria-labelledby="setSourcesTitle"><h2 class="section-title" id="setSourcesTitle">${sectionIcon('tv')}Sources</h2>'+
   optItem('sources-page','Sources page','Up on the row opens the TV’s inputs. Inputs on the row stay there when it is off.','data-dock-sources-page',d.sourcesPage!==false,dis)+

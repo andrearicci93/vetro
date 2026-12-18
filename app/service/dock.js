@@ -306,6 +306,8 @@ Dock.prototype.readState = function () {
             customApp: s && typeof s.customApp === 'string' && APP_ID_RE.test(s.customApp) ? s.customApp : null,
             customPackage: s && typeof s.customPackage === 'string' && SMACK_PKG_RE.test(s.customPackage) ? s.customPackage : null,   // its package id, for allowCustomApi
             customApi: s && s.customApi === true,   // the owner let this app use Vetro's API (setCustomApi); off for every new app
+            // the package the rules were last written for, until a revoke is known to have worked (revokeStaleApi retries it)
+            customApiGranted: s && typeof s.customApiGranted === 'string' && SMACK_PKG_RE.test(s.customApiGranted) ? s.customApiGranted : null,
             customSince: s && typeof s.customSince === 'number' ? s.customSince : null,
             customHomeDisabled: s && s.customHomeDisabled === true,
             build: s && typeof s.build === 'string' ? s.build : null,
@@ -323,7 +325,7 @@ Dock.prototype.readState = function () {
             hideTvSource: s && s.hideTvSource === true,
             // The store pill of All apps: TV-Store when it is installed (the default), or Samsung's store.
             appStore: s && s.appStore === 'samsung' ? 'samsung' : 'tvstore'};
-    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, showOnWake: true, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customPackage: null, customApi: false, customSince: null, customHomeDisabled: false,
+    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, showOnWake: true, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customPackage: null, customApi: false, customApiGranted: null, customSince: null, customHomeDisabled: false,
         showHomeSources: true, useSourceImages: true, sourceImagesChosen: false, connectedSourcesOnly: false, hideTvSource: false, appStore: 'tvstore'}; }
 };
 
@@ -519,7 +521,7 @@ Dock.prototype.statusNow = function () {
     var base = {installed: this.installed(), enabled: state.enabled, since: state.since, busy: this.busy,
         error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, showOnWake: state.showOnWake, sourcesPage: state.sourcesPage, controlCenterHint: state.controlCenterHint, clock: state.clock, volumePill: state.volumePill, volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, visibleCards: 3, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, idleHomeReturns: this.idleHomeReturns || 0, idleHomeStopped: !!this.idleHomeStopped, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, autorunSwitchedOff: state.autorunWas === 1,
         mode: state.customApp ? 'custom' : state.enabled ? 'vetro' : 'off', customApp: state.customApp, customSince: state.customSince,
-        customApi: state.customApi, customApiActive: !!this.apiAccess,
+        customApi: state.customApi, customApiActive: !!(this.apiAccess || state.customApiGranted),
         customHomeDisabled: state.customHomeDisabled,
         tiles: state.tiles, looks: state.looks, maxTiles: MAX_TILES, maxTileActions: MAX_TILE_ACTIONS, lastTilePress: this.lastTilePress || null, lastHomeHandOff: this.lastHomeHandOff || null, iconLibrary: this.iconLibrary,
         entries: this.entries(), inputs: this.inputEntries(), allApps: this.allAppEntries(), allAppsHidden: this.hiddenAppEntries(), lastShardLaunch: this.lastShardLaunch, bootTimeline: this.timeline,
@@ -977,19 +979,44 @@ function apiAccessScript(packageId, allow) {
 Dock.prototype.allowCustomApi = function () {
     var self = this, state = this.readState(), appId = state.customApp, pkg = state.customPackage;
     if (!state.customApi || !appId || !pkg || /^vetrotvapp$/.test(pkg) || (this.apiAccess && this.apiAccess.packageId === pkg)) return Promise.resolve(null);
-    return this.execute(apiAccessScript(pkg, true), 8000).then(function (r) {
-        if (!r || r.exit_code !== 0) return null;
-        self.apiAccess = {appId: appId, packageId: pkg};
-        return 'allowed';
+    // An older package whose revoke failed comes first: one record (customApiGranted), so no new grant hides it.
+    return this.revokeStaleApi().then(function () {
+        var g = self.readState().customApiGranted;
+        if (g && g !== pkg) return null;
+        return self.execute(apiAccessScript(pkg, true), 8000).then(function (r) {
+            if (!r || r.exit_code !== 0) return null;
+            self.apiAccess = {appId: appId, packageId: pkg};
+            try { self.patchState({customApiGranted: pkg}); } catch (e) { /* the rules hold; a revoke still finds them through apiAccess */ }
+            return 'allowed';
+        });
     }).catch(function () { return null; });
 };
 
-// packageId: the package to take access from when this run wrote no rules (the service restarted while they were on).
+// packageId: the package to take access from when this run wrote no rules (the service restarted while they were on); else the
+// one kept as customApiGranted. That record is cleared only by a revoke that worked: a failed one (no agent, a refused write) is
+// tried again on every supervision round (revokeStaleApi), so the app does not keep root once the switch is off.
 Dock.prototype.revokeCustomApi = function (packageId) {
-    var a = this.apiAccess, pkg = a ? a.packageId : packageId;
+    var a = this.apiAccess, pkg = a ? a.packageId : packageId || this.readState().customApiGranted;
     this.apiAccess = null;
+    return this.revokePackage(pkg);
+};
+
+Dock.prototype.revokePackage = function (pkg) {
+    var self = this;
     if (!pkg || !SMACK_PKG_RE.test(pkg) || /^vetrotvapp$/.test(pkg)) return Promise.resolve(null);
-    return this.execute(apiAccessScript(pkg, false), 8000).then(function () { return 'revoked'; }, function () { return null; });
+    return this.execute(apiAccessScript(pkg, false), 8000).then(function (r) {
+        if (!r || r.exit_code !== 0) return null;
+        if (self.readState().customApiGranted === pkg) try { self.patchState({customApiGranted: null}); } catch (e) { /* tried again next round */ }
+        return 'revoked';
+    }, function () { return null; });
+};
+
+// Rules still granted to a package that should not have them (switch off, mode ended, app changed) after a revoke that failed.
+Dock.prototype.revokeStaleApi = function () {
+    var state = this.readState(), g = state.customApiGranted;
+    if (!g || (state.customApi && state.customApp && state.customPackage === g)) return Promise.resolve(null);
+    if (this.apiAccess && this.apiAccess.packageId === g) this.apiAccess = null;
+    return this.revokePackage(g);
 };
 
 // The owner's switch: let the custom launcher's app use Vetro's API (rules written at once), or take it away.
@@ -1785,7 +1812,14 @@ var HOME_PICTURE_SCRIPT = 'h=$(vconftool get memory/avoc/home_shown 2>/dev/null 
     '[ "$h" = 1 ] || exit 0; case "$f" in com.samsung.tv.csfs|com.samsung.tv.home.*|com.samsung.tv.coba.*) exit 0;; esac; ' +
     'busctl --timeout=3 call org.tizen.tv.avoc /org/tizen/tv/avoc org.tizen.tv.avoc.AvOutputControl SetNewHome i 0 >/dev/null 2>&1 && echo cleared';
 
+// Each round first takes back API access a failed revoke left behind (revokeStaleApi), in every mode, Vetro launcher and off included.
 Dock.prototype.supervise = function (agentConnected) {
+    var self = this;
+    if (!agentConnected || this.busy || !this.readState().customApiGranted) return this.superviseRound(agentConnected);
+    return this.revokeStaleApi().catch(function () { return null; }).then(function () { return self.superviseRound(agentConnected); });
+};
+
+Dock.prototype.superviseRound = function (agentConnected) {
     var self = this, state = this.readState(), custom = !!state.customApp;
     if ((!state.enabled && !custom) || this.busy || !agentConnected || this.now() < this.nextTry) return Promise.resolve(null);
     if (!this.installed()) return Promise.resolve(null);

@@ -121,7 +121,7 @@ function fixture(options) {
 
     // A state written by a build that kept no package id: the lookup made about once a minute fills it in, then the rules follow.
     restarted = again();
-    restarted.patchState({customPackage: null});
+    restarted.patchState({customPackage: null, customApiGranted: null});   // an older build kept neither
     f.tv.rules.clear();
     await restarted.supervise(true);
     assert.equal(f.tv.rules.size, 0);
@@ -129,6 +129,43 @@ function fixture(options) {
     await restarted.supervise(true);
     assert.equal(restarted.readState().customPackage, 'TayroSmartTV');
     assert.equal(f.tv.rules.get('User::Pkg::vetrotvapp User::Pkg::TayroSmartTV'), 'w -');
+
+    // A revoke that fails (no agent, a refused write) keeps the grant on record: the page says the app still has access, and
+    // every supervision round, in any mode, takes it away until a write works.
+    f = fixture();
+    await f.dock.enableCustom('TayroSmartTV.Native');
+    await f.dock.setCustomApi(true);
+    assert.equal(f.dock.readState().customApiGranted, 'TayroSmartTV');
+    const realExecute = f.dock.execute;
+    f.dock.execute = async cmd => (/change-rule/.test(cmd) ? {exit_code: 1, stdout: '', stderr: 'Permission denied'} : realExecute(cmd));
+    s = await f.dock.disableCustom();
+    assert.equal(s.mode, 'off');
+    assert.equal(s.customApi, false);
+    assert.equal(s.customApiActive, true, 'still granted on the TV');
+    assert.equal(f.tv.rules.get('User::Pkg::TayroSmartTV User::Pkg::vetrotvapp'), 'w -');
+    await f.dock.supervise(true);
+    assert.equal(f.dock.readState().customApiGranted, 'TayroSmartTV', 'a failed retry keeps it on record');
+    f.dock.execute = realExecute;
+    await f.dock.supervise(true);
+    assert.equal(f.tv.rules.get('User::Pkg::TayroSmartTV User::Pkg::vetrotvapp'), '- w', 'taken back with the mode off');
+    assert.equal(f.dock.readState().customApiGranted, null);
+    assert.equal((await f.dock.status()).customApiActive, false);
+
+    // A grant never hides an older one still on record: the old package is taken back first, else the new one waits a round.
+    f = fixture();
+    await f.dock.enableCustom('TayroSmartTV.Native');
+    await f.dock.setCustomApi(true);
+    const exec2 = f.dock.execute;
+    f.dock.execute = async cmd => (/TayroSmartTV - w/.test(cmd) ? {exit_code: 1, stdout: ''} : exec2(cmd));
+    await f.dock.enableCustom('com.example.other');
+    await f.dock.setCustomApi(true);
+    assert.equal(f.dock.readState().customApiGranted, 'TayroSmartTV');
+    assert.equal(f.tv.rules.has('User::Pkg::com.example User::Pkg::vetrotvapp'), false, 'the new app waits while the old one keeps access');
+    f.dock.execute = exec2;
+    await f.dock.supervise(true);
+    assert.equal(f.tv.rules.get('User::Pkg::TayroSmartTV User::Pkg::vetrotvapp'), '- w');
+    assert.equal(f.tv.rules.get('User::Pkg::com.example User::Pkg::vetrotvapp'), 'w -');
+    assert.equal(f.dock.readState().customApiGranted, 'com.example');
 
     // A failed write is tried again on the next round.
     f = fixture({smackFails: true});
