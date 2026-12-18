@@ -96,6 +96,7 @@ var dock = new dockModule.Dock({execute: agentExecute, build: nativeBuild, port:
 // Vetro TV Tuner: a native part like the launcher (tuner.js), run by the bundled plugin registered below.
 var tunerModule = require('./tuner.js');
 var tuner = new tunerModule.Tuner({execute: agentExecute, build: nativeBuild, noMotion: function () { return dock.readState().noMotion; },
+    localSet: function () { return state && state.settings ? state.settings.localSet : null; },   // the Vetro page's probe (#460)
     // The Guide key is held back by the remote bridge only while the tuner is on: the bridge restarts with the new key list, if it is on.
     onChange: function () { if (inputPreference().enabled) { stopInput('keys'); return vetroUiInput(); } }});
 var hbbtv = new (require('./hbbtv.js').Control)(agentExecute);

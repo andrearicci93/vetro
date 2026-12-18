@@ -85,6 +85,8 @@ function Tuner(options) {
     this.lastError = null;
     this.build = options.build || null;         // this Vetro build: a tuner started by another one is restarted (supervise)
     this.noMotion = options.noMotion || null;   // the launcher's Reduce motion setting: the tuner follows it
+    this.localSet = options.localSet || null;   // the TV's local set (Vetro page probe): guide times in local time for some (epgLocalTime)
+    this.epgStarted = null;                     // whether this run started the tuner with --epg-local-time
     this.cheapBroken = false;                   // as for the launcher: the full probe found running a pid the cheap check did not
     this.changes = 0;                           // counts starts and stops: the supervision goes back to its short interval when it moves
     // First start of this service run, in seconds since the TV booted (as the launcher's bootTimeline): serviceStart, agentSeen,
@@ -103,6 +105,24 @@ Tuner.prototype.installed = function () {
     catch (e) { return false; }
 };
 
+// Local sets whose broadcasts carry guide times in local wall-clock time, which Samsung's daemon keeps as if they were UTC (#460:
+// Brazil's ISDB-T, measured on a Q70A). The tuner gets --epg-local-time there and converts (tuner/src/Core/EpgClock.cs). The local
+// set comes from the Vetro page's probe (productinfo.getLocalSet); a region is added here only with a measurement from a TV of it.
+var EPG_LOCAL_TIME_SETS = ['BRA_DTV'];
+function epgLocalTime(localSet) {
+    return typeof localSet === 'string' && EPG_LOCAL_TIME_SETS.indexOf(localSet.trim().toUpperCase()) >= 0;
+}
+
+Tuner.prototype.epgLocal = function () {
+    try { return epgLocalTime(this.localSet ? this.localSet() : null); } catch (e) { return false; }
+};
+
+// The running tuner was started with the other guide clock: the local set arrived after its start (the Vetro page probes later).
+Tuner.prototype.epgChanged = function (saved) {
+    var started = typeof this.epgStarted === 'boolean' ? this.epgStarted : typeof saved.epgLocal === 'boolean' ? saved.epgLocal : false;
+    return started !== this.epgLocal();
+};
+
 Tuner.prototype.readState = function () {
     try {
         var s = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
@@ -111,6 +131,7 @@ Tuner.prototype.readState = function () {
         var state = {enabled: !!s && s.enabled === true, since: s && typeof s.since === 'number' ? s.since : null};
         if (s && typeof s.build === 'string') state.build = s.build;   // the Vetro build that last started the tuner
         if (s && typeof s.buildPid === 'number') state.buildPid = s.buildPid;   // and the process it started
+        if (s && typeof s.epgLocal === 'boolean') state.epgLocal = s.epgLocal;   // and whether with --epg-local-time
         return state;
     } catch (e) { return {enabled: false, since: null}; }
 };
@@ -244,7 +265,7 @@ Tuner.prototype.startScript = function (quiet) {
     var state = this.readState();
     var run = dotnet.command();
     var args = DLL + ' --resident --notif --control ' + CONTROL + ' --log ' + LOG_FILE + ' --pid-file ' + PID_FILE +
-        ' --takeover ' + TARGET_APP + ' --features ' + q(this.featuresFile) + (quiet ? ' --quiet' : '');
+        ' --takeover ' + TARGET_APP + ' --features ' + q(this.featuresFile) + (quiet ? ' --quiet' : '') + (this.epgLocal() ? ' --epg-local-time' : '');
     return [
         this.stopLines(),
         'cd ' + q(this.dir),
@@ -294,7 +315,7 @@ Tuner.prototype.launch = function (quiet) {
     this.mark('startIssued');
     // As for the launcher: right after a boot the start script gets the long wait, and one that still runs out of time
     // is not a failure (the tuner usually comes up from that same attempt): waitRunning() decides.
-    var t0 = this.now();
+    var t0 = this.now(), epg = this.epgLocal();
     return this.execute(wrap(this.startScript(quiet)), this.uptime() < BOOT_WINDOW_S ? BOOT_WAIT_MS : 10000).then(function (r) {
         self.mark('startCallMs', self.now() - t0);
         if (r && r.timed_out) self.mark('startTimedOut', true);
@@ -303,6 +324,8 @@ Tuner.prototype.launch = function (quiet) {
     }).then(function (p) {
         self.mark('running');
         self.startedHere = true;   // in memory too: a state that cannot be saved must not restart the tuner at every round
+        self.epgStarted = epg;
+        try { if (self.readState().epgLocal !== epg) self.patchState({epgLocal: epg}); } catch (e) { /* epgStarted holds it for this run */ }
         if (self.build) { try { self.rememberBuild(p); } catch (e) {} }
         return p;
     });
@@ -385,7 +408,7 @@ Tuner.prototype.supervise = function (agentConnected) {
     return this.runningNow().then(function (c) { return c.cheap && !c.running ? self.probe() : c; }).then(function (p) {
         // A tuner started by another build of Vetro (the package was installed again over a running one) is the old
         // binary in its own unit: it is started again, once. See the launcher's supervise (dock.js).
-        if (p.running && self.otherBuild(saved, p)) return self.launch(true).then(function () { self.failures = 0; self.superviseFailed = false; self.lastError = null; return 'started'; });
+        if (p.running && (self.otherBuild(saved, p) || self.epgChanged(saved))) return self.launch(true).then(function () { self.failures = 0; self.superviseFailed = false; self.lastError = null; return 'started'; });
         // A warning left by an earlier failed round is stale once the tuner is seen running.
         var age = self.lastStartAt ? self.now() - self.lastStartAt : Infinity;
         if (p.running) {
@@ -422,4 +445,4 @@ Tuner.prototype.restartAfterUpdate = function () {
     return this.runningNow().then(function (p) { return p.running && !self.otherBuild(self.readState(), p) ? self.status() : self.restart(true); });
 };
 
-module.exports = {Tuner: Tuner, LOG_FILE: LOG_FILE, PID_FILE: PID_FILE, STATE_FILE: STATE_FILE, TARGET_APP: TARGET_APP, CONTROL: CONTROL, unsupportedReason: unsupportedReason, COMMANDS: COMMANDS};
+module.exports = {Tuner: Tuner, epgLocalTime: epgLocalTime, LOG_FILE: LOG_FILE, PID_FILE: PID_FILE, STATE_FILE: STATE_FILE, TARGET_APP: TARGET_APP, CONTROL: CONTROL, unsupportedReason: unsupportedReason, COMMANDS: COMMANDS};

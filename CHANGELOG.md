@@ -16,6 +16,7 @@
 ### TV Tuner
 
 - **Tuner rebuilt against the 1722 Samsung TV client and run with the `System` profile for its TV API check.** The 1722 `Tizen.TV.Broadcast.TVService.dll` requires the internal platform privilege checked through Cynara; a process under the app package label is refused. The tuner probe and launch now write `System` to `/proc/self/attr/current` before starting, and `vetro-tuner.dll` is built against the 1722 client instead of the Q80A copy. On the 1722 the earlier exception (`TVServiceAPI.Nested..ctor` / `MethodAccessException`) is diagnosed in the report; the fix is in the preview build and needs confirmation from more TVs.
+- **Right programme and times on Brazilian antenna TV** ([#460](https://github.com/andrearicci93/vetro/issues/460), reported and measured by [ArthurCarrenho](https://github.com/ArthurCarrenho) on a Q70A, with DVB-T2 data from [juliochemoreno](https://github.com/juliochemoreno)). Brazil's ISDB-T sends guide times in local time, and Samsung's TV service keeps them as if they were UTC. The Banner, Info and the Guide showed the programme three hours ahead, with times three hours early. On a TV whose region is Brazil (`BRA_DTV`), the tuner now asks for the guide in local time and reads the answers back. Vetro learns the region when the Vetro app opens on the TV. If the tuner was already running, it starts again once by itself.
 
 ### Settings and controls
 

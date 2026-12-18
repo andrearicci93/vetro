@@ -36,7 +36,9 @@ function fixture(options) {
         }
         throw new Error('unexpected command: ' + script);
     };
-    const tuner = new Tuner({execute, dir, stateFile: path.join(tmp, 'state.json'), featuresFile: path.join(tmp, 'features'), sleep: async ms => { tv.clock += ms; }, now: () => tv.clock});
+    tv.localSet = options.localSet;
+    const tuner = new Tuner({execute, dir, stateFile: path.join(tmp, 'state.json'), featuresFile: path.join(tmp, 'features'), sleep: async ms => { tv.clock += ms; }, now: () => tv.clock,
+        localSet: () => tv.localSet});
     return {tuner, tv, tmp};
 }
 const decode = cmd => Buffer.from(cmd.split(' ')[1], 'base64').toString();
@@ -286,4 +288,32 @@ const decode = cmd => Buffer.from(cmd.split(' ')[1], 'base64').toString();
         console.log('tuner: the client in the firmware shared folder counts');
     });
 })();
+
+// Guide times in local wall-clock time (#460, Brazil's ISDB-T): the tuner is told by its start argument, from the local set the
+// Vetro page reports, and a tuner started before the page reported it is started again once with the flag.
+(async function () {
+    const {epgLocalTime} = require('../service/tuner.js');
+    assert.ok(epgLocalTime('BRA_DTV') && epgLocalTime(' bra_dtv '), 'Brazil');
+    assert.ok(!epgLocalTime('EU') && !epgLocalTime('') && !epgLocalTime(null) && !epgLocalTime(42), 'everywhere else, and no local set, the times are UTC');
+    let f = fixture({localSet: 'BRA_DTV'});
+    assert.ok(f.tuner.startScript().includes(' --epg-local-time'), 'the flag on a Brazilian set');
+    f = fixture({localSet: 'EU'});
+    assert.ok(!f.tuner.startScript().includes('--epg-local-time'), 'no flag on a DVB set');
+
+    f = fixture();                                  // the page has not reported the local set yet
+    await f.tuner.enable();
+    assert.ok(!f.tv.started.includes('--epg-local-time'));
+    assert.equal(f.tuner.readState().epgLocal, false);
+    const starts = f.tv.starts;
+    assert.equal(await f.tuner.supervise(true), 'running');
+    assert.equal(f.tv.starts, starts, 'nothing changed: left alone');
+    f.tv.localSet = 'BRA_DTV';                      // the page reports it
+    assert.equal(await f.tuner.supervise(true), 'started');
+    assert.equal(f.tv.starts, starts + 1);
+    assert.ok(f.tv.started.includes(' --epg-local-time') && f.tv.started.includes(' --quiet'), 'started again quietly, with the flag');
+    assert.equal(f.tuner.readState().epgLocal, true);
+    assert.equal(await f.tuner.supervise(true), 'running');
+    assert.equal(f.tv.starts, starts + 1, 'once');
+    console.log('tuner: guide times in local time on BRA_DTV (#460)');
+})().catch(e => { console.error(e); process.exit(1); });
 

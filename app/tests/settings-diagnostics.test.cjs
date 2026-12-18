@@ -71,7 +71,7 @@ const RECORDS = {
         row: 'the Home row Vetro keeps, TV-specific', allAppsHidden: 'apps hidden from All apps, by row key, TV-specific like the row', showHomeSources: 'always on since 0.7.6, not a choice', sourceImagesChosen: 'marks an HDMI-pictures off as chosen; the file saves useSourceImages itself', tiles: 'custom tiles, TV-specific like the row', looks: 'names and pictures of tiles; pictures are files, TV-specific like the row', autorunWas: 'what Vetro changed, to put back', build: 'the build that started it',
         buildPid: 'the process it started', dllStamp: 'the installed launcher file', shownCards: 'what the running launcher was started with',
         lastCards: 'the cards to bring back, a record of cards'},
-    tuner: {since: 'when it was switched on', build: 'the build that started it', buildPid: 'the process it started'}};
+    tuner: {since: 'when it was switched on', build: 'the build that started it', buildPid: 'the process it started', epgLocal: 'the guide clock it was started with, from the TV\'s local set'}};
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vetro-choices-'));
 try {
     const Dock = require('../service/dock.js').Dock;
