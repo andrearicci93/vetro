@@ -106,6 +106,14 @@ function fixture(options) {
     assert.equal((await f.dock.setNameLabels(false)).nameLabels, false);
     assert.ok(!f.tv.started.includes(' --name-labels'), 'and without it once it is off');
     await assert.rejects(f.dock.setNameLabels('true'), /Invalid value/);
+    // Open at wake (#122): on by default, a start argument, never in custom launcher mode.
+    assert.equal(f.dock.readState().showOnWake, true, 'Open at wake is on by default');
+    assert.ok(f.tv.started.includes(' --show-on-wake'), 'the dock watches for the wake');
+    assert.equal((await f.dock.setShowOnWake(false)).showOnWake, false);
+    assert.ok(!f.tv.started.includes('--show-on-wake'), 'off: started without it');
+    assert.equal((await f.dock.setShowOnWake(true)).showOnWake, true);
+    assert.ok(f.tv.started.includes(' --show-on-wake'));
+    await assert.rejects(f.dock.setShowOnWake('yes'), /Invalid value/);
     assert.equal(f.dock.readState().sourcesPage, true, 'the Sources page is on by default');
     assert.ok(!f.tv.started.includes('--no-sources'));
     assert.equal((await f.dock.setSourcesPage(false)).sourcesPage, false);

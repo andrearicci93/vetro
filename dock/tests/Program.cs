@@ -2431,6 +2431,47 @@ namespace Launcher.Tests
                 T.Eq(ShardCard.Parse("status\tok\nrow\ta\tA\u0007b\t\t0\n").Rows[0].Label, "A b", "control characters read as spaces");
             });
 
+            T.Run("open at wake: standby then on is a wake, Picture Off back on is not", () =>
+            {
+                var w = new WakeShow();
+                T.Eq(w.Feed(1), WakeShow.Step.None, "first reading only sets the state");
+                T.Eq(w.Feed(3), WakeShow.Step.Slept, "Picture Off: screen off, the input is noted");
+                T.Eq(w.Feed(1), WakeShow.Step.None, "Picture Off back on is not a wake");
+                T.Eq(w.Feed(4), WakeShow.Step.Slept, "standby");
+                T.Eq(w.Feed(0), WakeShow.Step.None, "unreadable keeps the state");
+                T.Eq(w.Last, 4, "still standby");
+                T.Eq(w.Feed(1), WakeShow.Step.Woke, "standby to on");
+                T.Eq(w.Feed(1), WakeShow.Step.None, "once");
+                T.Eq(w.Feed(3), WakeShow.Step.Slept, "off through Picture Off");
+                T.Eq(w.Feed(4), WakeShow.Step.None, "then standby");
+                T.Eq(w.Feed(5), WakeShow.Step.None, "then sleep");
+                T.Eq(w.Feed(2), WakeShow.Step.Woke, "dimmed counts as on");
+                var fresh = new WakeShow();
+                T.Eq(fresh.Feed(4), WakeShow.Step.None, "started in standby");
+                T.Eq(fresh.Feed(1), WakeShow.Step.Woke, "the first wake after it counts");
+            });
+            T.Run("open at wake: where it opens, and when it closes again", () =>
+            {
+                const string tv = WakeShow.LiveTv;
+                int u = WakeShow.Unknown;
+                T.Eq(WakeShow.NoteInput(u, 15), 15, "an input is noted");
+                T.Eq(WakeShow.NoteInput(15, -1), 15, "an app in front keeps the input noted before");
+                T.Eq(WakeShow.Decide(tv, false, 0, 0, 0.1), WakeShow.Verdict.Show, "Live TV at once");
+                T.Eq(WakeShow.Decide(tv, false, 15, 15, 0.1), WakeShow.Verdict.Show, "the same HDMI as before (an empty input too)");
+                T.Eq(WakeShow.Decide(tv, false, 14, 15, 0.1), WakeShow.Verdict.Skip, "another HDMI: a CEC device switched it");
+                T.Eq(WakeShow.Decide(tv, false, 0, 15, 0.1), WakeShow.Verdict.Show, "back on the TV source");
+                T.Eq(WakeShow.Decide(tv, false, 14, u, 0.1), WakeShow.Verdict.Show, "nothing noted: an input opens it");
+                T.Eq(WakeShow.Decide("com.samsung.tv.cobalt-yt", false, -1, 0, 0.5), WakeShow.Verdict.Wait, "an app in front: wait");
+                T.Eq(WakeShow.Decide("com.samsung.tv.cobalt-yt", false, -1, 0, WakeShow.SettleSeconds), WakeShow.Verdict.Skip, "and leave it to the app");
+                T.Eq(WakeShow.Decide(null, false, 0, 0, 0.5), WakeShow.Verdict.Wait, "unreadable: wait");
+                T.Eq(WakeShow.Decide(tv, true, 0, 0, 0.5), WakeShow.Verdict.Wait, "screensaver or Ambient: wait");
+                T.Eq(WakeShow.Decide(tv, true, 0, 0, WakeShow.SettleSeconds + 1), WakeShow.Verdict.Skip, "then give up");
+                T.True(WakeShow.StillFits(tv, 0, 0), "Live TV keeps it");
+                T.True(WakeShow.StillFits(null, 0, 0), "unreadable keeps it");
+                T.True(WakeShow.StillFits(tv, 15, 15), "the input it opened over keeps it");
+                T.True(!WakeShow.StillFits("com.samsung.tv.cobalt-yt", -1, 0), "a cast app coming up closes it");
+                T.True(!WakeShow.StillFits(tv, 13, 0), "a CEC device switching the input closes it");
+            });
             T.Run("design: one material for the panels", () =>
             {
                 T.True(Design.PanelRadius <= Design.SheetSlice && Design.PanelRadius + Design.ShellBorderW <= Design.RimSlice, "border scales of at most 1: corners are never drawn from a stretched picture");

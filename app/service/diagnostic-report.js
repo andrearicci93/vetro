@@ -285,7 +285,7 @@ var projectors = {
     launcher:function(d){return Object.assign({entryCount:Array.isArray(d.entries)?d.entries.length:null,inputCount:Array.isArray(d.inputs)?d.inputs.length:null,inputTypes:inputTypes(d.inputs),monitorInputLayout:Array.isArray(d.inputs)?inputTypes(d.inputs).indexOf(41)>=0:null,
         appCount:numeric((d.apps||{}).count),rowFrom:choice((d.apps||{}).rowFrom,['csfs','media']),homeStores:homeStores((d.apps||{}).homeStores),skippedCount:Array.isArray((d.apps||{}).skipped)?d.apps.skipped.length:null,failures:numeric(d.failures),hasError:boolean(d.hasError),
         tizenTubeTile:Array.isArray(d.entries)?d.entries.some(function(e){return LAUNCHER_RE.test(String(e.appId));}):null},
-        flags(d,['installed','enabled','running','samsungHome','busy','fixTizenTube','noMotion','nameLabels','sourcesPage','controlCenterHint','autorunSwitchedOff','customHomeDisabled']),
+        flags(d,['installed','enabled','running','samsungHome','busy','fixTizenTube','noMotion','nameLabels','showOnWake','sourcesPage','controlCenterHint','autorunSwitchedOff','customHomeDisabled']),
         {mode:['off','vetro','custom'].indexOf(d.mode)>=0?d.mode:null,clock:choice(d.clock,['off','12','24']),customApp:boolean(!!d.customApp),volumeBar:boolean(d.volumePill),numberPad:boolean(d.numberPad),
          cardCount:Array.isArray(d.cards)?d.cards.length:null,
          // Custom tiles and the names and pictures given to tiles (#290): counts only, never a name, an action or a picture.

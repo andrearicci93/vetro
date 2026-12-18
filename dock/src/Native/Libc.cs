@@ -30,6 +30,7 @@ namespace Launcher.Native
         [DllImport(C, SetLastError = true)] public static extern IntPtr write(int fd, byte[] buf, UIntPtr count);
         [DllImport(C)] public static extern uint getuid();
         [DllImport(C)] public static extern int getpid();
+        [DllImport(C)] public static extern void free(IntPtr p);
         [DllImport(C, SetLastError = true)] public static extern int unlink(string path);
         [DllImport(C, SetLastError = true)] public static extern int kill(int pid, int sig);
         [DllImport(C, SetLastError = true)] public static extern int chmod(string path, uint mode);

@@ -1989,6 +1989,7 @@ namespace Launcher
         {
             try
             {
+                _wakeUntouched = false;
                 if (_tasksOn)
                 {
                     // OK on the Task manager is a tap (open) or a hold (close): HoldKey decides on the key's release.
@@ -2835,6 +2836,122 @@ namespace Launcher
             catch (Exception ex) { Log("source_type: " + ex.Message); return -1; }
         }
 
+        // ------------------------------------------------------------------ open at wake (--show-on-wake, #122; WakeShow says why)
+
+        private static WakeShow _wake;
+        private static IntPtr _wakePoll, _wakeSettle;
+        private static readonly Efl.TaskCb WakePollCb = OnWakePoll;
+        private static readonly Efl.TaskCb WakeSettleCb = OnWakeSettle;
+        private static int _inputBeforeSleep = WakeShow.Unknown;
+        private static double _wokeAt, _wakeShownAt = -1;
+        // Cleared by any key: a launcher the user is using is never closed by the watch after a wake.
+        private static bool _wakeUntouched;
+
+        private static void StartWakeWatch()
+        {
+            _wake = new WakeShow();
+            int pm;
+            if (Efl.vconf_get_int(WakeShow.PmKey, out pm) == 0) _wake.Feed(pm);
+            int src = CurrentSourceType();
+            _inputBeforeSleep = WakeShow.NoteInput(_inputBeforeSleep, src);
+            _wakePoll = Efl.ecore_timer_add(WakeShow.PollSeconds, WakePollCb, IntPtr.Zero);
+            Log("wake: watching " + WakeShow.PmKey + " (now " + _wake.Last + ", input " + src + ")");
+        }
+
+        private static string FrontApp()
+        {
+            IntPtr p = IntPtr.Zero;
+            try
+            {
+                p = Efl.vconf_get_str(WakeShow.FrontKey);
+                return p == IntPtr.Zero ? null : Marshal.PtrToStringAnsi(p);
+            }
+            catch (Exception) { return null; }
+            finally { if (p != IntPtr.Zero) Libc.free(p); }
+        }
+
+        private static bool ScreensaverOn()
+        {
+            int v;
+            try { return Efl.vconf_get_bool(WakeShow.ScreensaverKey, out v) == 0 && v != 0; } catch (Exception) { return false; }
+        }
+
+        private static byte OnWakePoll(IntPtr data)
+        {
+            try
+            {
+                int pm;
+                if (Efl.vconf_get_int(WakeShow.PmKey, out pm) != 0) return 1;
+                switch (_wake.Feed(pm))
+                {
+                    case WakeShow.Step.Slept:
+                        _inputBeforeSleep = WakeShow.NoteInput(_inputBeforeSleep, CurrentSourceType());
+                        StopWakeSettle();
+                        Log("wake: screen off (pm " + pm + "), input " + _inputBeforeSleep);
+                        break;
+                    case WakeShow.Step.Woke:
+                        _wokeAt = Efl.ecore_time_get();
+                        _wakeShownAt = -1;
+                        Log("wake: TV on (pm " + pm + ")");
+                        if (WakeCheck() && _wakeSettle == IntPtr.Zero) _wakeSettle = Efl.ecore_timer_add(WakeShow.SettlePollSeconds, WakeSettleCb, IntPtr.Zero);
+                        break;
+                }
+            }
+            catch (Exception ex) { Log("wake: " + ex.Message); }
+            return 1;
+        }
+
+        private static byte OnWakeSettle(IntPtr data)
+        {
+            bool again = false;
+            try { again = WakeCheck(); }
+            catch (Exception ex) { Log("wake: " + ex.Message); }
+            if (!again) _wakeSettle = IntPtr.Zero;
+            return again ? (byte)1 : (byte)0;
+        }
+
+        private static void StopWakeSettle()
+        {
+            if (_wakeSettle != IntPtr.Zero) { Efl.ecore_timer_del(_wakeSettle); _wakeSettle = IntPtr.Zero; }
+            _wakeShownAt = -1;
+        }
+
+        /// <summary>One look after the wake; true to look again in SettlePollSeconds.</summary>
+        private static bool WakeCheck()
+        {
+            if (!WakeShow.IsOn(_wake.Last)) return false;
+            double now = Efl.ecore_time_get();
+            string front = FrontApp();
+            int src = CurrentSourceType();
+            if (_wakeShownAt >= 0)
+            {
+                // Opened at this wake: watched for a few seconds, closed if an app or another input came in front before any key.
+                if (!_wakeUntouched || !DockActive) return false;
+                if (!WakeShow.StillFits(front, src, _inputBeforeSleep))
+                {
+                    Log("wake: " + (front ?? "?") + " / input " + src + " came in front, the launcher closes");
+                    _perfWhy = "wake-close";
+                    HideDock();
+                    return false;
+                }
+                return now - _wakeShownAt < WakeShow.WatchSeconds;
+            }
+            if (DockActive) return false;   // Home was pressed meanwhile
+            WakeShow.Verdict v = WakeShow.Decide(front, ScreensaverOn(), src, _inputBeforeSleep, now - _wokeAt);
+            if (v == WakeShow.Verdict.Wait) return true;
+            string ms = ((now - _wokeAt) * 1000).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+            if (v == WakeShow.Verdict.Skip) { Log("wake: not opened (" + (front ?? "?") + ", input " + src + ", before " + _inputBeforeSleep + ") +" + ms + " ms"); return false; }
+            Log("wake: launcher opens +" + ms + " ms (" + front + ", input " + src + ")");
+            ClosePad();
+            _perfWhy = "wake";
+            ProbeBegin("wake");
+            ShowDock();
+            ProbeHandlerDone();
+            _wakeShownAt = now;
+            _wakeUntouched = true;
+            return true;
+        }
+
         private const string KeyTool = "/usr/bin/input_keyevent ";
         private static readonly Efl.TaskCb KeyTimerCb = OnKeyTimer;
         private static AppEntry _pendingKey;
@@ -3179,6 +3296,7 @@ namespace Launcher
                 Efl.evas_object_event_callback_add(_win, Efl.EvasCallbackKeyDown, KeyCb, IntPtr.Zero);
                 Efl.evas_object_event_callback_add(_win, Efl.EvasCallbackKeyUp, KeyUpCb, IntPtr.Zero);
                 SetupFifo();
+                if (Flag(args, "--show-on-wake") && _homeLaunch == null && _appsDock != null) StartWakeWatch();
 
                 string fpsArg = Arg(args, "--vblank-fps");
                 int fps;

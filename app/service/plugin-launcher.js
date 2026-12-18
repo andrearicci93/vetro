@@ -9,7 +9,7 @@
 // client changes. The same routes are also reachable as /plugins/launcher/api/<sub>.
 //
 //   GET  api/status   the launcher's state and the preview of its list      (was GET /dock)
-//   POST api/action   {action: enable|disable|refresh|fixTizenTube|noMotion|nameLabels|sourcesPage|controlCenterHint|clock|cards|resetRow|row|allAppsHidden|appStore|enableCustom|disableCustom, on, cards, store, appId, row, keys}     (was POST /dock)
+//   POST api/action   {action: enable|disable|refresh|fixTizenTube|noMotion|nameLabels|showOnWake|sourcesPage|controlCenterHint|clock|cards|resetRow|row|allAppsHidden|appStore|enableCustom|disableCustom, on, cards, store, appId, row, keys}     (was POST /dock)
 //   GET  api/icon     ?slug=<tile>  the PNG of a tile                       (was GET /dock/icon)
 //   GET  api/card        ?plugin=<id>  the Control center card of a Shard, as text lines (the launcher has no JSON parser): see dock.js shardCardText
 //   POST api/card-select ?plugin=<id>&row=<row id>  choose a row of that card; answers the card as it is after the choice
@@ -109,6 +109,7 @@ function definition(dock, options) {
                 if (p.action === 'fixTizenTube') return dock.setFixTizenTube(p.on);
                 if (p.action === 'noMotion') return dock.setNoMotion(p.on);
                 if (p.action === 'nameLabels') return dock.setNameLabels(p.on);
+                if (p.action === 'showOnWake') return dock.setShowOnWake(p.on);
                 if (p.action === 'sourcesPage') return dock.setSourcesPage(p.on);
                 if (p.action === 'controlCenterHint') return dock.setControlCenterHint(p.on);
                 if (p.action === 'clock') return dock.setClock(p.clock);
