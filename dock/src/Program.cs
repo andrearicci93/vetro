@@ -2575,7 +2575,7 @@ namespace Launcher
             if (_homeLaunch != null)
             {
                 // The Home app is started without Samsung's loader (#334); the guard below still keeps Samsung's own Home away.
-                try { Log("home-launch " + _homeLaunch.AppId + " rc=" + Libc.system(HomeLaunch.Command(_homeLaunch.AppId))); }
+                try { Log("home-launch " + _homeLaunch.AppId + " rc=" + Libc.system(HomeLaunch.Command(_homeLaunch.AppId, ShardLaunch.ServicePort))); }
                 catch (Exception ex) { Log("home-launch failed: " + ex.Message); LaunchApp(_homeLaunch); }
                 ClaimHome();
                 ArmGuard();
