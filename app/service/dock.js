@@ -1615,7 +1615,8 @@ Dock.prototype.setVolumeEdge = function (edge) {
     var state = this.readState();
     try { this.patchState({volumeEdge: edge}); }
     catch (e) { return Promise.reject(e); }
-    if (!state.enabled) return this.status();
+    // A custom launcher runs the same dock with the Vetro launcher off: it is restarted too.
+    if (!state.enabled && !state.customApp) return this.status();
     return this.refreshOr(function () { self.patchState({volumeEdge: state.volumeEdge}); });
 };
 // The same for the number pad that replaces Samsung's 123 pad.
