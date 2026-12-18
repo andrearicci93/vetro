@@ -128,9 +128,36 @@ namespace Launcher.Tests
                 T.Eq(HomeLaunch.Parse("app;reboot"), null, "shell metacharacters refused");
                 T.Eq(HomeLaunch.Parse(""), null, "empty id refused");
                 T.Eq(HomeLaunch.Parse(null), null, "missing id refused");
-                T.Eq(HomeLaunch.Command("org.example.projectivy"), "( /usr/bin/app_launcher -e org.example.projectivy || /usr/bin/app_launcher -s org.example.projectivy ) >/dev/null 2>&1 &", "the Home app starts without the loader, with the plain launch as the fallback");
-                bool refused = false; try { HomeLaunch.Command("app;reboot"); } catch (ArgumentException) { refused = true; }
+                T.Eq(HomeLaunch.Command("org.example.projectivy", 0), "( /usr/bin/app_launcher -e org.example.projectivy || /usr/bin/app_launcher -s org.example.projectivy ) >/dev/null 2>&1 &", "the Home app starts without the loader, with the plain launch as the fallback");
+                bool refused = false; try { HomeLaunch.Command("app;reboot", 8099); } catch (ArgumentException) { refused = true; }
                 T.True(refused, "an id with shell characters never reaches the command line");
+            });
+
+            T.Run("custom launcher mode: Home goes to the app that waits for it, and is launched otherwise", () =>
+            {
+                string dir = Path.Combine(Path.GetTempPath(), "vetro-home-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                try
+                {
+                    string log = Path.Combine(dir, "launched"), answer = Path.Combine(dir, "answer"), curl = Path.Combine(dir, "curl"), launcher = Path.Combine(dir, "app_launcher");
+                    File.WriteAllText(curl, "#!/bin/sh\ncat " + Q(answer) + " 2>/dev/null\n");
+                    File.WriteAllText(launcher, "#!/bin/sh\necho \"$1 $2\" >> " + Q(log) + "\n");
+                    Shell("chmod +x " + Q(curl) + " " + Q(launcher));
+                    string asked = HomeLaunch.Command("org.example.projectivy", 8099);
+                    T.True(asked.Contains("'http://127.0.0.1:8099/plugins/launcher/api/home-press'"), "asks the service on its port");
+                    string command = asked.Replace("/usr/bin/curl", Q(curl)).Replace("/usr/bin/app_launcher", Q(launcher));
+                    File.WriteAllText(answer, "{\"taken\":true}");
+                    Shell(command + " wait");
+                    T.True(!File.Exists(log), "a press the app took launches nothing");
+                    foreach (string reply in new[] { "{\"taken\":false}", "" })
+                    {
+                        File.WriteAllText(answer, reply);
+                        Shell(command + " wait");
+                        T.Eq(string.Join(" | ", File.ReadAllLines(log)), "-e org.example.projectivy", "launched as before: " + (reply.Length == 0 ? "no answer" : reply));
+                        File.Delete(log);
+                    }
+                }
+                finally { Directory.Delete(dir, true); }
             });
 
             T.Run("Samsung Home: csfs, with Samsung's Home-key bundle on root-app firmware; the component package is never launched", () =>
