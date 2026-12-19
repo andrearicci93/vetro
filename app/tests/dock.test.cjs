@@ -268,12 +268,75 @@ function fixture(options) {
     f.tv.neverStarts = false;
     f.dock.patchState({receiverVolume: false, bluetoothVolume: false, volumePill: false, numberPad: false, volumeEdge: 'left'});
 
+    // Optical volume (experimental): the third opt-in, off by default and independent of the other two. Same rules: it needs the bar on and drawn,
+    // and every change that adds or drops its argument restarts a running launcher.
+    const flags = sc => !!sc && ['--receiver-volume', '--bluetooth-volume', '--optical-volume'].map(x => sc.includes(' ' + x)).join(',');
+    const launchedOpt = async change => { f.tv.started = null; const r = await change(); return {r, restarted: !!f.tv.started, flags: flags(f.tv.started)}; };
+    assert.equal(f.dock.readState().opticalVolume, false, 'off by default');
+    s = await f.dock.status();
+    assert.equal(s.opticalVolume, false); assert.equal(s.opticalVolumeActive, false);
+    for (const bad of ['true', 1, null, undefined]) await assert.rejects(f.dock.setOpticalVolume(bad), /Invalid value/);
+    assert.equal(f.dock.readState().opticalVolume, false, 'a refused value changes nothing');
+    notes.length = 0;
+    step = await launchedOpt(() => f.dock.setOpticalVolume(true));
+    assert.deepEqual([step.r.opticalVolume, step.r.opticalVolumeActive, step.restarted], [true, false, false], 'saved, but the bar is off: nothing to restart');
+    assert.deepEqual(notes.splice(0), [], 'optical alone does not restart remote interception');
+    step = await launchedOpt(() => f.dock.setVolumePill(true));
+    assert.equal(step.flags, 'false,false,true', 'the bar coming on adds only the optical argument'); assert.equal(step.r.opticalVolumeActive, true);
+    assert.deepEqual([step.r.receiverVolumeActive, step.r.bluetoothVolumeActive], [false, false]);
+    step = await launchedOpt(() => f.dock.setOpticalVolume(true));
+    assert.equal(step.restarted, false, 'already on: not restarted again');
+    step = await launchedOpt(() => f.dock.setBluetoothVolume(true));
+    assert.equal(step.flags, 'false,true,true', 'Bluetooth joins, optical stays');
+    step = await launchedOpt(() => f.dock.setReceiverVolume(true));
+    assert.equal(step.flags, 'true,true,true', 'all three together');
+    step = await launchedOpt(() => f.dock.setOpticalVolume(false));
+    assert.equal(step.flags, 'true,true,false', 'optical off leaves the other two'); assert.equal(step.r.opticalVolume, false);
+    step = await launchedOpt(() => f.dock.setOpticalVolume(true));
+    step = await launchedOpt(() => f.dock.setBluetoothVolume(false));
+    assert.equal(step.flags, 'true,false,true', 'Bluetooth off leaves receiver and optical');
+    step = await launchedOpt(() => f.dock.setReceiverVolume(false));
+    assert.equal(step.flags, 'false,false,true', 'only optical left');
+    step = await launchedOpt(() => f.dock.setVolumeEdge('hidden'));
+    assert.deepEqual([step.restarted, step.flags], [true, 'false,false,false'], 'no bar drawn: no argument'); assert.deepEqual([step.r.opticalVolume, step.r.opticalVolumeActive], [true, false], 'the choice is kept');
+    step = await launchedOpt(() => f.dock.setVolumeEdge('top'));
+    assert.equal(step.flags, 'false,false,true', 'shown again: the argument is back');
+    step = await launchedOpt(() => f.dock.setKeys(false));
+    assert.deepEqual([step.restarted, step.flags, f.dock.readState().opticalVolume], [true, 'false,false,false', true], 'the opt-in survives the bar going off');
+    step = await launchedOpt(() => f.dock.setKeys(true));
+    assert.equal(step.flags, 'false,false,true');
+    // The command line, for every combination of the optical switch, the bar and the edge.
+    for (const o of [false, true]) for (const p of [false, true]) for (const e of ['left', 'hidden']) {
+        f.dock.patchState({receiverVolume: false, bluetoothVolume: false, opticalVolume: o, volumePill: p, volumeEdge: e});
+        const script = f.dock.startScript(), label = 'optical ' + o + ' bar ' + p + ' edge ' + e;
+        assert.equal(/ --optical-volume( |$)/.test(script), o && p && e !== 'hidden', label); assert.equal(Dock.opticalActive(f.dock.readState()), o && p && e !== 'hidden', label);
+        assert.ok(!/ --(receiver|bluetooth)-volume( |$)/.test(script), label + ': the others stay off');
+    }
+    // Rolled back when the launcher does not come back: only the optical switch returns.
+    f.dock.patchState({receiverVolume: true, bluetoothVolume: true, opticalVolume: true, volumePill: true, volumeEdge: 'left'});
+    notes.length = 0; f.tv.neverStarts = true;
+    await assert.rejects(f.dock.setOpticalVolume(false), /did not start/);
+    assert.deepEqual([f.dock.readState().receiverVolume, f.dock.readState().bluetoothVolume, f.dock.readState().opticalVolume], [true, true, true], 'rolled back, the others untouched'); assert.deepEqual(notes, [], 'optical rollback leaves interception alone');
+    await assert.rejects(f.dock.setBluetoothVolume(false), /did not start/);
+    assert.equal(f.dock.readState().opticalVolume, true, 'the Bluetooth rollback leaves optical on');
+    await assert.rejects(f.dock.setVolumeEdge('hidden'), /did not start/);
+    assert.equal(f.dock.readState().volumeEdge, 'left', 'the edge comes back with optical on');
+    f.tv.neverStarts = false;
+    f.dock.busy = true;
+    await assert.rejects(f.dock.setOpticalVolume(false), /in progress/);
+    assert.equal(f.dock.readState().opticalVolume, true, 'refused before anything is saved');
+    f.dock.busy = false;
+    f.dock.patchState({receiverVolume: false, bluetoothVolume: false, opticalVolume: false, volumePill: false, numberPad: false, volumeEdge: 'left'});
+
     // The launcher off: the choice is saved and nothing is started; the next start carries it, next to the receiver one.
     off = fixture();
     const btOff = await off.dock.setBluetoothVolume(true); off.dock.patchState({volumePill: true, receiverVolume: true});
     assert.equal(off.tv.started, undefined, 'nothing started while the launcher is off'); assert.equal(btOff.bluetoothVolumeActive, false, 'the bar is still off');
     await off.dock.enable();
     assert.ok(off.tv.started.includes(' --bluetooth-volume') && off.tv.started.includes(' --receiver-volume'), 'turned on later, the launcher starts with both');
+    const opOff = fixture(); await opOff.dock.setOpticalVolume(true); opOff.dock.patchState({volumePill: true});
+    assert.equal(opOff.tv.started, undefined, 'optical: nothing started while the launcher is off');
+    await opOff.dock.enable(); assert.equal(flags(opOff.tv.started), 'false,false,true', 'turned on later, the launcher starts with optical only');
 
     // The active bar follows a new edge in custom mode even if the feedback flags stay the same (#468).
     const cb = fixture({running: true});
@@ -303,6 +366,11 @@ function fixture(options) {
     assert.equal(customFlags(cscript), '');
     cscript = await startedCb(() => cb.dock.setVolumeEdge('right'));
     assert.ok(cscript.includes('--volume-edge right') && !customFlags(cscript), 'active bar without external feedback');
+    cscript = await startedCb(() => cb.dock.setOpticalVolume(true));
+    assert.ok(cscript && cscript.includes('--home-launch org.example.home') && cscript.includes(' --optical-volume') && !customFlags(cscript), 'the custom launcher restarts with the optical argument only');
+    cscript = await startedCb(() => cb.dock.setVolumeEdge('hidden'));
+    assert.ok(cscript && !cscript.includes('--optical-volume'), 'hiding the bar drops it');
+    assert.equal(await startedCb(() => cb.dock.setOpticalVolume(false)), null, 'not active while hidden: nothing to restart');
     assert.equal((await f.dock.setSourcesPage(false)).sourcesPage, false);
     assert.ok(f.tv.started.includes(' --no-sources'), 'off: the dock is started without its Sources page');
     assert.equal((await f.dock.setSourcesPage(true)).sourcesPage, true);

@@ -125,6 +125,27 @@ assert.deepEqual(backToVetro, ['disableCustom', 'enable']);
     assert.ok(!b.parse(bad).sections.launcher, 'a value that is not a boolean drops the launcher section');
 }
 
+// Optical volume (experimental): the same, independent of the other two.
+{
+    assert.equal(file.sections.launcher.opticalVolume, false, 'off in the file unless it was on');
+    const onSrc = Object.assign({}, src, {dock: Object.assign({}, dock, {opticalVolume: true})});
+    const onFile = b.parse(JSON.stringify(b.build(onSrc)));
+    assert.deepEqual([onFile.sections.launcher.opticalVolume, onFile.sections.launcher.receiverVolume, onFile.sections.launcher.bluetoothVolume], [true, false, false], 'the other switches stay off');
+    assert.equal(b.plan(onFile, curOf(onSrc)).steps.length, 0, 'the same TV: nothing to change');
+    const steps = b.plan(onFile, curOf(src)).steps;
+    const turnOn = steps.find(s => s.body && s.body.action === 'opticalVolume');
+    assert.deepEqual([turnOn.path, turnOn.body, turnOn.label], ['/dock', {action: 'opticalVolume', on: true}, 'Optical volume (experimental) on']);
+    assert.ok(!steps.some(s => s.body && (s.body.action === 'receiverVolume' || s.body.action === 'bluetoothVolume')), 'one switch does not move the others');
+    const allSrc = Object.assign({}, src, {dock: Object.assign({}, dock, {receiverVolume: true, bluetoothVolume: true, opticalVolume: true})});
+    const all = b.plan(b.parse(JSON.stringify(b.build(allSrc))), curOf(src)).steps.filter(s => s.body && /Volume$/.test(s.body.action)).map(s => s.body.action + ':' + s.body.on);
+    assert.deepEqual(all, ['receiverVolume:true', 'bluetoothVolume:true', 'opticalVolume:true'], 'all three are applied, optical last');
+    assert.equal(b.plan(b.parse(JSON.stringify(b.build(allSrc))), curOf(allSrc)).steps.length, 0);
+    const withOldFile = JSON.parse(text); delete withOldFile.sections.launcher.opticalVolume;
+    assert.ok(!b.plan(b.parse(withOldFile), curOf(onSrc)).steps.some(s => s.body && s.body.action === 'opticalVolume'), 'a file without the key leaves the TV as it is');
+    const bad = JSON.parse(text); bad.sections.launcher.opticalVolume = 'yes';
+    assert.ok(!b.parse(bad).sections.launcher, 'a value that is not a boolean drops the launcher section');
+}
+
 // 5. Without root: what needs it is blocked, the rest still loads
 const q = b.plan(b.parse(text), Object.assign(curOf(Object.assign({}, fresh, {root: false, quickOff: undefined, dns: undefined, multiscreen: undefined})), {root: false, hbbtvValue: null}));
 assert.ok(q.steps.length && q.steps.every(s => !s.root));

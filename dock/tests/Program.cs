@@ -72,6 +72,8 @@ namespace Launcher.Tests
             ReceiverSessionTests.Run();
             BluetoothOutputTests.Run();
             BluetoothSessionTests.Run();
+            OpticalOutputTests.Run();
+            OpticalSessionTests.Run();
             UsbSourcesTests.Run();
             ProcFileTests.Run();
             T.Run("catalog parses well-formed lines", () =>

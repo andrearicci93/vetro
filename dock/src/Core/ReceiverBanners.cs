@@ -21,7 +21,7 @@ namespace Launcher.Core
             _control = control;
             _read = read;
             _pending = pending;
-            // Mute is bit 0, volume bit 1. Bluetooth always leaves mute to Samsung.
+            // Mute is bit 0, volume bit 1. Bluetooth and optical leave mute to Samsung.
             _mask = volumeOnly ? 2 : 3;
             _names = volumeOnly ? "volume" : "mute|volume";
             Owned = File.Exists(pending);

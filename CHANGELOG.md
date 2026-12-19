@@ -4,6 +4,7 @@
 
 ### Vetro UI
 
+- **Optical volume (experimental).** With Optical as the only output, Vetro can show the level reported by the TV for compatible OneControl soundbars. A compact + or − shows a detected command when only the direction is available. Samsung handles the keys and mute. This option starts off and still needs testing on a TV.
 - **Bluetooth volume (experimental).** In **Vetro UI → On-screen displays**, turn on **Bluetooth volume** to show the level reported for a single compatible speaker or pair of headphones. Samsung handles the keys and mute. Its bar may appear first while Vetro checks the level. This option starts off and needs a visible volume bar and Voice Guide off. Thanks to juliochemoreno for the [U8000F and Echo Dot findings in #467](https://github.com/andrearicci93/vetro/pull/467). This implementation still needs testing on a TV.
 - **Custom launcher.** Moving an active volume bar to another edge now applies the change without a TV reboot. Thanks to juliochemoreno for [#468](https://github.com/andrearicci93/vetro/pull/468).
 - **Receiver volume (experimental).** Under **Vetro UI → On-screen displays**, you can now show a compatible HDMI ARC or eARC receiver’s level and mute state on the volume bar. Samsung still handles the keys. Its own bar may appear while Vetro checks the receiver. This option starts off and requires a visible volume bar, the receiver as the only output and Voice Guide off. It has not been tested on a TV yet.

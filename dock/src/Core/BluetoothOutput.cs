@@ -3,12 +3,12 @@ using System.Collections.Generic;
 
 namespace Launcher.Core
 {
+    internal delegate bool ReadSelection(out int selection);
+    internal delegate int ReadInt(string key, out int value);
+
     internal static class BluetoothOutput
     {
         private const string Prefix = "memory/menu/network/screenmirroring/";
-        internal delegate bool ReadSelection(out int selection);
-        internal delegate int ReadInt(string key, out int value);
-
         // Some output lists fold dual audio into Bluetooth. Require the stored
         // route and the sound manager to agree before trusting the shared level.
         internal static BluetoothSample Read(ReadSelection selection, ReadInt read)

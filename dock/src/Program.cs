@@ -2415,7 +2415,7 @@ namespace Launcher
             // The Audio card offers the external output again only once it has been seen playing; the card read it only when it opened, so
             // a TV switched to the TV speakers from Samsung's menu lost its Optical row (S95C, 2026-11-20). Vol reads it at every press.
             if (known) LastExternal(output);
-            // Capture a baseline before forwarding once. Mute and output changes release the Bluetooth pill.
+            // Capture a baseline before forwarding once. Mute and output changes release any volume-only display.
             int direction = key == Command.VolUp ? 1 : key == Command.VolDown ? -1 : 0;
             bool receiver = _receiver != null && _receiver.Key(known ? output : -1, direction);
             if (known && !OutputPickerModel.VetroSetsLevel(output))
@@ -3048,9 +3048,13 @@ namespace Launcher
                 string engine = SetupEnvironment();
                 // Recover a killed instance even when the new launch has the option off.
                 if (!ReceiverVolume.Recover(new SourceControl())) Log("receiver: could not restore Samsung banners");
-                else if (_volumeEdge != VolumeEdge.Hidden && (Flag(args, "--receiver-volume") || Flag(args, "--bluetooth-volume")))
-                    _receiver = new ReceiverVolume(new SourceControl(), Pill, Log,
-                        Flag(args, "--receiver-volume"), Flag(args, "--bluetooth-volume"));
+                else if (_volumeEdge != VolumeEdge.Hidden)
+                {
+                    bool hdmi = Flag(args, "--receiver-volume"), bluetooth = Flag(args, "--bluetooth-volume");
+                    bool optical = Flag(args, "--optical-volume");
+                    if (hdmi || bluetooth || optical)
+                        _receiver = new ReceiverVolume(new SourceControl(), Pill, Log, hdmi, bluetooth, optical);
+                }
                 Log("start pid=" + Libc.getpid() + " uid=" + Libc.getuid() + " engine=" + engine);
 
                 Efl.elm_init(0, IntPtr.Zero);
