@@ -189,26 +189,35 @@ const probeStore=require('../service/probe');
     assert.equal(report.projectors.quickWins({wins: {firmware: {status: 'on', lastSearch: '2000-01-01'}}}).firmware.searchDays >= 9000, true);
 }
 
-// The firmwareKey section: the answer's length always; the hash and the raw key only when the reader put them in
-// (the export's keyhash/keyraw toggles gate them upstream, see firmware-key.js); a privacy warning when the raw key is in.
+// The firmwareKey section: the answer's length and format always; the fingerprints and the raw key
+// material only when the reader put them in (the export's keyhash/keyraw toggles gate them upstream,
+// see firmware-key.js); a privacy warning when any raw key material is in.
 (async () => {
     const crypto = require('crypto');
     const hex416 = 'ab'.repeat(416);
     const sha = crypto.createHash('sha256').update(Buffer.from(hex416, 'hex')).digest('hex');
-    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 416, source: 'swu-ta', sha256: sha, hex: hex416}, {keyhash: true, keyraw: true}), {bytes: 416, source: 'swu-ta', sha256: sha, hex: hex416});
-    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 416, sha256: sha, hex: hex416}), {bytes: 416, source: null}, 'without the toggles only the length is kept, even if the reader leaked material');
-    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 416, sha256: sha}, {keyhash: true}), {bytes: 416, source: null, sha256: sha});
-    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 'x', sha256: 'ZZ', hex: '0g'}, {keyhash: true, keyraw: true}), {bytes: null, source: null}, 'bad shapes never pass');
+    const keyHex = '11'.repeat(32), keyHexMd5 = '22'.repeat(16);
+    const shaMd5 = crypto.createHash('sha256').update(Buffer.from(keyHexMd5, 'hex')).digest('hex');
+    const full = {bytes: 416, source: 'swu-ta', format: 'formatted-ascii', sha256: sha, sha256Md5: shaMd5, hex: hex416, keyHex: keyHex, keyHexMd5: keyHexMd5};
+    assert.deepStrictEqual(report.projectors.firmwareKey(full, {keyhash: true, keyraw: true}), full);
+    assert.deepStrictEqual(report.projectors.firmwareKey(full), {bytes: 416, source: 'swu-ta', format: 'formatted-ascii'}, 'without the toggles only the length and format are kept, even if the reader leaked material');
+    assert.deepStrictEqual(report.projectors.firmwareKey(full, {keyhash: true}), {bytes: 416, source: 'swu-ta', format: 'formatted-ascii', sha256: sha, sha256Md5: shaMd5}, 'keyhash carries the fingerprints only, never the keys');
+    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 416, sha256: sha}, {keyhash: true}), {bytes: 416, source: null, format: null, sha256: sha});
+    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 'x', format: 'bogus', sha256: 'ZZ', sha256Md5: 'ZZ', hex: '0g', keyHex: 'zz', keyHexMd5: '0g'}, {keyhash: true, keyraw: true}), {bytes: null, source: null, format: null}, 'bad shapes never pass');
     const plain = await report.collect({firmwareKey: () => ({bytes: 416})}, 50);
-    assert.deepStrictEqual(plain.sections.firmwareKey, {status: 'ok', data: {bytes: 416, source: null}});
+    assert.deepStrictEqual(plain.sections.firmwareKey, {status: 'ok', data: {bytes: 416, source: null, format: null}});
     assert.equal(plain.privacy.warnings, undefined, 'no warning without the raw key');
     const hashed = await report.collect({firmwareKey: () => ({bytes: 416, sha256: sha})}, 50, {keyhash: true});
-    assert.deepStrictEqual(hashed.sections.firmwareKey.data, {bytes: 416, source: null, sha256: sha});
+    assert.deepStrictEqual(hashed.sections.firmwareKey.data, {bytes: 416, source: null, format: null, sha256: sha});
     assert.equal(hashed.privacy.warnings, undefined, 'the hash alone adds no warning');
     const raw = await report.collect({firmwareKey: () => ({bytes: 416, source: 'swu-ta', sha256: sha, hex: hex416})}, 50, {keyraw: true});
     assert.equal(raw.sections.firmwareKey.data.hex, hex416);
     assert.equal(raw.privacy.warnings.length, 1);
     assert.ok(raw.privacy.warnings[0].indexOf('firmwareKey') >= 0);
+    const derivedOnly = await report.collect({firmwareKey: () => ({bytes: 416, format: 'formatted-ascii', keyHex: keyHex, keyHexMd5: keyHexMd5})}, 50, {keyraw: true});
+    assert.equal(derivedOnly.sections.firmwareKey.data.keyHex, keyHex);
+    assert.equal(derivedOnly.sections.firmwareKey.data.keyHexMd5, keyHexMd5);
+    assert.equal(derivedOnly.privacy.warnings.length, 1, 'the derived keys alone also add the privacy warning');
     const refused = await report.collect({firmwareKey: () => { throw require('../service/exec-error.js').coded('ta-refused', 'x'); }}, 50);
     assert.deepStrictEqual([refused.sections.firmwareKey.status, refused.sections.firmwareKey.reason], ['unavailable', 'ta-refused']);
     // full=1: raw reader data, policy full-unredacted; default stays allowlisted
@@ -219,5 +228,5 @@ const probeStore=require('../service/probe');
     const r = await report.collect({device: () => ({model: poison, secret: poison})}, 50);
     assert.equal(r.privacy.policy, 'allowlist-v1');
     assert.equal(r.sections.device.data.model, null, 'default export stays allowlisted');
-    console.log('PASS firmwareKey section: gated hash/raw, privacy warning, ta-refused, full mode');
+    console.log('PASS firmwareKey section: format, gated fingerprints/raw/derived keys, privacy warning, ta-refused, full mode');
 })().catch(e => { console.error(e); process.exit(1); });

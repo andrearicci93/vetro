@@ -312,12 +312,15 @@ var projectors = {
     // #135: read only. Whether db/FactoryApp/Aging exists and its value (1 = the factory colour test starts at every boot).
     factoryTest:function(d){return {present:boolean(d.present),value:numeric(d.value),type:token(d.type),active:boolean(d.active)};},
     // The firmware package key, read on the TV by firmware-key.js through the root agent. The reader already leaves the
-    // material out unless the export's toggles asked for it; here the shapes are checked again: a length, a SHA-256, a
-    // bounded hex string. The OpenAPI blob's per-device answer is never read.
-    firmwareKey:function(d,opts){var o=opts||{},out={bytes:numeric(d.bytes),source:choice(d.source,['swu-ta','decrypted-file'])};
+    // material out unless the export's toggles asked for it; here the shapes are checked again: a length, a format, a
+    // SHA-256 fingerprint of the derived board key, a bounded hex string. The OpenAPI blob's per-device answer is never read.
+    firmwareKey:function(d,opts){var o=opts||{},out={bytes:numeric(d.bytes),source:choice(d.source,['swu-ta','decrypted-file']),format:choice(d.format,['formatted-ascii','raw'])};
         // The projector knows the export's toggles too: hash and raw hex pass only when the export asked for them.
         if((o.keyhash||o.full)&&typeof d.sha256==='string'&&HASH_RE.test(d.sha256))out.sha256=d.sha256;
-        if((o.keyraw||o.full)&&typeof d.hex==='string'&&/^[0-9a-f]{32,8192}$/.test(d.hex))out.hex=d.hex;return out;},
+        if((o.keyhash||o.full)&&typeof d.sha256Md5==='string'&&HASH_RE.test(d.sha256Md5))out.sha256Md5=d.sha256Md5;
+        if((o.keyraw||o.full)&&typeof d.hex==='string'&&/^[0-9a-f]{32,8192}$/.test(d.hex))out.hex=d.hex;
+        if((o.keyraw||o.full)&&typeof d.keyHex==='string'&&/^[0-9a-f]{64}$/.test(d.keyHex))out.keyHex=d.keyHex;
+        if((o.keyraw||o.full)&&typeof d.keyHexMd5==='string'&&/^[0-9a-f]{32}$/.test(d.keyHexMd5))out.keyHexMd5=d.keyHexMd5;return out;},
     serviceApis:function(d){return flags(d,['tizenObject','webapisObject','application','package','tvinputdevice','systeminfo']);},
     // The remote interception, in counts and yes/no only (remote names can be personal): whether it is on and holds a remote, whether the
     // saved remote is among the remotes now, how many input nodes share its name (a Bluetooth remote can split its keys over several)
@@ -390,7 +393,7 @@ function collect(readers, timeoutMs, opts) {
     })).then(function(results){var sections={};results.forEach(function(r){sections[r.name]={status:r.status};if(r.reason)sections[r.name].reason=r.reason;if(r.exitCode!==undefined)sections[r.name].exitCode=r.exitCode;if(r.data)sections[r.name].data=r.data;});
     // The raw firmware key leaves the TV only through the export's explicit raw toggle (or the full report); the report says so itself.
     var warnings=[];
-    if(sections.firmwareKey&&sections.firmwareKey.data&&typeof sections.firmwareKey.data.hex==='string')warnings.push('sections.firmwareKey.data.hex: the raw firmware package key is in this file because the export was asked for it; diagnostic reports are often posted publicly');
+    if(sections.firmwareKey&&sections.firmwareKey.data&&(typeof sections.firmwareKey.data.hex==='string'||typeof sections.firmwareKey.data.keyHex==='string'||typeof sections.firmwareKey.data.keyHexMd5==='string'))warnings.push('sections.firmwareKey.data: the raw firmware package key material (the TA answer and/or the keys derived from it) is in this file because the export was asked for it; diagnostic reports are often posted publicly');
     var privacy=full
         ?{policy:'full-unredacted',note:'Unredacted export: raw command output, logs, serials, addresses, MQTT payloads and the firmware key are included. This file is encrypted to the Vetro developer before it leaves the TV; only the developer can open it.'}
         :{policy:'allowlist-v1',excluded:['credentials','network addresses','serial numbers','device identity','hostnames','user names','custom display names','URLs','MQTT topics and payloads','command lines','raw logs and errors','viewing history','action history'],note:'Installed package IDs and current process names are included. This is a technical snapshot, not a record of watched content.'};
