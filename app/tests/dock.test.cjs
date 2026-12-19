@@ -454,11 +454,42 @@ function fixture(options) {
     f.dock.serviceStart = 95; f.dock.uptime = () => 900;
     await f.dock.supervise(true);
     assert.equal(f.tv.powerOnShows || 0, 0, 'too long after the boot: nothing');
+    // the custom launcher's own app is started at power-on too, not only the Vetro launcher
     f = fixture({running: true});
-    f.dock.patchState({enabled: true, customApp: 'org.example.app'});
-    f.dock.serviceStart = 95; f.dock.uptime = () => 140;
-    await f.dock.supervise(true);
-    assert.equal(f.tv.powerOnShows || 0, 0, 'custom launcher: nothing');
+    f.dock.patchState({enabled: false, customApp: 'org.example.app'});
+    f.dock.serviceStart = 95; f.dock.uptime = () => 140; f.tv.rootApp = true;
+    assert.equal(await f.dock.supervise(true), 'running');
+    assert.equal(f.tv.powerOnShows, 1, 'custom launcher: shown once right after the boot too');
+    assert.ok(f.tv.scripts.some(c => /^echo \S+ \| base64 -d \| sh$/.test(c) && /app_launcher -e org\.example\.app/.test(Buffer.from(c.split(' ')[1], 'base64').toString())),
+        'the custom launcher\'s own app is started, not the Vetro launcher pipe');
+    // powerOnApp: set apart from Home, so it wins even while Home opens the Vetro launcher
+    f = fixture({running: true});
+    f.dock.patchState({enabled: true, powerOnApp: 'APLTVMedia.TV'});
+    f.dock.serviceStart = 95; f.dock.uptime = () => 140; f.tv.rootApp = true;
+    assert.equal(await f.dock.supervise(true), 'running');
+    assert.equal(f.tv.powerOnShows, 1, 'powerOnApp: shown once right after the boot too');
+    assert.ok(f.tv.scripts.some(c => /^echo \S+ \| base64 -d \| sh$/.test(c) && /app_launcher -e APLTVMedia\.TV/.test(Buffer.from(c.split(' ')[1], 'base64').toString())),
+        'powerOnApp is started, not the Vetro launcher pipe, even though Home opens the Vetro launcher');
+    // setPowerOnApp: validates like the custom launcher's own app, persists, and is cleared with null
+    f = fixture({running: true});
+    f.dock.appCheck = async () => ({ok: true});
+    await assert.rejects(f.dock.setPowerOnApp('not a valid id'), /Choose an app/);
+    await f.dock.setPowerOnApp('APLTVMedia.TV');
+    assert.equal(f.dock.readState().powerOnApp, 'APLTVMedia.TV');
+    f.dock.appCheck = async () => ({ok: false, reason: 'the app is not installed any more.'});
+    await assert.rejects(f.dock.setPowerOnApp('org.example.gone'), /not installed any more/);
+    assert.equal(f.dock.readState().powerOnApp, 'APLTVMedia.TV', 'a rejected app id does not overwrite the one already set');
+    await f.dock.setPowerOnApp(null);
+    assert.equal(f.dock.readState().powerOnApp, null, 'null clears it, with no app check');
+    // showAtPowerOn fires on the very first 'started' result too, not only on a later round once already running:
+    // the launcher (or the custom/powerOnApp start) must not wait out an extra supervision tick to open the TV.
+    f = fixture();
+    await f.dock.enable();
+    f.tv.running = false;
+    f.dock.patchState({powerOnApp: 'APLTVMedia.TV'});
+    f.dock.serviceStart = 30; f.dock.uptime = () => 140; f.tv.rootApp = true;
+    assert.equal(await f.dock.supervise(true), 'started');
+    assert.equal(f.tv.powerOnShows, 1, 'shown at once, in the same round the launcher came up');
 
     // A service that restarts long after the boot (an update, a crash) leaves a Samsung Home on screen alone: the user opened it.
     f = fixture({running: true});

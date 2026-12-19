@@ -304,6 +304,9 @@ Dock.prototype.readState = function () {
             customApp: s && typeof s.customApp === 'string' && APP_ID_RE.test(s.customApp) ? s.customApp : null,
             customSince: s && typeof s.customSince === 'number' ? s.customSince : null,
             customHomeDisabled: s && s.customHomeDisabled === true,
+            // The app opened once at power-on (showAtPowerOn), apart from what Home opens: set on its own, so Home can open
+            // the Vetro launcher (or Samsung Home) while the TV still starts straight into one chosen app.
+            powerOnApp: s && typeof s.powerOnApp === 'string' && APP_ID_RE.test(s.powerOnApp) ? s.powerOnApp : null,
             build: s && typeof s.build === 'string' ? s.build : null,
             buildPid: s && typeof s.buildPid === 'number' ? s.buildPid : null,
             dllStamp: s && typeof s.dllStamp === 'string' ? s.dllStamp : null,
@@ -319,7 +322,7 @@ Dock.prototype.readState = function () {
             hideTvSource: s && s.hideTvSource === true,
             // The store pill of All apps: TV-Store when it is installed (the default), or Samsung's store.
             appStore: s && s.appStore === 'samsung' ? 'samsung' : 'tvstore'};
-    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customSince: null, customHomeDisabled: false,
+    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customSince: null, customHomeDisabled: false, powerOnApp: null,
         showHomeSources: true, useSourceImages: true, sourceImagesChosen: false, connectedSourcesOnly: false, hideTvSource: false, appStore: 'tvstore'}; }
 };
 
@@ -992,6 +995,24 @@ Dock.prototype.undoCustomStart = function (before) {
     }
     try { self.patchState({customApp: null, customSince: null, customHomeDisabled: false}); } catch (e) { failed('The setting was not cleared')(e); }
     return self.stopDock().catch(function () {}).then(function () { return self.restoreAutorun(); }).catch(failed('Autorun Smart Hub was not put back'));
+};
+
+// The app opened once at power-on (showAtPowerOn), apart from what Home opens: set on its own, with the same check as the
+// custom launcher's app (installed, not disabled, not a factory/hotel app), but changing it neither starts nor restarts
+// anything - it only takes effect at the next cold boot. Null clears it (showAtPowerOn falls back to Home's own app, or to
+// showing the Vetro launcher).
+Dock.prototype.setPowerOnApp = function (appId) {
+    var self = this;
+    if (appId !== null && (typeof appId !== 'string' || !APP_ID_RE.test(appId))) return Promise.reject(new Error('Choose an app from the list'));
+    if (this.busy) return Promise.reject(new Error('Another launcher change is in progress'));
+    if (appId === null) { try { this.patchState({powerOnApp: null}); } catch (e) { return Promise.reject(e); } return this.status(); }
+    var missing = this.requireCustomParts();
+    if (missing) return Promise.reject(missing);
+    return this.appCheck(appId, true).then(function (c) {
+        if (!c || c.ok !== true) throw new Error((c && c.reason) || 'This app cannot be used as a launcher');
+        self.patchState({powerOnApp: appId});
+        return self.status();
+    });
 };
 
 // Turn the custom launcher off. If an earlier build had disabled Samsung's Home, it goes back first: when it cannot
@@ -1677,20 +1698,29 @@ Dock.prototype.closeHomeOnce = function (samsungHome) {
     }).catch(function () {});
 };
 
-// The Vetro launcher at power-on (#206; the owner's choice of 2026-11-19). Firmware that boots through a "root app" (2022 and later:
-// it has get_root_app) puts tv-viewer in front at every cold boot while Autorun Smart Hub is off, which the launcher needs (or
-// Samsung's Home comes up over it): the TV powered on into Live TV or the last input, and Live TV sat in Samsung's "Now playing".
-// So Vetro opens its own launcher once, as soon as it runs after the boot, while tv-viewer is still the app in front (the user has
-// chosen nothing yet). Only the run of the service that came up with the TV, only in the first minutes, only in the Vetro launcher
-// mode, never on 2021 firmware (there the same setting only shows the last input, as before).
+// The Vetro launcher, the custom launcher's own app, or a separately chosen powerOnApp, at power-on (#206; the owner's
+// choice of 2026-11-19; the custom launcher side and powerOnApp requested separately). Firmware that boots through a
+// "root app" (2022 and later: it has get_root_app) puts tv-viewer in front at every cold boot while Autorun Smart Hub
+// is off, which a launcher needs (or Samsung's Home comes up over it): the TV powered on into Live TV or the last
+// input, and Live TV sat in Samsung's "Now playing". So Vetro shows its own launcher, or starts an app (the same
+// command the Home key itself runs for the custom launcher, dock/src/Core/HomeGuard.cs HomeLaunch.Command; powerOnApp
+// reuses it for a plain app chosen apart from Home), once, as soon as it runs after the boot, while tv-viewer is
+// still the app in front (the user has chosen nothing yet). Only the run of the service that came up with the TV,
+// only in the first minutes, only while a launcher is on or powerOnApp is set, never on 2021 firmware (there the
+// same setting only shows the last input, as before).
 var POWER_ON_WINDOW_S = 420;
 Dock.prototype.showAtPowerOn = function (state) {
-    if (this.powerOnShown || !state || state.customApp || state.enabled !== true || this.serviceStart >= BOOT_WINDOW_S || this.uptime() > POWER_ON_WINDOW_S) return Promise.resolve();
+    if (this.powerOnShown || !state || (!state.powerOnApp && !state.customApp && state.enabled !== true) || this.serviceStart >= BOOT_WINDOW_S || this.uptime() > POWER_ON_WINDOW_S) return Promise.resolve();
     this.powerOnShown = true;
+    // powerOnApp wins over Home's own app: it is set apart from Home on purpose (Home may open the Vetro launcher, or
+    // Samsung Home, while the TV still starts straight into one chosen app).
+    var openApp = state.powerOnApp || state.customApp;
+    var open = openApp
+        ? '( /usr/bin/app_launcher -e ' + openApp + ' || /usr/bin/app_launcher -s ' + openApp + ' ) >/dev/null 2>&1 && echo shown'
+        : 'p=$(cat ' + PID_FILE + ' 2>/dev/null); if [ -n "$p" ] && [ -d /proc/$p ] && [ -p ' + FIFO + ' ]; then ( exec 3<>' + FIFO + ' && echo show >&3 ) && echo shown; fi; true';
     var line = '[ -e /usr/bin/get_root_app ] || exit 0; ' +
         'case "$(vconftool get memory/window_system/screensaver_on_off 2>/dev/null)" in *"value = True"*|*"value = TRUE"*|*"value = 1 "*) exit 0;; esac; ' +
-        'case "$(vconftool get memory/appfw/current_fullscreen_appid 2>/dev/null)" in *"value = org.tizen.tv-viewer ("*) ;; *) exit 0;; esac; ' +
-        'p=$(cat ' + PID_FILE + ' 2>/dev/null); if [ -n "$p" ] && [ -d /proc/$p ] && [ -p ' + FIFO + ' ]; then ( exec 3<>' + FIFO + ' && echo show >&3 ) && echo shown; fi; true';
+        'case "$(vconftool get memory/appfw/current_fullscreen_appid 2>/dev/null)" in *"value = org.tizen.tv-viewer ("*) ;; *) exit 0;; esac; ' + open;
     var self = this;
     return this.execute(wrap(line), 6000).then(function (r) { if (r && /shown/.test(r.stdout || '')) self.mark('shownAtPowerOn'); }).catch(function () {});
 };
@@ -1742,7 +1772,7 @@ Dock.prototype.supervise = function (agentConnected) {
             return self.launch(false).then(function () { self.failures = 0; self.superviseFailed = false; self.lastError = null; self.up(); return 'started'; });
         }
         if (p.running) { self.failures = 0; if (self.superviseFailed) { self.superviseFailed = false; self.lastError = null; } self.up(); return self.closeHomeOnce(p.samsungHome).then(function () { return self.maintainIdleHome(state); }).then(function () { return self.showAtPowerOn(state); }).then(function () { return self.refreshCatalogLater(); }).then(function () { return 'running'; }); }
-        return self.launch(true).then(function () { self.failures = 0; self.superviseFailed = false; self.lastError = null; self.up(); return self.refreshCatalogLater(); }).then(function () { return 'started'; });
+        return self.launch(true).then(function () { self.failures = 0; self.superviseFailed = false; self.lastError = null; self.up(); return self.showAtPowerOn(state); }).then(function () { return self.refreshCatalogLater(); }).then(function () { return 'started'; });
     }).then(function (result) {
         return custom ? self.checkCustomApp(state.customApp).then(function (gone) { return gone || result; }) : result;
     }).catch(function (e) {

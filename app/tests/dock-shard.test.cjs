@@ -256,5 +256,22 @@ function fakeShards(opts) {
     const decodedPowerOn = Buffer.from(pfScripts[0].split(' ')[1], 'base64').toString('utf8');
     assert.ok(decodedPowerOn.includes('memory/window_system/screensaver_on_off'), 'showAtPowerOn guards against active screensaver');
 
+    // 12. showAtPowerOn starts the custom launcher's own app, not the Vetro launcher's "show" ping
+    const pcScripts = [];
+    const pc = fixture(null, {serviceStart: 30, uptime: () => 180});
+    pc.dock.execute = async cmd => { pcScripts.push(cmd); return {exit_code: 0, stdout: ''}; };
+    await pc.dock.showAtPowerOn({enabled: false, customApp: YT});
+    assert.equal(pcScripts.length, 1);
+    const decodedCustom = Buffer.from(pcScripts[0].split(' ')[1], 'base64').toString('utf8');
+    assert.ok(decodedCustom.includes('app_launcher -e ' + YT), 'the custom launcher\'s app is started at power-on');
+    assert.ok(!decodedCustom.includes('tvlauncher.fifo'), 'the Vetro launcher is never pinged in custom mode');
+
+    // 13. neither mode on: showAtPowerOn does nothing
+    const pnScripts = [];
+    const pn = fixture(null, {serviceStart: 30, uptime: () => 180});
+    pn.dock.execute = async cmd => { pnScripts.push(cmd); return {exit_code: 0, stdout: ''}; };
+    await pn.dock.showAtPowerOn({enabled: false, customApp: null});
+    assert.equal(pnScripts.length, 0, 'showAtPowerOn does nothing with neither launcher on');
+
     console.log('PASS plugin-owned launcher tiles: list flag, launch through the plugin, fallbacks, route and rebuilds');
 })().catch(e => { console.log('FAIL ' + (e.stack || e)); process.exitCode = 1; });
