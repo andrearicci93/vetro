@@ -9,6 +9,7 @@
 //   makes anyway (POST /dock, /wins, /quick ...), one at a time, so every check, lock, read-back and record of those routes
 //   still applies. A step that needs root is listed as blocked while the root agent is not connected; nothing waits.
 // - Loading switches off what the file has off; it never switches a Quick settings group back on.
+var volumeArgs = require('./dock.js').Dock.volumeArgs;
 var FORMAT = 'vetro-settings', SCHEMA = 1, MAX_BYTES = 256 * 1024;
 var WIN_IDS = ['firmware', 'quickboot', 'multiscreen', 'ambient', 'telemetry', 'airplay', 'remotesupport', 'delivery', 'wifipresence'];
 // Launcher switches, in the order they are applied (before the launcher itself is switched on, which then starts with them).
@@ -158,11 +159,22 @@ function plan(want, cur) {
     section('remapper', function (f, now) { if (!same(f.rules, now.rules)) step('remapper', f.rules.length + ' Remapper rule' + (f.rules.length === 1 ? '' : 's'), '/remap', {rules: f.rules}, false); });
     section('launcher', function (f, now) {
         var running = now.mode !== 'off';
+        // Use the dock's launch arguments after each planned change. A blocked
+        // change never runs, so later switches must still see the previous state.
+        var planned = now;
         DOCK_SWITCHES.forEach(function (k) {
             if (f[k] === undefined || f[k] === now[k]) return;
-            step('launcher', DOCK_LABELS[k] + (f[k] ? ' on' : ' off'), '/dock', {action: k, on: f[k]}, DOCK_ROOT[k] || (running && (k === 'receiverVolume' || k === 'bluetoothVolume' || k === 'opticalVolume' || k === 'noMotion' || k === 'nameLabels' || k === 'sourcesPage' || k === 'controlCenterHint')));
+            var after = Object.assign({}, planned);
+            after[k] = f[k];
+            var needsRoot = DOCK_ROOT[k] || (running && (volumeArgs(planned) !== volumeArgs(after) ||
+                k === 'noMotion' || k === 'nameLabels' || k === 'sourcesPage' || k === 'controlCenterHint'));
+            step('launcher', DOCK_LABELS[k] + (f[k] ? ' on' : ' off'), '/dock', {action: k, on: f[k]}, needsRoot);
+            if (!needsRoot || cur.root) planned = after;
         });
-        if (f.volumeEdge && f.volumeEdge !== now.volumeEdge) step('launcher', 'Volume bar position: ' + f.volumeEdge, '/dock', {action: 'volumeEdge', edge: f.volumeEdge}, running);
+        if (f.volumeEdge && f.volumeEdge !== now.volumeEdge) {
+            var restart = now.mode === 'vetro' || (now.mode === 'custom' && planned.volumePill === true);
+            step('launcher', 'Volume bar position: ' + f.volumeEdge, '/dock', {action: 'volumeEdge', edge: f.volumeEdge}, restart);
+        }
         if (f.clock && f.clock !== now.clock) step('launcher', 'Clock: ' + (f.clock === 'off' ? 'off' : f.clock + '-hour'), '/dock', {action: 'clock', clock: f.clock}, running);
         if (f.appStore && f.appStore !== now.appStore) step('launcher', 'Store in All apps: ' + (f.appStore === 'samsung' ? 'Samsung' : 'TV-Store'), '/dock', {action: 'appStore', store: f.appStore}, false);
         if (f.cards && !same(f.cards, now.cards)) {

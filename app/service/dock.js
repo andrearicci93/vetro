@@ -1525,7 +1525,7 @@ Dock.prototype.keysChanged = function () {
     };
 });
 
-// Glass volume pill: the dock draws it for Vol+ and Vol- (the bridge holds those keys back). The dock needs no restart;
+// Glass volume pill: the dock draws it for Vol+ and Vol- (the bridge holds those keys back). Only a change to the external volume arguments restarts the dock.
 // onVolumeChange lets the service restart the remote bridge so the new key list takes effect.
 Dock.prototype.setVolumePill = function (on) { return this.setKeyOption('volumePill', on); };
 // Which edge of the screen the pill sits on. It is a start argument, so a running dock is restarted.
@@ -1592,6 +1592,7 @@ function imageType(data) {
     return null;
 }
 Dock.imageType = imageType;
+Dock.volumeArgs = volumeArgs;
 Dock.receiverActive = receiverActive;
 Dock.bluetoothActive = bluetoothActive;
 Dock.opticalActive = opticalActive;

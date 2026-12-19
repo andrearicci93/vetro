@@ -21,22 +21,36 @@ namespace Launcher.Native
         private readonly ReceiverBanners _hdmiBanners, _volumeBanners;
         private enum Route { None, Hdmi, Bluetooth, Optical }
         private Route _current;
-        private readonly Efl.TaskCb _tick;
+        private readonly Efl.TaskCb _tick, _recover;
         private readonly Action<string> _log;
-        private IntPtr _timer;
+        // _timer runs at 60 ms only during a burst of keys and the first release burst.
+        // _recoverTimer is one-shot, re-armed at the banners' NextCheck (backoff up to 60 s).
+        private IntPtr _timer, _recoverTimer;
+        private bool _retryLogged;
 
-        public ReceiverVolume(ISourceControl control, Func<VolumePill> pill, Action<string> log, bool hdmi, bool bluetooth, bool optical = false)
+        // A previous launch may have used different options. Release both kinds
+        // of pending requests before accepting any new one, without delaying Home.
+        public static ReceiverVolume Start(ISourceControl control, Func<VolumePill> pill, Action<string> log,
+            bool hdmi, bool bluetooth, bool optical)
+        {
+            var volume = new ReceiverVolume(control, pill, log, hdmi, bluetooth, optical);
+            if (volume.Restoring) volume.RetryRelease();
+            else if (!hdmi && !bluetooth && !optical) return null;
+            return volume;
+        }
+
+        private ReceiverVolume(ISourceControl control, Func<VolumePill> pill, Action<string> log, bool hdmi, bool bluetooth, bool optical)
         {
             _log = log;
             _tick = Tick;
+            _recover = RecoverTick;
+            _hdmiBanners = new ReceiverBanners(control, Disabled, Marker);
+            _volumeBanners = new ReceiverBanners(control, Disabled, VolumeOnlyMarker, volumeOnly: true);
             if (hdmi)
             {
-                _hdmiBanners = new ReceiverBanners(control, Disabled, Marker);
                 _hdmi = new ReceiverSession(_hdmiBanners, () => Task.Run(ReceiverReader.Read),
                     () => pill().Build(), f => pill().Show(f.Level, f.Muted), () => pill().Dismiss(), log);
             }
-            if (bluetooth || optical)
-                _volumeBanners = new ReceiverBanners(control, Disabled, VolumeOnlyMarker, volumeOnly: true);
             if (bluetooth)
                 _bluetooth = new BluetoothSession(_volumeBanners, () => Task.Run(AudioOutputs.SingleConnectedSpeaker),
                     () => pill().Build(), level => pill().Show(level, false), () => pill().Dismiss(), log);
@@ -93,8 +107,10 @@ namespace Launcher.Native
             Route next = ForKey(output, direction);
             try
             {
-                if (_current != Route.None && _current != next) Stop();
-                if (next != Route.None && (_current == Route.None || _current == next))
+                // Notice a late acknowledgement on the next key, even during a long backoff.
+                if (Restoring && _timer == IntPtr.Zero) RetryRelease();
+                if (!Restoring && _current != Route.None && _current != next) Stop();
+                if (!Restoring && next != Route.None && (_current == Route.None || _current == next))
                 {
                     _current = next;
                     double now = Efl.ecore_time_get();
@@ -104,7 +120,7 @@ namespace Launcher.Native
                         case Route.Bluetooth: _bluetooth.Key(now, direction, BluetoothLocal()); break;
                         case Route.Optical: _optical.Key(now, direction, OpticalLocal()); break;
                     }
-                    if (_hdmi?.Active != true && _bluetooth?.Active != true && _optical?.Active != true && !Owned)
+                    if (!AnyActive && !Owned)
                         _current = Route.None;
                     else if (_timer == IntPtr.Zero)
                     {
@@ -120,7 +136,48 @@ namespace Launcher.Native
                 || (_optical != null && OutputPickerModel.IsOpticalSelection(output));
         }
 
-        private bool Owned => _hdmiBanners?.Owned == true || _volumeBanners?.Owned == true;
+        private bool Owned => _hdmiBanners.Owned || _volumeBanners.Owned;
+        private bool Restoring => _hdmiBanners.Restoring || _volumeBanners.Restoring;
+        private bool AnyActive => _hdmi?.Active == true || _bluetooth?.Active == true || _optical?.Active == true;
+
+        // Called when the regular timer is not running. Either everything is released
+        // (other outputs may start again) or a slow one-shot timer keeps retrying.
+        private void Settle(double now)
+        {
+            if (!Owned)
+            {
+                if (_recoverTimer != IntPtr.Zero) { Efl.ecore_timer_del(_recoverTimer); _recoverTimer = IntPtr.Zero; }
+                if (_retryLogged) { _retryLogged = false; _log("volume: receiver banners restored"); }
+                if (!AnyActive) _current = Route.None;
+                return;
+            }
+            if (!Restoring) return;
+            if (!_retryLogged) { _retryLogged = true; _log("volume: receiver banner restoration unconfirmed, retrying"); }
+            if (_timer != IntPtr.Zero || _recoverTimer != IntPtr.Zero) return;
+            double next = Math.Min(_hdmiBanners.NextCheck, _volumeBanners.NextCheck);
+            if (double.IsInfinity(next)) return;
+            _recoverTimer = Efl.ecore_timer_add(Math.Max(0.05, next - now), _recover, IntPtr.Zero);
+        }
+
+        private byte RecoverTick(IntPtr data)
+        {
+            _recoverTimer = IntPtr.Zero;
+            RetryRelease();
+            return 0;
+        }
+
+        private void RetryRelease()
+        {
+            try
+            {
+                double now = Efl.ecore_time_get();
+                // Only releases already owed: never end a claim a session is still showing.
+                if (_hdmiBanners.Restoring) _hdmiBanners.Restore(now);
+                if (_volumeBanners.Restoring) _volumeBanners.Restore(now);
+                Settle(now);
+            }
+            catch (Exception ex) { _log("receiver restore: " + ex.Message); }
+        }
 
         public void Stop()
         {
@@ -133,7 +190,8 @@ namespace Launcher.Native
                     case Route.Bluetooth: _bluetooth.Stop(now); break;
                     case Route.Optical: _optical.Stop(now); break;
                 }
-                if (!Owned) _current = Route.None;
+                if (_timer == IntPtr.Zero) Settle(now);
+                else if (!Owned) _current = Route.None;
             }
             catch (Exception ex) { _log("receiver stop: " + ex.Message); }
         }
@@ -163,12 +221,13 @@ namespace Launcher.Native
                 return 1;
             }
             _timer = IntPtr.Zero;
-            if (Owned) _log("volume: receiver banner restoration unconfirmed");
-            else _current = Route.None;
+            try { Settle(Efl.ecore_time_get()); }
+            catch (Exception ex) { _log("receiver restore: " + ex.Message); }
             return 0;
         }
 
-        // Only at startup or shutdown, outside the main loop.
+        // Only at shutdown, outside the main loop. Bounded by the first
+        // burst (about 0.75 s per marker): Restore returns false once it would back off.
         public static bool Recover(ISourceControl control)
         {
             return Recover(control, Marker, false) & Recover(control, VolumeOnlyMarker, true);

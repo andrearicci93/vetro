@@ -146,6 +146,77 @@ assert.deepEqual(backToVetro, ['disableCustom', 'enable']);
     assert.ok(!b.parse(bad).sections.launcher, 'a value that is not a boolean drops the launcher section');
 }
 
+// The volume bar and its opt-ins restart a running launcher only when a start argument appears or goes (dock.changeKeys): an
+// argument exists only while the bar is on and its edge is not hidden, and the steps run one at a time, so plan() judges each
+// switch against the state the steps before it leave behind. Root is imposed exactly then, for the Vetro and the custom launcher.
+{
+    const volDock = over => Object.assign({enabled: true, customApp: null, volumePill: true, volumeEdge: 'left', receiverVolume: false, bluetoothVolume: false, opticalVolume: false}, over);
+    const volPlan = (fileOver, curOver, noRoot) => {
+        const fileSrc = Object.assign({}, src, {dock: Object.assign({}, dock, volDock(fileOver))});
+        const curSrc = Object.assign({}, src, {dock: Object.assign({}, dock, volDock(curOver))}, noRoot ? {root: false} : {});
+        return b.plan(b.parse(JSON.stringify(b.build(fileSrc))), curOf(curSrc));
+    };
+    const volStep = (p, action) => p.steps.find(s => s.body && s.body.action === action);
+    const volSteps = p => p.steps.filter(s => s.body && (s.body.action === 'volumePill' || s.body.action === 'volumeEdge' || /Volume$/.test(s.body.action))).map(s => [s.body.action, s.root]);
+    const CUSTOM = {enabled: false, customApp: 'org.example.home'};
+
+    // The bar going off while an opt-in is on drops its argument: the running launcher is restarted, so the step needs root.
+    let p = volPlan({volumePill: false, receiverVolume: true}, {receiverVolume: true});
+    assert.ok(volStep(p, 'volumePill').root === true, 'the bar off drops --receiver-volume: the restart needs root');
+    assert.ok(!volStep(p, 'receiverVolume'), 'the opt-in itself is unchanged');
+    p = volPlan({volumePill: false, receiverVolume: true}, {receiverVolume: true}, true);
+    assert.ok(!volStep(p, 'volumePill') && p.blocked.some(x => x.label === 'Volume bar off' && /Needs root/.test(x.reason)), 'without root the step is blocked, not queued');
+
+    // The bar going off with no opt-in on changes no argument: no restart, so no root, and it loads without root.
+    p = volPlan({volumePill: false}, {});
+    assert.ok(volStep(p, 'volumePill').root === false, 'no argument changes: the bar switch needs no root');
+    p = volPlan({volumePill: false}, {}, true);
+    assert.ok(volStep(p, 'volumePill') && p.steps.every(s => !s.root) && !p.blocked.some(x => x.label === 'Volume bar off'), 'it loads without root');
+
+    // An opt-in turned on while the bar is off adds no argument: no root, even with the launcher running.
+    p = volPlan({volumePill: false, receiverVolume: true}, {volumePill: false});
+    assert.ok(volStep(p, 'receiverVolume').root === false, 'the bar is off: no argument, no restart');
+    p = volPlan({volumePill: false, receiverVolume: true}, {volumePill: false}, true);
+    assert.ok(volStep(p, 'receiverVolume') && p.steps.every(s => !s.root), 'it loads without root');
+    // The same with the edge hidden and the opt-in already saved on this TV.
+    p = volPlan({volumeEdge: 'hidden', receiverVolume: false}, {volumeEdge: 'hidden', receiverVolume: true});
+    assert.ok(volStep(p, 'receiverVolume').root === false, 'the edge is hidden: no argument, no restart');
+    // With the bar on and a visible edge the argument appears: the restart needs root, as before.
+    p = volPlan({receiverVolume: true}, {});
+    assert.ok(volStep(p, 'receiverVolume').root === true, 'the argument appears: the restart needs root');
+    p = volPlan({bluetoothVolume: true, opticalVolume: true}, {});
+    assert.deepEqual(volSteps(p), [['bluetoothVolume', true], ['opticalVolume', true]], 'Bluetooth and optical follow the same rule, in order');
+
+    // Switches changed together are judged in the order the steps run, not each against the TV as it was.
+    p = volPlan({volumePill: false, receiverVolume: true}, {});
+    assert.deepEqual(volSteps(p), [['volumePill', false], ['receiverVolume', false]], 'the bar off first leaves no argument for the opt-in to add: neither restarts');
+    p = volPlan({volumePill: true, receiverVolume: true}, {volumePill: false});
+    assert.deepEqual(volSteps(p), [['volumePill', false], ['receiverVolume', true]], 'the bar on alone adds nothing; the opt-in then adds the argument and restarts');
+
+    // A blocked bar change leaves the actual state in force for the rest of the import.
+    p = volPlan({volumePill: false, bluetoothVolume: true}, {receiverVolume: true}, true);
+    assert.deepEqual(volSteps(p), [], 'bar still on, so both opt-in changes need root');
+    assert.equal(p.blocked.filter(s => s.section === 'launcher').length, 3);
+    p = volPlan({opticalVolume: true}, {volumePill: false, receiverVolume: true}, true);
+    assert.deepEqual(volSteps(p), [['receiverVolume', false], ['opticalVolume', false]], 'bar still off, so neither switch restarts');
+
+    // The custom launcher runs the same dock: changeKeys restarts it on the same condition, and setVolumeEdge only while the bar is on.
+    p = volPlan(Object.assign({receiverVolume: false}, CUSTOM), Object.assign({receiverVolume: true}, CUSTOM));
+    assert.ok(volStep(p, 'receiverVolume').root === true, 'custom launcher, bar on: dropping the argument restarts it');
+    p = volPlan(Object.assign({volumePill: false, receiverVolume: true}, CUSTOM), Object.assign({volumePill: false}, CUSTOM));
+    assert.ok(volStep(p, 'receiverVolume').root === false, 'custom launcher, bar off: no argument, no restart');
+    p = volPlan(Object.assign({volumePill: false, volumeEdge: 'right'}, CUSTOM), Object.assign({volumePill: false, volumeEdge: 'left'}, CUSTOM));
+    assert.ok(volStep(p, 'volumeEdge').root === false, 'custom launcher, bar off: an edge change restarts nothing');
+    p = volPlan(Object.assign({volumePill: true, volumeEdge: 'hidden'}, CUSTOM), Object.assign({volumePill: true, volumeEdge: 'left'}, CUSTOM));
+    assert.ok(volStep(p, 'volumeEdge').root === true, 'custom launcher, bar on: moving the edge restarts it');
+    p = volPlan(Object.assign({volumePill: true, volumeEdge: 'hidden'}, CUSTOM), Object.assign({volumePill: true, volumeEdge: 'left'}, CUSTOM), true);
+    assert.ok(!volStep(p, 'volumeEdge') && p.blocked.some(x => x.label === 'Volume bar position: hidden'), 'without root the edge move is blocked');
+    p = volPlan(Object.assign({volumePill: true, volumeEdge: 'right'}, CUSTOM), Object.assign({volumePill: false, volumeEdge: 'left'}, CUSTOM));
+    assert.deepEqual(volSteps(p), [['volumePill', false], ['volumeEdge', true]], 'the bar comes on first, so the edge move behind it restarts the custom launcher');
+    p = volPlan({volumePill: false, volumeEdge: 'hidden'}, {volumePill: false, volumeEdge: 'left'});
+    assert.ok(volStep(p, 'volumeEdge').root === true, 'the Vetro launcher restarts for any edge, even with the bar off');
+}
+
 // 5. Without root: what needs it is blocked, the rest still loads
 const q = b.plan(b.parse(text), Object.assign(curOf(Object.assign({}, fresh, {root: false, quickOff: undefined, dns: undefined, multiscreen: undefined})), {root: false, hbbtvValue: null}));
 assert.ok(q.steps.length && q.steps.every(s => !s.root));

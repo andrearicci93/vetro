@@ -202,6 +202,109 @@ namespace Launcher.Tests
                 T.True(restarted.Restore(2.3), "refused release must be retried even when bits read clear");
                 T.True(!restarted.Restore(2.6) && !File.Exists(f.FileName), "successful recovery");
             });
+
+            T.Run("receiver: after the burst, back off and recover in the same session", () =>
+            {
+                using var f = new Fixture();
+                var b = f.Banners;
+                T.True(b.Begin(0), "accepted");
+                f.Bits = 3;
+                f.Fail = true;   // volume app gone for a while
+                T.True(!b.Ready(.46) && b.Restoring, "acknowledgement lost");
+                b.Restore(.71);
+                b.Restore(.96);
+                T.True(!b.Restore(1.21) && b.Waiting && File.Exists(f.FileName), "parked, marker kept");
+                Func<int> sends = () => f.Calls.FindAll(c => c == "send").Count;
+                int before = sends();
+                T.True(Math.Abs(b.NextCheck - 2.21) < 1e-9, "first step 1 s");
+                for (double t = 1.25; t < 2.2; t += .06) T.True(!b.Restore(t), "no fast timer while parked");
+                T.Eq(sends(), before, "no requests before the step");
+                // Steps: send, verify 0.3 s later, then wait 2, 4, 8 ... capped at 60 s.
+                var gaps = new List<double>();
+                double now = b.NextCheck, last = now;
+                for (int i = 0; i < 9; i++)
+                {
+                    T.True(!b.Restore(now), "send step");
+                    now = b.NextCheck;
+                    T.True(Math.Abs(now - last - ReceiverBanners.VerifySeconds) < 1e-9, "verify soon after");
+                    b.Restore(now);
+                    gaps.Add(Math.Round(b.NextCheck - now, 6));
+                    last = now = b.NextCheck;
+                }
+                T.Eq(string.Join(",", gaps), "2,4,8,16,32,60,60,60,60", "exponential backoff, capped");
+                T.Eq(sends() - before, 9, "one request per step");
+                f.Fail = false;
+                f.Bits = -1;     // the request is accepted but the state is unreadable for a while
+                T.True(!b.Restore(now) && b.Owned, "accepted, not yet confirmed");
+                now = b.NextCheck;
+                b.Restore(now);
+                f.Bits = 0;
+                T.True(!b.Restore(now + 1) && !b.Owned && !File.Exists(f.FileName), "readback on any call ends it");
+                f.Bits = 0;
+                T.True(b.Begin(now + 2), "a fresh claim works again without a restart");
+                f.Bits = 3;
+                T.True(b.Ready(now + 2.1), "confirmed again");
+            });
+
+            T.Run("receiver: someone else clearing the bits is not our release", () =>
+            {
+                using var f = new Fixture();
+                var b = f.Banners;
+                T.True(b.Begin(0), "accepted");
+                f.Bits = 1;
+                f.Fail = true;
+                b.Ready(.46);
+                b.Restore(.71); b.Restore(.96); b.Restore(1.21);
+                f.Bits = 0;
+                T.True(!b.Restore(1.5) && b.Owned && b.Waiting, "never accepted, still owed");
+                f.Fail = false;
+                b.Restore(b.NextCheck);
+                T.True(!b.Restore(b.NextCheck) && !b.Owned, "released after an accepted enable");
+            });
+
+            T.Run("receiver: shutdown recovery stays bounded when the volume app never answers", () =>
+            {
+                using var f = new Fixture { Bits = 3 };
+                File.WriteAllText(f.FileName, "");
+                var b = new ReceiverBanners(f, () => f.Bits, f.FileName);
+                T.True(b.Restoring && !b.Begin(0), "residual marker is a release owed, not a claim");
+                double t = 0;
+                int loops = 0;
+                while (b.Restore(t)) { t += .05; loops++; }
+                T.True(t < 1 && loops < 20, "gives up the blocking loop within a second");
+                T.True(b.Owned && File.Exists(f.FileName), "marker kept for the next start and the stop helper");
+                T.Eq(f.Calls.FindAll(c => c == "enable=mute|volume").Count, ReceiverBanners.BurstAttempts, "burst only");
+            });
+
+            T.Run("receiver: a residual marker stops a new burst before it claims", () =>
+            {
+                using var f = new Fixture();
+                File.WriteAllText(f.FileName, "");
+                var b = new ReceiverBanners(f, () => f.Bits, f.FileName);
+                var s = new ReceiverSession(b, () => Task.FromResult<ReceiverFeedback>(null), () => true, f.Shown.Add, () => f.Hidden++, f.Events.Add);
+                s.Key(0, Local(1));
+                T.True(!s.Active && b.Restoring, "no session on top of an owed release");
+                T.True(f.Calls.Contains("enable=mute|volume") && !f.Calls.Contains("disable=mute|volume"), "release first");
+                T.Eq(f.Events.Count, 0, "no misleading acknowledgement-lost report");
+                T.True(!s.Tick(.3, Local(1)) && !b.Owned, "released, idle");
+            });
+
+            T.Run("Bluetooth/optical: backoff keeps asking only for the volume banner", () =>
+            {
+                using var f = new Fixture { Bits = 0 };
+                var b = new ReceiverBanners(f, () => f.Bits, f.FileName, volumeOnly: true);
+                T.True(b.Begin(0), "claimed");
+                f.Bits = 2;
+                f.Fail = true;
+                T.True(!b.Ready(.5) && b.Restoring, "lost");
+                b.Restore(.75); b.Restore(1); b.Restore(1.25);
+                for (int i = 0; i < 4; i++) b.Restore(b.NextCheck);
+                f.Fail = false;
+                b.Restore(b.NextCheck);
+                f.Bits = 1;   // mute bit belongs to someone else
+                T.True(!b.Restore(b.NextCheck) && !b.Owned, "volume bit clear is enough");
+                T.True(!f.Calls.Exists(c => c.Contains("mute")), "mute never touched");
+            });
         }
     }
 }

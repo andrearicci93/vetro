@@ -3046,18 +3046,14 @@ namespace Launcher
             try
             {
                 string engine = SetupEnvironment();
-                // Recover a killed instance even when the new launch has the option off.
-                if (!ReceiverVolume.Recover(new SourceControl())) Log("receiver: could not restore Samsung banners");
-                else if (_volumeEdge != VolumeEdge.Hidden)
-                {
-                    bool hdmi = Flag(args, "--receiver-volume"), bluetooth = Flag(args, "--bluetooth-volume");
-                    bool optical = Flag(args, "--optical-volume");
-                    if (hdmi || bluetooth || optical)
-                        _receiver = new ReceiverVolume(new SourceControl(), Pill, Log, hdmi, bluetooth, optical);
-                }
                 Log("start pid=" + Libc.getpid() + " uid=" + Libc.getuid() + " engine=" + engine);
 
                 Efl.elm_init(0, IntPtr.Zero);
+                // Ecore can now retry releases from a killed instance even with the bar off.
+                bool visibleBar = _volumeEdge != VolumeEdge.Hidden;
+                _receiver = ReceiverVolume.Start(new SourceControl(), Pill, Log,
+                    visibleBar && Flag(args, "--receiver-volume"), visibleBar && Flag(args, "--bluetooth-volume"),
+                    visibleBar && Flag(args, "--optical-volume"));
                 _win = Efl.elm_win_add(IntPtr.Zero, "tvlauncher", Efl.ElmWinNotification);
                 if (_win == IntPtr.Zero) { Log("elm_win_add failed"); return 2; }
 
