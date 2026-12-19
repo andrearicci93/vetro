@@ -54,5 +54,6 @@ credentials, exploits, device identifiers, raw logs or sensitive reproduction da
 No public security contact or private-report endpoint has been configured locally.
 
 Only use the tool on devices you own or are authorized to administer. Do not share
-signing keys or developer-account credentials. Diagnostic JSON excludes many
-private fields but can still reveal installed software; review it before posting.
+signing keys or developer-account credentials. Review the standard diagnostic JSON before posting it. It can reveal installed software.
+Keep reports with firmware key data or unfiltered logs private, even when encrypted.
+See the [diagnostic export guide](app/docs/DIAGNOSTIC-EXPORT.md).

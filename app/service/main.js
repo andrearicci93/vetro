@@ -50,10 +50,6 @@ var FORMAT_QUERY_RE = /(?:^|&)format=(hosts|domains)(?:&|$)/;
 var KEY_CAPABILITY_RE = /[1-9a-f]/i;
 var RC_EMPTY_RE = /^NAME=rc-empty$/m;
 var PLUGIN_SESSION_API_RE = /^\/plugins\/[^\/]+\/s\/[0-9a-f]{32}\/api(?:\/|$)/;
-var COMPONENTS_QUERY_RE = /(?:\?|&)components=1(?:&|$)/;
-var KEYHASH_QUERY_RE = /(?:\?|&)keyhash=1(?:&|$)/;
-var KEYRAW_QUERY_RE = /(?:\?|&)keyraw=1(?:&|$)/;
-var FULL_QUERY_RE = /(?:\?|&)full=1(?:&|$)/;
 var MENU_ID_QUERY_RE = /[?&]id=([^&]+)/;
 var SCOPE_QUERY_RE = /[?&]scope=([^&]*)/;
 var MONITOR_SCOPE_RE = /^(summary|full)$/;
@@ -528,14 +524,11 @@ function downloadDiagnostics(res, withComponents, keyHash, keyRaw, full) {
                 return out;
             });
         }),
-        // firmwareKey: the firmware package key from the SWU trusted app, via the embedded helper (firmware-key.js), root only.
-        // The section always says whether the TA answered; the hash goes in only with keyhash=1, the raw key only with
-        // keyraw=1 (which also adds a privacy.warnings entry, see diagnostic-report.js).
-        firmwareKey: function () {
+        // A full report does not imply consent to a firmware key read.
+        firmwareKey: keyHash || keyRaw ? function () {
             if (!platform.status().agent.connected) throw require('./exec-error.js').coded('no-root-agent', 'no root agent connected');
-            // The full report takes everything, including the raw key.
-            return require('./firmware-key.js').read(agentExecute, {hash: keyHash || full, raw: keyRaw || full});
-        },
+            return require('./firmware-key.js').read(agentExecute, {hash: keyHash, raw: keyRaw});
+        } : null,
         factoryTest: later(function () { return factoryTest.read(); }),
         // Opt-in: the manifests of the components the catalog does not know. Without the box ticked the section says so.
         components: withComponents
@@ -1632,7 +1625,11 @@ var server = http.createServer(function (req, res) {
     }
     if (url === '/diagnostics/download') {
         if (req.method !== 'GET') return serveJson(res, {error:'Use GET to download diagnostics'}, 405);
-        return downloadDiagnostics(res, COMPONENTS_QUERY_RE.test(req.url || ''), KEYHASH_QUERY_RE.test(req.url || ''), KEYRAW_QUERY_RE.test(req.url || ''), FULL_QUERY_RE.test(req.url || ''));
+        // A flag must be a single query parameter, never text inside another value.
+        var flags = require('querystring').parse(req.url.slice(url.length + 1));
+        if (['components', 'keyhash', 'keyraw', 'full'].some(function (k) { return Array.isArray(flags[k]); }))
+            return serveJson(res, {error:'Repeated diagnostic option'}, 400);
+        return downloadDiagnostics(res, flags.components === '1', flags.keyhash === '1', flags.keyraw === '1', flags.full === '1');
     }
     // Packaged widget documents use an opaque (null) origin, or on some runtimes a non-web scheme. Allow
     // only its probe/status exchange, including the JSON POST preflight. The sign-in gate already decided

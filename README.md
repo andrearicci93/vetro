@@ -119,9 +119,11 @@ The Tizen 6–9 root path comes from [Chris Ritsen's Samsung TV root research](h
 
 The fastest way to get a problem fixed is a diagnostic report from your TV:
 
-1. Open the dashboard: **Quick settings → Developer settings → Diagnostic report → Download report**.
-2. Read the file. It has no passwords, network addresses, device ids, MQTT messages, raw logs or viewing history, but it does list app names.
-3. Open a [log report issue](https://github.com/andrearicci93/vetro/issues/new?template=log_report.yml) with your exact TV model and firmware, what you did and what happened, and attach the report.
+1. In **Quick settings → Developer settings → Diagnostic report**, leave the firmware key and full report options off and select **Download report**.
+2. Review `vetro-diagnostics.json` before sharing. The standard report filters personal fields and skips the firmware key read. It still lists installed software and can identify your setup.
+3. Attach only the reviewed standard report to a [log report issue](https://github.com/andrearicci93/vetro/issues/new?template=log_report.yml) with your exact TV model and firmware, what you did and what happened.
+
+For private support, a full report can include raw logs, serial numbers and network addresses. Firmware key data needs separate consent, even for full reports. A hash alone is visible in the JSON file. Full reports and reports with raw key data are encrypted on the TV for the developer. Keep those downloads private. [What each option includes](app/docs/DIAGNOSTIC-EXPORT.md).
 
 For Vetro UI, say which part (launcher, Control center, Live TV, volume bar, number pad) and which keys you pressed. Reports from TVs where everything works help too: they go into the compatibility table below.
 
