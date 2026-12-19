@@ -38,6 +38,7 @@ namespace Launcher.Native
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void CanvasCb(IntPtr data, IntPtr evas, IntPtr eventInfo);
 
         // --- elementary ---
+        [DllImport(Elm)] public static extern byte elm_config_access_get();
         [DllImport(Elm)] public static extern int elm_init(int argc, IntPtr argv);
         [DllImport(Elm)] public static extern void elm_run();
         [DllImport(Elm)] public static extern void elm_shutdown();

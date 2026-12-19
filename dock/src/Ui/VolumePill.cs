@@ -85,7 +85,16 @@ namespace Launcher.Ui
             return 0;
         }
 
-        private bool Build()
+        public void Dismiss()
+        {
+            if (!_shown) return;
+            _shown = false;
+            CancelHold();
+            Efl.evas_object_hide(_win);
+            // An animator already in flight will retire on its next frame.
+        }
+
+        public bool Build()
         {
             if (_built) return true;
             if (_failed) return false;
@@ -214,6 +223,7 @@ namespace Launcher.Ui
         {
             try
             {
+                if (!_shown) { _animator = IntPtr.Zero; return 0; }
                 double now = Efl.ecore_time_get();
                 double a = VolumeFade.Alpha(now, _shownAt, _until);
                 if (a <= 0)

@@ -2,6 +2,10 @@
 
 ## 0.7.7 — unreleased
 
+### Vetro UI
+
+- **Receiver volume (experimental).** Under **Vetro UI → On-screen displays**, you can now show a compatible HDMI ARC or eARC receiver’s level and mute state on the volume bar. Samsung still handles the keys. Its own bar may appear while Vetro checks the receiver. This option starts off and requires a visible volume bar, the receiver as the only output and Voice Guide off. It has not been tested on a TV yet.
+
 ### Diagnostics
 
 - **The report can carry the firmware package key.** A new `firmwareKey` section reads it on the TV through the root agent: an embedded read-only TEEC helper (`app/service/firmware-key.js`, one command of about 27 KB, inside the root agent's 64 KiB body limit) runs from a private `mktemp` directory (trap cleanup, sha256 integrity check before exec, device-side timeout) with the TV's own .NET runtime against the SWU trusted app (`22222221-0000-0000-0000-000000000001`) asking for the `itemsAESPassphraseEncrypted.txt` blob; before the sweep it also reads any `items*AESPassphraseDecrypted.txt` files the Tizen 10 SWU stack may have left on the TV (`source: "decrypted-file"`). By default the section exports only `bytes` and `source`. Two switches in the existing Diagnostic report panel add more, per export: *Include firmware key hash* (`?keyhash=1`) adds `sha256`, so a report can be matched against a known key without revealing it (recommended), and *Include the raw firmware key* (`?keyraw=1`) adds the answer itself as `hex`. The OpenAPI blob's per-device answer is never read. Without a root agent the section is `unavailable` with reason `no-root-agent`; when the trusted app answers the sweep but refuses the items blob (confirmed on Tizen 10, firmware 1203.9, where every items attempt returns TEEC_ERROR_GENERIC from the TA itself) it is `unavailable` with the new reason `ta-refused`. The projector also knows the export's toggles, so hash/raw pass only when asked. The helper is the v8 build with both ABI profiles (next bullet); the report path itself is not tried on a TV yet.

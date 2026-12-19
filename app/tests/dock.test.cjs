@@ -108,6 +108,106 @@ function fixture(options) {
     await assert.rejects(f.dock.setNameLabels('true'), /Invalid value/);
     assert.equal(f.dock.readState().sourcesPage, true, 'the Sources page is on by default');
     assert.ok(!f.tv.started.includes('--no-sources'));
+
+    // Receiver volume (experimental): an opt-in, off by default and never switched on from other data. The launcher gets --receiver-volume
+    // only while the bar is on and not hidden; a change that adds or drops the argument restarts a running launcher, any other does not.
+    const notes = [];
+    f.dock.onVolumeChange = on => { notes.push(on); };
+    const startedBy = async change => { f.tv.started = null; const r = await change(); return {r, restarted: !!f.tv.started, argument: !!f.tv.started && f.tv.started.includes(' --receiver-volume')}; };
+    const stop = f.dock.stopLines();
+    assert.match(stop, /kill -9 .*if \[ -f \/run\/vetro-receiver-volume\.pending \]; then if app_launcher/);
+    // Exercise only the recovery fragment in a temporary directory, including the updater's set -e case.
+    const recovery = stop.slice(stop.indexOf('if [ -f /run/vetro-receiver-volume.pending')).replaceAll('/run/vetro-receiver-volume.pending', 'pending');
+    const recover = (bits, rc = 0) => {
+        const script = 'app_launcher() { echo "$*" >> calls; return ' + rc + '; }; sleep() { :; }; vconftool() { echo "value = ' + bits + ' (int)"; }; ' + recovery;
+        require('child_process').execFileSync('sh', ['-e', '-c', script], {cwd: f.dock.dir});
+        return fs.existsSync(path.join(f.dock.dir, 'pending'));
+    };
+    recover(0);
+    assert.ok(!fs.existsSync(path.join(f.dock.dir, 'calls')), 'no dispatch without marker');
+    fs.writeFileSync(path.join(f.dock.dir, 'pending'), '');
+    assert.ok(recover(0, 1) && recover(3) && recover('unknown'), 'keep marker after rejected or unconfirmed recovery');
+    assert.equal(recover(4), false, 'clear after readback even if the key guide is disabled');
+    assert.deepEqual(fs.readFileSync(path.join(f.dock.dir, 'calls'), 'utf8').trim().split('\n'), Array(4).fill('-s org.tizen.volume-app enable mute|volume called_app vetrotvapp.svc'));
+    assert.ok(f.dock.startScript().startsWith(stop), 'a restart also recovers a killed instance before launching');
+    assert.equal(f.dock.readState().receiverVolume, false, 'off by default');
+    assert.equal(f.dock.readState().volumePill, false);
+    s = await f.dock.status();
+    assert.equal(s.receiverVolume, false); assert.equal(s.receiverVolumeActive, false);
+    for (const bad of ['true', 1, null, undefined]) await assert.rejects(f.dock.setReceiverVolume(bad), /Invalid value/);
+    assert.equal(f.dock.readState().receiverVolume, false, 'a refused value changes nothing');
+    let step = await startedBy(() => f.dock.setReceiverVolume(true));
+    assert.equal(step.r.receiverVolume, true); assert.equal(step.r.receiverVolumeActive, false, 'saved, but the bar is off');
+    assert.equal(step.restarted, false, 'no bar, no argument: nothing to restart'); assert.deepEqual(notes.splice(0), [], 'receiver alone does not restart remote interception');
+    step = await startedBy(() => f.dock.setVolumePill(true));
+    assert.equal(step.restarted, true, 'the bar coming on adds the argument'); assert.equal(step.argument, true); assert.equal(step.r.receiverVolumeActive, true);
+    step = await startedBy(() => f.dock.setNumberPad(true));
+    assert.equal(step.restarted, false, 'the number pad has nothing to do with it');
+    step = await startedBy(() => f.dock.setReceiverVolume(true));
+    assert.equal(step.restarted, false, 'already on: not restarted again');
+    step = await startedBy(() => f.dock.setVolumeEdge('hidden'));
+    assert.equal(step.restarted, true); assert.equal(step.argument, false, 'no bar drawn: no argument'); assert.equal(step.r.receiverVolume, true, 'the choice is kept'); assert.equal(step.r.receiverVolumeActive, false);
+    step = await startedBy(() => f.dock.setVolumeEdge('top'));
+    assert.equal(step.argument, true, 'shown again: the argument is back');
+    step = await startedBy(() => f.dock.setVolumeEdge('right'));
+    assert.equal(step.argument, true, 'the launcher always restarts for an edge');
+    step = await startedBy(() => f.dock.setKeys(false));
+    assert.equal(step.restarted, true); assert.equal(step.argument, false); assert.equal(f.dock.readState().volumePill, false); assert.equal(f.dock.readState().receiverVolume, true, 'the opt-in survives the bar going off');
+    step = await startedBy(() => f.dock.setKeys(true));
+    assert.equal(step.argument, true, 'the TV screen tile turns the bar back on: so does the argument');
+    step = await startedBy(() => f.dock.setReceiverVolume(false));
+    assert.equal(step.restarted, true); assert.equal(step.argument, false); assert.equal(step.r.receiverVolume, false);
+    // The command line, for every combination of the three.
+    for (const r of [false, true]) for (const p of [false, true]) for (const e of ['left', 'hidden']) {
+        f.dock.patchState({receiverVolume: r, volumePill: p, volumeEdge: e});
+        assert.equal(/ --receiver-volume( |$)/.test(f.dock.startScript()), r && p && e !== 'hidden', 'receiver ' + r + ' bar ' + p + ' edge ' + e);
+        assert.equal(Dock.receiverActive(f.dock.readState()), r && p && e !== 'hidden');
+    }
+    f.dock.patchState({receiverVolume: false, volumePill: false, volumeEdge: 'left'});
+    // A change that is only made while another one runs is refused before anything is saved.
+    f.dock.patchState({receiverVolume: true, volumePill: true});
+    f.dock.busy = true;
+    await assert.rejects(f.dock.setReceiverVolume(false), /in progress/); await assert.rejects(f.dock.setVolumePill(false), /in progress/);
+    assert.deepEqual([f.dock.readState().receiverVolume, f.dock.readState().volumePill], [true, true]);
+    f.dock.busy = false;
+    // A restart that fails with the launcher down puts the old switches back and tells the service again; the same goes for the edge.
+    notes.length = 0; f.tv.neverStarts = true;
+    await assert.rejects(f.dock.setReceiverVolume(false), /did not start/);
+    assert.equal(f.dock.readState().receiverVolume, true, 'rolled back'); assert.deepEqual(notes, [], 'receiver rollback leaves interception alone');
+    await assert.rejects(f.dock.setKeys(false), /did not start/);
+    assert.deepEqual([f.dock.readState().volumePill, f.dock.readState().numberPad], [true, true], 'both switches come back');
+    assert.deepEqual(notes, [false, false], 'the service re-reads both key switches on change and rollback');
+    await assert.rejects(f.dock.setVolumeEdge('hidden'), /did not start/);
+    assert.equal(f.dock.readState().volumeEdge, 'left');
+    f.tv.neverStarts = false;
+    f.dock.patchState({receiverVolume: false, volumePill: false, numberPad: false});
+
+    // The launcher off: the choice is saved and nothing is started; the next start carries it.
+    let off = fixture();
+    const offStatus = await off.dock.setReceiverVolume(true); off.dock.patchState({volumePill: true});
+    assert.equal(off.tv.started, undefined, 'nothing started while the launcher is off');
+    assert.equal(offStatus.receiverVolume, true); assert.equal(offStatus.receiverVolumeActive, false, 'the bar is still off');
+    await off.dock.enable();
+    assert.ok(off.tv.started.includes(' --receiver-volume'), 'turned on later, the launcher starts with it');
+
+    // The custom launcher draws the bar too (the same process, headless): the argument follows there as well, and only it restarts the process.
+    const cu = fixture({running: true});
+    cu.dock.customAppsFile = path.join(cu.tmp, 'custom.tsv');
+    cu.dock.patchState({enabled: false, customApp: 'org.example.home', volumePill: true});
+    const startedCu = async change => { cu.tv.started = null; await change(); return cu.tv.started; };
+    let script = await startedCu(() => cu.dock.setReceiverVolume(true));
+    assert.ok(script && script.includes('--home-launch org.example.home') && script.includes(' --receiver-volume'), 'the custom launcher restarts with the argument: ' + script);
+    script = await startedCu(() => cu.dock.setVolumeEdge('hidden'));
+    assert.ok(script && !script.includes('--receiver-volume'), 'hiding the bar drops it');
+    script = await startedCu(() => cu.dock.setVolumeEdge('hidden'));
+    assert.equal(script, null, 'nothing changed for the receiver: the custom process is left alone');
+    script = await startedCu(() => cu.dock.setVolumeEdge('right'));
+    assert.ok(script && script.includes(' --receiver-volume'));
+    script = await startedCu(() => cu.dock.setVolumePill(false));
+    assert.ok(script && !script.includes('--receiver-volume'), 'the bar off in custom mode');
+    cu.dock.patchState({receiverVolume: false});
+    script = await startedCu(() => cu.dock.setVolumeEdge('left'));
+    assert.equal(script, null, 'opt-in off in custom mode: an edge change restarts nothing, as before');
     assert.equal((await f.dock.setSourcesPage(false)).sourcesPage, false);
     assert.ok(f.tv.started.includes(' --no-sources'), 'off: the dock is started without its Sources page');
     assert.equal((await f.dock.setSourcesPage(true)).sourcesPage, true);

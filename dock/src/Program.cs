@@ -2076,6 +2076,12 @@ namespace Launcher
         }
 
         private static VolumePill _pill;
+        private static ReceiverVolume _receiver;
+        private static VolumePill Pill()
+        {
+            if (_pill == null) _pill = new VolumePill(Path.Combine(AppContext.BaseDirectory, "res"), Log, _pillScreenW, _pillScreenH, _volumeEdge);
+            return _pill;
+        }
         private static VolumeEdge _volumeEdge = VolumeEdge.Left;
         private static int _pillScreenW = DefaultScreenW, _pillScreenH = DefaultScreenH;
 
@@ -2409,6 +2415,9 @@ namespace Launcher
             // The Audio card offers the external output again only once it has been seen playing; the card read it only when it opened, so
             // a TV switched to the TV speakers from Samsung's menu lost its Optical row (S95C, 2026-11-20). Vol reads it at every press.
             if (known) LastExternal(output);
+            bool receiver = _receiver != null && known && output == ReceiverFeedback.SpeakerReceiver;
+            if (receiver) _receiver.Key();
+            else if (_receiver != null) _receiver.Stop();
             if (known && !OutputPickerModel.VetroSetsLevel(output))
             {
                 string native = key == Command.VolUp ? "XF86AudioRaiseVolume" : key == Command.VolDown ? "XF86AudioLowerVolume" : "XF86AudioMute";
@@ -2418,6 +2427,8 @@ namespace Launcher
                 // input_keyevent is only known on 2021 firmware: if it is missing or refuses, Vetro changes the TV's level itself, as before,
                 // rather than leaving Vol dead.
                 if (VolumePassOn.Passed(rc, detached)) return;
+                // The TV master cannot stand in for the receiver, even on a failed handoff.
+                if (receiver) { _receiver.Stop(); return; }
             }
             int volume;
             if (!Sound.TryGetVolume(out volume)) { Log("volume: the level cannot be read"); return; }
@@ -2440,7 +2451,7 @@ namespace Launcher
             if (target != volume) { if (Sound.TrySetVolume(target)) volume = target; else Log("volume: level change refused"); }
             if (_volumeEdge == VolumeEdge.Hidden) return;      // the level changes, no bar is drawn
             bool first = _pill == null;
-            if (_pill == null) _pill = new VolumePill(Path.Combine(AppContext.BaseDirectory, "res"), Log, _pillScreenW, _pillScreenH, _volumeEdge);
+            Pill();
             bool probe = _perf && !_pill.IsOnScreen;
             if (probe)
             {
@@ -3035,6 +3046,10 @@ namespace Launcher
             try
             {
                 string engine = SetupEnvironment();
+                // Recover a killed instance even when the new launch has the option off.
+                if (!ReceiverVolume.Recover(new SourceControl())) Log("receiver: could not restore Samsung banners");
+                else if (Flag(args, "--receiver-volume") && _volumeEdge != VolumeEdge.Hidden)
+                    _receiver = new ReceiverVolume(new SourceControl(), Pill, Log);
                 Log("start pid=" + Libc.getpid() + " uid=" + Libc.getuid() + " engine=" + engine);
 
                 Efl.elm_init(0, IntPtr.Zero);
@@ -3199,7 +3214,12 @@ namespace Launcher
                 if (_claimHome) PreloadEcoreKeyEvent();
                 DrainStartupInput();   // after the collection: a Home answered here goes straight to its first frame
                 Log("elm_run");
-                Efl.elm_run();
+                try { Efl.elm_run(); }
+                finally
+                {
+                    if (_receiver != null && !ReceiverVolume.Recover(new SourceControl()))
+                        Log("receiver: could not restore Samsung banners on exit");
+                }
                 Log("elm_run returned");
                 Efl.elm_shutdown();
             }

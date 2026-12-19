@@ -68,6 +68,8 @@ namespace Launcher.Tests
         private static int Main()
         {
             SourceSwitchTests.Run();
+            T.Run("receiver volume and mute snapshots", ReceiverFeedbackTests.Run);
+            ReceiverSessionTests.Run();
             UsbSourcesTests.Run();
             ProcFileTests.Run();
             T.Run("catalog parses well-formed lines", () =>

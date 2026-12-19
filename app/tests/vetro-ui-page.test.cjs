@@ -25,7 +25,9 @@ const sandbox = {document: {getElementById: el, querySelectorAll: () => [], quer
                 input = {devices: [], status: {policy: {mode: on ? 'filter' : 'off', connected: on}, preference: {enabled: on}, events: []}};
                 remap = Object.assign({}, remap, {reserved: (dock.volumePill ? [{code: '68', label: 'Vol +', owner: 'volume', name: 'Volume bar', live: true}] : []), interception: {auto: on, problem: null}});
             }
-            if (body.action === 'volumeEdge') dock = Object.assign({}, dock, {volumeEdge: body.edge});
+            if (body.action === 'receiverVolume') dock = Object.assign({}, dock, {receiverVolume: body.on, receiverVolumeActive: body.on && dock.volumePill && dock.volumeEdge !== 'hidden'});
+            if (body.action === 'volumePill') dock = Object.assign({}, dock, {receiverVolumeActive: !!dock.receiverVolume && body.on && dock.volumeEdge !== 'hidden'});
+            if (body.action === 'volumeEdge') dock = Object.assign({}, dock, {volumeEdge: body.edge, receiverVolumeActive: !!dock.receiverVolume && dock.volumePill && body.edge !== 'hidden'});
             if (body.action === 'cards') dock = Object.assign({}, dock, {cards: body.cards});
             data = dock;
         } else if (url === '/tuner') data = tuner;
@@ -83,6 +85,33 @@ const tick = async (n) => { for (let i = 0; i < (n || 4); i++) await new Promise
     osd = el('osd').innerHTML;
     assert.match(osd, /Remote interception on, turned on by Vetro UI/);
     assert.match(sandbox.operationEntries[0].message, /Volume bar on\./);
+
+    // Receiver volume (experimental): its own switch under the bar, off, honest about what it needs and what it does not cover. Turning it on
+    // sends one action with no shortcut question (it takes no key the bar does not hold already); it waits for the bar while that is hidden.
+    osd = el('osd').innerHTML;
+    assert.match(osd, /data-quick-item="receiver-volume"/); assert.match(osd, /Receiver volume <span class="state-chip partial">Experimental<\/span>/);
+    assert.match(osd, /HDMI ARC or eARC/); assert.match(osd, /confirmed level and mute state/); assert.match(osd, /Samsung still handles the keys/);
+    assert.match(osd, /Samsung’s bar may appear first/); assert.match(osd, /receiver alone with Voice Guide off/);
+    assert.match(osd, /<input type="checkbox" role="switch" data-osd="receiverVolume" aria-label="Receiver volume">/, 'off, enabled');
+    const rvBefore = calls.filter(c => c.url === '/dock' && c.body).length;
+    await el('osd').onchange({target: {dataset: {osd: 'receiverVolume'}, checked: true}}); await tick(8);
+    assert.deepEqual(calls.filter(c => c.url === '/dock' && c.body).slice(rvBefore).map(c => c.body), [{action: 'receiverVolume', on: true}]);
+    assert.doesNotMatch(el('osd').innerHTML, /One of your shortcuts/, 'no conflict question for it');
+    assert.match(sandbox.operationEntries[0].message, /Receiver volume on; the launcher was restarted\./);
+    assert.match(el('osd').innerHTML, /data-osd="receiverVolume" checked/);
+    assert.doesNotMatch(el('osd').innerHTML, /Waits for the Volume bar/, 'the bar is on: it is working');
+    await el('osd').onchange({target: {dataset: {osdEdge: ''}, value: 'hidden'}}); await tick(8);
+    assert.match(el('osd').innerHTML, /Waits for the Volume bar/); assert.match(el('osd').innerHTML, /once the Volume bar is on and its position is not Hidden/);
+    await el('osd').onchange({target: {dataset: {osdEdge: ''}, value: 'left'}}); await tick(8);
+    await el('osd').onchange({target: {dataset: {osd: 'receiverVolume'}, checked: false}}); await tick(8);
+    assert.deepEqual(calls.filter(c => c.url === '/dock' && c.body).pop().body, {action: 'receiverVolume', on: false});
+    assert.match(sandbox.operationEntries[0].message, /Receiver volume off/);
+    // On the HDMI output the sound note says what is different while it is working.
+    const hdmi = (extra) => { sandbox.osdShowKey = null; sandbox.dockData = Object.assign({}, dock, {audioOutput: {selection: 2, extVolume: 0, mbr: true}}, extra); sandbox.renderOsd(); return el('osd').innerHTML; };
+    assert.match(hdmi({receiverVolume: true, receiverVolumeActive: true}), /Receiver volume is on \(experimental\)\. Vetro shows the level after it confirms a change/);
+    for (const selection of [8, 12, 17]) assert.doesNotMatch(hdmi({receiverVolumeActive: true, audioOutput: {selection}}), /Receiver volume is on/);
+    assert.doesNotMatch(hdmi({receiverVolume: true, receiverVolumeActive: false}), /Receiver volume is on/);
+    sandbox.osdShowKey = null; sandbox.dockData = dock;
 
     // The pad has no conflict: no question.
     await el('osd').onchange({target: {dataset: {osd: 'numberPad'}, checked: true}}); await tick(8);

@@ -89,6 +89,22 @@ assert.deepEqual(swap, ['disable', 'enableCustom']);
 const backToVetro = b.plan(b.parse(text), curOf(Object.assign({}, src, {dock: Object.assign({}, dock, {customApp: 'org.example.home'})}))).steps.filter(s => s.path === '/dock' && /able/.test(s.body.action)).map(s => s.body.action);
 assert.deepEqual(backToVetro, ['disableCustom', 'enable']);
 
+// Receiver volume (experimental): saved as a switch that is off unless it was on, read back, applied after the bar and before the launcher starts;
+// a file from an older Vetro has no such key and never turns it on.
+{
+    assert.equal(file.sections.launcher.receiverVolume, false, 'off in the file unless it was on');
+    const onSrc = Object.assign({}, src, {dock: Object.assign({}, dock, {receiverVolume: true})});
+    const onFile = b.parse(JSON.stringify(b.build(onSrc)));
+    assert.equal(onFile.sections.launcher.receiverVolume, true);
+    assert.equal(b.plan(onFile, curOf(onSrc)).steps.length, 0, 'the same TV: nothing to change');
+    const turnOn = b.plan(onFile, curOf(src)).steps.find(s => s.body && s.body.action === 'receiverVolume');
+    assert.deepEqual([turnOn.path, turnOn.body, turnOn.label], ['/dock', {action: 'receiverVolume', on: true}, 'Receiver volume (experimental) on']);
+    const withOldFile = JSON.parse(text); delete withOldFile.sections.launcher.receiverVolume;
+    assert.ok(!b.plan(b.parse(withOldFile), curOf(onSrc)).steps.some(s => s.body && s.body.action === 'receiverVolume'), 'a file without the key leaves the TV as it is');
+    const bad = JSON.parse(text); bad.sections.launcher.receiverVolume = 'yes';
+    assert.ok(!b.parse(bad).sections.launcher, 'a value that is not a boolean drops the launcher section');
+}
+
 // 5. Without root: what needs it is blocked, the rest still loads
 const q = b.plan(b.parse(text), Object.assign(curOf(Object.assign({}, fresh, {root: false, quickOff: undefined, dns: undefined, multiscreen: undefined})), {root: false, hbbtvValue: null}));
 assert.ok(q.steps.length && q.steps.every(s => !s.root));
