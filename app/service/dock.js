@@ -183,6 +183,11 @@ var VOLUME_EDGES = ['left', 'right', 'top', 'bottom', 'hidden'];   // where the 
 // Experimental receiver volume (the dock's --receiver-volume): the bar shows the reported level of a receiver on plain HDMI ARC/eARC. It is an
 // opt-in that only means something while the bar itself is on and drawn, so the launcher is started with it only then.
 function receiverActive(state) { return !!state && state.receiverVolume === true && state.volumePill === true && state.volumeEdge !== 'hidden'; }
+// Experimental Bluetooth volume (--bluetooth-volume): the same kind of opt-in, independent of the receiver one. Samsung keeps Vol for the
+// Bluetooth device; the bar only shows a level the TV reports for one device, so it too needs the bar on and drawn.
+function bluetoothActive(state) { return !!state && state.bluetoothVolume === true && state.volumePill === true && state.volumeEdge !== 'hidden'; }
+// Which of the two start arguments a state gives: a running launcher is restarted only when this changes.
+function volumeArgs(state) { return (receiverActive(state) ? ' --receiver-volume' : '') + (bluetoothActive(state) ? ' --bluetooth-volume' : ''); }
 // The Control center's cards (Down on the apps row), in the order they stand on screen; at most four (3 visible at once, scrollable).
 var CARDS = ['tasks', 'audio', 'picture', 'sleep'], MAX_CARDS = 4;
 // A Shard (plugin) can add one card (manifest "controlCenter"): it is named "shard:<plugin id>". A saved list keeps such a name even while
@@ -303,7 +308,7 @@ Dock.prototype.readState = function () {
     try {
         var s = this.readStateFile();
         return {enabled: s && s.enabled === true, since: typeof s.since === 'number' ? s.since : null, fixTizenTube: s && s.fixTizenTube === true,
-            noMotion: s && s.noMotion === true, nameLabels: s && s.nameLabels === true, sourcesPage: !(s && s.sourcesPage === false), controlCenterHint: !(s && s.controlCenterHint === false), clock: s && CLOCKS.indexOf(s.clock) > 0 ? s.clock : 'off', volumePill: s && s.volumePill === true, receiverVolume: s && s.receiverVolume === true, volumeEdge: s && VOLUME_EDGES.indexOf(s.volumeEdge) >= 0 ? s.volumeEdge : 'left', numberPad: s && s.numberPad === true, taskManager: stateCards(s).indexOf('tasks') >= 0, cards: stateCards(s), closeIdleHome: s && typeof s.closeIdleHome === 'boolean' ? s.closeIdleHome : true, row: cleanRow(s && s.row), tiles: cleanTiles(s && s.tiles), looks: cleanLooks(s && s.looks), allAppsHidden: cleanKeys(s && s.allAppsHidden), autorunWas: s && s.autorunWas === 1 ? 1 : null,
+            noMotion: s && s.noMotion === true, nameLabels: s && s.nameLabels === true, sourcesPage: !(s && s.sourcesPage === false), controlCenterHint: !(s && s.controlCenterHint === false), clock: s && CLOCKS.indexOf(s.clock) > 0 ? s.clock : 'off', volumePill: s && s.volumePill === true, receiverVolume: s && s.receiverVolume === true, bluetoothVolume: s && s.bluetoothVolume === true, volumeEdge: s && VOLUME_EDGES.indexOf(s.volumeEdge) >= 0 ? s.volumeEdge : 'left', numberPad: s && s.numberPad === true, taskManager: stateCards(s).indexOf('tasks') >= 0, cards: stateCards(s), closeIdleHome: s && typeof s.closeIdleHome === 'boolean' ? s.closeIdleHome : true, row: cleanRow(s && s.row), tiles: cleanTiles(s && s.tiles), looks: cleanLooks(s && s.looks), allAppsHidden: cleanKeys(s && s.allAppsHidden), autorunWas: s && s.autorunWas === 1 ? 1 : null,
             customApp: s && typeof s.customApp === 'string' && APP_ID_RE.test(s.customApp) ? s.customApp : null,
             customSince: s && typeof s.customSince === 'number' ? s.customSince : null,
             customHomeDisabled: s && s.customHomeDisabled === true,
@@ -322,7 +327,7 @@ Dock.prototype.readState = function () {
             hideTvSource: s && s.hideTvSource === true,
             // The store pill of All apps: TV-Store when it is installed (the default), or Samsung's store.
             appStore: s && s.appStore === 'samsung' ? 'samsung' : 'tvstore'};
-    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, receiverVolume: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customSince: null, customHomeDisabled: false,
+    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, receiverVolume: false, bluetoothVolume: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customSince: null, customHomeDisabled: false,
         showHomeSources: true, useSourceImages: true, sourceImagesChosen: false, connectedSourcesOnly: false, hideTvSource: false, appStore: 'tvstore'}; }
 };
 
@@ -516,7 +521,7 @@ Dock.prototype.bootSettled = function () {
 Dock.prototype.statusNow = function () {
     var self = this, state = this.readState();
     var base = {installed: this.installed(), enabled: state.enabled, since: state.since, busy: this.busy,
-        error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, sourcesPage: state.sourcesPage, controlCenterHint: state.controlCenterHint, clock: state.clock, volumePill: state.volumePill, receiverVolume: state.receiverVolume, receiverVolumeActive: receiverActive(state), volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, visibleCards: 3, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, idleHomeReturns: this.idleHomeReturns || 0, idleHomeStopped: !!this.idleHomeStopped, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, autorunSwitchedOff: state.autorunWas === 1,
+        error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, sourcesPage: state.sourcesPage, controlCenterHint: state.controlCenterHint, clock: state.clock, volumePill: state.volumePill, receiverVolume: state.receiverVolume, receiverVolumeActive: receiverActive(state), bluetoothVolume: state.bluetoothVolume, bluetoothVolumeActive: bluetoothActive(state), volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, visibleCards: 3, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, idleHomeReturns: this.idleHomeReturns || 0, idleHomeStopped: !!this.idleHomeStopped, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, autorunSwitchedOff: state.autorunWas === 1,
         mode: state.customApp ? 'custom' : state.enabled ? 'vetro' : 'off', customApp: state.customApp, customSince: state.customSince,
         customHomeDisabled: state.customHomeDisabled,
         tiles: state.tiles, looks: state.looks, maxTiles: MAX_TILES, maxTileActions: MAX_TILE_ACTIONS, lastTilePress: this.lastTilePress || null, iconLibrary: this.iconLibrary,
@@ -593,7 +598,7 @@ Dock.prototype.startScript = function () {
         ' --hidden --claim-home' + (state.customApp ? ' --no-premap --no-warmup --home-launch ' + state.customApp : '') +
         // The launcher calls Vetro for a tile a plugin took over and to save the row: on the port this build answers on.
         (servicePort(this.port) ? ' --service-port ' + servicePort(this.port) : '') +
-        ' --home-code ' + HOME_CODE + ' --kill-on-home ' + HOME_KILL.join(',') + (state.noMotion && !state.customApp ? ' --no-motion' : '') + (state.clock !== 'off' && !state.customApp ? ' --clock ' + state.clock : '') + (state.nameLabels && !state.customApp ? ' --name-labels' : '') + (!state.sourcesPage && !state.customApp ? ' --no-sources' : '') + (!state.controlCenterHint && !state.customApp ? ' --no-cards-hint' : '') + ' --volume-edge ' + state.volumeEdge + (receiverActive(state) ? ' --receiver-volume' : '') +
+        ' --home-code ' + HOME_CODE + ' --kill-on-home ' + HOME_KILL.join(',') + (state.noMotion && !state.customApp ? ' --no-motion' : '') + (state.clock !== 'off' && !state.customApp ? ' --clock ' + state.clock : '') + (state.nameLabels && !state.customApp ? ' --name-labels' : '') + (!state.sourcesPage && !state.customApp ? ' --no-sources' : '') + (!state.controlCenterHint && !state.customApp ? ' --no-cards-hint' : '') + ' --volume-edge ' + state.volumeEdge + volumeArgs(state) +
         // The Control center (Down from the apps row) is opt-in: without a card the dock looks and acts as before.
         (!state.customApp && this.cardsArg(state) ? ' --cards ' + this.cardsArg(state) : ' --no-tasks');
     return [
@@ -618,6 +623,10 @@ Dock.prototype.stopLines = function () {
         '; then kill -9 $p; sleep 0.3; fi; rm -f ' + PID_FILE + '; ' +
         // SIGKILL skips the shutdown handler. Go back may already have replaced the DLL with an older one.
         // Match only our pending request and keep its marker for startup if the readback fails.
+        'if [ -f /run/vetro-bluetooth-volume.pending ]; then ' +
+        "if app_launcher -s org.tizen.volume-app enable volume called_app vetrotvapp.svc >/dev/null 2>&1; then " +
+        'sleep 0.3; case "$(vconftool get memory/volume-app/disabled_state 2>/dev/null)" in ' +
+        '*"value = 0 ("*|*"value = 1 ("*|*"value = 4 ("*|*"value = 5 ("*) rm -f /run/vetro-bluetooth-volume.pending ;; esac; fi; fi; ' +
         'if [ -f /run/vetro-receiver-volume.pending ]; then ' +
         "if app_launcher -s org.tizen.volume-app enable 'mute|volume' called_app vetrotvapp.svc >/dev/null 2>&1; then " +
         'sleep 0.3; case "$(vconftool get memory/volume-app/disabled_state 2>/dev/null)" in ' +
@@ -1523,9 +1532,9 @@ Dock.prototype.setVolumeEdge = function (edge) {
     var state = this.readState();
     try { this.patchState({volumeEdge: edge}); }
     catch (e) { return Promise.reject(e); }
-    // The custom launcher draws the bar too (headless, same process): there only a change to the receiver option needs the restart.
-    var receiverMoved = !!state.customApp && receiverActive(state) !== receiverActive(Object.assign({}, state, {volumeEdge: edge}));
-    if (!state.enabled && !receiverMoved) return this.status();
+    // Custom Home also runs the dock. Its edge is a launch argument even when
+    // switching between two visible edges leaves the feedback flags unchanged.
+    if (!state.enabled && !(state.customApp && state.volumePill && state.volumeEdge !== edge)) return this.status();
     return this.refreshOr(function () { self.patchState({volumeEdge: state.volumeEdge}); });
 };
 // The same for the number pad that replaces Samsung's 123 pad.
@@ -1537,20 +1546,22 @@ Dock.prototype.setKeyOption = function (name, on) {
 };
 // Experimental: the volume bar also follows the level of a receiver on plain HDMI ARC/eARC (a start argument of the launcher).
 Dock.prototype.setReceiverVolume = function (on) { return this.setKeyOption('receiverVolume', on); };
+// Experimental: the same for one Bluetooth device that reports its own level (Vol only; Mute stays with Samsung).
+Dock.prototype.setBluetoothVolume = function (on) { return this.setKeyOption('bluetoothVolume', on); };
 
 // Saves the key switches, tells the service (the answer waits for that, so the page reads the result: it may turn the remote interception
-// on for these keys) and restarts the running launcher, the Vetro one or the custom one, only when --receiver-volume has to appear or go:
+// on for these keys) and restarts the running launcher, the Vetro one or the custom one, only when --receiver-volume or --bluetooth-volume has to appear or go:
 // the pill itself needs no restart. A restart that fails with the launcher down puts the old switches back and tells the service again.
 Dock.prototype.changeKeys = function (patch, on) {
     var self = this, before = this.readState();
-    var restart = (before.enabled || !!before.customApp) && receiverActive(before) !== receiverActive(Object.assign({}, before, patch));
+    var restart = (before.enabled || !!before.customApp) && volumeArgs(before) !== volumeArgs(Object.assign({}, before, patch));
     if (restart && this.busy) return Promise.reject(new Error('Another launcher change is in progress'));
     var old = {}; Object.keys(patch).forEach(function (k) { old[k] = before[k]; });
     try { this.patchState(patch); }
     catch (e) { return Promise.reject(e); }
     function tell() {
         var follow = null;
-        if (patch.receiverVolume === undefined && self.onVolumeChange) { try { follow = self.onVolumeChange(on); } catch (e) {} }
+        if (patch.receiverVolume === undefined && patch.bluetoothVolume === undefined && self.onVolumeChange) { try { follow = self.onVolumeChange(on); } catch (e) {} }
         return Promise.resolve(follow).catch(function () {});
     }
     if (!restart) return tell().then(function () { return self.status(); });
@@ -1576,6 +1587,7 @@ function imageType(data) {
 }
 Dock.imageType = imageType;
 Dock.receiverActive = receiverActive;
+Dock.bluetoothActive = bluetoothActive;
 
 // The file behind one tile of the preview: the app's own icon when the list names one that is a
 // safe path, else the dock's packaged icon. Returns a Buffer (PNG or WebP) or null.

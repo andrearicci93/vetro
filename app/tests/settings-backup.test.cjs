@@ -105,6 +105,26 @@ assert.deepEqual(backToVetro, ['disableCustom', 'enable']);
     assert.ok(!b.parse(bad).sections.launcher, 'a value that is not a boolean drops the launcher section');
 }
 
+// Bluetooth volume (experimental): the same, and independent of the receiver switch.
+{
+    assert.equal(file.sections.launcher.bluetoothVolume, false, 'off in the file unless it was on');
+    const onSrc = Object.assign({}, src, {dock: Object.assign({}, dock, {bluetoothVolume: true})});
+    const onFile = b.parse(JSON.stringify(b.build(onSrc)));
+    assert.equal(onFile.sections.launcher.bluetoothVolume, true); assert.equal(onFile.sections.launcher.receiverVolume, false, 'the receiver switch stays off');
+    assert.equal(b.plan(onFile, curOf(onSrc)).steps.length, 0, 'the same TV: nothing to change');
+    const turnOn = b.plan(onFile, curOf(src)).steps.find(s => s.body && s.body.action === 'bluetoothVolume');
+    assert.deepEqual([turnOn.path, turnOn.body, turnOn.label], ['/dock', {action: 'bluetoothVolume', on: true}, 'Bluetooth volume (experimental) on']);
+    assert.ok(!b.plan(onFile, curOf(src)).steps.some(s => s.body && s.body.action === 'receiverVolume'), 'one switch does not move the other');
+    const bothSrc = Object.assign({}, src, {dock: Object.assign({}, dock, {receiverVolume: true, bluetoothVolume: true})});
+    const both = b.plan(b.parse(JSON.stringify(b.build(bothSrc))), curOf(src)).steps.filter(s => s.body && /Volume$/.test(s.body.action)).map(s => s.body.action + ':' + s.body.on);
+    assert.deepEqual(both, ['receiverVolume:true', 'bluetoothVolume:true'], 'both are applied, receiver first');
+    assert.equal(b.plan(b.parse(JSON.stringify(b.build(bothSrc))), curOf(bothSrc)).steps.length, 0);
+    const withOldFile = JSON.parse(text); delete withOldFile.sections.launcher.bluetoothVolume;
+    assert.ok(!b.plan(b.parse(withOldFile), curOf(onSrc)).steps.some(s => s.body && s.body.action === 'bluetoothVolume'), 'a file without the key leaves the TV as it is');
+    const bad = JSON.parse(text); bad.sections.launcher.bluetoothVolume = 'yes';
+    assert.ok(!b.parse(bad).sections.launcher, 'a value that is not a boolean drops the launcher section');
+}
+
 // 5. Without root: what needs it is blocked, the rest still loads
 const q = b.plan(b.parse(text), Object.assign(curOf(Object.assign({}, fresh, {root: false, quickOff: undefined, dns: undefined, multiscreen: undefined})), {root: false, hbbtvValue: null}));
 assert.ok(q.steps.length && q.steps.every(s => !s.root));

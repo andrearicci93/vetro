@@ -208,6 +208,101 @@ function fixture(options) {
     cu.dock.patchState({receiverVolume: false});
     script = await startedCu(() => cu.dock.setVolumeEdge('left'));
     assert.equal(script, null, 'opt-in off in custom mode: an edge change restarts nothing, as before');
+
+    // Bluetooth volume (experimental): the same kind of opt-in, off by default, independent of the receiver one. It also needs the bar on and drawn;
+    // every change that adds or drops one of the two arguments restarts a running launcher, anything else does not.
+    const launched = async change => { f.tv.started = null; const r = await change(); const sc = f.tv.started; return {r, restarted: !!sc, receiver: !!sc && sc.includes(' --receiver-volume'), bluetooth: !!sc && sc.includes(' --bluetooth-volume')}; };
+    assert.equal(f.dock.readState().bluetoothVolume, false, 'off by default'); assert.equal(f.dock.readState().receiverVolume, false);
+    s = await f.dock.status();
+    assert.equal(s.bluetoothVolume, false); assert.equal(s.bluetoothVolumeActive, false);
+    for (const bad of ['true', 1, null, undefined]) await assert.rejects(f.dock.setBluetoothVolume(bad), /Invalid value/);
+    assert.equal(f.dock.readState().bluetoothVolume, false, 'a refused value changes nothing');
+    notes.length = 0;
+    step = await launched(() => f.dock.setBluetoothVolume(true));
+    assert.equal(step.r.bluetoothVolume, true); assert.equal(step.r.bluetoothVolumeActive, false, 'saved, but the bar is off'); assert.equal(step.r.receiverVolume, false);
+    assert.equal(step.restarted, false, 'no bar, no argument: nothing to restart'); assert.deepEqual(notes.splice(0), [], 'Bluetooth alone does not restart remote interception');
+    step = await launched(() => f.dock.setVolumePill(true));
+    assert.deepEqual([step.restarted, step.bluetooth, step.receiver], [true, true, false], 'the bar coming on adds only the Bluetooth argument'); assert.equal(step.r.bluetoothVolumeActive, true); assert.equal(step.r.receiverVolumeActive, false);
+    step = await launched(() => f.dock.setBluetoothVolume(true));
+    assert.equal(step.restarted, false, 'already on: not restarted again');
+    step = await launched(() => f.dock.setReceiverVolume(true));
+    assert.deepEqual([step.restarted, step.bluetooth, step.receiver], [true, true, true], 'independent: the receiver argument joins, the Bluetooth one stays');
+    step = await launched(() => f.dock.setBluetoothVolume(false));
+    assert.deepEqual([step.restarted, step.bluetooth, step.receiver], [true, false, true], 'Bluetooth off leaves the receiver argument'); assert.equal(step.r.bluetoothVolume, false);
+    step = await launched(() => f.dock.setBluetoothVolume(true));
+    step = await launched(() => f.dock.setReceiverVolume(false));
+    assert.deepEqual([step.restarted, step.bluetooth, step.receiver], [true, true, false], 'receiver off leaves the Bluetooth argument'); assert.equal(step.r.receiverVolume, false);
+    step = await launched(() => f.dock.setReceiverVolume(true));
+    step = await launched(() => f.dock.setNumberPad(true));
+    assert.equal(step.restarted, false, 'the number pad has nothing to do with either');
+    step = await launched(() => f.dock.setVolumeEdge('hidden'));
+    assert.deepEqual([step.restarted, step.bluetooth, step.receiver], [true, false, false], 'no bar drawn: neither argument'); assert.deepEqual([step.r.bluetoothVolume, step.r.receiverVolume], [true, true], 'both choices are kept');
+    assert.deepEqual([step.r.bluetoothVolumeActive, step.r.receiverVolumeActive], [false, false]);
+    step = await launched(() => f.dock.setVolumeEdge('top'));
+    assert.deepEqual([step.bluetooth, step.receiver], [true, true], 'shown again: both arguments are back');
+    step = await launched(() => f.dock.setKeys(false));
+    assert.deepEqual([step.restarted, step.bluetooth, step.receiver], [true, false, false]); assert.deepEqual([f.dock.readState().bluetoothVolume, f.dock.readState().receiverVolume], [true, true], 'the opt-ins survive the bar going off');
+    step = await launched(() => f.dock.setKeys(true));
+    assert.deepEqual([step.bluetooth, step.receiver], [true, true], 'the TV screen tile turns the bar back on: so do the arguments');
+    // The command line, for every combination of the four.
+    for (const r of [false, true]) for (const b of [false, true]) for (const p of [false, true]) for (const e of ['left', 'hidden']) {
+        f.dock.patchState({receiverVolume: r, bluetoothVolume: b, volumePill: p, volumeEdge: e});
+        const script = f.dock.startScript(), label = 'receiver ' + r + ' bluetooth ' + b + ' bar ' + p + ' edge ' + e;
+        assert.equal(/ --receiver-volume( |$)/.test(script), r && p && e !== 'hidden', label); assert.equal(/ --bluetooth-volume( |$)/.test(script), b && p && e !== 'hidden', label);
+        assert.equal(Dock.receiverActive(f.dock.readState()), r && p && e !== 'hidden'); assert.equal(Dock.bluetoothActive(f.dock.readState()), b && p && e !== 'hidden');
+    }
+    // A change made while another one runs is refused before anything is saved.
+    f.dock.patchState({receiverVolume: true, bluetoothVolume: true, volumePill: true, volumeEdge: 'left'});
+    f.dock.busy = true;
+    await assert.rejects(f.dock.setBluetoothVolume(false), /in progress/);
+    assert.deepEqual([f.dock.readState().bluetoothVolume, f.dock.readState().receiverVolume], [true, true]);
+    f.dock.busy = false;
+    // Rolled back when the launcher does not come back: only the changed switch returns, the other one and the service are left alone.
+    notes.length = 0; f.tv.neverStarts = true;
+    await assert.rejects(f.dock.setBluetoothVolume(false), /did not start/);
+    assert.deepEqual([f.dock.readState().bluetoothVolume, f.dock.readState().receiverVolume], [true, true], 'rolled back, the receiver switch untouched'); assert.deepEqual(notes, [], 'Bluetooth rollback leaves interception alone');
+    await assert.rejects(f.dock.setReceiverVolume(false), /did not start/);
+    assert.deepEqual([f.dock.readState().bluetoothVolume, f.dock.readState().receiverVolume], [true, true], 'the receiver rolls back, Bluetooth stays on'); assert.deepEqual(notes, []);
+    await assert.rejects(f.dock.setVolumeEdge('hidden'), /did not start/);
+    assert.equal(f.dock.readState().volumeEdge, 'left', 'the edge comes back with both options on');
+    f.tv.neverStarts = false;
+    f.dock.patchState({receiverVolume: false, bluetoothVolume: false, volumePill: false, numberPad: false, volumeEdge: 'left'});
+
+    // The launcher off: the choice is saved and nothing is started; the next start carries it, next to the receiver one.
+    off = fixture();
+    const btOff = await off.dock.setBluetoothVolume(true); off.dock.patchState({volumePill: true, receiverVolume: true});
+    assert.equal(off.tv.started, undefined, 'nothing started while the launcher is off'); assert.equal(btOff.bluetoothVolumeActive, false, 'the bar is still off');
+    await off.dock.enable();
+    assert.ok(off.tv.started.includes(' --bluetooth-volume') && off.tv.started.includes(' --receiver-volume'), 'turned on later, the launcher starts with both');
+
+    // The active bar follows a new edge in custom mode even if the feedback flags stay the same (#468).
+    const cb = fixture({running: true});
+    cb.dock.customAppsFile = path.join(cb.tmp, 'custom.tsv');
+    cb.dock.patchState({enabled: false, customApp: 'org.example.home', volumePill: true});
+    const startedCb = async change => { cb.tv.started = null; await change(); return cb.tv.started; };
+    const customFlags = sc => sc && ['--bluetooth-volume', '--receiver-volume'].filter(x => sc.includes(' ' + x)).join(',');
+    let cscript = await startedCb(() => cb.dock.setBluetoothVolume(true));
+    assert.ok(cscript && cscript.includes('--home-launch org.example.home')); assert.equal(customFlags(cscript), '--bluetooth-volume', 'the custom launcher restarts with the argument');
+    cscript = await startedCb(() => cb.dock.setVolumeEdge('hidden'));
+    assert.equal(customFlags(cscript), '', 'hiding the bar drops it');
+    assert.equal(await startedCb(() => cb.dock.setVolumeEdge('hidden')), null, 'nothing changed: the custom process is left alone');
+    cscript = await startedCb(() => cb.dock.setVolumeEdge('right'));
+    assert.equal(customFlags(cscript), '--bluetooth-volume', 'shown again: the argument is back');
+    cscript = await startedCb(() => cb.dock.setReceiverVolume(true));
+    assert.equal(customFlags(cscript), '--bluetooth-volume,--receiver-volume', 'both on');
+    cscript = await startedCb(() => cb.dock.setVolumeEdge('bottom'));
+    assert.equal(customFlags(cscript), '--bluetooth-volume,--receiver-volume');
+    assert.ok(cscript.includes('--volume-edge bottom') && cscript.includes('--home-launch org.example.home'), 'move the bar on the running custom launcher');
+    assert.equal(await startedCb(() => cb.dock.setVolumeEdge('bottom')), null, 'no change to the edge');
+    cscript = await startedCb(() => cb.dock.setVolumeEdge('hidden'));
+    assert.equal(customFlags(cscript), '', 'both go with the bar');
+    assert.equal(await startedCb(() => cb.dock.setBluetoothVolume(false)), null, 'not active while hidden: nothing to restart');
+    cscript = await startedCb(() => cb.dock.setVolumeEdge('left'));
+    assert.equal(customFlags(cscript), '--receiver-volume', 'only the receiver one comes back');
+    cscript = await startedCb(() => cb.dock.setReceiverVolume(false));
+    assert.equal(customFlags(cscript), '');
+    cscript = await startedCb(() => cb.dock.setVolumeEdge('right'));
+    assert.ok(cscript.includes('--volume-edge right') && !customFlags(cscript), 'active bar without external feedback');
     assert.equal((await f.dock.setSourcesPage(false)).sourcesPage, false);
     assert.ok(f.tv.started.includes(' --no-sources'), 'off: the dock is started without its Sources page');
     assert.equal((await f.dock.setSourcesPage(true)).sourcesPage, true);

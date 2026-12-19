@@ -12,7 +12,7 @@
 var FORMAT = 'vetro-settings', SCHEMA = 1, MAX_BYTES = 256 * 1024;
 var WIN_IDS = ['firmware', 'quickboot', 'multiscreen', 'ambient', 'telemetry', 'airplay', 'remotesupport', 'delivery', 'wifipresence'];
 // Launcher switches, in the order they are applied (before the launcher itself is switched on, which then starts with them).
-var DOCK_SWITCHES = ['fixTizenTube', 'closeIdleHome', 'volumePill', 'receiverVolume', 'numberPad', 'noMotion', 'nameLabels', 'sourcesPage', 'controlCenterHint', 'useSourceImages', 'connectedSourcesOnly', 'hideTvSource'];
+var DOCK_SWITCHES = ['fixTizenTube', 'closeIdleHome', 'volumePill', 'receiverVolume', 'bluetoothVolume', 'numberPad', 'noMotion', 'nameLabels', 'sourcesPage', 'controlCenterHint', 'useSourceImages', 'connectedSourcesOnly', 'hideTvSource'];
 var DOCK_ROOT = {useSourceImages: true, connectedSourcesOnly: true, hideTvSource: true};     // these read the TV's sources even with the launcher off
 var EDGES = ['left', 'right', 'top', 'bottom', 'hidden'], STORES = ['tvstore', 'samsung'], CLOCKS = ['off', '12', '24'];
 var ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/, CARD_RE = /^(?:tasks|audio|picture|sleep|shard:[A-Za-z0-9._-]{1,64})$/;
@@ -22,7 +22,7 @@ var LABELS = {launcher: 'Launcher', tuner: 'Vetro TV Tuner', remapper: 'Remapper
 var WIN_LABELS = {firmware: 'Block firmware and software updates', quickboot: 'Quick boot', multiscreen: 'Disable Multi View autostart', ambient: 'Stop Ambient',
     telemetry: 'Stop viewing-data collection', airplay: 'Disable AirPlay', remotesupport: 'Disable Samsung remote support', delivery: 'Disable background app delivery',
     wifipresence: 'Disable Wi-Fi presence'};
-var DOCK_LABELS = {fixTizenTube: 'Fix TizenTube', closeIdleHome: 'Close idle Samsung Home', volumePill: 'Volume bar', receiverVolume: 'Receiver volume (experimental)', numberPad: 'Number pad',
+var DOCK_LABELS = {fixTizenTube: 'Fix TizenTube', closeIdleHome: 'Close idle Samsung Home', volumePill: 'Volume bar', receiverVolume: 'Receiver volume (experimental)', bluetoothVolume: 'Bluetooth volume (experimental)', numberPad: 'Number pad',
     noMotion: 'Reduce motion', nameLabels: 'Name of the selected tile', sourcesPage: 'Sources page', controlCenterHint: '“Control center” under the bar', useSourceImages: 'Samsung’s pictures for HDMI tiles', connectedSourcesOnly: 'Only connected inputs', hideTvSource: 'Hide TV'};
 var MQTT_FIELDS = ['enabled', 'host', 'port', 'tls', 'ca', 'username', 'topicPrefix', 'deviceName', 'keyEvents'];
 // Groups loading never switches off: Samsung Home has its own warning (the TV may not start without it).
@@ -43,7 +43,7 @@ function build(src) {
     var s = {}, notRead = {};
     var d = src.dock;
     if (d) s.launcher = {mode: d.customApp ? 'custom' : d.enabled ? 'vetro' : 'off', customApp: d.customApp || null,
-        fixTizenTube: bool(d.fixTizenTube), closeIdleHome: d.closeIdleHome !== false, volumePill: bool(d.volumePill), receiverVolume: bool(d.receiverVolume), numberPad: bool(d.numberPad),
+        fixTizenTube: bool(d.fixTizenTube), closeIdleHome: d.closeIdleHome !== false, volumePill: bool(d.volumePill), receiverVolume: bool(d.receiverVolume), bluetoothVolume: bool(d.bluetoothVolume), numberPad: bool(d.numberPad),
         noMotion: bool(d.noMotion), nameLabels: bool(d.nameLabels), sourcesPage: d.sourcesPage !== false, controlCenterHint: d.controlCenterHint !== false, useSourceImages: d.useSourceImages !== false, connectedSourcesOnly: bool(d.connectedSourcesOnly), hideTvSource: bool(d.hideTvSource),
         volumeEdge: EDGES.indexOf(d.volumeEdge) >= 0 ? d.volumeEdge : 'left', appStore: d.appStore === 'samsung' ? 'samsung' : 'tvstore', clock: CLOCKS.indexOf(d.clock) >= 0 ? d.clock : 'off',
         cards: ids(d.cards, CARD_RE, 4)};
@@ -160,7 +160,7 @@ function plan(want, cur) {
         var running = now.mode !== 'off';
         DOCK_SWITCHES.forEach(function (k) {
             if (f[k] === undefined || f[k] === now[k]) return;
-            step('launcher', DOCK_LABELS[k] + (f[k] ? ' on' : ' off'), '/dock', {action: k, on: f[k]}, DOCK_ROOT[k] || (running && (k === 'receiverVolume' || k === 'noMotion' || k === 'nameLabels' || k === 'sourcesPage' || k === 'controlCenterHint')));
+            step('launcher', DOCK_LABELS[k] + (f[k] ? ' on' : ' off'), '/dock', {action: k, on: f[k]}, DOCK_ROOT[k] || (running && (k === 'receiverVolume' || k === 'bluetoothVolume' || k === 'noMotion' || k === 'nameLabels' || k === 'sourcesPage' || k === 'controlCenterHint')));
         });
         if (f.volumeEdge && f.volumeEdge !== now.volumeEdge) step('launcher', 'Volume bar position: ' + f.volumeEdge, '/dock', {action: 'volumeEdge', edge: f.volumeEdge}, running);
         if (f.clock && f.clock !== now.clock) step('launcher', 'Clock: ' + (f.clock === 'off' ? 'off' : f.clock + '-hour'), '/dock', {action: 'clock', clock: f.clock}, running);

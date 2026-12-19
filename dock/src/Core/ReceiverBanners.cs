@@ -3,23 +3,27 @@ using System.IO;
 
 namespace Launcher.Core
 {
-    // One short request for the two banners Vetro can replace. Do not write the TV's
+    // Request only the banners the current output can replace. Do not write the TV's
     // global banner setting: other panels use it and it also affects the key guide.
     internal sealed class ReceiverBanners
     {
         private readonly ISourceControl _control;
         private readonly Func<int> _read;
         private readonly string _pending;
-        private const int Both = 3;   // mute and volume in the per-banner readback
+        private readonly int _mask;
+        private readonly string _names;
         private double _deadline, _retryAt;
         private int _attempts;
         private bool _restoring, _confirmed, _enableSent;
 
-        public ReceiverBanners(ISourceControl control, Func<int> read, string pending)
+        public ReceiverBanners(ISourceControl control, Func<int> read, string pending, bool volumeOnly = false)
         {
             _control = control;
             _read = read;
             _pending = pending;
+            // Mute is bit 0, volume bit 1. Bluetooth always leaves mute to Samsung.
+            _mask = volumeOnly ? 2 : 3;
+            _names = volumeOnly ? "volume" : "mute|volume";
             Owned = File.Exists(pending);
         }
 
@@ -35,7 +39,7 @@ namespace Launcher.Core
                 try
                 {
                     return _control.SetAppId(handle, "org.tizen.volume-app") == 0 &&
-                        _control.AddData(handle, enable ? "enable" : "disable", "mute|volume") == 0 &&
+                        _control.AddData(handle, enable ? "enable" : "disable", _names) == 0 &&
                         _control.AddData(handle, "called_app", "vetrotvapp.svc") == 0 &&
                         _control.Send(handle) == 0;
                 }
@@ -54,7 +58,7 @@ namespace Launcher.Core
         {
             if (Owned) return false;
             int bits = _read();
-            if (bits < 0 || (bits & Both) != 0) return false;
+            if (bits < 0 || (bits & _mask) != 0) return false;
             try { using (File.Open(_pending, FileMode.CreateNew, FileAccess.Write)) { } }
             catch (Exception) { return false; }
             Owned = true;
@@ -74,12 +78,12 @@ namespace Launcher.Core
         }
 
         // AppControl dispatch is asynchronous. Do not show the replacement until
-        // both bits are visible. A lost acknowledgement ends this attempt.
+        // all requested bits are visible. A lost acknowledgement ends this attempt.
         public bool Ready(double now)
         {
             if (!Owned || _restoring) return false;
             int bits = _read();
-            if ((_confirmed || now < _deadline) && bits >= 0 && (bits & Both) == Both)
+            if ((_confirmed || now < _deadline) && bits >= 0 && (bits & _mask) == _mask)
             {
                 _confirmed = true;
                 return true;
@@ -97,7 +101,7 @@ namespace Launcher.Core
             {
                 if (now < _retryAt) return true;
                 int bits = _read();
-                if (_enableSent && bits >= 0 && (bits & Both) == 0)
+                if (_enableSent && bits >= 0 && (bits & _mask) == 0)
                 {
                     Forget();
                     return false;

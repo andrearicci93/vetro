@@ -59,6 +59,23 @@ namespace Launcher.Tests
 
         public static void Run()
         {
+            T.Run("Bluetooth: claim and recover only volume, leaving mute and key guide alone", () =>
+            {
+                using var f = new Fixture { Bits = 7 };
+                var b = new ReceiverBanners(f, () => f.Bits, f.FileName, volumeOnly: true);
+                T.True(!b.Begin(0) && f.Calls.Count == 0, "someone else owns volume");
+                f.Bits = 5;
+                T.True(b.Begin(0) && !b.Ready(.06), "mute and guide bits do not confirm volume");
+                T.True(f.Calls.Contains("disable=volume"), "one banner requested");
+                f.Bits = 7;
+                T.True(b.Ready(.12), "volume acknowledged");
+                var restarted = new ReceiverBanners(f, () => f.Bits, f.FileName, volumeOnly: true);
+                T.True(restarted.Restore(1) && f.Calls.Contains("enable=volume"), "volume only after crash");
+                f.Bits = 5;
+                T.True(!restarted.Restore(1.3) && !File.Exists(f.FileName), "mute and guide untouched");
+                T.True(!f.Calls.Exists(c => c.Contains("mute")), "no mute request");
+            });
+
             T.Run("receiver: a changed, confirmed value and both banner acknowledgements are required", () =>
             {
                 using var f = new Fixture { Bits = 4 };

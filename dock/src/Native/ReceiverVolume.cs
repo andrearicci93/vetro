@@ -12,18 +12,30 @@ namespace Launcher.Native
     {
         // Volatile, like the banner state. The service checks the same path after stopping the dock.
         private const string Marker = "/run/vetro-receiver-volume.pending";
-        private readonly ReceiverSession _session;
+        private const string BluetoothMarker = "/run/vetro-bluetooth-volume.pending";
+        private readonly ReceiverSession _hdmi;
+        private readonly BluetoothSession _bluetooth;
+        private readonly ReceiverBanners _hdmiBanners, _bluetoothBanners;
         private readonly Efl.TaskCb _tick;
         private readonly Action<string> _log;
         private IntPtr _timer;
 
-        public ReceiverVolume(ISourceControl control, Func<VolumePill> pill, Action<string> log)
+        public ReceiverVolume(ISourceControl control, Func<VolumePill> pill, Action<string> log, bool hdmi, bool bluetooth)
         {
             _log = log;
             _tick = Tick;
-            _session = new ReceiverSession(new ReceiverBanners(control, Disabled, Marker),
-                () => Task.Run(ReceiverReader.Read), () => pill().Build(),
-                f => pill().Show(f.Level, f.Muted), () => pill().Dismiss(), log);
+            if (hdmi)
+            {
+                _hdmiBanners = new ReceiverBanners(control, Disabled, Marker);
+                _hdmi = new ReceiverSession(_hdmiBanners, () => Task.Run(ReceiverReader.Read),
+                    () => pill().Build(), f => pill().Show(f.Level, f.Muted), () => pill().Dismiss(), log);
+            }
+            if (bluetooth)
+            {
+                _bluetoothBanners = new ReceiverBanners(control, Disabled, BluetoothMarker, volumeOnly: true);
+                _bluetooth = new BluetoothSession(_bluetoothBanners, () => Task.Run(AudioOutputs.SingleConnectedSpeaker),
+                    () => pill().Build(), level => pill().Show(level, false), () => pill().Dismiss(), log);
+            }
         }
 
         private static int Disabled()
@@ -33,39 +45,60 @@ namespace Launcher.Native
             catch (Exception) { return -1; }
         }
 
-        private static ReceiverFeedback.LocalRead Local()
+        private static bool CanShow()
         {
             try
             {
                 // Voice Guide uses Samsung's volume announcements. Other menus may
                 // also be suppressing banners on TVs that have the global setting.
                 int all;
-                if (Efl.elm_config_access_get() == 0 &&
-                    (Efl.vconf_get_int("memory/volume-app/banner_disable", out all) != 0 || all == 0))
-                    return ReceiverReader.ReadLocal();
+                return Efl.elm_config_access_get() == 0 &&
+                    (Efl.vconf_get_int("memory/volume-app/banner_disable", out all) != 0 || all == 0);
             }
-            catch (Exception) { }
-            return default;
+            catch (Exception) { return false; }
         }
 
-        // Capture the baseline before Samsung receives the key. Never wait here for HDMI.
-        public void Key()
+        private static BluetoothSample BluetoothLocal()
         {
+            if (!CanShow()) return default;
+            return BluetoothOutput.Read(Sound.TryGetSpeakerSelection, Efl.vconf_get_int);
+        }
+
+        // True also on a failed read for an opted-in output. A failed key handoff
+        // must never start adjusting the TV master in place of that device.
+        public bool Key(int output, int direction)
+        {
+            bool hdmi = _hdmi != null && output == ReceiverFeedback.SpeakerReceiver;
+            bool bluetooth = _bluetooth != null && output == Sound.SpeakerBluetooth && direction != 0;
             try
             {
-                _session.Key(Efl.ecore_time_get(), Local());
-                if (_session.Active && _timer == IntPtr.Zero)
+                double now = Efl.ecore_time_get();
+                if (!hdmi && _hdmi?.Active == true) _hdmi.Stop(now);
+                if (!bluetooth && _bluetooth?.Active == true) _bluetooth.Stop(now);
+                // Both requests use the same caller. Do not start a new one
+                // while the previous output still has a release in flight.
+                if (hdmi && _bluetoothBanners?.Owned != true)
+                    _hdmi.Key(now, CanShow() ? ReceiverReader.ReadLocal() : default);
+                if (bluetooth && _hdmiBanners?.Owned != true)
+                    _bluetooth.Key(now, direction, BluetoothLocal());
+                if ((_hdmi?.Active == true || _bluetooth?.Active == true) && _timer == IntPtr.Zero)
                 {
                     _timer = Efl.ecore_timer_add(0.06, _tick, IntPtr.Zero);
                     if (_timer == IntPtr.Zero) Stop();
                 }
             }
             catch (Exception ex) { _log("receiver key: " + ex.Message); Stop(); }
+            return hdmi || (_bluetooth != null && OutputPickerModel.IsBluetoothSelection(output));
         }
 
         public void Stop()
         {
-            try { _session.Stop(Efl.ecore_time_get()); }
+            try
+            {
+                double now = Efl.ecore_time_get();
+                _hdmi?.Stop(now);
+                _bluetooth?.Stop(now);
+            }
             catch (Exception ex) { _log("receiver stop: " + ex.Message); }
         }
 
@@ -73,7 +106,10 @@ namespace Launcher.Native
         {
             try
             {
-                if (_session.Tick(Efl.ecore_time_get(), _session.Active ? Local() : default)) return 1;
+                double now = Efl.ecore_time_get();
+                bool running = _hdmi != null && _hdmi.Tick(now, _hdmi.Active && CanShow() ? ReceiverReader.ReadLocal() : default);
+                if (_bluetooth != null) running |= _bluetooth.Tick(now, _bluetooth.Active ? BluetoothLocal() : default);
+                if (running) return 1;
             }
             catch (Exception ex)
             {
@@ -82,15 +118,20 @@ namespace Launcher.Native
                 return 1;
             }
             _timer = IntPtr.Zero;
-            if (File.Exists(Marker)) _log("volume: receiver banner restoration unconfirmed");
+            if (File.Exists(Marker) || File.Exists(BluetoothMarker)) _log("volume: receiver banner restoration unconfirmed");
             return 0;
         }
 
         // Only at startup or shutdown, outside the main loop.
         public static bool Recover(ISourceControl control)
         {
-            if (!File.Exists(Marker)) return true;
-            var banners = new ReceiverBanners(control, Disabled, Marker);
+            return Recover(control, Marker, false) & Recover(control, BluetoothMarker, true);
+        }
+
+        private static bool Recover(ISourceControl control, string marker, bool volumeOnly)
+        {
+            if (!File.Exists(marker)) return true;
+            var banners = new ReceiverBanners(control, Disabled, marker, volumeOnly);
             var clock = Stopwatch.StartNew();
             while (banners.Restore(clock.Elapsed.TotalSeconds)) Thread.Sleep(50);
             return !banners.Owned;

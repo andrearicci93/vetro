@@ -70,6 +70,8 @@ namespace Launcher.Tests
             SourceSwitchTests.Run();
             T.Run("receiver volume and mute snapshots", ReceiverFeedbackTests.Run);
             ReceiverSessionTests.Run();
+            BluetoothOutputTests.Run();
+            BluetoothSessionTests.Run();
             UsbSourcesTests.Run();
             ProcFileTests.Run();
             T.Run("catalog parses well-formed lines", () =>

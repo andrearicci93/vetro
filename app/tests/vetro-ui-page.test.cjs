@@ -26,8 +26,9 @@ const sandbox = {document: {getElementById: el, querySelectorAll: () => [], quer
                 remap = Object.assign({}, remap, {reserved: (dock.volumePill ? [{code: '68', label: 'Vol +', owner: 'volume', name: 'Volume bar', live: true}] : []), interception: {auto: on, problem: null}});
             }
             if (body.action === 'receiverVolume') dock = Object.assign({}, dock, {receiverVolume: body.on, receiverVolumeActive: body.on && dock.volumePill && dock.volumeEdge !== 'hidden'});
-            if (body.action === 'volumePill') dock = Object.assign({}, dock, {receiverVolumeActive: !!dock.receiverVolume && body.on && dock.volumeEdge !== 'hidden'});
-            if (body.action === 'volumeEdge') dock = Object.assign({}, dock, {volumeEdge: body.edge, receiverVolumeActive: !!dock.receiverVolume && dock.volumePill && body.edge !== 'hidden'});
+            if (body.action === 'bluetoothVolume') dock = Object.assign({}, dock, {bluetoothVolume: body.on, bluetoothVolumeActive: body.on && dock.volumePill && dock.volumeEdge !== 'hidden'});
+            if (body.action === 'volumePill') dock = Object.assign({}, dock, {receiverVolumeActive: !!dock.receiverVolume && body.on && dock.volumeEdge !== 'hidden', bluetoothVolumeActive: !!dock.bluetoothVolume && body.on && dock.volumeEdge !== 'hidden'});
+            if (body.action === 'volumeEdge') dock = Object.assign({}, dock, {volumeEdge: body.edge, receiverVolumeActive: !!dock.receiverVolume && dock.volumePill && body.edge !== 'hidden', bluetoothVolumeActive: !!dock.bluetoothVolume && dock.volumePill && body.edge !== 'hidden'});
             if (body.action === 'cards') dock = Object.assign({}, dock, {cards: body.cards});
             data = dock;
         } else if (url === '/tuner') data = tuner;
@@ -111,6 +112,36 @@ const tick = async (n) => { for (let i = 0; i < (n || 4); i++) await new Promise
     assert.match(hdmi({receiverVolume: true, receiverVolumeActive: true}), /Receiver volume is on \(experimental\)\. Vetro shows the level after it confirms a change/);
     for (const selection of [8, 12, 17]) assert.doesNotMatch(hdmi({receiverVolumeActive: true, audioOutput: {selection}}), /Receiver volume is on/);
     assert.doesNotMatch(hdmi({receiverVolume: true, receiverVolumeActive: false}), /Receiver volume is on/);
+    sandbox.osdShowKey = null; sandbox.dockData = dock;
+
+    // Bluetooth volume (experimental): its own switch, independent of the receiver one, with the same single action and no shortcut question.
+    osd = el('osd').innerHTML;
+    assert.match(osd, /data-quick-item="bluetooth-volume"/); assert.match(osd, /Bluetooth volume <span class="state-chip partial">Experimental<\/span>/);
+    assert.match(osd, /one Bluetooth speaker or pair of headphones/); assert.match(osd, /Samsung still handles Vol and Mute/);
+    assert.match(osd, /Samsung’s bar may appear first or stay on screen/); assert.match(osd, /Voice Guide off/);
+    assert.match(osd, /<input type="checkbox" role="switch" data-osd="bluetoothVolume" aria-label="Bluetooth volume">/, 'off, enabled');
+    const btBefore = calls.filter(c => c.url === '/dock' && c.body).length;
+    await el('osd').onchange({target: {dataset: {osd: 'bluetoothVolume'}, checked: true}}); await tick(8);
+    assert.deepEqual(calls.filter(c => c.url === '/dock' && c.body).slice(btBefore).map(c => c.body), [{action: 'bluetoothVolume', on: true}]);
+    assert.doesNotMatch(el('osd').innerHTML, /One of your shortcuts/, 'no conflict question for it');
+    assert.match(sandbox.operationEntries[0].message, /Bluetooth volume on\./);
+    assert.match(el('osd').innerHTML, /data-osd="bluetoothVolume" checked/); assert.doesNotMatch(el('osd').innerHTML, /data-osd="receiverVolume" checked/, 'the receiver switch is untouched');
+    assert.doesNotMatch(el('osd').innerHTML, /Waits for the Volume bar/, 'the bar is on: it is working');
+    await el('osd').onchange({target: {dataset: {osdEdge: ''}, value: 'hidden'}}); await tick(8);
+    assert.match(el('osd').innerHTML, /Waits for the Volume bar/); assert.match(el('osd').innerHTML, /once the Volume bar is on and its position is not Hidden/);
+    await el('osd').onchange({target: {dataset: {osdEdge: ''}, value: 'left'}}); await tick(8);
+    await el('osd').onchange({target: {dataset: {osd: 'bluetoothVolume'}, checked: false}}); await tick(8);
+    assert.deepEqual(calls.filter(c => c.url === '/dock' && c.body).pop().body, {action: 'bluetoothVolume', on: false});
+    assert.match(sandbox.operationEntries[0].message, /Bluetooth volume off/);
+    // On a single Bluetooth device the sound note says what is different; two devices and the other outputs keep the plain text.
+    const bt = (selection, extra) => { sandbox.osdShowKey = null; sandbox.dockData = Object.assign({}, dock, {audioOutput: {selection, extVolume: 0, mbr: true}}, extra); sandbox.renderOsd(); return el('osd').innerHTML; };
+    assert.match(bt(5, {bluetoothVolume: true, bluetoothVolumeActive: true}), /Bluetooth volume is on \(experimental\)\. Vetro shows the level when it changes\. Mute stays with Samsung/);
+    assert.doesNotMatch(bt(6, {bluetoothVolumeActive: true}), /Bluetooth volume is on/);
+    for (const selection of [2, 8, 17]) assert.doesNotMatch(bt(selection, {bluetoothVolumeActive: true}), /Bluetooth volume is on/);
+    assert.doesNotMatch(bt(5, {bluetoothVolume: true, bluetoothVolumeActive: false}), /Bluetooth volume is on/);
+    assert.match(bt(5, {bluetoothVolume: true, bluetoothVolumeActive: false}), /Samsung’s bar shows and Vetro’s bar stays away/);
+    assert.match(bt(2, {receiverVolume: true, receiverVolumeActive: true, bluetoothVolumeActive: true}), /Receiver volume is on \(experimental\)/);
+    assert.doesNotMatch(bt(2, {receiverVolume: true, receiverVolumeActive: true, bluetoothVolumeActive: true}), /Bluetooth volume is on/, 'the receiver note is its own');
     sandbox.osdShowKey = null; sandbox.dockData = dock;
 
     // The pad has no conflict: no question.
