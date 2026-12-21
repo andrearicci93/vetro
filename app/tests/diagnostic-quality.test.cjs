@@ -97,10 +97,16 @@ const execError = require('../service/exec-error');
     vdProfile: 'paced'
   });
   assert.deepStrictEqual(lastAttempt.bootstrap, {step: 'vddebugmenu', status: 'dispatching'});
-  assert.deepStrictEqual(lastAttempt.rootBackendDetection, {source: 'archive-fallback'});
+  assert.deepStrictEqual(lastAttempt.rootBackendDetection, {source: 'archive-fallback', platformVersion: null, declined: null});
   assert.equal(lastAttempt.vdProfile, 'paced');
   assert(!JSON.stringify(lastAttempt).includes(secret));
-  assert.deepStrictEqual(report.projectors.platform({rootBackendDetection: {source: secret}, vdProfile: secret}).rootBackendDetection, {source: null});
+  assert.deepStrictEqual(report.projectors.platform({rootBackendDetection: {source: secret}, vdProfile: secret}).rootBackendDetection, {source: null, platformVersion: null, declined: null});
+  // The platform version is what the handover to the debug menu turns on, so it is kept (digits and dots only)
+  // together with the fixed word saying why the handover did not happen.
+  assert.deepStrictEqual(report.projectors.platform({rootBackendDetection: {source: 'legacy-default', platformVersion: '6.5', declined: 'platform-unknown'}}).rootBackendDetection,
+    {source: 'legacy-default', platformVersion: '6.5', declined: 'platform-unknown'});
+  assert.equal(report.projectors.platform({rootBackendDetection: {platformVersion: '6.5 '}}).rootBackendDetection.platformVersion, null);
+  assert.equal(report.projectors.platform({rootBackendDetection: {declined: secret}}).rootBackendDetection.declined, null);
   assert.equal(report.projectors.platform({vdProfile: secret}).vdProfile, null);
   // The root channel: why each agent was lost, late answers and busy refusals; numbers and fixed words only.
   const channel = report.projectors.platform({timing: {losses: 2}, channel: {lateAnswers: 3, lateMaxMs: 12400, busyRefusals: 1,

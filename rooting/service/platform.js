@@ -748,11 +748,21 @@ function setRootBackendFromPlatformVersion(value) {
 // Switch to vddebugmenu once when the archive route is blocked on Tizen 6-9.
 // reason is the bootstrap step: 'preflight' (the 1722 backport) or
 // 'archive-gate' (the sdbd .NET dev gate).
+// Why the handover did not happen, as one fixed word on the detection: a report from a TV where the
+// debug menu was never tried then says which condition failed (no readable platform version, a firmware
+// outside the window, a different backend) instead of leaving the next reader to guess. setRootBackend
+// builds a fresh detection object, so a switch drops the word.
+function fallbackDeclined(word) {
+    if (state.rootBackendDetection.declined !== word) state.rootBackendDetection.declined = word;
+}
+
 function tryVddebugFallback(reason, detail) {
-    if (backendFallback || ROOT_BACKEND !== 'sdb-archive') return false;
+    if (backendFallback) { fallbackDeclined('already-tried'); return false; }
+    if (ROOT_BACKEND !== 'sdb-archive') { fallbackDeclined('not-archive'); return false; }
     var platform = state.rootBackendDetection.platformVersion || storedPlatformVersion() || releasePlatformVersion();
     var major = platformMajor(platform);
-    if (major === null || major < 6 || major > 9) return false;
+    if (major === null) { fallbackDeclined('platform-unknown'); return false; }
+    if (major < 6 || major > 9) { fallbackDeclined('platform-outside-window'); return false; }
     backendFallback = true;
     bootstrapStep(reason, 'fallback', detail + '; trying vddebugmenu on Tizen ' + platform);
     setRootBackend('vddebugmenu', platform, reason === 'preflight' ? 'archive-fallback' : 'archive-gate');

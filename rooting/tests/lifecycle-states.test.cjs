@@ -322,6 +322,23 @@ function settle() { return new Promise(r => setImmediate(r)); }
         console.log('PASS the 1722 archive preflight failure falls back to vddebugmenu once with the 3.1 payload');
     }
 
+    // --- no readable Tizen version: the debug-menu fallback is refused, and the report says so ---------------
+    {
+        const t = load({
+            './root-preflight.js': {checkTarget: () => { const e = new Error('preflight capture failed'); e.code = 'preflight-failed'; return Promise.reject(e); }},
+            './sdb.js': {connect: () => Promise.resolve({}), close: () => {}, exec: () => Promise.resolve('')},
+            './vddebugmenu.js': {run: () => new Promise(() => {})}
+        });
+        t.context.state.rootBackendDetection = {backend: 'sdb-archive', source: 'legacy-default', platformVersion: null};
+        t.provider.start();
+        await settle(); await settle();
+        const status = t.provider.status();
+        assert.equal(status.rooting.backend, 'sdb-archive', 'an unknown Tizen version keeps the archive route');
+        assert.equal(status.rootBackendDetection.declined, 'platform-unknown', 'and the detection records why the debug menu was never tried');
+        t.provider.stop();
+        console.log('PASS an unknown platform version is recorded instead of switching to the debug menu blind');
+    }
+
     // --- the .NET dev gate (Smart Monitor, factory Local Set 0) falls back to vddebugmenu once ------------------
     {
         const gate = '###############.NET Development is not supproted on the connected device model#################\n';
