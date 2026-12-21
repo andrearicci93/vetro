@@ -287,4 +287,7 @@ const tv = {ip: '127.0.0.1', headers: {origin: 'null', host: '127.0.0.1:8099'}};
   }
 
   console.log('PASS auth: TV widget passes on its routes, TV browser passes (#161), opaque Origin refused on root routes, LAN pairs with a TV-only code, one pairing at a time, cookie/bearer keys (any host name), rebinding and cross-site refused, sign-out, app-only open, 20-key limit, save failures reported, Node 4 fallback');
+  // Every check has run. A request above never finishes its body, so auth.js keeps its 10 s body timer: without this the
+  // suite would idle until it fires.
+  process.exit(0);
 })().catch(e => { console.error(e); process.exitCode = 1; });
