@@ -691,6 +691,20 @@ Dock.prototype.hostFacts = function () {
     }, function () { return ''; });
 };
 
+// The three control execs answer "does this TV run an unsigned program at all", and on X22UD (T-X22UDDEUC-1722.0,
+// Tizen 6.5, 2026-12-21) the answer is no: a signed dynamic binary copied to /dev/shm exits 126 AND the same copy on a
+// real filesystem exits 126, so the media fallback cannot rescue the host. When both agree, say that instead of
+// leaving a tester with three numbers: the only route on that firmware is a signed package.
+Dock.prototype.hostVerdict = function (facts) {
+    if (!facts) return '';
+    var dir = facts.mediaDir === 'vprobe' ? '/opt/usr/media/vprobe' : facts.mediaDir === 'share' ? '/opt/usr/home/owner/share' : 'a real filesystem';
+    if (facts.dyn === 126 && facts.media === 126)
+        return 'this TV refuses to run any program Vetro writes to disk (126 on /dev/shm and on ' + dir + '), so the launcher needs a signed package here';
+    if (facts.dyn === 126)
+        return 'this TV refuses Vetro\'s own .NET host on /dev/shm (126), so the launcher needs a signed package here';
+    return '';
+};
+
 // Right after a boot the TV is still starting dozens of services, so a start that is slow but
 // alive is not a failure: it gets a long wait, and the next supervision tick finds it by its pid.
 Dock.prototype.waitRunning = function () {
@@ -708,7 +722,8 @@ Dock.prototype.waitRunning = function () {
                 if (f.running) return f;
                 if (f.log) throw new Error('The dock did not start. Last log lines: ' + f.log.split('\n').slice(-2).join(' | '));
                 return self.hostFacts().then(function (facts) {
-                    throw new Error('The dock did not start. It wrote no log. Host: ' + dotnet.status() + (facts ? '; ' + facts : ''));
+                    var verdict = self.hostVerdict(facts);
+                    throw new Error('The dock did not start. It wrote no log. Host: ' + dotnet.status() + (facts ? '; ' + facts : '') + (verdict ? ' — ' + verdict : ''));
                 });
             });
             return self.sleep(Math.min(3000, 1000 * ++round)).then(poll);

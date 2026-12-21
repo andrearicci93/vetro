@@ -820,6 +820,13 @@ function fixture(options) {
 {
     const f = fixture({neverStarts: true, facts: 'dyn=126 ldroute=126'});
     await assert.rejects(f.dock.waitRunning(), /did not start\. It wrote no log\. Host: .*dyn=126 ldroute=126/, 'the error names the host and the two control execs');
+
+    // X22UD (2026-12-21): /usr/bin/env copied to a real filesystem exits 126 too, so the media fallback cannot save the
+    // host. The error has to say that, not leave three numbers for a tester to interpret.
+    assert.equal(f.dock.hostVerdict({dyn: 126, media: 126, mediaDir: 'vprobe'}), 'this TV refuses to run any program Vetro writes to disk (126 on /dev/shm and on /opt/usr/media/vprobe), so the launcher needs a signed package here', 'both routes refused: the TV refuses unsigned programs');
+    assert.equal(f.dock.hostVerdict({dyn: 126, media: 0, mediaDir: 'share'}), 'this TV refuses Vetro\'s own .NET host on /dev/shm (126), so the launcher needs a signed package here', 'only tmpfs refused');
+    assert.equal(f.dock.hostVerdict({dyn: 0, media: 0}), '', 'a TV that runs the host gets no verdict');
+    assert.equal(f.dock.hostVerdict(null), '', 'no facts, no verdict');
 }
 
 console.log('PASS dock service: on, off, boot start, crash restart, back-off that never switches it off');
