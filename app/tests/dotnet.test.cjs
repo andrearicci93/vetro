@@ -10,8 +10,10 @@ const executable = {};
 
 function load(prd, cli, launcher, opts) {
     for (const key of Object.keys(files)) delete files[key];
+    for (const key of Object.keys(executable)) delete executable[key];
     files['/etc/prd_info.ini'] = prd;
     files['/dev/shm'] = '';
+    for (const dir of (opts && opts.dirs) || []) files[dir] = '';
     const fakeFs = {
         accessSync: function (p) { if (!executable[p]) { const e = new Error('EACCES'); e.code = 'EACCES'; throw e; } },
         readFileSync: function (p) {
@@ -20,8 +22,12 @@ function load(prd, cli, launcher, opts) {
             const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e;
         },
         existsSync: function (p) { return p === '/dev/shm' || Object.prototype.hasOwnProperty.call(files, p); },
+        statSync: function (p) {
+            if (p === '/dev/shm' || Object.prototype.hasOwnProperty.call(files, p)) return {};
+            const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e;
+        },
         writeFileSync: function (p, data) { files[p] = Buffer.isBuffer(data) ? data : Buffer.from(String(data)); },
-        chmodSync: function () {},
+        chmodSync: function (p) { executable[p] = true; },
         renameSync: function (a, b) { files[b] = files[a]; delete files[a]; executable[b] = true; }
     };
     executable['/usr/bin/dotnet'] = cli;
@@ -76,6 +82,21 @@ assert.ok(/EPERM/.test(x22ud.status()) && /ld=/.test(x22ud.status()), 'the statu
 const x22udMedia = load('[Version]\nVersion=T-X22UDDEUC-1722.0;\n', false, false,
     {refuse: function (p) { return p === '/dev/shm/vetro-dotnet1720' ? 'EPERM' : null; }});
 assert.equal(x22udMedia.command(), '/dev/shm/vetro-dotnet1720', 'nothing else to try: the known path is kept');
+assert.ok(/media=ENOENT\/ENOENT/.test(x22udMedia.status()), 'and the status says neither media directory is there at all');
+
+// The hook's media directory is not writable from the service on this firmware, but the owner's share is: the copy
+// there must be tried, because a refusal on tmpfs says nothing about a real filesystem.
+const x22udShare = load('[Version]\nVersion=T-X22UDDEUC-1722.0;\n', false, false,
+    {dirs: ['/opt/usr/home/owner/share'], refuse: function (p) { return /^\/dev\/shm\//.test(p) ? 'EPERM' : null; }});
+assert.equal(x22udShare.command(), '/opt/usr/home/owner/share/vetro-dotnet1720', 'the host is started from a real filesystem when tmpfs refuses it');
+assert.ok(files['/opt/usr/home/owner/share/vetro-dotnet1720'], 'the copy is staged there, byte for byte');
+assert.ok(/via=\/opt\/usr\/home\/owner\/share/.test(x22udShare.status()), 'the status names where the host that runs came from');
+
+// A directory that exists and is refused too does not end the fallback: it moves on, and the known path is kept.
+const x22udBothRefused = load('[Version]\nVersion=T-X22UDDEUC-1722.0;\n', false, false,
+    {dirs: ['/opt/usr/media/vprobe', '/opt/usr/home/owner/share'], refuse: function () { return 'EPERM'; }});
+assert.equal(x22udBothRefused.command(), '/dev/shm/vetro-dotnet1720', 'every route refused: the dock still reports the known path');
+assert.ok(/media=x\/x/.test(x22udBothRefused.status()), 'the status says both copies were staged and neither runs');
 
 // A host that runs is never re-routed: the path that works on the other TVs stays byte-identical.
 const ptmu = load('[Version]\nVersion=T-PTMUABC-1722.1;\n', false, false, {loader: true, refuse: function () { return null; }});

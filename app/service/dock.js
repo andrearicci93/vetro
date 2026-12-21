@@ -651,8 +651,9 @@ Dock.prototype.saveLists = function (c) {
     return changed;
 };
 
-// The one thing dotnet.js cannot see: why the kernel refuses the host. Two control execs separate "this file"
-// from "this directory" (a copy of the system's own dynamic env in /dev/shm) and test the loader route, so the
+// The one thing dotnet.js cannot see: why the kernel refuses the host. Three control execs separate "this file"
+// from "this directory" (a copy of the system's own dynamic env in /dev/shm), test the loader route, and try the
+// same copy on a real filesystem, the only route left where /dev/shm refuses dynamic loading outright, so the
 // dashboard names a cause instead of a refusal. Read-only: the copy is removed again and the dock is not started.
 Dock.prototype.hostFacts = function () {
     var script = [
@@ -662,8 +663,13 @@ Dock.prototype.hostFacts = function () {
         'cp /usr/bin/env /dev/shm/vetro-facts 2>/dev/null; chmod 755 /dev/shm/vetro-facts 2>/dev/null',
         'd=0; /dev/shm/vetro-facts true 2>/dev/null || d=$?; rm -f /dev/shm/vetro-facts; echo "dyn=$d"',
         'l=0; ' + dotnet.hostLoaderProbe + ' 2>/dev/null || l=$?; echo "ldroute=$l"',
+        // The media route: the same signed dynamic binary as dyn, on a real filesystem instead of tmpfs. "none" means
+        // no candidate directory is there at all, which is the answer on a TV where the hook never ran.
+        'm=none; for f in ' + dotnet.mediaFiles.join(' ') + '; do d=${f%/*}; [ -d "$d" ] || continue; ' +
+            'if cp /usr/bin/env "$f" 2>/dev/null && chmod 755 "$f" 2>/dev/null; then m=0; "$f" true 2>/dev/null || m=$?; fi; ' +
+            'rm -f "$f"; m="$m@$d"; break; done; echo "media=$m"',
         '} > ' + HOST_FACTS_FILE + ' 2>&1',
-        'tail -n 2 ' + HOST_FACTS_FILE
+        'tail -n 3 ' + HOST_FACTS_FILE
     ].join('\n');
     return this.execute(wrap(script), 8000).then(function (r) {
         if (!r || r.exit_code || r.timed_out) return '';

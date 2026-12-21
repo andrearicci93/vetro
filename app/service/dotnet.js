@@ -16,7 +16,11 @@ var child = require('child_process');
 var CLI = '/usr/bin/dotnet';
 var LAUNCHER = '/usr/bin/dotnet-launcher';
 var SHM = '/dev/shm/vetro-dotnet1720';
-var MEDIA = '/opt/usr/media/vprobe/vetro-dotnet1720';
+// The same file is also tried from a real filesystem once /dev/shm and the interpreter are refused: next to the
+// hook's media directory, then on the owner's share, which the dock already writes. Neither is tmpfs, so a refusal
+// on /dev/shm cannot decide the answer for them, and a directory that is not writable from this process is skipped
+// instead of ending the fallback (the dashboard names what each one said).
+var MEDIA_DIRS = ['/opt/usr/media/vprobe', '/opt/usr/home/owner/share'];
 var LOADERS = ['/lib/ld-linux.so.3', '/lib/ld-linux-armhf.so.3'];
 var PROBE = '--vetro-host-probe';
 var DOTNET_SHA = 'ca7a9cf09509674855915abb6b96b8e6af3f087e1bd4a534d3ebf8555a58da22';
@@ -66,16 +70,28 @@ function word(file) {
     } catch (e) { return e.code || 'ERR'; }
     return executable(file) ? 'x' : 'no-x';
 }
+function mediaFile(dir) { return path.join(dir, 'vetro-dotnet1720'); }
+var stagedMedia = null;   // the copy that ran, when it is not /dev/shm, for status()
 function stageMedia() {
-    try {
-        if (!fs.existsSync(path.dirname(MEDIA))) return null;
-        if (executable(MEDIA)) { try { if (sha256(fs.readFileSync(MEDIA)) === DOTNET_SHA) return MEDIA; } catch (e) {} }
-        var data = fs.readFileSync(source());
-        if (sha256(data) !== DOTNET_SHA) return null;
-        fs.writeFileSync(MEDIA, data);
-        fs.chmodSync(MEDIA, 493);
-        return executable(MEDIA) ? MEDIA : null;
-    } catch (e) { return null; }
+    var copy = null;
+    for (var i = 0; i < MEDIA_DIRS.length; i++) {
+        var file = mediaFile(MEDIA_DIRS[i]);
+        try {
+            if (!fs.existsSync(MEDIA_DIRS[i])) continue;
+            if (!executable(file) || sha256(fs.readFileSync(file)) !== DOTNET_SHA) {
+                if (copy === null) {
+                    copy = fs.readFileSync(source());
+                    if (sha256(copy) !== DOTNET_SHA) return null;
+                }
+                fs.writeFileSync(file, copy);
+                fs.chmodSync(file, 493);
+            }
+            if (!executable(file)) continue;
+            stagedMedia = file;
+            if (!refused(file)) return file;
+        } catch (e) { continue; }
+    }
+    return null;
 }
 function pick() {
     if (executable(CLI)) return CLI;
@@ -86,7 +102,7 @@ function pick() {
             if (executable(LOADERS[i]) && !refused(LOADERS[i], [SHM, PROBE])) return LOADERS[i] + ' ' + SHM;
         }
         var media = stageMedia();
-        if (media && !refused(media)) return media;
+        if (media) return media;
         return SHM;
     }
     if (executable(LAUNCHER)) return LAUNCHER + ' --standalone';
@@ -104,12 +120,14 @@ exports.status = function () {
     if (c === CLI || c === LAUNCHER + ' --standalone') return c;
     var code = refusal(SHM);
     if (!code) return c;
-    return SHM + ' (' + code + ') ld=' + word(LOADERS[0]) + '/' + word(LOADERS[1]) + ' media=' + word(MEDIA) +
-        (c === SHM ? '' : ' via=' + c);
+    return SHM + ' (' + code + ') ld=' + word(LOADERS[0]) + '/' + word(LOADERS[1]) +
+        ' media=' + MEDIA_DIRS.map(function (d) { return word(mediaFile(d)); }).join('/') +
+        (stagedMedia ? '@' + stagedMedia : '') + (c === SHM ? '' : ' via=' + c);
 };
 // The dock reports these in its own probe so the two sides agree on the file, the loader and the argument.
 exports.host = SHM;
 exports.probeArg = PROBE;
 exports.loaders = LOADERS.slice();
 exports.hostLoaderProbe = LOADERS[0] + ' ' + SHM + ' ' + PROBE;
+exports.mediaFiles = MEDIA_DIRS.map(mediaFile);
 exports.ensureShm = ensureShm;
