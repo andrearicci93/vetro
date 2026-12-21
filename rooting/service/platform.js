@@ -46,9 +46,12 @@ function backendForPlatformVersion(value) {
     return null;
 }
 
-// Firmware patch 1722.x (T-KSU2EBUABC-1722.0, Tizen 6.5): the SDB archive route and the vddebugmenu route are both
-// closed, so root comes from the companion dotnet TPK (appid org.vetro.physmap): it patches its own credentials and
-// connects back to this service as the root agent on 127.0.0.1:26202 (same protocol as the archive/vddebug agent).
+// Firmware patches 1722.x (T-KSU2EBUABC-1722.0, T-PTMUABC/T-PTMDEUC-1722.1) and
+// PontusM 1740.x (T-PTMLWWC-1740.0, T-PTMWWC-1740.1, Tizen 6.5): the SDB archive route and
+// the vddebugmenu route are both closed, so root comes from the companion dotnet TPK
+// (appid org.vetro.physmap): it patches its own credentials and connects back to this
+// service as the root agent on 127.0.0.1:26202 (same protocol as the archive/vddebug agent).
+// NikeL 1722/1740/0090 and X22UD 1722 now also use the TPK dynamic probe.
 // /etc/prd_info.ini is world-readable text and names the patch version.
 function firmwareVersion() {
     try {
@@ -59,9 +62,15 @@ function firmwareVersion() {
 }
 
 function backendForFirmware(fw) {
-    var m = PHYSMAP_FIRMWARE.exec(String(fw || ''));
+    var text = String(fw || '');
+    if (/^T-NKL[A-Z0-9]*-0090(?:[.-]|$)/i.test(text)) return 'physmap';
+    var m = PHYSMAP_FIRMWARE.exec(text);
     if (!m) return null;
-    return Number(m[1]) === 1722 ? 'physmap' : null;
+    var patch = Number(m[1]);
+    if (patch === 1722 && /^T-(?:KSU2E[A-Z0-9]*|PTM[A-Z0-9]*|X22UD[A-Z0-9]*|NKL[A-Z0-9]*)-1722\./i.test(text)) return 'physmap';
+    if (patch === 1740 && /^T-(?:PTMLWWC|PTMWWC|NKL[A-Z0-9]*)-1740\./i.test(text)) return 'physmap';
+    if (patch === 90 && /^T-NKL[A-Z0-9]*-0090\./i.test(text)) return 'physmap';
+    return null;
 }
 
 // The widget posts the firmware (webapis.productinfo.getFirmware, index.html) into the stored probe: a fallback for
