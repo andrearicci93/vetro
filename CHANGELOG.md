@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Launcher
+
+- **First Home press hides the dock after power-on without flashing Samsung Home.** When *Show at power-on* opens the dock through its pipe before any physical Home press, the dock had not claimed `XF86Home` yet because `ClaimHome()` waited for a raw Home key event first. Pressing Home once then hid the dock while Samsung Home popped up behind it, so dismissing the power-on dock took three Home presses instead of one. The dock now claims `XF86Home` during its initial pre-map (and on `ShowDock`) whenever evdev input is already being watched (`--home-code > 0` and at least one input device open); if the compositor refuses before a real Home press, one retry stays open for the first physical Home press. Covered by unit tests; tried on The Frame LS03B (GQ75LS03BAUXZG, T-PTMDEUC-1720.7, Tizen 6.5).
+
+### Live TV and remote
+
+- **Samsung Menu / Settings keys let the tuner step aside instead of locking navigation.** Samsung IR remotes send `XF86SysMenu` (`125`) for Settings/Menu rather than Linux `KEY_MENU` (`139`). Because `125` was not in `SystemKeys`, pressing Menu on live TV left the tuner window focused on top of Samsung's Settings menu, swallowing all arrow keys until Home was pressed and Samsung Home opened. `SystemKeys` now includes Samsung's menu codes from `tizen_key_layout.txt.tv` (`125` `XF86SysMenu`, `127` `XF86SimpleMenu`, `396` `XF86Menu`, `490` `XF86QuickMenu`). Covered by unit tests; tried on The Frame LS03B (GQ75LS03BAUXZG, T-PTMDEUC-1720.7, Tizen 6.5).
+
 ## 0.7.6 — 2026-12-13
 
 ### Performance and memory

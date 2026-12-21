@@ -25,6 +25,12 @@ internal static partial class Tests
         g.Sample(false); g.Shown(30.0);
         Check(g.Accepts(30.2), "gate: a new show gives a new grace");
 
+        // ---- SystemKeys ----
+        foreach (int code in new[] { 63, 172, 139, 116, 125, 127, 396, 490 })
+            Check(SystemKeys.Contains(code), "system key: " + code + " makes the tuner step aside");
+        foreach (int code in new[] { 28, 87, 88, 103, 105, 106, 108, 140, 158 })
+            Check(!SystemKeys.Contains(code), "system key: " + code + " stays with the tuner");
+
         // ---- OverlayFlag ----
         DateTime now = new DateTime(2026, 11, 12, 12, 0, 0, DateTimeKind.Utc);
         Func<int, bool> alive = pid => pid == 4242;

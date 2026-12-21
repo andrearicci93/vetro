@@ -46,8 +46,7 @@ namespace Tuner
         // XF86AudioPause 201 and XF86AudioPlayPause 520, are there for other remotes.
         private static readonly HashSet<int> PlayPauseKeys = new HashSet<int> { 244, 200, 201, 520 };
         private static bool IsInfoKey(int code) { return code == KeyInfo || code == KeyInfoSamsung || PlayPauseKeys.Contains(code); }
-        // Keys that belong to the system: the tuner steps aside (hides, or exits) and the system handles the key as usual.
-        private static readonly HashSet<int> SystemKeys = new HashSet<int> { 63, 172, 139, 116 };
+        // SystemKeys (Tuner.Core.SystemKeys): keys that belong to the system (Home, Menu/Settings, Power); the tuner steps aside and the system handles the key as usual.
         // The remote's 123 key. Vetro's own osd 123 holds it back in the remote bridge, so when the tuner reads it the TV is opening Samsung's
         // own 123 pad (Vetro's is off, or the key came on a part of the remote the bridge does not hold): the tuner's panels make room for it.
         private const int Key123 = 140;

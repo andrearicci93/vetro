@@ -46,4 +46,32 @@ namespace Tuner.Core
             return !_seenSinceShown && _shownAt >= 0 && now - _shownAt < GraceSeconds;
         }
     }
+
+    /// <summary>
+    /// Keys that belong to the TV's own system UI: the tuner steps aside (hides, or exits) so the system handles the key as usual.
+    /// Codes match /usr/share/X11/xkb/tizen_key_layout.txt.tv:
+    /// 63 = XF86Home, 172 = XF86HomePage, 139 = KEY_MENU, 116 = KEY_POWER,
+    /// 125 = XF86SysMenu (Samsung IR Settings/Menu, confirmed live on The Frame LS03B),
+    /// 127 = XF86SimpleMenu, 396 = XF86Menu, 490 = XF86QuickMenu.
+    /// </summary>
+    internal static class SystemKeys
+    {
+        public static bool Contains(int code)
+        {
+            switch (code)
+            {
+                case 63:
+                case 116:
+                case 125:
+                case 127:
+                case 139:
+                case 172:
+                case 396:
+                case 490:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+    }
 }

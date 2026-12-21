@@ -1932,6 +1932,8 @@ namespace Launcher
             {
                 if (_dock != null && _ctl.Phase == Phase.Hidden && !_tasksOn)
                 {
+                    // Claim XF86Home while the pre-mapped window is mapped so a power-on ShowDock + first Home press never wakes Samsung Home.
+                    ClaimHome();
                     _ctl.Reset();
                     _dock.Apply(_ctl);
                     Efl.evas_object_hide(_win);
@@ -2620,12 +2622,12 @@ namespace Launcher
             return 0;
         }
 
-        /// <summary>Claims XF86Home once (--claim-home), after the input reader has heard a real press, and says how it went in the log.
+        /// <summary>Claims XF86Home once (--claim-home), during pre-map when evdev input is already watched or after a real Home press, and says how it went in the log.
         /// In custom launcher mode (_homeLaunch != null), the transparent focus-skipping window is briefly mapped for the grab and hidden again.</summary>
         private static void ClaimHome()
         {
-            if (!_claimHome || _claimTried || !_rawHomeSeen) return;
-            _claimTried = true;
+            if (!HomeClaim.CanAttempt(_claimHome, _homeClaimed, _claimTried, _rawHomeSeen, _homeCode, _inputFds.Count)) return;
+            bool faulted = false;
             bool transient = _homeLaunch != null;
             if (transient) Efl.evas_object_show(_win);
             try
@@ -2633,7 +2635,8 @@ namespace Launcher
                 _homeClaimed = Efl.elm_win_keygrab_set(_win, "XF86Home", 0, 0, 0, KeygrabExclusive);
                 Log("home: claim " + (_homeClaimed ? "granted" : "refused"));
             }
-            catch (Exception ex) { Log("home: claim unavailable"); Log("home claim: " + ex.GetType().Name + " " + ex.Message); }
+            catch (Exception ex) { faulted = true; Log("home: claim unavailable"); Log("home claim: " + ex.GetType().Name + " " + ex.Message); }
+            if (HomeClaim.ShouldStopRetrying(_homeClaimed, _rawHomeSeen, faulted)) _claimTried = true;
             if (transient) Efl.ecore_timer_add(0.15, ClaimHideCb, IntPtr.Zero);
             if (_homeClaimed) WatchEcoreKeys();
             try

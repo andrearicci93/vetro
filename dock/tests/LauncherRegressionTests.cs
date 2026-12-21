@@ -133,6 +133,21 @@ namespace Launcher.Tests
                 T.True(refused, "an id with shell characters never reaches the command line");
             });
 
+            T.Run("home claim: pre-map claims when evdev input is watched, retries if refused before Home", () =>
+            {
+                T.True(HomeClaim.CanAttempt(true, false, false, false, 63, 2), "pre-map / showAtPowerOn claims once evdev devices and home code are active");
+                T.True(!HomeClaim.CanAttempt(false, false, false, true, 63, 2), "disabled without --claim-home");
+                T.True(!HomeClaim.CanAttempt(true, true, false, true, 63, 2), "already claimed does not re-attempt");
+                T.True(!HomeClaim.CanAttempt(true, false, true, true, 63, 2), "permanently tried does not re-attempt");
+                T.True(!HomeClaim.CanAttempt(true, false, false, false, 63, 0), "no watched input devices waits for a raw Home press");
+                T.True(!HomeClaim.CanAttempt(true, false, false, false, 0, 2), "no home key code waits for a raw Home press");
+                T.True(HomeClaim.CanAttempt(true, false, false, true, 0, 0), "real raw Home press always allows an attempt");
+                T.True(!HomeClaim.ShouldStopRetrying(false, false, false), "refusal during pre-map leaves retry open for a real Home press");
+                T.True(HomeClaim.ShouldStopRetrying(true, false, false), "granted claim stops retrying");
+                T.True(HomeClaim.ShouldStopRetrying(false, true, false), "refusal after a real Home press stops retrying");
+                T.True(HomeClaim.ShouldStopRetrying(false, false, true), "unavailable grab (exception) stops retrying");
+            });
+
             T.Run("Samsung Home: csfs, with Samsung's Home-key bundle on root-app firmware; the component package is never launched", () =>
             {
                 string dir = Path.Combine(Path.GetTempPath(), "vetro-launch-" + Guid.NewGuid().ToString("N"));
