@@ -34,6 +34,15 @@ assert.match(steps(), /Unplug the TV from the wall for 10 seconds/, 'the cold st
 assert.match(steps(), /normal restart is not enough/);
 assert.match(steps(), /turns green by itself/);
 
+// physmap with a failure: the package is installed and it tried, so do not send anyone to install it again.
+sandbox.renderRootNote({mode: 'tv-integration', rootBackendDetection: {source: 'firmware', platformVersion: '6.5'}, rooting: {backend: 'physmap', phase: 'error', failure: {code: 'physmapMmap'}}, agent: {connected: false}});
+assert.match(title(), /started and stopped/, 'a failure is not a missing package');
+assert.match(text(), /installed on this TV and it tried/);
+assert.doesNotMatch(text(), /Until it is installed/, 'it does not ask for an install that already happened');
+assert.equal((steps().match(/<li>/g) || []).length, 3, 'three steps: read the screen, download, send');
+assert.match(steps(), /line under NEXT/, 'the package screen is where the answer is');
+assert.match(steps(), /\[!!\]/);
+
 // physmap, connected: nothing left to do.
 sandbox.renderRootNote({mode: 'tv-integration', rooting: {backend: 'physmap'}, agent: {connected: true, uid: 0}});
 assert.match(note().className, /ok/);

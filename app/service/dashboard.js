@@ -703,12 +703,19 @@ function renderRootNote(d){
   steps.innerHTML=list&&list.length?'<ol>'+list.map(function(x){return '<li>'+x+'</li>'}).join('')+'</ol>':'';note.hidden=false;
  }
  var install=['Install <code>VetroPhysmapPersist-&lt;version&gt;.tpk</code> from the folder of the build you installed. Samsung has not signed it: turn Developer Mode on the TV (Apps &gt; 12345) and sign the package with your own profile, or the TV refuses it.',
-  'Open <strong>Vetro Physmap</strong> once and read its screen: it says whether root is active, whether the boot hook is installed, and it serves every file in one download while it is open.',
+  'Open <strong>Vetro Root Companion</strong> once and read its screen: it says whether root is active, whether the boot hook is installed, and it serves every file in one download while it is open.',
   'Unplug the TV from the wall for 10 seconds, then plug it back in. The boot hook needs that cold start; a normal restart is not enough.',
   'Open Vetro and wait up to a minute. This card turns green by itself when the agent connects; nothing else has to be opened.'];
  if(d&&d.mode==='app-only'){note.hidden=true;return}
  if(backend==='physmap'){
   if(connected)return show('ok','Root: active through the companion TPK','The companion package is installed and its agent is connected as uid 0. This TV needs no further install.');
+  // A failure means the package is already here and it tried: telling this person to install it would send them
+  // to a step they have done, while the sentence they need is on the package's own screen.
+  if(code)return show('need','Root: the companion TPK started and stopped',
+   'The package is installed on this TV and it tried; it did not finish. Nothing else has to be installed. Its own screen says which step stopped, and the report is what we need.',
+   ['Open <strong>Vetro Root Companion</strong> on the TV and read the line under NEXT: it names the step that stopped.',
+    'Download the one-file report from that same screen, while it is open: the <code>[!!]</code> line carries the reason.',
+    'Send it to us. The report also carries the firmware, the mapping attempts and the firmware key, so nothing else is needed.']);
   return show('need','Root: this TV needs the companion TPK',
    'This firmware has no SDB route and its debug menu refuses the command, so root comes from the companion package'+(tizen?' (Tizen '+tizen+')':'')+'. Until it is installed the service can only wait for it.',
    install);
