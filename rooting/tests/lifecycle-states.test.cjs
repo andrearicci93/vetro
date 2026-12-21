@@ -642,69 +642,78 @@ function settle() { return new Promise(r => setImmediate(r)); }
         console.log('PASS an agent listener that cannot open is tried again for two minutes; stop() cancels it');
     }
 
-    // --- 1722.x / 1740.x: the debug menu refuses the task name, so that route is not retried ------------------
-    // (#223 #319 #389 #397 #411) The archive preflight fails, the fallback opens the menu, the menu answers "Invalid Task Name
-    // (contains forbidden characters)". Every attempt gets the same answer: one attempt, a fixed code, no timer left, the TV's
-    // SDB connection let go, and the TV screen cannot start another. A new service start tries once more.
+    // --- the chain: sdb archive fails, the debug menu fails, the companion package is the last step ---------------
+    // (#223 #319 #389 #397 #411, 0.7.7) Three routes in the order a TV can use them: the SDB archive, then the debug menu
+    // (paced, then one-shot), then the companion TPK. Each handover is recorded on the detection, and an operator who pinned
+    // the backend with VETRO_ROOT_BACKEND keeps it, refusals included.
     {
-        const refused = () => { const e = new Error('vddebugmenu refused the task name'); e.code = 'vddebugTaskRefused'; return Promise.reject(e); };
-        for (const setup of ['fallback', 'tizen10']) {
-            let runs = 0, connects = 0, closes = 0;
+        // 1) The archive preflight fails and the menu refuses the task name: the chain ends on the companion package.
+        {
+            let runs = 0, closes = 0;
             const t = load({
                 './root-preflight.js': {checkTarget: () => { const e = new Error('preflight capture failed'); e.code = 'preflight-failed'; return Promise.reject(e); }},
-                './sdb.js': {connect: () => { connects++; return Promise.resolve({id: connects}); }, close: () => { closes++; }, exec: () => Promise.resolve('')},
-                './vddebugmenu.js': {run: () => { runs++; return refused(); }}
+                './sdb.js': {connect: () => Promise.resolve({}), close: () => { closes++; }, exec: () => Promise.resolve('')},
+                './vddebugmenu.js': {run: () => { runs++; const e = new Error('vddebugmenu refused the task name'); e.code = 'vddebugTaskRefused'; return Promise.reject(e); }}
             });
-            if (setup === 'fallback') t.context.state.rootBackendDetection = {backend: 'sdb-archive', source: 'stored-probe', platformVersion: '6.5'};
-            else t.provider.setRootBackend('vddebugmenu', '10.0');
+            t.context.state.rootBackendDetection = {backend: 'sdb-archive', source: 'stored-probe', platformVersion: '6.5'};
             t.provider.start();
-            for (let i = 0; i < 12; i++) await settle();
-            const status = t.provider.status();
-            assert.equal(runs, 1, setup + ': the menu is opened once');
-            assert.equal(status.rooting.backend, 'vddebugmenu');
-            assert.equal(status.unsupported, true, setup + ': the route is marked unusable');
-            assert.equal(status.rooting.phase, 'unsupported');
-            assert.deepEqual(JSON.parse(JSON.stringify(status.rooting.failure)), {stage: 'launch-command', code: 'vddebugTaskRefused'});
-            assert.equal(status.bootstrap.step, 'vddebugmenu');
-            assert.equal(status.bootstrap.status, 'refused');
-            assert.equal(t.context.launching, false);
-            assert.equal(t.context.callbackTimer, null, setup + ': no callback wait left');
-            assert.equal(t.context.relaunchTimer, null, setup + ': no relaunch armed');
-            assert.equal(t.context.launchClient, null, setup + ': the SDB connection is let go');
-            assert.equal(t.provider.retryNow(), false, setup + ': the TV screen cannot start another attempt');
-            // Whatever timer is still pending (the tunnel's, a guard) starts no attempt.
-            t.timers.filter(x => !x.cleared && !x.fired).forEach(x => { x.fired = true; x.fn(); });
-            for (let i = 0; i < 6; i++) await settle();
-            assert.equal(runs, 1, setup + ': still one attempt after every timer fired');
-            // A new start of the service (the next boot) tries once more.
-            t.provider.stop();
-            t.provider.start();
-            for (let i = 0; i < 12; i++) await settle();
-            assert.equal(runs, 2, setup + ': a new start tries again once');
-            assert.equal(t.provider.status().rooting.failure.code, 'vddebugTaskRefused');
+            for (let i = 0; i < 16; i++) await settle();
+            const s = t.provider.status();
+            assert.equal(runs, 1, 'the menu is opened once');
+            assert.equal(s.rooting.backend, 'physmap', 'the chain ends on the companion package');
+            assert.equal(s.rootBackendDetection.source, 'vddebug-fallback', 'the handover is recorded as the menu fallback');
+            assert.equal(s.unsupported, false, 'the route is not marked unusable any more');
+            assert(s.bootstrapLog.some(x => x.event === 'step-vddebug-menu' && /companion TPK/.test(x.detail)), 'the handover is in the bootstrap log');
+            assert.equal(t.context.relaunchTimer, null, 'the companion backend arms no SDB relaunch');
+            assert.equal(t.context.callbackTimer, null, 'and no callback wait');
+            assert.equal(closes > 0, true, 'the SDB connection is let go');
             t.provider.stop();
         }
-        // The refusal arrives after the callback wait expired while the menu was still open: no deferred retry either.
+        // 2) The menu answers nothing twice (paced, then one-shot): same end, with the profile that died on record.
         {
-            let runs = 0, rejectRun;
+            let runs = 0;
+            const t = load({
+                './root-preflight.js': {checkTarget: () => Promise.resolve({runtime: '3.1', source: 'detected'})},
+                './sdb.js': {connect: () => Promise.resolve({}), close: () => {}, exec: () => Promise.resolve('')},
+                './vddebugmenu.js': {run: () => { runs++; const e = new Error('menu desync'); e.code = 'vddebugDesync'; return Promise.reject(e); }}
+            });
+            t.provider.setRootBackend('vddebugmenu', '6.5');
+            t.context.state.rootBackendDetection = {backend: 'vddebugmenu', source: 'archive-fallback', platformVersion: '6.5'};
+            t.provider.start();
+            for (let i = 0; i < 6; i++) await settle();
+            assert.equal(runs, 1, 'the paced profile goes first');
+            const wait = t.timers.filter(x => !x.cleared && !x.fired && x.ms >= 30000).pop();
+            assert.ok(wait, 'a callback wait is armed after the menu failure');
+            wait.fired = true; wait.cleared = true; wait.fn();
+            for (let i = 0; i < 10; i++) await settle();
+            assert.ok(runs >= 2, 'the one-shot profile is tried');
+            const s = t.provider.status();
+            assert.equal(s.rooting.backend, 'physmap', 'both profiles failed: the chain ends on the companion package');
+            assert.equal(s.rootBackendDetection.source, 'vddebug-fallback');
+            assert(s.bootstrapLog.some(x => x.event === 'step-vddebug-menu' && /one-shot/.test(x.detail)), 'the line names the profile that gave up');
+            t.provider.stop();
+        }
+        // 3) A pinned backend keeps its own behaviour: whoever set VETRO_ROOT_BACKEND gets the refusal, not the package.
+        {
+            process.env.VETRO_ROOT_BACKEND = 'vddebugmenu';
             const t = load({
                 './sdb.js': {connect: () => Promise.resolve({}), close: () => {}, exec: () => Promise.resolve('')},
-                './vddebugmenu.js': {run: () => { runs++; return new Promise((_, reject) => { rejectRun = reject; }); }}
+                './vddebugmenu.js': {run: () => { const e = new Error('vddebugmenu refused the task name'); e.code = 'vddebugTaskRefused'; return Promise.reject(e); }}
             });
-            t.provider.setRootBackend('vddebugmenu', '10.0');
+            delete process.env.VETRO_ROOT_BACKEND;
+            assert.equal(t.provider.status().rootBackendDetection.source, 'environment', 'the override is what chose');
             t.provider.start();
-            for (let i = 0; i < 8; i++) await settle();
-            const wait = t.context.callbackTimer;
-            wait.fired = true; wait.fn();
-            const e = new Error('vddebugmenu refused the task name'); e.code = 'vddebugTaskRefused';
-            rejectRun(e);
-            for (let i = 0; i < 8; i++) await settle();
-            assert.equal(runs, 1, 'the expired wait does not retry a refused route');
-            assert.equal(t.provider.status().rooting.failure.code, 'vddebugTaskRefused');
-            assert.equal(t.context.launchFailures, 0);
+            for (let i = 0; i < 14; i++) await settle();
+            const s = t.provider.status();
+            assert.equal(s.rooting.backend, 'vddebugmenu', 'a chosen backend is not moved');
+            assert.equal(s.unsupported, true);
+            assert.equal(s.rooting.phase, 'unsupported');
+            assert.deepEqual(JSON.parse(JSON.stringify(s.rooting.failure)), {stage: 'launch-command', code: 'vddebugTaskRefused'});
+            assert.equal(s.rootBackendDetection.declined, 'chosen', 'and the report says why the chain stopped there');
+            assert.equal(t.context.relaunchTimer, null, 'no relaunch armed');
             t.provider.stop();
         }
-        console.log('PASS 1722/1740: a refused task name stops the debug-menu route after one attempt, with a fixed code and no timer left');
+        console.log('PASS sdb archive fails, the debug menu fails, and the companion TPK is the last step');
     }
 
     // --- ROOT-07: per-boot SDB preflight cache (invalidated on archive failure/stop) + post-connect /tmp/s-* sweep ---

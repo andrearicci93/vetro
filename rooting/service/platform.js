@@ -769,11 +769,33 @@ function tryVddebugFallback(reason, detail) {
     return true;
 }
 
+// The last step of the chain: the TV is not in the firmware table, the SDB archive failed and the debug menu refused or never
+// connected. The companion TPK is then the only route left, so the service switches to it and waits for its agent; the
+// dashboard says the package is missing. Once per service life, and nothing more is tried after it.
+var physmapTried = false;
+function tryPhysmapFallback(reason, detail) {
+    if (physmapTried || ROOT_BACKEND === 'physmap') return false;
+    // An operator who pinned the backend with VETRO_ROOT_BACKEND keeps it, refusals included: the chain is for the TVs
+    // where nobody chose.
+    if (state.rootBackendDetection.source === 'environment') { fallbackDeclined('chosen'); return false; }
+    physmapTried = true;
+    bootstrapStep(reason, 'fallback', detail + '; trying the companion TPK');
+    setRootBackend('physmap', state.rootBackendDetection.platformVersion || null, 'vddebug-fallback');
+    return true;
+}
+// The debug menu has two shapes (paced on 6-9, one-shot on 10). Only when the one-shot profile is the one that failed, and
+// only on the archive fallback, is the menu out of options: an explicitly chosen backend keeps its own retries.
+function menuGaveUp() {
+    return ROOT_BACKEND === 'vddebugmenu' && state.vdProfile === 'generic'
+        && /^archive-/.test(state.rootBackendDetection.source || '');
+}
+
 // Firmware 1722.x / 1740.x (#223 #319 #389 #397 #411): the debug menu refuses the task name (vddebugmenu.js TASK_REFUSED), so
 // this route can never start the agent on this TV, and on Tizen 6-9 the archive route had already failed before the fallback
 // chose it. The same line gets the same answer every time: Vetro stops trying until the service starts again (the next boot),
 // reports the fixed code and lets go of the TV's single SDB connection. Nothing is saved: a later start costs one attempt.
 function refuseRoute() {
+    if (tryPhysmapFallback('vddebug-menu', 'the debug menu refuses the task name')) return;
     state.unsupported = true;
     rootFailure('launch-command', 'vddebugTaskRefused');
     rootPhase('unsupported');
@@ -904,6 +926,8 @@ function relaunch() {
                     vdProfileNext = 'generic';
                     bootstrapLog('vddebug-profile', 'paced did not connect; next attempt uses generic');
                 }
+                // The one-shot profile did not connect either: on this TV the menu route is over, and the chain ends on the TPK.
+                if (menuGaveUp() && tryPhysmapFallback('vddebug-menu', 'the one-shot menu profile did not connect')) return;
                 // Keep a more specific error from this launch when available.
                 if (!entry.err) rootFailure('agent-callback', 'agent-timeout');
                 launchFailures++;
@@ -986,6 +1010,8 @@ function relaunch() {
                     vdProfileNext = 'generic';
                     bootstrapLog('vddebug-profile', 'paced failed (' + (e.code || 'error') + '); next attempt uses generic');
                 }
+                // The one-shot profile failed too and both earlier routes are closed: switch to the companion package.
+                if (menuGaveUp() && tryPhysmapFallback('vddebug-menu', 'the one-shot menu profile failed (' + (e.code || 'error') + ')')) return;
                 if (state.running && gen === launchGen && !agentConnected) {
                     rootFailure('launch-command', transportCode(e));
                     rootPhase('agent-callback');
