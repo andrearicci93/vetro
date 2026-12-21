@@ -423,6 +423,7 @@ function fixture(options) {
         assert.equal(onScreen([malformed]), false, 'malformed short row does not match or crash');
         const probe = dockModule.idleHomeScript(true);
         assert.ok(probe.indexOf('topvwins') > probe.indexOf('current_fullscreen_appid') && probe.indexOf('topvwins') < probe.indexOf('app_launcher -k'), 'asked before anything is closed');
+        assert.ok(probe.indexOf('home_shown') > probe.indexOf('current_fullscreen_appid') && probe.indexOf('home_shown') < probe.indexOf('app_launcher -k'), 'home_shown also asked before anything is closed');
     }
     // #278: not while Samsung's Home is the app on screen, and asked again at the next round
     {
