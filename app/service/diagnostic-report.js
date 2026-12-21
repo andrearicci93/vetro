@@ -180,7 +180,7 @@ function sha(v){return /^[0-9a-f]{64}$/.test(String(v||''))?String(v):null;}
 function bootFacts(d){
     var t={},m=/^(?:(?:basic|graphical|delayed)=\d{1,9})(?:,(?:basic|graphical|delayed)=\d{1,9}){0,2}$/.test(String(d.qbTargets||''))?String(d.qbTargets).split(','):[];
     m.forEach(function(x){var p=x.split('=');t[p[0]]=+p[1];});
-    return {bootingStatus:intIn(d.bootingStatus,-9,99),hookKind:choice(d.qbHookKind,['missing','ours','known','small','other']),hookBytes:intIn(d.qbHookSize,0,999999),
+    return {bootingStatus:intIn(d.bootingStatus,-9,99),hookKind:choice(d.qbHookKind,['missing','ours','physmap','known','small','other']),hookBytes:intIn(d.qbHookSize,0,999999),
         hookSha:sha(d.qbHookSha),vendorBackup:bit(d.qbBackup),vendorSha:sha(d.qbBackupSha),
         markers:/^[01]{4}$/.test(String(d.qbMarkers||''))?String(d.qbMarkers).split('').map(function(c){return c==='1';}):null,
         targetsMs:Object.keys(t).length?t:null};

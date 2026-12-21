@@ -95,6 +95,14 @@ function request() {
         const o = report.projectors.firmware({bootingStatus: '3', qbHookKind: '/etc/passwd', qbHookSize: '-5', qbHookSha: 'x', qbBackup: 'maybe', qbMarkers: '12', qbTargets: 'basic=1;rm,graphical=2'}).boot;
         assert.deepEqual(o, {bootingStatus: 3, hookKind: null, hookBytes: null, hookSha: null, vendorBackup: null, vendorSha: null, markers: null, targetsMs: null});
         assert.equal(report.projectors.firmware({qbTargets: 'graphical=35100'}).boot.targetsMs.graphical, 35100);
+        // A TV rooted with Physmap Persist has that TPK's boot hook in the slot: ours, but not this feature's,
+        // and the installer must not write over it. "other" made a rooted tester's TV read as if a stranger had
+        // taken the hook (QA55S95BAKXXV, T-PTMUABC-1722.1, 2026-12-21, hook sha acf09bbe…).
+        assert.equal(report.projectors.firmware({qbHookKind: 'physmap', qbHookSize: '25715'}).boot.hookKind, 'physmap');
+        const hookScript = require('../service/quick-wins.js').bootFactsScript();
+        assert.ok(hookScript.indexOf('VETRO_UPDATE_LOCK_HOOK') < hookScript.indexOf('VETRO_PERSIST_ROOT_HOOK')
+            && hookScript.indexOf('VETRO_PERSIST_ROOT_HOOK') < hookScript.indexOf('k=known'),
+            'this feature\'s hook is recognised first, the physmap one second, the vendor sha after both');
         // The projector on its own: hostile or odd values become null or a fixed word.
         const p = report.projectors.firmware({homeApp: 'evil;rm', front: 'com.samsung.tv.csfs', showStatus: '<x>', pictureMode: 'ii 1 2 3', speakerSelection: '1e9', extVolume: 'soundbar',
             netcoreapp: '/etc/passwd', rootApp: 'yes', inputHelpers: '-1', otnSupport: '/home/owner/private'});

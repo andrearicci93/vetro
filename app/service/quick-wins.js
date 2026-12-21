@@ -157,6 +157,10 @@ var BOOT_MARKERS = ['/run/systemd/system/graphical.target.done', '/run/systemd/s
 var FW_HOOK = '/opt/etc/parseinfo.sh';
 var FW_HOOK_BAK = FW_HOOK + '.vetro-orig';
 var FW_HOOK_MARK = 'VETRO_UPDATE_LOCK_HOOK';
+// The Physmap Persist TPK writes its own hook here (the root agent's boot hook). It is ours as well, but not
+// this feature's, and the installer must not write over it: the report says which one holds the slot so a
+// tester's TV is not read as "some unknown script took it".
+var FW_HOOK_PHYSMAP = 'VETRO_PERSIST_ROOT_HOOK';
 // parseinfo.sh of the Q80A dump and live Q80A (805 bytes); other firmware is accepted only if it is still the same
 // kind of script (bash, /proc/target_version, small), because the replacement is written over it.
 var FW_HOOK_SHA = 'c6369e7dec69408e176daa252d436acf6f8e265f560504d8bd831c8023c71d61';
@@ -623,6 +627,7 @@ function bootFactsScript() {
         'F=' + FW_HOOK + '; B=' + FW_HOOK_BAK,
         'if [ ! -f "$F" ]; then k=missing',
         'elif grep -q ' + FW_HOOK_MARK + ' "$F" 2>/dev/null; then k=ours',
+        'elif grep -q ' + FW_HOOK_PHYSMAP + ' "$F" 2>/dev/null; then k=physmap',
         'elif [ "$(sha256sum "$F" 2>/dev/null | cut -d" " -f1)" = "' + FW_HOOK_SHA + '" ]; then k=known',
         'elif [ "$(wc -l < "$F")" -le 8 ] && head -1 "$F" | grep -q "^#!/bin/bash" && grep -q /proc/target_version "$F" && [ "$(wc -c < "$F")" -le 4096 ]; then k=small',
         'else k=other; fi',
