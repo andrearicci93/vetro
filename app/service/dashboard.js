@@ -689,7 +689,8 @@ var polling=false,inputListening=false,inputPreferenceState=null,listenSince=0;f
 function k(key){api('/control',{key:key}).catch(function(e){say(e.message)})}
 // The sidebar says something only when something is wrong: nothing while root is connected or on an app-only install.
 // blocked: the TV's firmware refuses the way Vetro gets root (1722.x, 1740.x), so "Root not connected" would suggest it may still come.
-function setConnection(on,rootExpected,blocked){var c=$('connection');c.textContent=on||rootExpected===false?'':blocked?'Root not supported on this firmware':rootExpected?'Root not connected':'Service not reachable';c.hidden=!c.textContent}
+// blocked is 'unsupported' when the firmware has no route at all, 'failed' when a route was tried and lost.
+function setConnection(on,rootExpected,blocked){var c=$('connection');c.textContent=on||rootExpected===false?'':blocked==='unsupported'?'Root not supported on this firmware':blocked==='failed'?'Root failed on this TV':rootExpected?'Root not connected':'Service not reachable';c.hidden=!c.textContent}
 // Whether this TV needs the companion TPK at all, and what to do about it: the chip says only that root is off, which leaves
 // the one question the reports keep asking (does this firmware need the package?) to a guess. The prose is set as text, so a
 // firmware string cannot become markup; the steps are fixed HTML that never holds a TV value.
@@ -702,22 +703,22 @@ function renderRootNote(d){
   note.className='panel root-note '+cls;title.textContent=heading;body.textContent=text;
   steps.innerHTML=list&&list.length?'<ol>'+list.map(function(x){return '<li>'+x+'</li>'}).join('')+'</ol>':'';note.hidden=false;
  }
- var install=['Install <code>VetroPhysmapPersist-&lt;version&gt;.tpk</code> from the folder of the build you installed. Samsung has not signed it: turn Developer Mode on the TV (Apps &gt; 12345) and sign the package with your own profile, or the TV refuses it.',
-  'Open <strong>Vetro Root Companion</strong> once and read its screen: it says whether root is active, whether the boot hook is installed, and it serves every file in one download while it is open.',
-  'Unplug the TV from the wall for 10 seconds, then plug it back in. The boot hook needs that cold start; a normal restart is not enough.',
-  'Open Vetro and wait up to a minute. This card turns green by itself when the agent connects; nothing else has to be opened.'];
+ var install=['Install the companion file from the build folder (<code>VetroPhysmapPersist-2.12.32.tpk</code> in these previews). It is unsigned: the TV needs Developer Mode (Apps &gt; 12345) and a package signed with your own profile, or it refuses it.',
+  'Open <strong>Vetro Root Companion</strong> on the TV and leave it open: its screen says what happened, and it serves one file with everything in it.',
+  'Only if its screen says COLD REBOOT REQUIRED: unplug the TV from the wall for 10 seconds. A normal restart is not enough.',
+  'Open Vetro and wait a minute. If this card is still yellow, send the report: About, then Add your TV.'];
  if(d&&d.mode==='app-only'){note.hidden=true;return}
  if(backend==='physmap'){
   if(connected)return show('ok','Root: active through the companion TPK','The companion package is installed and its agent is connected as uid 0. This TV needs no further install.');
   // A failure means the package is already here and it tried: telling this person to install it would send them
   // to a step they have done, while the sentence they need is on the package's own screen.
   if(code)return show('need','Root: the companion TPK started and stopped',
-   'The package is installed on this TV and it tried; it did not finish. Nothing else has to be installed. Its own screen says which step stopped, and the report is what we need.',
+   'The package is installed on this TV and it tried; it did not finish. Nothing else has to be installed, and nothing you did caused this. Its own screen says which step stopped, and the report is what we need.',
    ['Open <strong>Vetro Root Companion</strong> on the TV and read the line under NEXT: it names the step that stopped.',
-    'Download the one-file report from that same screen, while it is open: the <code>[!!]</code> line carries the reason.',
-    'Send it to us. The report also carries the firmware, the mapping attempts and the firmware key, so nothing else is needed.']);
-  return show('need','Root: this TV needs the companion TPK',
-   'This firmware has no SDB route and its debug menu refuses the command, so root comes from the companion package'+(tizen?' (Tizen '+tizen+')':'')+'. Until it is installed the service can only wait for it.',
+    'Download the file from that same screen, while it is open: it is called <code>bundle.zip</code>, and the <code>[!!]</code> line carries the reason.',
+    'Send it to Vetro: About, then Add your TV (or the Discord link there). The file also carries the firmware, the mapping attempts and the firmware key.']);
+  return show('need','Root: this TV needs Vetro Root Companion',
+   'This firmware has no SDB route, so root comes from Vetro Root Companion'+(tizen?' (Tizen '+tizen+')':'')+'. Until it is installed the service can only wait for it.',
    install);
  }
  if(backend==='vddebugmenu'){
@@ -727,17 +728,17 @@ function renderRootNote(d){
    :declined==='not-archive'?'The debug menu is not the fallback of the backend in use.'
    :declined==='already-tried'?'The debug menu was tried once already in this session.':'This firmware uses the debug-menu route, so there is no package to install.';
   return show('need','Root: no TPK on this firmware, the debug menu is used here',why+(code?' Last failure: '+code+'.':''),
-   ['Turn Developer Mode on (Apps &gt; 12345) and set Host PC IP to the address of this dashboard.','Open Vetro and wait for Root: connected.','If it stays off, download the diagnostics: the Platform section names the stage that failed.']);
+   ['Turn Developer Mode on (Apps &gt; 12345) and set Host PC IP to the address of this dashboard.','Open Vetro and wait for Root: connected.','If it stays off, download the diagnostics and send them: About, then Add your TV. The Platform section names the stage that failed.']);
  }
  if(backend==='sdb-archive'){
   if(connected)return show('ok','Root: active through SDB','No TPK on this firmware: the agent was started over SDB.');
   return show('need','Root: no TPK on this firmware, SDB is used here','This firmware uses the SDB route, so there is no package to install.'+(code?' Last failure: '+code+'.':''),
-   ['Turn Developer Mode on (Apps &gt; 12345) and set Host PC IP to the address of this dashboard.','Open Vetro and wait for Root: connected.','If it stays off, download the diagnostics: the Platform section names the stage that failed.']);
+   ['Turn Developer Mode on (Apps &gt; 12345) and set Host PC IP to the address of this dashboard.','Open Vetro and wait for Root: connected.','If it stays off, download the diagnostics and send them: About, then Add your TV. The Platform section names the stage that failed.']);
  }
  note.hidden=true;
 }
 // The status read and the slow refresh of this note share one path, so the card cannot disagree with the chip.
-function applyStatus(d){setConnection(!!(d&&d.agent&&d.agent.connected),!!d&&d.mode!=='app-only',!!d&&d.unsupported===true&&!!(d.rooting&&d.rooting.failure&&d.rooting.failure.code==='vddebugTaskRefused'));if(d&&d.app&&d.app.version)$('appVersion').textContent='Vetro '+d.app.version;renderRootNote(d)}
+function applyStatus(d){setConnection(!!(d&&d.agent&&d.agent.connected),!!d&&d.mode!=='app-only',!!d&&(d.rooting&&d.rooting.failure&&d.rooting.failure.code?(String(d.rooting.failure.code)==='platformUnsupported'?'unsupported':(String(d.rooting.phase||'')==='retrying'?null:'failed')):null));if(d&&d.app&&d.app.version)$('appVersion').textContent='Vetro '+d.app.version;renderRootNote(d)}
 var statusRead=api('/status').then(function(d){applyStatus(d);
  // Whether the root agent is up: the Quick settings wins need it (without it /wins answers 503), and the firmware card then says what still works.
  quickData.root=!!(d.agent&&d.agent.connected);if(!quickData.root)renderQuick()}).catch(function(){setConnection(false)});

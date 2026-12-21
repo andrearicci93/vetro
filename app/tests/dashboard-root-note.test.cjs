@@ -25,14 +25,14 @@ const steps = () => el('rootNoteSteps').innerHTML;
 sandbox.renderRootNote({mode: 'tv-integration', rootBackendDetection: {source: 'firmware', platformVersion: '6.5'}, rooting: {backend: 'physmap', phase: 'agent-callback'}, agent: {connected: false}});
 assert.equal(note().hidden, false, 'the note is shown');
 assert.match(note().className, /need/, 'it asks for something');
-assert.match(title(), /needs the companion TPK/);
+assert.match(title(), /needs Vetro Root Companion/);
 assert.match(text(), /Tizen 6\.5/, 'the Tizen version it turned on is named');
-assert.match(text(), /debug menu refuses/);
+assert.match(text(), /no SDB route, so root comes from Vetro Root Companion/);
 assert.equal((steps().match(/<li>/g) || []).length, 4, 'four steps, install to green card');
 assert.match(steps(), /VetroPhysmapPersist/);
-assert.match(steps(), /Unplug the TV from the wall for 10 seconds/, 'the cold start is spelled out');
+assert.match(steps(), /COLD REBOOT REQUIRED: unplug the TV from the wall for 10 seconds/, 'the cold start is spelled out, and only when the screen asks for it');
 assert.match(steps(), /normal restart is not enough/);
-assert.match(steps(), /turns green by itself/);
+assert.match(steps(), /If this card is still yellow, send the report/);
 
 // physmap with a failure: the package is installed and it tried, so do not send anyone to install it again.
 sandbox.renderRootNote({mode: 'tv-integration', rootBackendDetection: {source: 'firmware', platformVersion: '6.5'}, rooting: {backend: 'physmap', phase: 'error', failure: {code: 'physmapMmap'}}, agent: {connected: false}});
@@ -41,7 +41,7 @@ assert.match(text(), /installed on this TV and it tried/);
 assert.doesNotMatch(text(), /Until it is installed/, 'it does not ask for an install that already happened');
 assert.equal((steps().match(/<li>/g) || []).length, 3, 'three steps: read the screen, download, send');
 assert.match(steps(), /line under NEXT/, 'the package screen is where the answer is');
-assert.match(steps(), /\[!!\]/);
+assert.match(steps(), /bundle\.zip/);
 
 // physmap, connected: nothing left to do.
 sandbox.renderRootNote({mode: 'tv-integration', rooting: {backend: 'physmap'}, agent: {connected: true, uid: 0}});
