@@ -21,7 +21,8 @@ function load(overrides) {
         appendFileSync: function (p, d) { files[p] = (files[p] || '') + String(d); },
         statSync: function (p) { if (files[p] == null) throw new Error('ENOENT'); return {size: Buffer.byteLength(files[p])}; },
         mkdirSync: function () {}, readdirSync: function () { return []; }, existsSync: function () { return false; },
-        unlinkSync: function () {}, symlinkSync: function () {}
+        unlinkSync: function (p) { delete files[p]; }, symlinkSync: function () {},
+        renameSync: function (a, b) { files[b] = files[a]; delete files[a]; }
     };
     let opts = null;
     const dependencies = Object.assign({
@@ -66,6 +67,23 @@ function settle() { return new Promise(r => setImmediate(r)); }
         assert.equal(t.provider.matchesAgentSecret('x', null), false);
         assert.equal(typeof t.provider.agentSecret, 'function', 'the route asks this one, with the secret of this service life');
         assert.equal(t.provider.agentSecret('not-the-secret'), false);
+        // The positive path, from the file the physmap TPK reads: the service writes the token on start, and what it holds
+        // is exactly what the route accepts.
+        process.env.VETRO_ROOT_BACKEND = 'physmap';
+        const p = load({});
+        delete process.env.VETRO_ROOT_BACKEND;
+        assert.equal(p.provider.status().rootBackendDetection.backend, 'physmap', 'the env override selects the companion backend');
+        p.provider.start();
+        await settle(); await settle();
+        const raw = p.files['/opt/usr/home/owner/share/vetro-physmap-agent.json'];
+        assert.ok(raw, 'the token file is written when the backend starts');
+        const secret = JSON.parse(String(raw)).secret;
+        assert.equal(typeof secret, 'string');
+        assert.equal(p.provider.agentSecret(secret), true, 'the secret in the token file is the one the route accepts');
+        assert.equal(p.provider.agentSecret(secret + 'x'), false);
+        assert.equal(p.provider.agentSecret(secret.slice(0, -1)), false);
+        assert(!String(JSON.stringify(p.provider.status())).includes(secret), 'the secret never reaches the status');
+        p.provider.stop();
         console.log('PASS the diagnostic report route accepts only the agent secret of this service life');
     }
 
