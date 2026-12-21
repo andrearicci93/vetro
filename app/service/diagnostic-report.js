@@ -76,6 +76,8 @@ function screenProgress(d){var g=(d||{}).progress;if(!g||typeof g!=='object')ret
         slow:STEPS.filter(function(k){var p=probe[k];return !!(p&&p.ok===false&&/^(no answer|skipped)/.test(String(p.error||'')));}),
         carried:list(d.carried,2).filter(function(k){return k==='apps'||k==='packages';})};}
 function choice(v, allowed) { return allowed.indexOf(v) >= 0 ? v : null; }
+// A word dotnet.js word() produces for a fallback path: "x", "no-x", or the errno that refused it.
+function probeWord(v){ return v==='x'||v==='no-x'||/^E[A-Z0-9]{1,15}$/.test(String(v||'')) ? v : null; }
 // A file under Samsung's TV client folder, relative to it ("1.3.15/Tizen.TV.Broadcast.TVService.dll"): Samsung's own file names only.
 var CLIENT_FILE_RE=/^[A-Za-z0-9_.-]{1,40}(?:\/[A-Za-z0-9_.-]{1,80}){0,3}$/;
 // A copy of the client elsewhere in the firmware (/usr/apps/<Samsung app>/..., /usr/share/dotnet.tizen/...): Samsung paths only.
@@ -213,7 +215,7 @@ function firmwareSection(d){
         dotnetRuntime:nc?nc[1]:null,inputKeyevent:bit(d.inputKeyevent),volumeApp:bit(d.volumeApp),functionOsd:bit(d.functionOsd),quicklaunch:bit(d.quicklaunch),
         hbbtvApp:bit(d.hbbtvApp),inputHelpers:intIn(d.inputHelpers,0,99),uptimeMinutes:intIn(d.uptime,0,99999999)!==null?Math.round(+d.uptime/60):null,
         boot:bootFacts(d),compositor:compositorFacts(d),
-        systemd:{libShm:bit(d.libShm),busctlRc:intIn(d.busctlRc,-1,255),systemctlRc:intIn(d.systemctlRc,-1,255),dbusSock:bit(d.dbusSock),kdbusSock:bit(d.kdbusSock)},
+        systemd:{libShm:bit(d.libShm),libShmKind:choice(d.libShmKind,['file','symlink','none']),busctlRc:intIn(d.busctlRc,-1,255),systemctlRc:intIn(d.systemctlRc,-1,255),dbusSock:bit(d.dbusSock),kdbusSock:bit(d.kdbusSock)},
         serviceApp:{svcProc:intIn(d.svcProc,0,99),agentLockAlive:bit(d.agentLockAlive),rootReport:d.svcReport?/ROOT=YES/.test(String(d.svcReport)):null,serviceReport:d.svcReport?/SERVICE=physmap-svc/.test(String(d.svcReport)):null,daemonReport:d.svcReport?/DAEMON=INSTALLED/.test(String(d.svcReport)):null,agentReport:d.svcReport?/AGENT=/.test(String(d.svcReport)):null} };
 }
 var KEY_NAME_RE=/^[A-Z][A-Z0-9_]{1,31}$/, SCAN_RE=/^0x[0-9A-F]{8}$/;
@@ -297,7 +299,17 @@ var projectors = {
          // The last input switch asked through Vetro (dashboard, Remapper, a custom tile; input-sources.js): by the TV's key, by the launcher's
          // request, or by that request after the key was not confirmed (an app in front, 0.7.6), whether it was confirmed, its time and age.
          inputSwitch:d.inputSwitch&&typeof d.inputSwitch==='object'?{via:choice(d.inputSwitch.via,['key','launcher','key-then-launcher']),ok:boolean(d.inputSwitch.ok),
-             ms:intIn(d.inputSwitch.ms,0,999999),ageSeconds:numeric(d.inputSwitch.at)===null?null:Math.min(9999999,Math.max(0,Math.round((Date.now()-d.inputSwitch.at)/1000)))}:null});},
+             ms:intIn(d.inputSwitch.ms,0,999999),ageSeconds:numeric(d.inputSwitch.at)===null?null:Math.min(9999999,Math.max(0,Math.round((Date.now()-d.inputSwitch.at)/1000)))}:null,
+         // The .NET host the launcher, the tuner and the input helpers run on (dotnet.js): which route works, the errno when
+         // /dev/shm refuses the recovered host, and what the interpreter and each media directory said. Fixed words only.
+         host:d.host&&typeof d.host==='object'?{route:choice(d.host.route,['cli','launcher','shm','loader','media','unknown']),
+             refused:/^E[A-Z0-9]{2,15}$/.test(String(d.host.refused||''))?d.host.refused:null,
+             loaders:Array.isArray(d.host.loaders)?d.host.loaders.map(probeWord):null,
+             media:Array.isArray(d.host.media)?d.host.media.map(probeWord):null}:null,
+         // The dock's own control execs after a failed start (dock.js hostFacts): a signed dynamic binary on tmpfs, through its
+         // interpreter, and on a real filesystem. Numbers and the directory's short name only.
+         hostFacts:d.hostFacts&&typeof d.hostFacts==='object'?{dyn:intIn(d.hostFacts.dyn,-99,255),ldroute:intIn(d.hostFacts.ldroute,-99,255),
+             media:intIn(d.hostFacts.media,-99,255),mediaDir:choice(d.hostFacts.mediaDir,['vprobe','share','other'])}:null});},
     // Vetro TV Tuner: states and counts only. The error text and the log tail stay out. `prerequisites` says which of the four things
     // the tuner needs exist on this TV (the firmware's dotnet, Samsung's TV client, tvs-daemon, Samsung's live TV app) and `clientVersions`
     // the version folders of that client (numbers only), so a report from another TV shows what is different there.

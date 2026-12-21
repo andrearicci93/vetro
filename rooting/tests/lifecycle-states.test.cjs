@@ -55,6 +55,20 @@ function settle() { return new Promise(r => setImmediate(r)); }
     assert.equal(policy.callbackWait(0), 30000);
     assert.equal(policy.callbackWait(10), policy.MAX_MS);
     console.log('PASS retry delay doubles from 8 s up to a ceiling');
+    // --- the agent secret: what the physmap TPK sends to fetch the diagnostic report ------------------------
+    {
+        const t = load({});
+        assert.equal(t.provider.matchesAgentSecret('c2VjcmV0LXZhbHVl', 'c2VjcmV0LXZhbHVl'), true, 'the token from its own file is accepted');
+        assert.equal(t.provider.matchesAgentSecret('c2VjcmV0LXZhbHVl', 'c2VjcmV0LXZhbHVl\n'), false, 'the trailing newline of the file is not part of it');
+        assert.equal(t.provider.matchesAgentSecret('c2VjcmV0LXZhbHVl', 'c2VjcmV0LXZhbHVm'), false);
+        assert.equal(t.provider.matchesAgentSecret('c2VjcmV0LXZhbHVl', 'c2VjcmV0'), false, 'a prefix is not enough');
+        assert.equal(t.provider.matchesAgentSecret(null, 'x'), false);
+        assert.equal(t.provider.matchesAgentSecret('x', null), false);
+        assert.equal(typeof t.provider.agentSecret, 'function', 'the route asks this one, with the secret of this service life');
+        assert.equal(t.provider.agentSecret('not-the-secret'), false);
+        console.log('PASS the diagnostic report route accepts only the agent secret of this service life');
+    }
+
 
     // --- bounded log -----------------------------------------------------------------------------------------
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vetro-log-'));

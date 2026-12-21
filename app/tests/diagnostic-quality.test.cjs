@@ -107,6 +107,23 @@ const execError = require('../service/exec-error');
     {source: 'legacy-default', platformVersion: '6.5', declined: 'platform-unknown'});
   assert.equal(report.projectors.platform({rootBackendDetection: {platformVersion: '6.5 '}}).rootBackendDetection.platformVersion, null);
   assert.equal(report.projectors.platform({rootBackendDetection: {declined: secret}}).rootBackendDetection.declined, null);
+  // The .NET host the launcher runs on (dotnet.js facts) and the dock's own control execs: fixed words, numbers and a short
+  // directory name, so a report says why the dock did not start without carrying a path or a command line.
+  const hostData = report.projectors.launcher({
+    host: {route: 'media', refused: 'EPERM', loaders: ['no-x', 'ENOENT', secret], media: ['x', 'no-x']},
+    hostFacts: {dyn: 126, ldroute: 126, media: 0, mediaDir: 'vprobe', text: secret}
+  });
+  assert.deepStrictEqual(hostData.host, {route: 'media', refused: 'EPERM', loaders: ['no-x', 'ENOENT', null], media: ['x', 'no-x']});
+  assert.deepStrictEqual(hostData.hostFacts, {dyn: 126, ldroute: 126, media: 0, mediaDir: 'vprobe'});
+  assert(!JSON.stringify(hostData).includes(secret));
+  assert.equal(report.projectors.launcher({host: {route: secret, refused: secret, loaders: secret}}).host.route, null);
+  assert.deepStrictEqual(report.projectors.launcher({hostFacts: {dyn: secret, mediaDir: secret}}).hostFacts,
+    {dyn: null, ldroute: null, media: null, mediaDir: null});
+  // The systemd library on /dev/shm: a symlink to the TV's own copy after 0.7.7, a plain file before.
+  const sysd = report.projectors.firmware({libShm: '1', libShmKind: 'symlink'}).systemd;
+  assert.equal(sysd.libShm, true);
+  assert.equal(sysd.libShmKind, 'symlink');
+  assert.equal(report.projectors.firmware({libShmKind: secret}).systemd.libShmKind, null);
   assert.equal(report.projectors.platform({vdProfile: secret}).vdProfile, null);
   // The root channel: why each agent was lost, late answers and busy refusals; numbers and fixed words only.
   const channel = report.projectors.platform({timing: {losses: 2}, channel: {lateAnswers: 3, lateMaxMs: 12400, busyRefusals: 1,

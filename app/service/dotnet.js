@@ -130,4 +130,14 @@ exports.probeArg = PROBE;
 exports.loaders = LOADERS.slice();
 exports.hostLoaderProbe = LOADERS[0] + ' ' + SHM + ' ' + PROBE;
 exports.mediaFiles = MEDIA_DIRS.map(mediaFile);
+// The same answer as status(), as fixed words and numbers for the diagnostic report: which route runs, the errno when
+// /dev/shm is refused, and what the loader and the media directories said. No path and no free text reach the report.
+exports.facts = function () {
+    var c = resolve(), code = refusal(SHM);
+    if (c === CLI) return {route: 'cli', refused: code || null};
+    if (c === LAUNCHER + ' --standalone') return {route: 'launcher', refused: code || null};
+    var route = c === SHM ? 'shm' : (c === stagedMedia ? 'media' : (/^\/lib\/ld-linux/.test(c) ? 'loader' : 'unknown'));
+    return {route: route, refused: code || null,
+        loaders: LOADERS.map(word), media: MEDIA_DIRS.map(function (d) { return word(mediaFile(d)); })};
+};
 exports.ensureShm = ensureShm;

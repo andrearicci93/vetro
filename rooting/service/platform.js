@@ -1111,7 +1111,16 @@ function setApplicationsEnabled(appIds, enabled) {
         return agentExecute(command, 60000);
     } catch (error) { return Promise.reject(error); }
 }
+// The physmap TPK holds this secret in its token file and uses it to fetch the diagnostic report from the service: that TV
+// may have no developer console, so the dashboard's sign-in gate is not a route there. Constant time, and never echoed.
+function matchesAgentSecret(expected, value) {
+    if (typeof expected !== 'string' || typeof value !== 'string') return false;
+    var a = Buffer.from(value, 'utf8'), b = Buffer.from(expected, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function agentSecret(value) { return matchesAgentSecret(secretB64, value); }
 module.exports = {start: startAgent, stop: stop, status: status, execute: agentExecute, onAgent: onAgent, retryNow: retryNow,
+    agentSecret: agentSecret, matchesAgentSecret: matchesAgentSecret,
     sdbAccess: sdbAccess, setSdbAccess: setSdbAccess, install: install, setApplicationsEnabled: setApplicationsEnabled,
     setRootBackend: setRootBackend, setRootBackendFromPlatformVersion: setRootBackendFromPlatformVersion,
     backendForPlatformVersion: backendForPlatformVersion, payloadRuntimeForPlatform: payloadRuntimeForPlatform,

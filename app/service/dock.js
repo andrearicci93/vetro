@@ -526,7 +526,10 @@ Dock.prototype.statusNow = function () {
         customHomeDisabled: state.customHomeDisabled,
         tiles: state.tiles, looks: state.looks, maxTiles: MAX_TILES, maxTileActions: MAX_TILE_ACTIONS, lastTilePress: this.lastTilePress || null, lastHomeHandOff: this.lastHomeHandOff || null, iconLibrary: this.iconLibrary,
         entries: this.entries(), inputs: this.inputEntries(), allApps: this.allAppEntries(), allAppsHidden: this.hiddenAppEntries(), lastShardLaunch: this.lastShardLaunch, bootTimeline: this.timeline,
-        runningCheck: this.cheapBroken ? 'full' : 'cheap'};   // which check the supervision uses (see runningNow)
+        runningCheck: this.cheapBroken ? 'full' : 'cheap',   // which check the supervision uses (see runningNow)
+        // The .NET host the launcher (and the tuner, and the input helpers) run on, and the last control execs the dock made
+        // when a start failed: the answer to "the dock did not start" without another round trip (dotnet.js facts).
+        host: dotnet.facts(), hostFacts: this.hostFactsLast || null};
     return this.probe().then(function (p) {
         return Object.assign(base, {running: p.running, pid: p.pid, samsungHome: p.samsungHome, log: p.log});
     }).catch(function (e) {
@@ -656,6 +659,7 @@ Dock.prototype.saveLists = function (c) {
 // same copy on a real filesystem, the only route left where /dev/shm refuses dynamic loading outright, so the
 // dashboard names a cause instead of a refusal. Read-only: the copy is removed again and the dock is not started.
 Dock.prototype.hostFacts = function () {
+    var self = this;
     var script = [
         '{',
         'echo "mounts:"; grep \' /dev/shm \' /proc/mounts 2>/dev/null | head -n 1',
@@ -673,7 +677,17 @@ Dock.prototype.hostFacts = function () {
     ].join('\n');
     return this.execute(wrap(script), 8000).then(function (r) {
         if (!r || r.exit_code || r.timed_out) return '';
-        return String(r.stdout || '').replace(/\s+/g, ' ').trim();
+        var text = String(r.stdout || '').replace(/\s+/g, ' ').trim();
+        // The same three answers as numbers, so the diagnostic report can carry them without the text: the exit code of a
+        // signed dynamic binary on tmpfs, through its interpreter, and on a real filesystem (with the directory it used).
+        var facts = {}, m = /\bdyn=(-?\d{1,3})/.exec(text);
+        if (m) facts.dyn = +m[1];
+        m = /\bldroute=(-?\d{1,3})/.exec(text);
+        if (m) facts.ldroute = +m[1];
+        m = /\bmedia=(none|-?\d{1,3})@([A-Za-z0-9_./-]{0,80})/.exec(text);
+        if (m) { facts.media = m[1] === 'none' ? null : +m[1]; facts.mediaDir = m[2] === '/opt/usr/media/vprobe' ? 'vprobe' : m[2] === '/opt/usr/home/owner/share' ? 'share' : 'other'; }
+        self.hostFactsLast = Object.keys(facts).length ? facts : null;
+        return text;
     }, function () { return ''; });
 };
 

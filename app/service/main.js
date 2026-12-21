@@ -568,6 +568,9 @@ function downloadDiagnostics(res, withComponents) {
                 'svcProc|$(ps -eo args 2>/dev/null | grep -c "[P]hysmapSvc.dll")',
                 'agentLockAlive|$(p=$(cat /tmp/.vetro-agent.lock/pid 2>/dev/null); [ -n "$p" ] && kill -0 $p 2>/dev/null && echo 1 || echo 0)',
                 'libShm|$([ -f /dev/shm/libsystemd-shared-244.so ] && echo 1 || echo 0)',
+                // UEP refused an unsigned copy here and made the update lock read 0 units, so the report says which kind it is:
+                // a symlink to the TV's own library (0.7.7), a plain file (a copy), or nothing.
+                'libShmKind|$([ -L /dev/shm/libsystemd-shared-244.so ] && echo symlink || { [ -f /dev/shm/libsystemd-shared-244.so ] && echo file || echo none; })',
                 'busctlRc|$(LD_LIBRARY_PATH=/dev/shm busctl --system --timeout=2 status >/dev/null 2>&1; echo $?)',
                 'systemctlRc|$(LD_LIBRARY_PATH=/dev/shm systemctl --version >/dev/null 2>&1; echo $?)',
                 'dbusSock|$([ -S /run/dbus/system_bus_socket ] && echo 1 || echo 0)',
@@ -1677,6 +1680,14 @@ function showPairingCode(attempt) {
 var server = http.createServer(function (req, res) {
     var url = (req.url || '/').split('?')[0];
     res.vetroGzip = GZIP_RE.test(String(req.headers && req.headers['accept-encoding'] || ''));
+    // The physmap TPK downloads the same report the dashboard does, authenticated with the secret in its own token file
+    // (or by the sign-in gate below, which it cannot pass). Only this one route is open this way, and only for a GET.
+    if (url === '/diagnostics/agent') {
+        if (req.method !== 'GET') return serveJson(res, {error:'Use GET to download diagnostics'}, 405);
+        var bearer = /^Bearer ([A-Za-z0-9+/=]{8,128})$/.exec(String(req.headers && req.headers.authorization || ''));
+        if (!bearer || !platform.agentSecret(bearer[1])) return serveJson(res, {error:'agent token required'}, 401);
+        return downloadDiagnostics(res, false);
+    }
     // A sandboxed plugin page carries no sign-in cookie; its URL holds a session token the plugin host checks.
     if (PLUGIN_SESSION_API_RE.test(url)) return plugins.handle(req, res, url, serveJson, readBody);
     if (auth.gate(req, res, url, {open: platform.status().mode === 'app-only', onPair: function () { showPairingCode(0); }})) return;
