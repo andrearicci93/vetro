@@ -58,4 +58,22 @@ namespace Launcher.Core
             return "( /usr/bin/app_launcher -e " + appId + " || /usr/bin/app_launcher -s " + appId + " ) >/dev/null 2>&1 &";
         }
     }
+
+    // Decides whether the dock may ask the compositor for an exclusive XF86Home grab now, and whether to stop retrying after an attempt.
+    internal static class HomeClaim
+    {
+        /// <summary>True when --claim-home is enabled, not already claimed or permanently tried, and either a raw Home press has been seen
+        /// or the dock is already watching evdev input with a Home key code (so pre-map / showAtPowerOn can claim before the first Home press).</summary>
+        public static bool CanAttempt(bool claimEnabled, bool alreadyClaimed, bool claimTried, bool rawHomeSeen, int homeCode, int inputDeviceCount)
+        {
+            if (!claimEnabled || alreadyClaimed || claimTried) return false;
+            return rawHomeSeen || (homeCode > 0 && inputDeviceCount > 0);
+        }
+
+        /// <summary>A granted grab, a real Home press, or an exception ends further attempts; a refusal during pre-map leaves one retry for a real Home press.</summary>
+        public static bool ShouldStopRetrying(bool claimed, bool rawHomeSeen, bool faulted)
+        {
+            return claimed || rawHomeSeen || faulted;
+        }
+    }
 }
