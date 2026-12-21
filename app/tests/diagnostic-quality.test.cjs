@@ -19,7 +19,14 @@ const execError = require('../service/exec-error');
   }, 50);
   assert(!JSON.stringify(d).includes(secret));
   assert.deepStrictEqual(d.sections.startup, {status: 'unavailable', reason: 'command-timeout'});
-  assert.deepStrictEqual(d.sections.monitor, {status: 'unavailable', reason: 'command-failed', exitCode: 127});
+  assert.deepStrictEqual(d.sections.monitor, {status: 'unavailable', reason: 'command-missing', exitCode: 127});
+  // 127 is "command not found", not a command that ran and failed: the difference is what tells a reader the
+  // TV lacks the tool instead of the command being wrong. Anything else keeps the old code.
+  const ex = require('../service/exec-error');
+  assert.equal(ex.failed({exit_code: 127}, 'x').code, 'command-missing');
+  assert.equal(ex.failed({exit_code: 1}, 'x').code, 'command-failed');
+  assert.equal(ex.failed({exit_code: 127, timed_out: true}, 'x').code, 'command-timeout');
+  assert.ok(ex.CODES.indexOf('command-missing') >= 0, 'the new code is in the vocabulary the report validates');
   assert.equal(d.sections.privacy.reason, 'error');
   assert.equal(d.sections.hbbtv.reason, 'no-root-agent');
   assert.deepStrictEqual(d.sections.catalog, {status: 'unavailable', reason: 'error'});
