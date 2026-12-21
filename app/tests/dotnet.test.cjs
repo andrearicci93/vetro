@@ -70,7 +70,7 @@ assert.equal(tv1722.command(), '/dev/shm/vetro-dotnet1720', '1722 still runs the
 const x22ud = load('[Version]\nVersion=T-X22UDDEUC-1722.0;\n', false, false,
     {loader: true, refuse: function (p) { return p === '/dev/shm/vetro-dotnet1720' ? 'EPERM' : null; }});
 assert.equal(x22ud.command(), '/lib/ld-linux.so.3 /dev/shm/vetro-dotnet1720', 'a refused host is started through its own loader');
-assert.ok(/refused by the kernel/.test(x22ud.status()), 'the status names the refusal');
+assert.ok(/EPERM/.test(x22ud.status()) && /ld=/.test(x22ud.status()), 'the status names the errno and the loader/media fallbacks');
 
 // Same TV without an interpreter on the path: the hook's media directory is the next place that may exec.
 const x22udMedia = load('[Version]\nVersion=T-X22UDDEUC-1722.0;\n', false, false,

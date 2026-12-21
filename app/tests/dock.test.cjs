@@ -23,7 +23,7 @@ function fixture(options) {
         fs.writeFileSync(path.join(dir, 'res', 'glass_tile.png'), 'x');
     }
     const tv = {autorun: options.autorun == null ? 1 : options.autorun, running: options.running === true, scripts: [], neverStarts: options.neverStarts === true, csfs: true, clock: 1000000,
-        homeData: options.homeData == null ? HOME_DATA : options.homeData, log: options.log || ''};
+        homeData: options.homeData == null ? HOME_DATA : options.homeData, log: options.log || '', facts: options.facts || ''};
     const execute = async function (cmd) {
         tv.scripts.push(cmd);
         if (/^app_launcher -k /.test(cmd)) { tv.csfs = false; return {exit_code: 0, stdout: ''}; }
@@ -39,6 +39,7 @@ function fixture(options) {
         if (script.includes('setsid nohup')) { tv.started = script; tv.running = !tv.neverStarts; return {exit_code: 0, stdout: 'started\n'}; }
         if (script.includes('kill -9') && !script.includes('echo "dock=')) { tv.running = false; tv.stopped = (tv.stopped || 0) + 1; return {exit_code: 0, stdout: ''}; }
         if (script.includes('get_root_app')) { tv.powerOnShows = (tv.powerOnShows || 0) + 1; return {exit_code: 0, stdout: tv.rootApp ? 'shown\n' : ''}; }
+        if (tv.facts && script.includes('vetro-facts')) return {exit_code: 0, stdout: tv.facts + '\n'};
         if (script.includes('echo "dock=')) return {exit_code: 0, stdout: (tv.running ? 'dock=' + (tv.pid || 4242) : 'dock=') + '\nhome=' + (tv.csfs ? 1 : 0) + '\nlog:\n' + tv.log + '\n'};
         throw new Error('unexpected command: ' + script);
     };
@@ -814,7 +815,14 @@ function fixture(options) {
         assert.ok(dashHtml.includes('data-dock-idle-home') && dashHtml.includes('Close idle Samsung Home'), 'dashboard includes Close idle Samsung Home switch');
     }
 
-    console.log('PASS dock service: on, off, boot start, crash restart, back-off that never switches it off');
+    // A dock that never starts and wrote no log: the error carries the host and the kernel's own answer, which is the
+// only way a TV without a shell can say why the exec was refused (X22UD 1722.0).
+{
+    const f = fixture({neverStarts: true, facts: 'dyn=126 ldroute=126'});
+    await assert.rejects(f.dock.waitRunning(), /did not start\. It wrote no log\. Host: .*dyn=126 ldroute=126/, 'the error names the host and the two control execs');
+}
+
+console.log('PASS dock service: on, off, boot start, crash restart, back-off that never switches it off');
 })().catch(e => { console.error(e); process.exitCode = 1; });
 
 { const local=new (require('../service/dock.js').Dock)({execute:()=>Promise.reject(Error('no TV'))}); for(const slug of ['settings','samsunghome']) { const icon=local.iconFile(slug); assert.ok(icon && icon.slice(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])), 'local preview system icon: '+slug); } }

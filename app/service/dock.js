@@ -44,6 +44,7 @@ var RUN_DIR = '/home/owner';                          // the dock's own pid, fif
 var PID_FILE = RUN_DIR + '/tvlauncher.pid';
 var FIFO = RUN_DIR + '/tvlauncher.fifo';
 var LOG_FILE = RUN_DIR + '/tvlauncher.log';
+var HOST_FACTS_FILE = '/tmp/vetro-dock-host.txt';
 var DLL = 'tvlauncher-dotnet.dll';
 var UNIT = 'vetro-dock';                              // the dock's own systemd unit
 var HOME_APP = 'com.samsung.tv.csfs';
@@ -650,6 +651,26 @@ Dock.prototype.saveLists = function (c) {
     return changed;
 };
 
+// The one thing dotnet.js cannot see: why the kernel refuses the host. Two control execs separate "this file"
+// from "this directory" (a copy of the system's own dynamic env in /dev/shm) and test the loader route, so the
+// dashboard names a cause instead of a refusal. Read-only: the copy is removed again and the dock is not started.
+Dock.prototype.hostFacts = function () {
+    var script = [
+        '{',
+        'echo "mounts:"; grep \' /dev/shm \' /proc/mounts 2>/dev/null | head -n 1',
+        'echo "loaders:"; ls -l ' + dotnet.loaders.join(' ') + ' 2>&1',
+        'cp /usr/bin/env /dev/shm/vetro-facts 2>/dev/null; chmod 755 /dev/shm/vetro-facts 2>/dev/null',
+        'd=0; /dev/shm/vetro-facts true 2>/dev/null || d=$?; rm -f /dev/shm/vetro-facts; echo "dyn=$d"',
+        'l=0; ' + dotnet.hostLoaderProbe + ' 2>/dev/null || l=$?; echo "ldroute=$l"',
+        '} > ' + HOST_FACTS_FILE + ' 2>&1',
+        'tail -n 2 ' + HOST_FACTS_FILE
+    ].join('\n');
+    return this.execute(wrap(script), 8000).then(function (r) {
+        if (!r || r.exit_code || r.timed_out) return '';
+        return String(r.stdout || '').replace(/\s+/g, ' ').trim();
+    }, function () { return ''; });
+};
+
 // Right after a boot the TV is still starting dozens of services, so a start that is slow but
 // alive is not a failure: it gets a long wait, and the next supervision tick finds it by its pid.
 Dock.prototype.waitRunning = function () {
@@ -665,7 +686,10 @@ Dock.prototype.waitRunning = function () {
             if (p.running) return p;
             if (self.now() > deadline) return full(p).then(function (f) {
                 if (f.running) return f;
-                throw new Error('The dock did not start. ' + (f.log ? 'Last log lines: ' + f.log.split('\n').slice(-2).join(' | ') : 'It wrote no log. Host: ' + dotnet.status()));
+                if (f.log) throw new Error('The dock did not start. Last log lines: ' + f.log.split('\n').slice(-2).join(' | '));
+                return self.hostFacts().then(function (facts) {
+                    throw new Error('The dock did not start. It wrote no log. Host: ' + dotnet.status() + (facts ? '; ' + facts : ''));
+                });
             });
             return self.sleep(Math.min(3000, 1000 * ++round)).then(poll);
         });

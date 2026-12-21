@@ -48,14 +48,23 @@ function ensureShm() {
     } catch (e) { return false; }
 }
 // Only a refusal is meaningful: a missing file or a host that runs and exits non-zero both mean "cannot
-// tell", and an unreadable answer must never take away the path that works on the other TVs.
-function refused(file, args) {
+// tell", and an unreadable answer must never take away the path that works on the other TVs. The errno itself
+// is kept because it is the whole answer on a TV where the host is there and the kernel says no.
+function refusal(file, args) {
     var r;
     try {
         r = child.spawnSync(file, args || [], {timeout: 3000, stdio: 'ignore'});
-    } catch (e) { return false; }
+    } catch (e) { return null; }
     var code = r && r.error && r.error.code;
-    return code === 'EPERM' || code === 'EACCES' || code === 'ENOEXEC' || code === 'ETXTBSY';
+    return code === 'EPERM' || code === 'EACCES' || code === 'ENOEXEC' || code === 'ETXTBSY' ? code : null;
+}
+function refused(file, args) { return refusal(file, args) !== null; }
+// What a fallback path looks like from here: its errno (ENOENT), or x / no-x for a file that is there.
+function word(file) {
+    try {
+        fs.statSync(file);
+    } catch (e) { return e.code || 'ERR'; }
+    return executable(file) ? 'x' : 'no-x';
 }
 function stageMedia() {
     try {
@@ -93,6 +102,14 @@ exports.command = function () { return resolve(); };
 exports.status = function () {
     var c = resolve();
     if (c === CLI || c === LAUNCHER + ' --standalone') return c;
-    return refused(SHM) ? c + ' (exec of ' + SHM + ' refused by the kernel)' : c;
+    var code = refusal(SHM);
+    if (!code) return c;
+    return SHM + ' (' + code + ') ld=' + word(LOADERS[0]) + '/' + word(LOADERS[1]) + ' media=' + word(MEDIA) +
+        (c === SHM ? '' : ' via=' + c);
 };
+// The dock reports these in its own probe so the two sides agree on the file, the loader and the argument.
+exports.host = SHM;
+exports.probeArg = PROBE;
+exports.loaders = LOADERS.slice();
+exports.hostLoaderProbe = LOADERS[0] + ' ' + SHM + ' ' + PROBE;
 exports.ensureShm = ensureShm;
