@@ -28,6 +28,17 @@ const execError = require('../service/exec-error');
   assert.equal(d.sections.firmware.reason, 'no-root-agent');
   assert.equal(d.sections.quickWins.reason, 'agent-busy');
 
+  // A root read that starts late is not missing data: firmware and factoryTest wait behind the startup listing in the
+  // agent's queue, so each gets twice the base budget. At 260 ms against a 200 ms base they must still arrive, and
+  // before this they were dropped whole on 1722 TVs (X22UD, BU8000 reports).
+  const lateRoot = await report.collect({
+    firmware: () => new Promise(r => setTimeout(() => r({front: 'com.samsung.tv.csfs'}), 260)),
+    factoryTest: () => new Promise(r => setTimeout(() => r({present: true}), 260))
+  }, 200);
+  assert.equal(lateRoot.sections.firmware.status, 'ok', 'firmware gets twice the base budget');
+  assert.equal(lateRoot.sections.firmware.data.front, 'samsung-home', 'the late facts are projected as usual');
+  assert.equal(lateRoot.sections.factoryTest.status, 'ok', 'factoryTest gets twice the base budget');
+
   // Projections: kernel threads counted, idle networks and dead fields dropped, provenance labelled.
   const now = Math.floor(Date.now() / 1000);
   const full = await report.collect({

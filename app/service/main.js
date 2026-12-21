@@ -546,7 +546,7 @@ function downloadDiagnostics(res, withComponents) {
                 'speakerSelection|' + v('file/private/sound/feature/SpeakerSelection'),
                 "otnSupport|$(DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 " + dotnet.command() + " '" + tvStateFile + "' --otn-support 2>/dev/null)",
                 // Loader probe from the root agent (same context that starts dock/tuner/input helper): dotnet-launcher needs an AUL appid, so record each host's exit code.
-                'loaderProbe|$(f=' + tvStateFile + '; probe(){ n=$1; shift; [ -x $1 ] || { echo $n=-2; return; }; $@ $f --otn-support >/dev/shm/vetro-loader-probe.log 2>&1 & p=$!; i=0; while kill -0 $p 2>/dev/null && [ $i -lt 5 ]; do sleep 1; i=$((i+1)); done; if kill -0 $p 2>/dev/null; then kill -9 $p 2>/dev/null; echo $n=124; else wait $p; echo $n=$?; fi; }; R=$(probe cli /usr/bin/dotnet); L=$(probe launcher /usr/bin/dotnet-launcher --standalone); S=$(probe shm /dev/shm/vetro-dotnet1720); D=$(probe loader /usr/bin/dotnet-loader); H=$(probe hydra /usr/bin/dotnet-hydra-loader); echo $R,$L,$S,$D,$H)',
+                'loaderProbe|$(f=' + tvStateFile + '; probe(){ n=$1; shift; [ -x $1 ] || { echo $n=-2; return; }; $@ $f --otn-support >/dev/shm/vetro-loader-probe.log 2>&1 & p=$!; i=0; while kill -0 $p 2>/dev/null && [ $i -lt 3 ]; do sleep 1; i=$((i+1)); done; if kill -0 $p 2>/dev/null; then kill -9 $p 2>/dev/null; echo $n=124; else wait $p; echo $n=$?; fi; }; R=$(probe cli /usr/bin/dotnet); L=$(probe launcher /usr/bin/dotnet-launcher --standalone); S=$(probe shm /dev/shm/vetro-dotnet1720); D=$(probe loader /usr/bin/dotnet-loader); H=$(probe hydra /usr/bin/dotnet-hydra-loader); echo $R,$L,$S,$D,$H)',
                 // Samsung's universal remote (mbr-daemon) driving an optical soundbar by IR (Ghidra, Tizen 9, 2026-11-20): it takes Vol from
                 // volume-app only with the route on optical, an MBR activity whose input is optical and ext_bt_spp_spdif_status != 2. ext_volume is
                 // -1 / -2 once it has sent an IR Vol+ / Vol- since boot. The activity list leaves as base64 and the report keeps only its numbers.
@@ -578,7 +578,7 @@ function downloadDiagnostics(res, withComponents) {
             ].concat(compositorLines());
             var script = lines.map(function (l) { var i = l.indexOf('|'); return 'echo "' + l.slice(0, i) + '|' + l.slice(i + 1) + '"'; }).join('\n') +
                 '\n' + require('./quick-wins.js').bootFactsScript();
-            return agentExecute('echo ' + Buffer.from(script).toString('base64') + ' | base64 -d | sh', 15000).then(function (r) {
+            return agentExecute('echo ' + Buffer.from(script).toString('base64') + ' | base64 -d | sh', 25000).then(function (r) {
                 var out = {};
                 String(r && r.stdout || '').split('\n').forEach(function (l) { var i = l.indexOf('|'); if (i > 0) out[l.slice(0, i)] = l.slice(i + 1).trim(); });
                 return out;

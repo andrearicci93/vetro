@@ -390,7 +390,11 @@ var projectors = {
                 errno:/^E[A-Z0-9]{1,15}$/.test(d.volumeRoute.errno)?d.volumeRoute.errno:null,ageSeconds:Number.isInteger(d.volumeRoute.ageSeconds)&&d.volumeRoute.ageSeconds>=0?Math.min(d.volumeRoute.ageSeconds,9999999):null}:null});}
 };
 // The startup listing needs about 13-17 s of systemctl work on a Q80A and more on slower TVs.
-var SLOW = {startup: 4, components: 3, settings: 2, launcher: 2, input: 2, tuner: 2, quickWins: 2};
+// A section gets the base budget times its multiplier. firmware and factoryTest read through the root agent, whose
+// commands run one at a time: behind the startup listing (13 s) their own read can start well after the 20 s base
+// and the section died as a timeout with no data at all on 1722 TVs. The export's ceiling is startup, which is
+// already 4x, so these two change nothing about the worst case.
+var SLOW = {startup: 4, components: 3, settings: 2, launcher: 2, input: 2, tuner: 2, quickWins: 2, firmware: 2, factoryTest: 2};
 function collect(readers, timeoutMs) {
     return Promise.all(Object.keys(projectors).map(function(name){
         if(typeof readers[name]!=='function')return {name:name,status:'unavailable',reason:'no-reader'};
