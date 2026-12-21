@@ -665,7 +665,7 @@ Dock.prototype.waitRunning = function () {
             if (p.running) return p;
             if (self.now() > deadline) return full(p).then(function (f) {
                 if (f.running) return f;
-                throw new Error('The dock did not start. ' + (f.log ? 'Last log lines: ' + f.log.split('\n').slice(-2).join(' | ') : 'It wrote no log.'));
+                throw new Error('The dock did not start. ' + (f.log ? 'Last log lines: ' + f.log.split('\n').slice(-2).join(' | ') : 'It wrote no log. Host: ' + dotnet.status()));
             });
             return self.sleep(Math.min(3000, 1000 * ++round)).then(poll);
         });
@@ -1688,6 +1688,7 @@ function idleHomeScript(allowKill) {
     return [
         'f=$(vconftool get memory/appfw/current_fullscreen_appid 2>/dev/null | sed -n "s/.*value = \\([^ (]*\\).*/\\1/p")',
         'case "$f" in com.samsung.tv.csfs|com.samsung.tv.home.*|com.samsung.tv.coba.*) echo fg; exit 0;; esac',
+        'h=$(vconftool get memory/avoc/home_shown 2>/dev/null | sed -n "s/.*value = \\(-*[0-9][0-9]*\\).*/\\1/p"); [ "$h" = "1" ] && { echo fg; exit 0; }',
         'enlightenment_info -topvwins 2>/dev/null | awk \'' + HOME_ON_SCREEN_AWK + '\' && { echo fg; exit 0; }',
         'csfs=0; help=0',
         'if pidof ' + HOME_APP + ' >/dev/null 2>&1 || grep -qE "(^|[._])csfs$" /proc/[0-9]*/comm 2>/dev/null; then csfs=1; fi',
