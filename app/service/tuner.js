@@ -83,6 +83,7 @@ function Tuner(options) {
     this.nextTry = 0;
     this.lastError = null;
     this.build = options.build || null;         // this Vetro build: a tuner started by another one is restarted (supervise)
+    this.language = options.language || null;   // the language of the texts on the TV (tv-language.js)
     this.noMotion = options.noMotion || null;   // the launcher's Reduce motion setting: the tuner follows it
     this.cheapBroken = false;                   // as for the launcher: the full probe found running a pid the cheap check did not
     this.changes = 0;                           // counts starts and stops: the supervision goes back to its short interval when it moves
@@ -241,7 +242,7 @@ Tuner.prototype.startScript = function (quiet) {
     var env = 'HOME=/home/owner XDG_RUNTIME_DIR=/run WAYLAND_DISPLAY=wayland-0 DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0';
     var state = this.readState();
     var args = DLL + ' --resident --notif --control ' + CONTROL + ' --log ' + LOG_FILE + ' --pid-file ' + PID_FILE +
-        ' --takeover ' + TARGET_APP + ' --features ' + q(this.featuresFile) + (quiet ? ' --quiet' : '');
+        ' --takeover ' + TARGET_APP + ' --features ' + q(this.featuresFile) + (this.language ? this.language.arg() : '') + (quiet ? ' --quiet' : '');
     return [
         this.stopLines(),
         'cd ' + q(this.dir),

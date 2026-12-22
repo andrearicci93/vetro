@@ -398,6 +398,7 @@ function gate(req, res, url, options) {
     if (!s) {
         // The sign-in page shows the Vetro logo: the icon is public.
         if (url === '/icon.png' && req.method === 'GET') return false;
+        if (/^\/i18n(-[a-z]{2})?\.js$/.test(url) && req.method === 'GET') return false;   // the sign-in page's texts
         if ((url === '/' || url === '/index.html') && req.method === 'GET') {
             res.writeHead(200, {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'"});
             return res.end(LOGIN), true;
@@ -462,7 +463,7 @@ var LOGIN = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta na
 '<div id="s1"><button id="start">Show a code on the TV</button></div>' +
 '<form id="s2" hidden><label for="code">Code shown on the TV</label><input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000"><button>Pair</button></form>' +
 '<div class="help" role="note"><b>No code on the TV?</b> Open the <b>Vetro app</b> on the TV (Apps, then Vetro), wait a few seconds and press the button again. The TV has to be on and connected to the same network.</div>' +
-'<div class="msg" id="msg" role="status" aria-live="polite"></div></main><script>' +
+'<div class="msg" id="msg" role="status" aria-live="polite"></div></main><script src="/i18n.js"></script><script>' +
 'var id,wait,$=function(i){return document.getElementById(i)},say=function(t,e){$("msg").textContent=t;$("msg").className=e?"msg err":"msg"};' +
 'function call(u,b){return fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){return r.json().then(function(d){if(!r.ok){var x=Error(d.error);x.data=d;throw x}return d})})}' +
 'function enter(left){$("s1").hidden=true;$("s2").hidden=false;$("code").focus();say("Enter the 6-digit code shown on the TV screen. It expires in "+left+" seconds.")}' +

@@ -70,7 +70,10 @@ var nativeBuild = buildInfo.version + (buildInfo.sourceRevision ? '+' + buildInf
 // The icon library (github.com/andrearicci93/vetro-icons): the dashboard reads its index.json and PNGs in the browser and hands a chosen one
 // to the TV as an upload (api/picture), so the TV never fetches it. VETRO_ICON_LIBRARY points it elsewhere (the preview: a local copy).
 var ICON_LIBRARY = process.env.VETRO_ICON_LIBRARY || 'https://raw.githubusercontent.com/andrearicci93/vetro-icons/main/';
-var dock = new dockModule.Dock({execute: agentExecute, build: nativeBuild, port: function () { return PORT; }, iconLibrary: ICON_LIBRARY,
+// The language of the launcher's and the tuner's texts (#409): a start argument of both.
+var tvLanguageModule = require('./tv-language.js');
+var tvLanguage = new tvLanguageModule.TvLanguage();
+var dock = new dockModule.Dock({execute: agentExecute, language: tvLanguage, build: nativeBuild, port: function () { return PORT; }, iconLibrary: ICON_LIBRARY,
     // Vol/123 switched, or the launcher mode changed: the bridge restarts with the new key list, and Vetro UI turns the
     // remote interception on (or back off, if it had turned it on itself) when its keys need it.
     onVolumeChange: function () { stopInput('keys'); return vetroUiInput(); },
@@ -91,7 +94,7 @@ var dock = new dockModule.Dock({execute: agentExecute, build: nativeBuild, port:
     }});
 // Vetro TV Tuner: a native part like the launcher (tuner.js), run by the bundled plugin registered below.
 var tunerModule = require('./tuner.js');
-var tuner = new tunerModule.Tuner({execute: agentExecute, build: nativeBuild, noMotion: function () { return dock.readState().noMotion; },
+var tuner = new tunerModule.Tuner({execute: agentExecute, language: tvLanguage, build: nativeBuild, noMotion: function () { return dock.readState().noMotion; },
     // The Guide key is held back by the remote bridge only while the tuner is on: the bridge restarts with the new key list, if it is on.
     onChange: function () { if (inputPreference().enabled) { stopInput('keys'); return vetroUiInput(); } }});
 var hbbtv = new (require('./hbbtv.js').Control)(agentExecute);
@@ -302,6 +305,17 @@ var FRAME_GUARD = { 'x-frame-options': 'DENY', 'content-security-policy': "frame
 function serveHtml(res, html) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': FRAME_GUARD['x-frame-options'], 'content-security-policy': FRAME_GUARD['content-security-policy'] });
     res.end(html);
+}
+
+// The translation script and its language files (i18n.js), for the dashboard and the sign-in page. Read when asked for, not kept.
+var I18N_FILE_RE = /^\/i18n(-[a-z]{2})?\.js$/;
+function serveI18n(req, res, name) {
+    var body, tag;
+    try { body = fs.readFileSync(require('path').join(__dirname, name)); } catch (e) { return serveJson(res, {error: 'not found'}, 404); }
+    tag = '"' + require('crypto').createHash('sha1').update(body).digest('hex').slice(0, 16) + '"';
+    if (String(req.headers && req.headers['if-none-match'] || '') === tag) { res.writeHead(304, {etag: tag}); return res.end(); }
+    res.writeHead(200, {'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', etag: tag});
+    res.end(body);
 }
 
 function dashboardHtml() { return renderDashboard(); }
@@ -1042,6 +1056,23 @@ function handleFactoryTest(req,res) {
         factoryTest.reset().then(function(d){serveJson(res,Object.assign({ok:true},d));}).catch(function(e){serveJson(res,{ok:false,error:e.message},e.message.indexOf('in progress')>=0?409:503);});
     });
 }
+// The language of what Vetro draws on the TV. Saved first; the launcher and the tuner that are on start again to show it. A part that does
+// not come back is named in the answer: the choice stays saved and applies at that part's next start.
+function handleTvLanguage(req, res) {
+    readJsonBody(req, res, function (p) {
+        try { tvLanguage.write(p.language); } catch (e) { return serveJson(res, {error: e.message}, e.message === 'Invalid value' ? 400 : 500); }
+        var parts = [];
+        if (dock.readState().enabled) parts.push(['launcher', dock.refresh()]);
+        if (tuner.readState().enabled) parts.push(['tuner', tuner.restart(true)]);
+        Promise.all(parts.map(function (part) {
+            return part[1].then(function () { return null; }, function (e) { return 'The ' + part[0] + ' was not restarted: ' + e.message; });
+        })).then(function (failed) {
+            failed = failed.filter(Boolean);
+            serveJson(res, {language: tvLanguage.read(), choices: tvLanguageModule.CHOICES, restarted: parts.length - failed.length, warning: failed.join(' ') || null});
+        });
+    });
+}
+
 function handleRestore(req,res) {
     if(req.method==='GET')return restoreTv().publicPlan().then(function(d){serveJson(res,d);}).catch(function(e){serveJson(res,{ok:false,error:e.message},503);});
     readJsonBody(req,res,function(p){
@@ -1641,6 +1672,7 @@ var server = http.createServer(function (req, res) {
         if (url === '/restore') return handleRestore(req,res);
         if (url === '/factory-test') return handleFactoryTest(req,res);
         if (url === '/hbbtv') return readJsonBody(req,res,function(p){hbbtv.change(p.off,p.expected).then(function(d){privacy.cached=null;try{wins.remember('hbbtv',d.off);}catch(e){}serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},409);});});
+        if (url === '/tv-language') return handleTvLanguage(req, res);
         if (url === '/dock') return plugins.dispatch('launcher', req, res, 'action', serveJson);
         if (url === '/tuner') return plugins.dispatch('tuner', req, res, 'action', serveJson);
         if (url === '/home-order') return readJsonBody(req,res,function(p){var t=p.action==='restore'?homeOrder.restore():p.action==='clean'?homeCleanup.sweep(agentExecute):homeOrder.write(p.entries);t.then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},409)});});
@@ -1662,6 +1694,7 @@ var server = http.createServer(function (req, res) {
         return serveJson(res, { error: 'POST not supported here' }, 405);
     }
     if (url === '/dns') return dnsFilter.status().then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});
+    if (url === '/tv-language') return serveJson(res, {language: tvLanguage.read(), choices: tvLanguageModule.CHOICES});
     if (url === '/dock/icon') return plugins.dispatch('launcher', req, res, 'icon', serveJson);
     if (url === '/dock') return plugins.dispatch('launcher', req, res, 'status', serveJson);
     if (url === '/tuner') return plugins.dispatch('tuner', req, res, 'status', serveJson);
@@ -1674,6 +1707,7 @@ var server = http.createServer(function (req, res) {
     if (url === '/performance') return perfMode.read().then(function(d){serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},503);});
     if (url === '/wins') return wins.read().then(withExtraWins).then(function(d){return quickSettings.readMarkers(agentExecute).then(function(m){d.markers=m;return d;},function(){d.markers=null;return d;});}).then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});
     if (url === '/icon.png') return serveIcon(res);
+    if (I18N_FILE_RE.test(url)) return serveI18n(req, res, url.slice(1));
     if (url === '/factory-test') return handleFactoryTest(req,res);
     if (url === '/hbbtv') return hbbtv.read().then(function(d){serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},503);});
     if (url === '/privacy') return privacy.read().then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});

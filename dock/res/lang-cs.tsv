@@ -1,0 +1,93 @@
+# Čeština. The launcher's texts on the TV: the English text, a tab, the translation. A text that is missing here shows in English.
+# {0} is a value. Hints and card headers are narrow: keep about the length of the English text.
+
+# Under the bar
+Source	Zdroje
+Control center	Ovládací centrum
+Running apps	Spuštěné aplikace
+Hold	Držet
+add or take out	přidat / odebrat
+return	zpět
+Added to the row	Přidáno na lištu
+Taken out of the row	Odebráno z lišty
+current	právě zapnuto
+in the row	na liště
+‹ › move	‹ › přesun
+take out	odebrat
+done	hotovo
+cancel	zrušit
+
+# The launcher's own tiles
+Settings	Nastavení
+App store	Obchod s aplikacemi
+Live TV	Živé vysílání
+All apps	Všechny aplikace
+
+# Control center
+open	otevřít
+close	zavřít
+choose	vybrat
+play here	přehrávat tady
+Not available	Není k dispozici
+Reading…	Načítání…
+Switching…	Přepínání…
+Looking for running apps…	Hledání spuštěných aplikací…
+No apps are running	Žádná aplikace není spuštěná
+{0} of memory free	Volno: {0}
+closing…	zavírání…
+
+# Audio output
+Audio output	Výstup zvuku
+Reading the sound outputs…	Načítání výstupů zvuku…
+Connecting…	Připojování…
+Bluetooth is off	Bluetooth je vypnuté
+No paired speakers	Nic není spárováno
+TV speakers	Reproduktory TV
+Turn off screen	Vypnout obraz
+Optical	Optický výstup
+Receiver (HDMI)	Receiver (HDMI)
+Sound Share	Sound Share
+Wi-Fi speaker	Wi-Fi reproduktor
+TV + receiver	TV + receiver
+TV + optical	TV + optický výstup
+TV + Wi-Fi speaker	TV + Wi-Fi reproduktor
+Optical (centre mode)	Optický výstup (TV jako střed)
+Receiver (centre mode)	Receiver (TV jako střed)
+Headphones	Sluchátka
+Line out	Linkový výstup
+USB headset	USB sluchátka
+Auracast	Auracast
+
+# Picture mode, with the names of Samsung's own menu
+Picture mode	Režim obrazu
+Reading the picture modes…	Načítání režimů obrazu…
+Dynamic	Dynamický
+Entertain	Zábava
+Standard	Standardní
+Eco	Eko
+Natural	Přirozený
+Movie	Film
+Calibrated Night	Kalibrovaný (noc)
+Calibrated Day	Kalibrovaný (den)
+Adaptive Picture	Adaptivní obraz
+Filmmaker Mode	Filmmaker Mode
+Game	Hra
+See colours	SeeColors
+Another mode	Jiný režim
+Set in Samsung's menu	Mění se v menu TV
+
+# Sleep timer
+Sleep timer	Časovač vypnutí
+Reading the sleep timer…	Načítání časovače vypnutí…
+Off	Vypnuto
+{0} min	{0} min
+TV off in {0} min	Zbývá {0} min
+
+# Number pad (123)
+Done	Hotovo
+Red A	Červené A
+Green B	Zelené B
+Yellow C	Žluté C
+Blue D	Modré D
+Teletext	Teletext
+Info	Informace

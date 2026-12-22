@@ -16,6 +16,7 @@
     <Compile Include="../src/Core/NumberEntry.cs" />
     <Compile Include="../src/Core/ProgramClock.cs" />
     <Compile Include="../src/Core/GuideText.cs" />
+    <Compile Include="../src/Core/Lang.cs" />
     <Compile Include="../src/Core/Languages.cs" />
     <Compile Include="../src/Core/Subtitles.cs" />
     <Compile Include="../src/Core/SubtitleHandoff.cs" />

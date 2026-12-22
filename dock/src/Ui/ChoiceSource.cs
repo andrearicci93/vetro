@@ -65,7 +65,7 @@ namespace Launcher.Ui
                     }
                 }
                 catch (Exception ex) { _log(_name + ": " + ex.Message); }
-                lock (_gate) { _ready = st ?? new ChoiceState { Note = "Not available", Choosable = false }; _busy = false; }
+                lock (_gate) { _ready = st ?? new ChoiceState { Note = Lang.T("Not available"), Choosable = false }; _busy = false; }
             });
             t.IsBackground = true;
             t.Name = _name;

@@ -375,9 +375,9 @@ namespace Tuner.Tvs
                 if (nav.GetTvMode(mode) != 1) return "";
                 switch (mode.antennaMode)
                 {
-                    case AntennaMode.Air: return "Antenna";
-                    case AntennaMode.Cable: return "Cable";
-                    case AntennaMode.Satellite: return "Satellite";
+                    case AntennaMode.Air: return Lang.T("Antenna");
+                    case AntennaMode.Cable: return Lang.T("Cable");
+                    case AntennaMode.Satellite: return Lang.T("Satellite");
                     default: return "";
                 }
             }

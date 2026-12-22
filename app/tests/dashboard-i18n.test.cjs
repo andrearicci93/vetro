@@ -54,7 +54,7 @@ assert.match(html, /<html lang="en">/, 'the page is served in English; the scrip
 const picker = /<footer><div class="lang-row"><span id="langLabel">Language<\/span><div class="segmented lang-pick" id="langPick" role="group" aria-labelledby="langLabel">([\s\S]*?)<\/div><\/div><span id="appVersion"><\/span><\/footer>/.exec(html);
 assert.ok(picker, 'the picker is a labelled button group in the side menu footer, above the version');
 const offered = [...picker[1].matchAll(/<button type="button" data-lang="(\w+)" lang="\1" title="[^"]+" aria-pressed="false">([A-Z]{2})<\/button>/g)];
-assert.deepEqual(offered.map(m => m[1]).sort(), ['en'].concat(Object.keys(s.I18N)).sort(), 'one button per language, no more, no less');
+assert.deepEqual(offered.map(m => m[1]).sort(), ['en'].concat(Object.keys(s.I18N), require('../service/i18n.js').EXTERNAL).sort(), 'one button per language, no more, no less');
 assert.ok(offered.every(m => m[2] === m[1].toUpperCase()), 'each button shows its language code');
 // The language in use is pressed; another button reloads the page with ?lang= (which remembers it); the pressed one does nothing.
 function button(code) { const a = {'data-lang': code}; return {getAttribute: k => a[k], setAttribute(k, v) { a[k] = v; }, attrs: a}; }

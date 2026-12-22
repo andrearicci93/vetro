@@ -91,7 +91,7 @@ namespace Tuner.Ui
         {
             bool on = start.Length > 0 && title.Length > 0;
             int top = Theme.TopOf(NextTop, DescSize, Theme.HaloPad);
-            Texts.Set(_nextLabel, on ? "Next" : "");
+            Texts.Set(_nextLabel, on ? Lang.T("Next") : "");
             Texts.Set(_nextTime, on ? start : "");
             int timeX = X0 + Texts.Advance(_nextLabel) + NextGap;
             Theme.MoveHalo(_nextTime, timeX, top);
@@ -115,7 +115,7 @@ namespace Tuner.Ui
             RightAt(_clock, d.Clock, ClockRight, ClockTop, ClockSize);
             RightAt(_date, d.Date, Right, DateTop, SideSize);
             RightAt(_source, d.Source, Right, SourceTop, SideSize);
-            RightAt(_audio, d.Audio.Length > 0 ? "Audio: " + d.Audio : "", Right, AudioTop, SideSize);
+            RightAt(_audio, d.Audio.Length > 0 ? Lang.F("Audio: {0}", d.Audio) : "", Right, AudioTop, SideSize);
             var lines = InfoText.Wrap(d.Description, Col - X0, DescriptionLines, _measure);
             for (int i = 0; i < _desc.Length; i++) Texts.Set(_desc[i], i < lines.Count ? lines[i] : "");
             DrawNext(d.NextStart, d.NextTitle);

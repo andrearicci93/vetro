@@ -94,7 +94,7 @@ namespace Tuner.Ui
             _name = s.HaloText(NameSize, Theme.TextMain, Theme.Font600);
             _title = s.HaloText(TitleSize, Theme.VeilTitle, Theme.Font500);
             _none = s.HaloText(NoneSize, Theme.VeilFaint, Theme.Font500);
-            Texts.Set(_none, "No programme information");
+            Texts.Set(_none, Lang.T("No programme information"));
             _progress = new ProgressView(s);
             _parts["num"] = new Part(_num, NumSize, true); _parts["name"] = new Part(_name, NameSize, true);
             _parts["title"] = new Part(_title, TitleSize, true); _parts["none"] = new Part(_none, NoneSize, true);
@@ -235,7 +235,7 @@ namespace Tuner.Ui
             _s = s;
             s.Panel().SetRect(X, Y, W, H, 40);
             _title = s.Text(26, Theme.TextMuted);
-            Texts.Set(_title, "Channel number");
+            Texts.Set(_title, Lang.T("Channel number"));
             Efl.evas_object_move(_title, X + Pad, Theme.TopFor(Y + TitleBase, 26));
             _typed = s.Text(76, Theme.TextMain);
             Efl.evas_object_move(_typed, X + Pad, Theme.TopFor(Y + TypedBase, 76));
@@ -253,7 +253,7 @@ namespace Tuner.Ui
             _focus.SetRadius(KeyH / 2);
             for (int i = 0; i < _label.Length; i++)
             {
-                string t = NumberEntry.Label(i / NumberEntry.Cols, i % NumberEntry.Cols);
+                string t = Lang.T(NumberEntry.Label(i / NumberEntry.Cols, i % NumberEntry.Cols));
                 _label[i] = s.Text(t.Length > 1 ? 28 : 40, Theme.TextMain);
                 Texts.Set(_label[i], t);
                 int r = i / NumberEntry.Cols, c = i % NumberEntry.Cols;
@@ -313,7 +313,7 @@ namespace Tuner.Ui
             Efl.evas_object_resize(_ok, KeySize, KeySize);
             Efl.evas_object_color_set(_ok, KeyOn, KeyOn, KeyOn, KeyOn);
             Efl.evas_object_show(_ok);
-            string[] keys = { "key_up", "key_down" }, labels = { "Audio", "Subtitles" };
+            string[] keys = { "key_up", "key_down" }, labels = { Lang.T("Audio"), Lang.T("Subtitles") };
             for (int i = 0; i < 2; i++)
             {
                 int top = Y + PadY + i * RowH;

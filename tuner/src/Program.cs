@@ -224,6 +224,8 @@ namespace Tuner
             _ownPid = Libc.getpid();
             Log("start pid=" + _ownPid + (_resident ? " resident" : ""));
 
+            Lang.Load(Path.Combine(AppContext.BaseDirectory, "res"), StrArg(args, "--lang", null), Log);   // before the worker and the views: both take texts
+
             // The channel service starts now, on its own thread, while this thread builds the window: the two do not depend on each other.
             if (Libc.pipe(Wake) != 0) { Log("pipe failed"); return 5; }
             Libc.fcntl(Wake[0], Libc.F_SETFL, Libc.O_NONBLOCK);
@@ -700,7 +702,7 @@ namespace Tuner
         private static void OpenGuide()
         {
             if (_audioToast.Visible || !_features.On("guide")) return;
-            if (_list == null || _list.Count == 0) { ShowToast("Channels not loaded yet"); return; }
+            if (_list == null || _list.Count == 0) { ShowToast(Lang.T("Channels not loaded yet")); return; }
             if (_guideView == null) MakeGuideView();                        // not made yet while idle (a key came first, or "guide" was off then)
             if (_grid == null) _grid = new GuideGrid(_list, Store);
             Choreo.Shot from = _banner.Visible ? Choreo.Capture(_banner) : null;   // Banner -> guide: the number and the name fly to their row
@@ -967,7 +969,7 @@ namespace Tuner
         {
             if (_audioToast.Visible || !_features.On("info")) return;
             Channel c = _shown;
-            if (c == null) { ShowToast("Channel not known yet"); return; }
+            if (c == null) { ShowToast(Lang.T("Channel not known yet")); return; }
             Choreo.Shot from = _banner.Visible ? Choreo.Capture(_banner) : null;   // Banner -> Info: the shared parts fly, the veil grows
             CloseList(); ClosePad(); CloseGuide(); _banner.Hide(); HideToasts();
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -1439,7 +1441,7 @@ namespace Tuner
         private static void DrawPad()
         {
             Channel c = Entry.Text.Length > 0 && _list != null ? _list.ByNumber(Entry.Value) : null;
-            _padView.Draw(Entry, c != null ? c.Name : (Entry.Text.Length > 0 ? "No such channel" : ""), c != null ? LogoOf(c) : null);
+            _padView.Draw(Entry, c != null ? c.Name : (Entry.Text.Length > 0 ? Lang.T("No such channel") : ""), c != null ? LogoOf(c) : null);
             Restart(ref _padTimer, PadSeconds, OnPadTimeout);
         }
 
@@ -1471,7 +1473,7 @@ namespace Tuner
             ClosePad();
             Channel c = n > 0 && _list != null ? _list.ByNumber(n) : null;
             if (c != null) GoToOrShow(c);
-            else { Log("no channel " + n); ShowToast(n > 0 ? "No channel " + n : "Type a channel number"); }
+            else { Log("no channel " + n); ShowToast(n > 0 ? Lang.F("No channel {0}", n) : Lang.T("Type a channel number")); }
         }
 
         // ---- audio menu (Left) ----
@@ -1481,7 +1483,7 @@ namespace Tuner
             if (_audioToast.Visible || !_features.On("audio")) return;
             CloseList(); ClosePad(); CloseGuide(); CloseInfo();
             StopHold();
-            _audioValue = "Reading…";
+            _audioValue = Lang.T("Reading…");
             _subs = null;
             _subtitlesFocused = false;
             _subtitleConfirmPending = false;
@@ -1646,8 +1648,8 @@ namespace Tuner
         private static string SubtitlesValue()
         {
             SubtitleInfo s = _subs;
-            if (_shown == null) return Subtitles.UnavailableText;
-            if (s == null || s.Id != _shown.Id) return "Reading…";
+            if (_shown == null) return Lang.T(Subtitles.UnavailableText);
+            if (s == null || s.Id != _shown.Id) return Lang.T("Reading…");
             return Subtitles.Value(s.Tracks, s.Failed, Subtitles.Selected(s.Tracks.Count, s.On, s.Index));
         }
 
