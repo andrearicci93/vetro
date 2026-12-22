@@ -1,7 +1,7 @@
 {
-  "version": "0.7.6",
+  "version": "0.7.8",
   "shell": 1,
-  "file": "vetro-update-0.7.6.json",
-  "sha256": "6dd5f547e974db308e61e70986a5ec5c12de848b0e9558765e2ca988c73be021",
-  "size": 3735241
+  "file": "vetro-update-0.7.8.json",
+  "sha256": "a6835857661f9e9389a434d6c5cabcae0250c1754392687e766ae65458dde511",
+  "size": 5744130
 }
