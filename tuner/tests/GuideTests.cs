@@ -207,6 +207,10 @@ internal static partial class Tests
         Check(g.FocusEvent.Title == "Tu si que vales" && g.WindowStart <= ws, "nothing before the programme on air: left only scrolls the time back");
         for (int i = 0; i < 10; i++) g.MoveTime(-1);
         Check(g.FocusEvent.Title == "Tu si que vales" && g.WindowStart == g.MinStart, "and stops at the moment the guide opened");
+        Check(g.AtEarliest, "at the earliest: Left has nowhere to go (the favourites view takes the key)");
+        g.MoveTime(+1);
+        Check(!g.AtEarliest, "on a later programme Left still moves, so it is not at the earliest");
+        g.MoveTime(-1);
 
         // down / up keep the time; rows scroll
         g.MoveRow(+1);

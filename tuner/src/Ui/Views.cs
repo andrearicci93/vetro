@@ -210,7 +210,7 @@ namespace Tuner.Ui
                 int y = Y + Pad + r * RowH;
                 Texts.Set(_num[r], c.Major.ToString());
                 int nameX = room ? X + 172 : X + 150;
-                Surface.SetFitted(_name[r], c.Name, X + W - 40 - nameX);
+                Surface.SetFitted(_name[r], c.ListName, X + W - 40 - nameX);
                 int ty = Theme.TopForCentre(y, RowH, 32);                         // capitals centred in the row (Evas metrics, not a measured offset)
                 Efl.evas_object_move(_num[r], NumRight - Texts.Advance(_num[r]), ty);
                 Efl.evas_object_move(_name[r], nameX, ty);

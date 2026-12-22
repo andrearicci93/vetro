@@ -146,7 +146,9 @@ internal static partial class Tests
         var favs = new Favorites(file);
         Channel c1 = only[0], c2 = only[1], c3 = tv[0];
         Check(favs.Count == 0 && !favs.Has(c1), "favourites: none at the start, no file needed");
+        Check(c1.ListName == c1.Name && c1.ListName.Length == c1.Name.Length, "favourites: an unmarked channel shows its name as it is");
         Check(favs.Toggle(c1) && c1.Favorite && favs.Has(c1) && favs.Count == 1, "favourites: a channel is marked");
+        Check(c1.ListName == "\u25C6 " + c1.Name, "favourites: a marked channel shows a diamond before its name in the list and the guide");
         Check(favs.Toggle(c3) && favs.Count == 2, "favourites: a channel of the TV too");
         var again = new Favorites(file);
         Check(again.Has(c1) && again.Has(c3) && !again.Has(c2), "favourites: kept in the file");

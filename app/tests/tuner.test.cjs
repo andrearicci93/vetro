@@ -317,3 +317,54 @@ const decode = cmd => Buffer.from(cmd.split(' ')[1], 'base64').toString();
     console.log('tuner: guide times in local time on BRA_DTV (#460)');
 })().catch(e => { console.error(e); process.exit(1); });
 
+
+// IPTV (tuner/src/Core/IptvSettings.cs): with the settings file next to the other Vetro files the tuner is started with it, GET /tuner says what it
+// holds (never the playlist's address or a login), and a tuner started with another version of the file is started again once.
+(async function () {
+    const {iptvSummary} = require('../service/tuner.js');
+    assert.equal(iptvSummary('not json'), null, 'a file that is not JSON is no settings');
+    assert.equal(iptvSummary('[1]'), null, 'nor is an array');
+    assert.deepEqual(iptvSummary('{"mode":"m3u","only":"true","playlistNumbers":true,"start":"7","guide":"http://g.example.test/g.xml"}'),
+        {configured: true, mode: 'm3u', only: true, playlistNumbers: true, start: 7, guide: true, supported: true}, 'true as text or as a boolean, a number as text');
+    assert.deepEqual(iptvSummary('{"mode":"xtream","start":0}'), {configured: true, mode: 'xtream', only: false, playlistNumbers: false, start: 1, guide: false, supported: false}, 'defaults; a mode the tuner cannot play is said so');
+
+    let f = fixture();
+    f.tuner.iptvFile = path.join(f.tmp, 'tuner.iptv');
+    f.tuner.favoritesFile = path.join(f.tmp, 'favorites.json');
+    let s = await f.tuner.status();
+    assert.ok(!('iptv' in s), 'no file, no iptv key');
+    assert.ok(!f.tuner.startScript().includes('--iptv') && !f.tuner.startScript().includes('--favorites'), 'and the start line is the one it always was');
+
+    fs.writeFileSync(f.tuner.iptvFile, JSON.stringify({mode: 'm3u', url: 'http://lists.example.test/lineup.m3u', user: 'someone', password: 'hunter2', only: true, playlistNumbers: true, start: 1}));
+    s = await f.tuner.status();
+    assert.deepEqual(s.iptv, {configured: true, mode: 'm3u', only: true, playlistNumbers: true, start: 1, guide: false, supported: true, active: false}, 'not active: no tuner has been started with it');
+    assert.ok(!JSON.stringify(s).includes('hunter2') && !JSON.stringify(s).includes('someone') && !JSON.stringify(s).includes('lists.example'), 'never the address or a login');
+    const line = f.tuner.startScript();
+    assert.ok(line.includes(" --iptv '" + f.tuner.iptvFile + "' --favorites '" + f.tuner.favoritesFile + "'"), 'the start line names both files');
+    assert.ok(f.tuner.startScript(true).includes(' --quiet') && f.tuner.startScript(true).includes('--iptv'), 'also for a quiet start');
+
+    await f.tuner.enable();
+    assert.ok(f.tv.started.includes('--iptv'), 'started with the file');
+    assert.equal((await f.tuner.status()).iptv.active, true, 'active once started with this very file');
+    assert.equal(typeof f.tuner.readState().iptvStamp, 'string', 'the version of the file is kept with the state');
+    const starts = f.tv.starts;
+    assert.equal(await f.tuner.supervise(true), 'running');
+    assert.equal(f.tv.starts, starts, 'file unchanged: left alone');
+
+    fs.writeFileSync(f.tuner.iptvFile, JSON.stringify({mode: 'm3u', url: 'http://lists.example.test/other.m3u', only: false, playlistNumbers: false, start: 1000}));
+    assert.equal((await f.tuner.status()).iptv.active, false, 'the file changed: the running tuner does not have it');
+    assert.equal(await f.tuner.supervise(true), 'started');
+    assert.equal(f.tv.starts, starts + 1, 'started again once');
+    assert.ok(f.tv.started.includes('--iptv') && f.tv.started.includes(' --quiet'), 'quietly, with the file');
+    assert.equal((await f.tuner.status()).iptv.active, true);
+    assert.equal(await f.tuner.supervise(true), 'running');
+    assert.equal(f.tv.starts, starts + 1, 'once');
+
+    // A tuner that was started with the file and a service that forgot (restarted): the state remembers.
+    const again = new Tuner({execute: async () => { throw new Error('not asked'); }, dir: f.tuner.dir, stateFile: f.tuner.stateFile, featuresFile: f.tuner.featuresFile, iptvFile: f.tuner.iptvFile});
+    assert.equal(again.iptvChanged(again.readState()), false, 'same file as the saved start');
+    fs.unlinkSync(f.tuner.iptvFile);
+    assert.equal(again.iptvChanged(again.readState()), true, 'the file went away: the tuner running with it is started again without it');
+    assert.ok(!again.startScript().includes('--iptv'));
+    console.log('tuner: IPTV settings (start line, GET /tuner, restart when the file changes)');
+})().catch(e => { console.error(e); process.exit(1); });

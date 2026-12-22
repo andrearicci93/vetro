@@ -135,7 +135,7 @@ Tuner.prototype.epgChanged = function (saved) {
 function iptvSummary(text) {
     var f;
     try { f = JSON.parse(text); } catch (e) { return null; }
-    if (!f || typeof f !== 'object') return null;
+    if (!f || typeof f !== 'object' || Array.isArray(f)) return null;
     function on(v) { return v === true || v === 'true'; }
     var mode = typeof f.mode === 'string' ? f.mode : '', start = parseInt(f.start, 10);
     return {configured: true, mode: mode, only: on(f.only), playlistNumbers: on(f.playlistNumbers),

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Vetro TV Tuner
+
+- **IPTV playlists.** With a settings file (`vetro-tuner.json.iptv`) the tuner lists the channels of an M3U playlist instead of, or next to, Samsung's, plays them with the TV's media player (retrying and falling back to the channel's other streams), takes the programmes from the playlist's XMLTV guide and the pictures from its logos, and can mark favourites. Without the file nothing changes. See [Vetro TV Tuner](app/docs/TUNER.md#iptv-playlist-optional).
+
 ## 0.7.7 — 2026-12-22
 
 ### Highlights

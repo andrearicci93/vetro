@@ -214,6 +214,17 @@ namespace Tuner
         private static Favorites _favorites;
         private static int _logoLoading, _logoAround = -1;
 
+        private static bool _favOnly;                    // the list and the guide show only the favourites
+        private static ChannelList _favList;                 // the favourites among _list, made on demand; null after a change
+        private static ChannelList ListOnScreen
+        {
+            get
+            {
+                if (!_favOnly || _favorites == null || _list == null) return _list;
+                return _favList ?? (_favList = _favorites.Of(_list, _shown != null ? _shown.Id : 0));
+            }
+        }
+
         private static bool IsIptv(ulong id) { return _iptvById.ContainsKey(id); }
         private static IptvEntry IptvOf(ulong id) { IptvEntry e; return _iptvById.TryGetValue(id, out e) ? e : null; }
         /// <summary>The channel on screen comes from the playlist, or only the playlist's channels exist: the TV's tuner services (audio, subtitles, teletext, TV Plus) have nothing to say.</summary>
@@ -263,7 +274,7 @@ namespace Tuner
                 Console.WriteLine(status);
                 return 0;
             }
-            catch (Exception ex) { Console.WriteLine("iptv: " + ex.GetType().Name + ": " + ex.Message); return 1; }
+            catch (Exception ex) { Console.WriteLine("iptv: " + ex.GetType().Name + ": " + ex.Message + (ex.InnerException != null ? " (" + ex.InnerException.GetType().Name + ": " + ex.InnerException.Message + ")" : "")); return 1; }
         }
 
         private static int Main(string[] args)
@@ -513,6 +524,7 @@ namespace Tuner
                 }
                 _list = new ChannelList(all);
                 _grid = null;                                          // the guide's grid holds the list it was made with
+                _favList = null;
                 _listReadMs = _clock.ElapsedMilliseconds;
                 Channel on = _shown;
                 if (on != null) _list.SetCurrent(on.Id);
@@ -601,7 +613,9 @@ namespace Tuner
             _iptvState = state;
             if (state == IptvState.Playing) { Efl.evas_object_hide(_iptvBackdrop); if (_toast.Visible) _toast.Hide(); }
             else Efl.evas_object_show(_iptvBackdrop);
-            if (_active && (state == IptvState.Buffering || state == IptvState.NoSignal)) ShowToast(UiText.T(state == IptvState.NoSignal ? "No signal" : "Buffering…"));
+            if (!_active || (state != IptvState.Buffering && state != IptvState.NoSignal)) return;
+            ShowToast(UiText.T(state == IptvState.NoSignal ? "No signal" : "Buffering…"));
+            if (state == IptvState.NoSignal) Restart(ref _toastTimer, 3600.0, OnToastTimeout);      // stays while there is no picture: the player tries again on its own
         }
 
         /// <summary>
@@ -936,10 +950,10 @@ namespace Tuner
             if (_audioToast.Visible || !_features.On("guide")) return;
             if (_list == null || _list.Count == 0) { ShowToast(UiText.T("Channels not loaded yet")); return; }
             if (_guideView == null) MakeGuideView();                        // not made yet while idle (a key came first, or "guide" was off then)
-            if (_grid == null) _grid = new GuideGrid(_list, Store);
+            if (_grid == null) _grid = new GuideGrid(ListOnScreen, Store);
             Choreo.Shot from = _banner.Visible ? Choreo.Capture(_banner) : null;   // Banner -> guide: the number and the name fly to their row
             CloseList(); ClosePad(); CloseInfo(); _banner.Hide();   // the control pipe can open the guide over another panel
-            _grid.Open(Math.Max(0, _list.CurrentIndex), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            _grid.Open(Math.Max(0, ListOnScreen.CurrentIndex), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             GuideChanged(true);
             if (from != null) Choreo.Morph(from, _guideView, Choreo.BannerGuide, Motion.GuideOutSeconds, Motion.Linear);
         }
@@ -1027,7 +1041,7 @@ namespace Tuner
         {
             int gen = Interlocked.Increment(ref _guideGen);
             var ids = new List<ulong>();
-            foreach (int i in _grid.RowsToRead()) ids.Add(_list[i].Id);
+            foreach (int i in _grid.RowsToRead()) ids.Add(_grid.At(i).Id);
             Work.Add(() => GuideSlice(gen, ids, 0));
         }
 
@@ -1185,17 +1199,116 @@ namespace Tuner
         private static void OnGuideKey(int code, bool back)
         {
             if (back || IsGuideKey(code)) { CloseGuide(); return; }
+            if (code == KeyLeft && _favorites != null && _grid.AtEarliest) { ToggleFavoritesView(); return; }     // nowhere earlier to go: the favourites
             if (code == KeyUp || code == KeyDown || code == KeyLeft || code == KeyRight) { GuideMove(code); return; }
             if (code == KeyChannelUp || code == KeyChannelUp2) { _grid.MovePage(+1); GuideChanged(true); return; }
             if (code == KeyChannelDown || code == KeyChannelDown2) { _grid.MovePage(-1); GuideChanged(true); return; }
-            if (code == KeyEnter)
+            if (code == KeyEnter) OkPress(_lastKeyFrom, GuideOk, FavoriteOfGuide);
+        }
+
+        private static void GuideOk()
+        {
+            if (!GuideOpen) return;
+            Channel c = _grid.FocusChannel;
+            Choreo.Shot from = Choreo.Capture(_guideView);                // guide -> Banner: the row's number and name fly back into the Banner
+            CloseGuide();
+            if (c != null && (_shown == null || _shown.Id != c.Id)) GoTo(c); else if (c != null) ShowBanner(c);
+            if (_banner.Visible) Choreo.Morph(from, _banner, Choreo.GuideBanner, Motion.GuideOutSeconds, Motion.Linear);
+        }
+
+        private static void FavoriteOfList()
+        {
+            ChannelList shown = ListOnScreen;
+            if (_listView.Visible && shown != null && _sel >= 0 && _sel < shown.Count) ToggleFavorite(shown[_sel]);
+        }
+
+        private static void FavoriteOfGuide() { if (GuideOpen) ToggleFavorite(_grid.FocusChannel); }
+
+        private static void ListOk()
+        {
+            ChannelList shown = ListOnScreen;
+            if (!_listView.Visible || shown == null || _sel < 0 || _sel >= shown.Count) return;
+            Channel c = shown[_sel];
+            CloseList();
+            GoToOrShow(c);
+        }
+
+        // ---- favourites (IPTV only): hold OK on a row of the list or the guide; Left at its start shows only them ----
+        // OK held for FavoriteHoldSeconds marks or unmarks the channel; OK let go sooner is OK as before. The press is therefore acted on at the release,
+        // which needs a remote that sends releases (seen by EndHold): without one, and for a key from the control pipe, OK acts at once and cannot mark.
+        private const double FavoriteHoldSeconds = 0.8;
+        private static IntPtr _okTimer;
+        private static Action _okNormal, _okHold;
+        private static bool _okFired;
+        private static long _okFiredAt;
+        private static readonly Efl.TaskCb OnOkHold = d => { _okTimer = IntPtr.Zero; _okFired = true; _okFiredAt = Environment.TickCount64; Action hold = _okHold; _okNormal = _okHold = null; if (hold != null) hold(); return 0; };
+
+        private static void OkPress(string from, Action normal, Action hold)
+        {
+            if (_okTimer != IntPtr.Zero) return;
+            if (_okFired && Environment.TickCount64 - _okFiredAt < 3000) return;     // the key is still down after it marked: not another press
+            _okFired = false;
+            if (from == null || from == "pipe" || !_releasesSeen || _favorites == null) { normal(); return; }
+            _okNormal = normal; _okHold = hold;
+            _okTimer = Efl.ecore_timer_add(FavoriteHoldSeconds, OnOkHold, IntPtr.Zero);
+        }
+
+        private static void OkReleased()
+        {
+            _okFired = false;
+            if (_okTimer == IntPtr.Zero) return;
+            Efl.ecore_timer_del(_okTimer); _okTimer = IntPtr.Zero;
+            Action normal = _okNormal;
+            _okNormal = _okHold = null;
+            if (normal != null) normal();
+        }
+
+        private static void ToggleFavorite(Channel c)
+        {
+            if (c == null || _favorites == null) return;
+            bool had = _favorites.Has(c), now = _favorites.Toggle(c);
+            if (!had && !now) { ShowToast(UiText.T("Favourites are full")); return; }
+            _favorites.Mark(AllChannels());                                  // the same channel may be another object elsewhere (the one on screen)
+            Log("favourites: " + (now ? "added " : "removed ") + c.Major + " (" + _favorites.Count + " in all)");
+            _favList = null;
+            ShowToast(UiText.T(now ? "Added to favourites" : "Removed from favourites"));
+            if (_favOnly && ListOnScreen.Count == 0) { _favOnly = false; _grid = null; }          // the last one went: back to every channel
+            if (_listView.Visible) { _sel = Math.Max(0, Math.Min(_sel, ListOnScreen.Count - 1)); DrawList(); }
+            if (GuideOpen) { if (_favOnly) ReopenGuide(); else DrawGuide(); }
+            if (_banner.Visible && _shown != null && _shown.Id == c.Id) ShowBanner(c);
+        }
+
+        private static List<Channel> AllChannels()
+        {
+            var all = new List<Channel>();
+            if (_list != null) for (int i = 0; i < _list.Count; i++) all.Add(_list[i]);
+            if (_shown != null) all.Add(_shown);
+            return all;
+        }
+
+        private static void ToggleFavoritesView()
+        {
+            if (!_favOnly && (_favorites == null || _favorites.Of(_list, 0).Count == 0)) { ShowToast(UiText.T("No favourites yet: hold OK on a channel")); return; }
+            _favOnly = !_favOnly;
+            _favList = null;
+            Log("favourites: view " + (_favOnly ? "favourites" : "all channels"));
+            ShowToast(UiText.T(_favOnly ? "Favourites" : "All channels"));
+            if (_listView.Visible)
             {
-                Channel c = _grid.FocusChannel;
-                Choreo.Shot from = Choreo.Capture(_guideView);                // guide -> Banner: the row's number and name fly back into the Banner
-                CloseGuide();
-                if (c != null && (_shown == null || _shown.Id != c.Id)) GoTo(c); else if (c != null) ShowBanner(c);
-                if (_banner.Visible) Choreo.Morph(from, _banner, Choreo.GuideBanner, Motion.GuideOutSeconds, Motion.Linear);
+                if (_shown != null) ListOnScreen.SetCurrent(_shown.Id);
+                _sel = Math.Max(0, ListOnScreen.CurrentIndex);
+                DrawList();
             }
+            if (GuideOpen) ReopenGuide();
+        }
+
+        /// <summary>The guide again, from the list on screen (the favourites came or went), on the channel that is on.</summary>
+        private static void ReopenGuide()
+        {
+            _grid = new GuideGrid(ListOnScreen, Store);
+            if (_shown != null) ListOnScreen.SetCurrent(_shown.Id);
+            _grid.Open(Math.Max(0, ListOnScreen.CurrentIndex), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            GuideChanged(true);
         }
 
         // ---- the info panel (Info key) ----
@@ -1322,9 +1435,12 @@ namespace Tuner
             return 0;
         };
 
+        private static string _lastKeyFrom;          // where the key being handled came from (OkPress)
+
         private static void HandleKey(int code, string from)
         {
             _inputAt = Environment.TickCount64;
+            _lastKeyFrom = from;
             // Another key after TTX (not TTX itself: a second TTX reaches Samsung's app and the check then finds the page open) is the viewer's
             // own next step: the teletext key is not passed on behind it.
             if (_ttxTimer != IntPtr.Zero && !Teletext.IsKey(code)) { Efl.ecore_timer_del(_ttxTimer); _ttxTimer = IntPtr.Zero; }
@@ -1396,9 +1512,10 @@ namespace Tuner
                 if (back) { CloseList(); return; }
                 if (code == KeyUp) { MoveSelection(-1); return; }
                 if (code == KeyDown) { MoveSelection(+1); return; }
+                if (code == KeyLeft && _favorites != null && _sel < ListView.Rows) { ToggleFavoritesView(); return; }   // no page to the left: the favourites
                 if (code == KeyLeft) { MoveSelection(-ListView.Rows); return; }     // a page at a time
                 if (code == KeyRight) { MoveSelection(+ListView.Rows); return; }
-                if (code == KeyEnter) { Channel c = _list[_sel]; CloseList(); GoToOrShow(c); return; }
+                if (code == KeyEnter) { OkPress(from, ListOk, FavoriteOfList); return; }
                 return;
             }
             if (_padView.Visible)
@@ -1619,8 +1736,8 @@ namespace Tuner
         private static void OpenList()
         {
             if (_audioToast.Visible || !_features.On("list")) return;
-            if (_list == null || _list.Count == 0) return;
-            _sel = Math.Max(0, _list.CurrentIndex);
+            if (ListOnScreen == null || ListOnScreen.Count == 0) return;
+            _sel = Math.Max(0, ListOnScreen.CurrentIndex);
             if (_padView.Visible) ClosePad();          // a key closes these first; a word from the control pipe (a Remapper shortcut) does not
             if (GuideOpen) CloseGuide();
             if (InfoOpen) CloseInfo();
@@ -1637,9 +1754,10 @@ namespace Tuner
 
         private static void MoveSelection(int delta)
         {
-            if (_list == null || _list.Count == 0) { CloseList(); return; }
-            if (Math.Abs(delta) > 1) _sel = Math.Max(0, Math.Min(_list.Count - 1, _sel + delta));              // a page stops at the ends
-            else _sel = ((_sel + delta) % _list.Count + _list.Count) % _list.Count;                            // a single step wraps round
+            ChannelList shown = ListOnScreen;
+            if (shown == null || shown.Count == 0) { CloseList(); return; }
+            if (Math.Abs(delta) > 1) _sel = Math.Max(0, Math.Min(shown.Count - 1, _sel + delta));              // a page stops at the ends
+            else _sel = ((_sel + delta) % shown.Count + shown.Count) % shown.Count;                            // a single step wraps round
             DrawList();
         }
 
@@ -1655,19 +1773,19 @@ namespace Tuner
             if (!fromHold && code == _holdCode && _holdTimer != IntPtr.Zero) return;
             if (_active && GuideOpen) { _repeatLog++; if (_repeatLog <= 3 || _repeatLog % 10 == 0) Log("repeat " + code + " #" + _repeatLog); }
             if (_active && GuideOpen && (code == KeyUp || code == KeyDown || code == KeyLeft || code == KeyRight)) { GuideMove(code); return; }   // if the remote does send repeat events
-            if (!_active || !_listView.Visible || _list == null) return;
+            if (!_active || !_listView.Visible || ListOnScreen == null) return;
             if (code != KeyUp && code != KeyDown) return;
             _repeats++;
             if (_repeats == 1) Log("key held " + code);   // tells whether this remote auto-repeats
             int step = _repeats < 8 ? 1 : _repeats < 24 ? 3 : 8;
             int next = _sel + (code == KeyUp ? -step : step);
-            _sel = Math.Max(0, Math.Min(_list.Count - 1, next));                                               // held down it stops at the ends
+            _sel = Math.Max(0, Math.Min(ListOnScreen.Count - 1, next));                                        // held down it stops at the ends
             DrawList();
         }
 
         private static void DrawList()
         {
-            _listView.Draw(_list, _sel, LogoOfFn, LogosOn);
+            _listView.Draw(ListOnScreen, _sel, LogoOfFn, LogosOn);
             QueueIptvLogos(_sel);
             Restart(ref _listTimer, ListSeconds, OnListTimeout);
         }
@@ -2021,6 +2139,9 @@ namespace Tuner
                 case "resume": CancelTvPlus("resume"); Resume(); break;
                 case "live": CancelTvPlus("live"); _liveAskedAt = Efl.ecore_time_get(); Resume(); LiveCheckChannel(); break;   // the launcher switched to the TV input: as resume, and see LeaveTvPlus                // the launcher closed without opening anything (see Resume)
                 case "tvplus": AskTvPlus(); break;
+                // IPTV favourites without the OK hold (a Remapper shortcut, a test): "favorite" marks or unmarks the channel the guide or the list points at, else the one on screen; "favorites" shows them only, or all.
+                case "favorite": if (_active && _favorites != null) ToggleFavorite(GuideOpen ? _grid.FocusChannel : _listView.Visible && ListOnScreen.Count > 0 ? ListOnScreen[Math.Min(_sel, ListOnScreen.Count - 1)] : _shown); break;
+                case "favorites": if (_active && _favorites != null) ToggleFavoritesView(); break;
                 case "reload": QueueListRead(); break;         // read the channel list again now (a rescan, a channel update), without waiting for the 10 minutes
                 case "rescan": WatchNodes(); break;            // the remote bridge has just made a new forwarding node: watch it now, not at the next 3 s scan
                 case "tune":
@@ -2066,7 +2187,7 @@ namespace Tuner
             }
             foreach (int code in _presses.ToArray()) { OnKey(code, Path.GetFileName(_paths[index])); BeginHold(code); }
             foreach (int code in _held.ToArray()) OnRepeat(code);
-            foreach (int code in _released.ToArray()) EndHold(code);
+            foreach (int code in _released.ToArray()) { EndHold(code); if (code == KeyEnter) OkReleased(); }
             return 1;
         }
 

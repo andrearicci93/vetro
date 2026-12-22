@@ -14,6 +14,8 @@ namespace Tuner.Core
         public int Onid = -1, Tsid = -1, Sid = -1;   // the DVB triplet when the daemon gave it (-1: not known); only the logo lookup uses it
         public IptvEntry Iptv;  // a channel of the IPTV playlist (--iptv): played from its address by the tuner's own player, not tuned through the daemon; null for the TV's own
         public bool Favorite;   // marked by the viewer (Favorites)
+        /// <summary>The name as the list and the guide's rows show it: with a diamond before it when the viewer marked the channel.</summary>
+        public string ListName { get { return Favorite ? "\u25C6 " + Name : Name; } }
     }
 
     /// <summary>The channels in the order of the list, the one on screen, and the moves between them (CH+/-, number keys).</summary>

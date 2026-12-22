@@ -133,7 +133,7 @@ namespace Tuner.Core
                 }
                 int labelW = GuideLayout.LabelX + GuideLayout.LabelW - 12 - tx;
                 var num = T(tx, y + 12, 24, 500, focusRow ? Main : Muted, c.Major.ToString(), labelW);
-                var name = T(tx, y + 44, 26, focusRow ? 600 : 500, focusRow ? Main : Muted, c.Name, labelW);
+                var name = T(tx, y + 44, 26, focusRow ? 600 : 500, focusRow ? Main : Muted, c.ListName, labelW);
                 if (focusRow) { num.Key = "num"; name.Key = "name"; }
                 texts.Add(num); texts.Add(name);
 
