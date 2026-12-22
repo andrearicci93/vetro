@@ -92,7 +92,7 @@ const tick = async (n) => { for (let i = 0; i < (n || 4); i++) await new Promise
     // sends one action with no shortcut question (it takes no key the bar does not hold already); it waits for the bar while that is hidden.
     osd = el('osd').innerHTML;
     assert.match(osd, /data-quick-item="receiver-volume"/); assert.match(osd, /Receiver volume <span class="state-chip partial">Experimental<\/span>/);
-    assert.match(osd, /HDMI ARC or eARC/); assert.match(osd, /confirmed level and mute state/); assert.match(osd, /Samsung still handles the keys/);
+    assert.match(osd, /HDMI ARC or eARC/); assert.match(osd, /does not enable Anynet\+ \(HDMI-CEC\)/); assert.match(osd, /confirmed level and mute state/); assert.match(osd, /Samsung still handles the keys/);
     assert.match(osd, /Samsung’s bar may appear first/); assert.match(osd, /receiver alone with Voice Guide off/);
     assert.match(osd, /<input type="checkbox" role="switch" data-osd="receiverVolume" aria-label="Receiver volume">/, 'off, enabled');
     const rvBefore = calls.filter(c => c.url === '/dock' && c.body).length;
@@ -110,7 +110,7 @@ const tick = async (n) => { for (let i = 0; i < (n || 4); i++) await new Promise
     assert.match(sandbox.operationEntries[0].message, /Receiver volume off/);
     // On the HDMI output the sound note says what is different while it is working.
     const hdmi = (extra) => { sandbox.osdShowKey = null; sandbox.dockData = Object.assign({}, dock, {audioOutput: {selection: 2, extVolume: 0, mbr: true}}, extra); sandbox.renderOsd(); return el('osd').innerHTML; };
-    assert.match(hdmi({receiverVolume: true, receiverVolumeActive: true}), /Receiver volume is on \(experimental\)\. Vetro shows the level after it confirms a change/);
+    assert.match(hdmi({receiverVolume: true, receiverVolumeActive: true}), /Receiver volume is on \(experimental\)\. Vetro shows the current level only if the receiver confirms it/);
     for (const selection of [8, 12, 17]) assert.doesNotMatch(hdmi({receiverVolumeActive: true, audioOutput: {selection}}), /Receiver volume is on/);
     assert.doesNotMatch(hdmi({receiverVolume: true, receiverVolumeActive: false}), /Receiver volume is on/);
     sandbox.osdShowKey = null; sandbox.dockData = dock;

@@ -124,6 +124,7 @@ function Dock(options) {
     this.home = options.home || null;
     this.appCheck = options.appCheck || null;
     this.onVolumeChange = options.onVolumeChange || null;
+    this.onReceiverChange = options.onReceiverChange || null;
     this.port = options.port || null;                         // the service's port (a number or a function), for the launcher's own calls to Vetro
     this.build = options.build || null;                       // this Vetro build: a launcher started by another one is restarted (supervise)
     this.onMotionChange = options.onMotionChange || null;     // Reduce motion changed: the tuner follows the same setting
@@ -1714,7 +1715,10 @@ Dock.prototype.setVolumeEdge = function (edge) {
     catch (e) { return Promise.reject(e); }
     // A custom launcher runs the same dock with the Vetro launcher off: restart it when a visible bar changes edge.
     if (!state.enabled && !(state.customApp && state.volumePill && state.volumeEdge !== edge)) return this.status();
-    return this.refreshOr(function () { self.patchState({volumeEdge: state.volumeEdge}); });
+    return this.refreshOr(function () { self.patchState({volumeEdge: state.volumeEdge}); }).then(function (status) {
+        if (self.onReceiverChange && receiverActive(state) !== receiverActive(status)) self.onReceiverChange();
+        return status;
+    });
 };
 // The same for the number pad that replaces Samsung's 123 pad.
 Dock.prototype.setNumberPad = function (on) { return this.setKeyOption('numberPad', on); };
@@ -1753,6 +1757,9 @@ Dock.prototype.changeKeys = function (patch, on) {
     if (!restart) return tell().then(function () { return self.status(); });
     return tell().then(function () {
         return self.refreshOr(function () { self.patchState(old); });
+    }).then(function (status) {
+        if (patch.receiverVolume !== undefined && self.onReceiverChange && receiverActive(before) !== receiverActive(status)) self.onReceiverChange();
+        return status;
     }).catch(function (e) {
         return tell().then(function () { throw e; });
     });

@@ -17,7 +17,7 @@ namespace Launcher.Core
         private ReceiverFeedback _pending;
         private Task<ReceiverFeedback> _worker;
         private double _until, _expectBy;
-        private bool _expecting, _discard, _visible;
+        private bool _checkCurrent, _expecting, _discard, _visible;
 
         public ReceiverSession(ReceiverBanners banners, Func<Task<ReceiverFeedback>> read,
             Func<bool> prepare, Action<ReceiverFeedback> show, Action hide, Action<string> log)
@@ -32,12 +32,16 @@ namespace Launcher.Core
 
         public bool Active { get; private set; }
 
-        public void Key(double now, ReceiverFeedback.LocalRead local)
+        public void Key(double now, ReceiverFeedback.LocalRead local, bool forwarded = false)
         {
             if (_banners.Restoring) { Stop(now); return; }
-            if (!local.Usable()) { Fallback(now, "unavailable"); return; }
+            var reason = local.UnavailableReason();
+            if (reason != null) { Fallback(now, "unavailable: " + reason); return; }
             if (!Active)
             {
+                // A native press may have taken effect before the notification arrived.
+                // Confirm the current state once, even if the first sample already has it.
+                _checkCurrent = forwarded;
                 _last = local;
                 Active = true;
             }
@@ -67,7 +71,8 @@ namespace Launcher.Core
         public bool Tick(double now, ReceiverFeedback.LocalRead local)
         {
             if (!Active || now >= _until) return Stop(now);
-            if (!local.Usable()) return Fallback(now, "unavailable");
+            var reason = local.UnavailableReason();
+            if (reason != null) return Fallback(now, "unavailable: " + reason);
             if (_expecting && now >= _expectBy) return Fallback(now, "no change confirmed");
 
             bool ready = _banners.Ready(now);
@@ -91,10 +96,11 @@ namespace Launcher.Core
             }
 
             // During a long press, coalesce intermediate levels into the newest one.
-            if (local.Level != _last.Level || local.Mute != _last.Mute)
+            if (_checkCurrent || local.Level != _last.Level || local.Mute != _last.Mute)
             {
                 if (_worker == null)
                 {
+                    _checkCurrent = false;
                     _requested = local;
                     _discard = false;
                     _worker = _read();

@@ -716,6 +716,8 @@ namespace Launcher.Tests
                 var bytes = Encoding.ASCII.GetBytes("volup\nVOLDOWN\n volmute \nvolume\n");
                 var r = b.Feed(bytes, bytes.Length);
                 T.Eq(r.Count, 3, "three volume commands, the unknown word is dropped");
+                var notice = Encoding.ASCII.GetBytes("receiver\n");
+                T.Eq(b.Feed(notice, notice.Length)[0], Command.Receiver, "notification distinct from volume keys");
                 T.Eq(r[0], Command.VolUp, "up"); T.Eq(r[1], Command.VolDown, "down"); T.Eq(r[2], Command.VolMute, "mute");
             });
 
@@ -844,6 +846,8 @@ namespace Launcher.Tests
                 int passed = volume.IndexOf("if (VolumePassOn.Passed(rc, detached)) return;", StringComparison.Ordinal);
                 int masterPill = volume.IndexOf("ShowPill(volume", StringComparison.Ordinal);
                 T.True(passed >= 0 && masterPill > passed, "a successful external handoff returns before the TV-master pill");
+                int hdmi = volume.IndexOf("receiver || output == ReceiverFeedback.SpeakerReceiver", StringComparison.Ordinal);
+                T.True(hdmi > passed && hdmi < masterPill, "a failed HDMI handoff leaves the TV master alone even without the display");
                 T.True(!launcher.Contains("BluetoothVolume") && !launcher.Contains("BannerHold") && !launcher.Contains("KeepSamsungBarAway") &&
                     !launcher.Contains("ShowBluetoothLevel") && !launcher.Contains("/tmp/vetro-volume-banner.held"),
                     "the automatic banner holder and predicted pill cannot run beside the opt-in session");
@@ -1286,7 +1290,7 @@ namespace Launcher.Tests
                 var run = new KeyToolRun();
                 T.True(!run.Works, "not known to work before the first call");
                 T.Eq(run.Command(line), line, "the first call is waited for: its exit code decides the fallback");
-                T.True(!run.Passed(127, false), "the tool missing (127): not passed, Vetro sets the level itself");
+                T.True(!run.Passed(127, false), "tool missing (127)");
                 T.Eq(run.Command(line), line, "still waited for after a failure");
                 T.True(!run.Passed(1, false), "the tool refusing: not passed");
                 T.True(!run.Works, "a missing or refusing tool never goes to the background");
@@ -1295,8 +1299,8 @@ namespace Launcher.Tests
                 T.True(run.Works, "known to work from now on");
                 T.Eq(run.Command(line), line + " >/dev/null 2>&1 &", "the next press is started in the background (nothing waited for)");
                 T.Eq(run.Command(line), line + KeyToolRun.Detach, "the suffix ListWatch uses");
-                T.True(run.Passed(0, true), "a background start that worked: passed");
-                T.True(!run.Passed(-1, true), "the shell could not even start: not passed, the level is set by Vetro");
+                T.True(run.Passed(0, true), "launch accepted, receiver delivery unknown");
+                T.True(!run.Passed(-1, true), "shell launch failed");
                 T.True(run.Works, "a failed background start does not undo what the tool proved");
                 var other = new KeyToolRun();
                 other.Passed(0, true);

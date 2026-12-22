@@ -66,28 +66,37 @@ namespace Launcher.Native
             catch (Exception) { return -1; }
         }
 
-        private static bool CanShow()
+        private static ReceiverFeedback.DisplayBlock DisplayBlock()
         {
             try
             {
                 // Voice Guide uses Samsung's volume announcements. Other menus may
                 // also be suppressing banners on TVs that have the global setting.
                 int all;
-                return Efl.elm_config_access_get() == 0 &&
-                    (Efl.vconf_get_int("memory/volume-app/banner_disable", out all) != 0 || all == 0);
+                if (Efl.elm_config_access_get() != 0) return ReceiverFeedback.DisplayBlock.Accessibility;
+                if (Efl.vconf_get_int("memory/volume-app/banner_disable", out all) == 0 && all != 0)
+                    return ReceiverFeedback.DisplayBlock.BannersDisabled;
+                return ReceiverFeedback.DisplayBlock.None;
             }
-            catch (Exception) { return false; }
+            catch (Exception) { return ReceiverFeedback.DisplayBlock.Unknown; }
+        }
+
+        private static ReceiverFeedback.LocalRead HdmiLocal()
+        {
+            var block = DisplayBlock();
+            return block == ReceiverFeedback.DisplayBlock.None ? ReceiverReader.ReadLocal()
+                : new ReceiverFeedback.LocalRead { Block = block };
         }
 
         private static BluetoothSample BluetoothLocal()
         {
-            if (!CanShow()) return default;
+            if (DisplayBlock() != ReceiverFeedback.DisplayBlock.None) return default;
             return BluetoothOutput.Read(Sound.TryGetSpeakerSelection, Efl.vconf_get_int);
         }
 
         private static OpticalSample OpticalLocal()
         {
-            if (!CanShow()) return default;
+            if (DisplayBlock() != ReceiverFeedback.DisplayBlock.None) return default;
             return OpticalOutput.Read(Sound.TryGetSpeakerSelection, Efl.vconf_get_int);
         }
 
@@ -102,7 +111,7 @@ namespace Launcher.Native
 
         // Only the current session drives its banner request, including retries.
         // Another output must wait until the previous release is acknowledged.
-        public bool Key(int output, int direction)
+        public bool Key(int output, int direction, bool forwarded = false)
         {
             Route next = ForKey(output, direction);
             try
@@ -116,7 +125,7 @@ namespace Launcher.Native
                     double now = Efl.ecore_time_get();
                     switch (next)
                     {
-                        case Route.Hdmi: _hdmi.Key(now, CanShow() ? ReceiverReader.ReadLocal() : default); break;
+                        case Route.Hdmi: _hdmi.Key(now, HdmiLocal(), forwarded); break;
                         case Route.Bluetooth: _bluetooth.Key(now, direction, BluetoothLocal()); break;
                         case Route.Optical: _optical.Key(now, direction, OpticalLocal()); break;
                     }
@@ -204,7 +213,7 @@ namespace Launcher.Native
                 switch (_current)
                 {
                     case Route.Hdmi:
-                        if (_hdmi.Tick(now, _hdmi.Active && CanShow() ? ReceiverReader.ReadLocal() : default)) return 1;
+                        if (_hdmi.Tick(now, _hdmi.Active ? HdmiLocal() : default)) return 1;
                         break;
                     case Route.Bluetooth:
                         if (_bluetooth.Tick(now, _bluetooth.Active ? BluetoothLocal() : default)) return 1;

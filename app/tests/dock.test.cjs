@@ -124,7 +124,8 @@ function fixture(options) {
 
     // Receiver volume (experimental): an opt-in, off by default and never switched on from other data. The launcher gets --receiver-volume
     // only while the bar is on and not hidden; a change that adds or drops the argument restarts a running launcher, any other does not.
-    const notes = [];
+    const notes = [], receiverRoutes = [];
+    f.dock.onReceiverChange = () => receiverRoutes.push(Dock.receiverActive(f.dock.readState()));
     f.dock.onVolumeChange = on => { notes.push(on); };
     const startedBy = async change => { f.tv.started = null; const r = await change(); return {r, restarted: !!f.tv.started, argument: !!f.tv.started && f.tv.started.includes(' --receiver-volume')}; };
     const stop = f.dock.stopLines();
@@ -170,6 +171,7 @@ function fixture(options) {
     assert.equal(step.argument, true, 'the TV screen tile turns the bar back on: so does the argument');
     step = await startedBy(() => f.dock.setReceiverVolume(false));
     assert.equal(step.restarted, true); assert.equal(step.argument, false); assert.equal(step.r.receiverVolume, false);
+    assert.deepEqual(receiverRoutes.splice(0), [false, true, false], 'refresh the filter on hide, show and receiver off only');
     // The command line, for every combination of the three.
     for (const r of [false, true]) for (const p of [false, true]) for (const e of ['left', 'hidden']) {
         f.dock.patchState({receiverVolume: r, volumePill: p, volumeEdge: e});
@@ -186,7 +188,7 @@ function fixture(options) {
     // A restart that fails with the launcher down puts the old switches back and tells the service again; the same goes for the edge.
     notes.length = 0; f.tv.neverStarts = true;
     await assert.rejects(f.dock.setReceiverVolume(false), /did not start/);
-    assert.equal(f.dock.readState().receiverVolume, true, 'rolled back'); assert.deepEqual(notes, [], 'receiver rollback leaves interception alone');
+    assert.equal(f.dock.readState().receiverVolume, true, 'rolled back'); assert.deepEqual(notes, [], 'receiver rollback leaves interception alone'); assert.deepEqual(receiverRoutes, []);
     await assert.rejects(f.dock.setKeys(false), /did not start/);
     assert.deepEqual([f.dock.readState().volumePill, f.dock.readState().numberPad], [true, true], 'both switches come back');
     assert.deepEqual(notes, [false, false], 'the service re-reads both key switches on change and rollback');

@@ -69,7 +69,9 @@ assert.equal(busKind(null),null);assert.equal(busKind('0003'),'usb');assert.equa
   bridge.stop();assert.equal(bridge.status().policy.mode,'off');
   await assert.rejects(bridge.start('Smart Control','filter',[]),/physical rule/);
   authMode='filter';
-  const filtered=await bridge.start('Smart Control','filter',['67']);
+  const filtered=await bridge.start('Smart Control','filter',['67'],undefined,true);
+  assert.ok(commands.some(c=>c.includes("VETRO_HDMI_VOLUME=1 ")), 'pass the bar setting to the filter');
+  assert.equal(commands.filter(c=>c.includes('VETRO_HDMI_VOLUME')).length,1, 'observe mode is untouched');
   assert.equal(filtered.policy.connected,true);
   assert.equal(filtered.policy.node,'/dev/input/event4');
   bridge.stop();

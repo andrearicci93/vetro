@@ -2426,12 +2426,11 @@ namespace Launcher
                 string native = key == Command.VolUp ? "XF86AudioRaiseVolume" : key == Command.VolDown ? "XF86AudioLowerVolume" : "XF86AudioMute";
                 bool detached = VolumePassOn.Works;
                 int rc = Libc.system(VolumePassOn.Command(KeyTool + native));
-                Log("volume: sound on output " + output + ", key passed to Samsung" + (detached ? " in the background" : "") + " rc=" + rc);
-                // input_keyevent is only known on 2021 firmware: if it is missing or refuses, Vetro changes the TV's level itself, as before,
-                // rather than leaving Vol dead.
+                Log("volume: sound on output " + output + (detached ? ", background key launch rc=" : ", key tool rc=") + rc);
+                // A background launch does not confirm delivery. Never replay a key on success.
                 if (VolumePassOn.Passed(rc, detached)) return;
                 // The TV master cannot stand in for the receiver, even on a failed handoff.
-                if (receiver) { _receiver.Stop(); return; }
+                if (receiver || output == ReceiverFeedback.SpeakerReceiver) { _receiver?.Stop(); return; }
             }
             int volume;
             if (!Sound.TryGetVolume(out volume)) { Log("volume: the level cannot be read"); return; }
@@ -2489,6 +2488,12 @@ namespace Launcher
                             case Command.Hide: _perfWhy = "fifo-hide"; HideDock(); break;
                             case Command.Toggle: ClosePad(); _perfWhy = "fifo-toggle"; if (DockActive) HideDock(); else { ProbeBegin("fifo toggle"); ShowDock(); ProbeHandlerDone(); } break;
                             case Command.VolUp: case Command.VolDown: case Command.VolMute: VolumeKey(c); break;
+                            // The physical key has already gone to Samsung. Do not send it again,
+                            // even if the output changed or the receiver cannot report its level.
+                            case Command.Receiver:
+                                LastExternal(ReceiverFeedback.SpeakerReceiver);
+                                _receiver?.Key(ReceiverFeedback.SpeakerReceiver, 0, forwarded: true);
+                                break;
                             case Command.Pad: TogglePad(); break;
                             case Command.Rescan: if (_inputFds.Count > 0 || _homeCode > 0 || _learn) WatchNewNodes(); break;
                             case Command.Reload: ReloadLists(); break;

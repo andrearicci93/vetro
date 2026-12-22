@@ -33,26 +33,37 @@ namespace Launcher.Core
 
         private ReceiverFeedback(int level, bool muted) { Level = level; Muted = muted; }
 
+        public enum DisplayBlock { None, Accessibility, BannersDisabled, Unknown }
+
         /// <summary>The local reads taken on one side of the bus query: sound output, then the three settings keys.</summary>
         public struct LocalRead
         {
+            public DisplayBlock Block;
             public bool SpeakerOk; public int Speaker;
             public bool SupportOk; public int Support;
             public bool LevelOk; public int Level;
             public bool MuteOk; public int Mute;
 
             /// <summary>True when this read alone describes a receiver whose level and mute can be read (cheap gate before the bus query).</summary>
-            public bool Usable()
+            public bool Usable() { return UnavailableReason() == null; }
+
+            public string UnavailableReason()
             {
-                return SpeakerOk && Speaker == SpeakerReceiver
-                    && SupportOk && SupportReadable(Support)
-                    && LevelOk && LevelValid(Level)
-                    && MuteOk && MuteValid(Mute);
+                if (Block == DisplayBlock.Accessibility) return "accessibility on";
+                if (Block == DisplayBlock.BannersDisabled) return "Samsung banners disabled";
+                if (Block != DisplayBlock.None) return "display status unreadable";
+                if (!SpeakerOk) return "output unreadable";
+                if (Speaker != SpeakerReceiver) return "output changed";
+                if (!SupportOk) return "support unreadable";
+                if (!SupportReadable(Support)) return "level or mute unsupported";
+                if (!LevelOk || !LevelValid(Level)) return "level unavailable";
+                if (!MuteOk || !MuteValid(Mute)) return "mute unavailable";
+                return null;
             }
 
             public bool SameAs(LocalRead o)
             {
-                return SpeakerOk == o.SpeakerOk && Speaker == o.Speaker && SupportOk == o.SupportOk && Support == o.Support
+                return Block == o.Block && SpeakerOk == o.SpeakerOk && Speaker == o.Speaker && SupportOk == o.SupportOk && Support == o.Support
                     && LevelOk == o.LevelOk && Level == o.Level && MuteOk == o.MuteOk && Mute == o.Mute;
             }
         }

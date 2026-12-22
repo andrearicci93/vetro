@@ -76,6 +76,48 @@ namespace Launcher.Tests
                 T.True(!f.Calls.Exists(c => c.Contains("mute")), "no mute request");
             });
 
+            T.Run("receiver: native press may already have changed the level before the notification", () =>
+            {
+                using var f = new Fixture();
+                f.Session.Key(0, Local(23, 1), forwarded: true);
+                f.Session.Tick(.06, Local(23, 1));
+                T.Eq(f.Reads.Count, 1, "check the current level once");
+                T.Eq(f.Calls.Count, 0, "no suppression on local evidence alone");
+                f.Reads[0].SetResult(Sample(23, 1));
+                f.Session.Tick(.12, Local(23, 1));
+                T.Eq(f.Shown.Count, 0, "wait for banner acknowledgement");
+                f.Bits = 3;
+                f.Session.Tick(.18, Local(23, 1));
+                T.True(f.Shown.Count == 1 && f.Shown[0].Level == 23 && f.Shown[0].Muted, "confirmed current state");
+                f.Session.Tick(.24, Local(23, 1));
+                T.Eq(f.Reads.Count, 1, "no polling on a stable level");
+            });
+
+            T.Run("receiver: local failures identify the reason without querying or hiding Samsung", () =>
+            {
+                void Check(ReceiverFeedback.LocalRead local, string why)
+                {
+                    using var f = new Fixture();
+                    string message = "volume: receiver unavailable: " + why;
+                    f.Session.Key(0, local, forwarded: true);
+                    T.Eq(f.Events[0], message, "press");
+                    f.Session.Key(1, Local(10), forwarded: true);
+                    T.True(!f.Session.Tick(1.06, local), "stop on lost feedback");
+                    T.Eq(f.Events[1], message, "tick");
+                    T.True(f.Reads.Count == 0 && f.Calls.Count == 0 && f.Shown.Count == 0, "no side effects");
+                }
+                var r = Local(10);
+                r.Block = ReceiverFeedback.DisplayBlock.Accessibility; Check(r, "accessibility on");
+                r.Block = ReceiverFeedback.DisplayBlock.BannersDisabled; Check(r, "Samsung banners disabled");
+                r.Block = ReceiverFeedback.DisplayBlock.Unknown; Check(r, "display status unreadable");
+                Check(default, "output unreadable");
+                r = Local(10); r.Speaker = 8; Check(r, "output changed");
+                r = Local(10); r.SupportOk = false; Check(r, "support unreadable");
+                r = Local(10); r.Support = 1; Check(r, "level or mute unsupported");
+                Check(Local(-3), "level unavailable");
+                Check(Local(10, -1), "mute unavailable");
+            });
+
             T.Run("receiver: a changed, confirmed value and both banner acknowledgements are required", () =>
             {
                 using var f = new Fixture { Bits = 4 };

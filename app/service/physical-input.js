@@ -112,7 +112,7 @@ Bridge.prototype.stop = function (reason) {
 // A helper whose remote is gone: stop it and drop its last error, which no longer describes a remote.
 Bridge.prototype.retire = function () {this.stop(); this.lastError=null;};
 // list (optional): the device list the caller has just read (restoreInput, Vetro UI), so it is not read a second time.
-Bridge.prototype.start = function (device, mode, tokens, list) {
+Bridge.prototype.start = function (device, mode, tokens, list, hdmiVolume) {
     var self=this;
     if (mode==='off') {self.stop(); return Promise.resolve(self.status());}
     if (mode!=='observe' && mode!=='filter') return Promise.reject(new Error('invalid input mode'));
@@ -192,7 +192,8 @@ Bridge.prototype.start = function (device, mode, tokens, list) {
                 // otherwise replace them. The node is /dev/input/eventN (devices()), so the name needs no quoting.
                 var log=helperLog(selected.node);
                 if(!log){fail(new Error('invalid input node'));return;}
-                var command=stale+'umask 077; mv -f '+log+' '+log.replace(LOG_SUFFIX_RE,'.prev.log')+' 2>/dev/null; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 nohup '+dotnet.command()+' '+quote(helper)+' '+args.map(quote).join(' ')+' </dev/null >'+log+' 2>&1 &';
+                var audioEnv=mode==='filter'&&hdmiVolume===true?'VETRO_HDMI_VOLUME=1 ':'';
+                var command=stale+'umask 077; mv -f '+log+' '+log.replace(LOG_SUFFIX_RE,'.prev.log')+' 2>/dev/null; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; '+audioEnv+'DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 nohup '+dotnet.command()+' '+quote(helper)+' '+args.map(quote).join(' ')+' </dev/null >'+log+' 2>&1 &';
                 self.execute(command,5000,active).then(function(r){if(r.exit_code||r.timed_out)fail(new Error('input helper launch failed'));}).catch(fail);
             });
         });

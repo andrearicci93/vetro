@@ -2,7 +2,8 @@
 // Vol+, Vol-, Mute and the 123 key on the real remote, handed to the dock's glass pill and number pad (each opt-in), and the Guide
 // key (130), handed to Vetro's TV tuner when it is on (#340). The real remote's colour keys (59-62) go to the tuner the same way:
 // while the tuner is on screen it holds the keyboard focus, and Samsung's live TV app never sees Red or Blue (#369).
-// The root input bridge swallows the two keys (so Samsung's own bar never draws) and reports them here;
+// With Receiver volume active on HDMI ARC the bridge forwards physical volume keys and only reports them here for display.
+// For TV speakers the bridge holds the keys back and reports them here;
 // the dock changes the level and shows the pill. If the dock cannot be reached the original key is
 // injected again, so the volume keys never go dead. Mute is soft (the dock drops the level to 0 and restores it), so Samsung's mute banner never draws.
 
@@ -73,31 +74,42 @@ function wants(event, flags) {
 // opts.aside(nativeKey) -> Promise, the key for Samsung with the tuner sent away first (the held Guide); opts.state {refused} is kept
 // between keys (the repeater gives one). held: the press was held for HOLD_MS (only keys with a `hold`).
 function handle(event, opts, held) {
-    var key = KEYS[String(event.code)], note = opts.route || function () {}, state = opts.state || {}, err = state.refused ? state.errno || null : null;
+    var key = KEYS[String(event.code)], note = opts.route || function () {};
     var name = held && key.hold ? key.hold : key.native;
+    function native(errno) { return Promise.resolve(opts.reinject(name)).then(function () { note('native', errno); return 'native'; }); }
+    // The Guide key: the service's own line decides between the tuner (on screen) and Samsung (by name); no FIFO of the launcher.
+    // Held, it is Samsung's channel list whatever is on screen: the tuner steps aside and the key goes by name.
+    if (key.tuner) {
+        var route = held && key.hold ? opts.aside : opts.tuner;
+        var fallback = function () { return native(opts.state && opts.state.refused ? opts.state.errno || null : null); };
+        if (!route) return fallback();
+        return Promise.resolve(route(name)).then(function () { note('tuner', null); return 'tuner'; }, fallback);
+    }
+    return sendWord(key.word, opts, note, native);
+}
+
+// The helper already forwarded the original press. A missing reader can only lose the display.
+function notifyReceiver(opts) {
+    return sendWord('receiver', opts, function () {}, function () { return Promise.resolve(); });
+}
+
+function sendWord(word, opts, note, unavailable) {
+    var state = opts.state || {}, err = state.refused ? state.errno || null : null;
     // Non-blocking open: a FIFO nobody reads fails at once (ENXIO) instead of freezing the service.
     var write = opts.write || function (p, t) {
         var fd = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK);
         try { fs.writeSync(fd, t); } finally { fs.closeSync(fd); }
     };
-    function native() { return Promise.resolve(opts.reinject(name)).then(function () { note('native', err); return 'native'; }); }
-    // The Guide key: the service's own line decides between the tuner (on screen) and Samsung (by name); no FIFO of the launcher.
-    // Held, it is Samsung's channel list whatever is on screen: the tuner steps aside and the key goes by name.
-    if (key.tuner) {
-        var route = held && key.hold ? opts.aside : opts.tuner;
-        if (!route) return native();
-        return Promise.resolve(route(name)).then(function () { note('tuner', null); return 'tuner'; }, native);
-    }
     if (!state.refused) {
-        try { write(opts.fifo || FIFO, key.word + '\n'); note('dock', null); return Promise.resolve('dock'); }
+        try { write(opts.fifo || FIFO, word + '\n'); note('dock', null); return Promise.resolve('dock'); }
         catch (e) { err = e && /^E[A-Z0-9]{1,15}$/.test(e.code) ? e.code : 'EOTHER'; }
         // ENXIO: nobody reads the FIFO, the launcher is down. Anything else goes through the root agent (on the 2022+ exports no Vol or
         // 123 ever reached the launcher while the agent's words did; why is not known: EACCES under Smack, or ENOENT if the service sees
         // the path differently from root), whose own check gives the key back to Samsung when no launcher reads. EACCES / EPERM stick.
-        if (err === 'ENXIO' || !opts.relay) return native();
+        if (err === 'ENXIO' || !opts.relay) return unavailable(err);
         if (err === 'EACCES' || err === 'EPERM') { state.refused = true; state.errno = err; }
     }
-    return Promise.resolve(opts.relay(key.word)).then(function () { note('agent', err); return 'agent'; }, native);
+    return Promise.resolve(opts.relay(word)).then(function () { note('agent', err); return 'agent'; }, function () { return unavailable(err); });
 }
 
 // The remote may send no auto-repeat for a held key (Bluetooth remotes often do not), so a press starts its own
@@ -166,9 +178,10 @@ function repeater(opts) {
             return send(event);
         },
         stop: stopAll,
+        stopVolume: stop,
         active: function () { return !!timer; },
         holding: function () { return !!holding; }
     };
 }
 
-module.exports = {enabled: enabled, repeater: repeater, KEYS: KEYS, GROUPS: GROUPS, TOKENS: TOKENS, FIFO: FIFO, HOLD_MS: HOLD_MS, isVolumeCode: isVolumeCode, withTokens: withTokens, wants: wants, handle: handle, reinjectCommand: reinjectCommand};
+module.exports = {notifyReceiver: notifyReceiver, enabled: enabled, repeater: repeater, KEYS: KEYS, GROUPS: GROUPS, TOKENS: TOKENS, FIFO: FIFO, HOLD_MS: HOLD_MS, isVolumeCode: isVolumeCode, withTokens: withTokens, wants: wants, handle: handle, reinjectCommand: reinjectCommand};

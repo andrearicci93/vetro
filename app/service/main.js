@@ -77,6 +77,10 @@ var dock = new dockModule.Dock({execute: agentExecute, build: nativeBuild, port:
     // Vol/123 switched, or the launcher mode changed: the bridge restarts with the new key list, and Vetro UI turns the
     // remote interception on (or back off, if it had turned it on itself) when its keys need it.
     onVolumeChange: function () { stopInput('keys'); return vetroUiInput(); },
+    // Receiver feedback changes how the filter forwards Vol, but never enables interception.
+    onReceiverChange: function () {
+        if(inputPreference().enabled&&!inputPaused){stopInput('keys');restoreInput();}
+    },
     onMotionChange: function () { tuner.writeFeatures(); },
     home: {
         restore: function () { return applySamsungHome(false); }
@@ -1395,11 +1399,26 @@ function duplicatePress(event){
 var lastGesture=null;
 var pressGestures=remapGestures.detector({run:function(rules){var t=rules&&rules[0]&&rules[0].trigger;lastGesture={type:t&&t.type,at:Date.now()};queueRules(rules);},token:function(){return inputGeneration;},
     now:function(){return Date.now();},setTimer:function(fn,ms){return setTimeout(fn,ms);},clearTimer:function(t){clearTimeout(t);}});
+var receiverNoticeAt=0;
 function handlePhysicalEvent(source,event){
     if(!inputLifecycleActive||duplicatePress(event))return;
     // MQTT key events: while the interception holds the remote, its own events (every key, blocked or not) are the ones sent.
     if(source.status().policy.mode==='filter'){try{bridge.publishKey(event);}catch(e){}}
     if(pressGestures.event(event,remapStore.rules))return;
+    // Already forwarded as a physical key. Never send it again, even if the display is unavailable.
+    if(event.decision==='native'&&event.mode==='filter'&&volumeKeys.GROUPS.volume.indexOf(String(event.code))>=0){
+        // Retry feedback on a long press at most twice a second. Mute is a toggle.
+        var now=Date.now();
+        if(event.action!=='down'&&!(event.action==='repeat'&&String(event.code)!=='66'&&now-receiverNoticeAt>=500))return;
+        var state=dock.readState();
+        if((state.enabled||state.customApp)&&state.volumePill){
+            if(event.action==='down')volumeRepeat.stopVolume();
+            keyRouteOpts.route('native',null);
+            receiverNoticeAt=now;
+            if(state.receiverVolume&&state.volumeEdge!=='hidden')volumeKeys.notifyReceiver(keyRouteOpts).catch(function(){});
+        }
+        return;
+    }
     if(volumeKeys.wants(event,keyFlags())){
         volumeRepeat.event(event);
         return;
@@ -1488,11 +1507,14 @@ function filterRemotes(list){
 // Connected helpers keep running, and a failed remote does not stop the others. Helpers left idle belong to remotes that are
 // gone, so they are retired with their last error.
 function fillFilter(devices,tokens,list){
+    // The bar overrides saved shortcuts on all three keys. With the bar off, shortcuts must still block them.
+    var state=dock.readState();
+    var hdmiVolume=!!(state.enabled||state.customApp)&&dockModule.Dock.receiverActive(state);
     var idle=filterHelpers().filter(function(b){return !b.status().policy.connected;});
     var started=devices.map(function(d){
         var b=idle.shift();
         if(!b){b=newHelper();extraInputs.push(b);}
-        return b.start(d.node,'filter',tokens,list).catch(function(e){return {error:e.message};});
+        return b.start(d.node,'filter',tokens,list,hdmiVolume).catch(function(e){return {error:e.message};});
     });
     idle.forEach(function(b){b.retire();});
     extraInputs=extraInputs.filter(function(b){return idle.indexOf(b)<0;});
