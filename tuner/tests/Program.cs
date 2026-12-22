@@ -153,6 +153,7 @@ internal static partial class Tests
         TakeoverTests();
         TvPlusTests();
         ChannelFileTests();
+        IptvTests();
         KeyRoutingTests();
         KeyRoutingTests2();
         KeyRoutingTests3();

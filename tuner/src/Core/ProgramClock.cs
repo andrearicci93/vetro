@@ -30,7 +30,8 @@ namespace Tuner.Core
             if (Fraction(start, duration, now) == null) return "";
             long left = (start + duration - now + 30) / 60;   // minutes, rounded
             if (left <= 0) return "";
-            return left >= 60 ? (left / 60) + " h " + (left % 60) + " min left" : left + " min left";
+            string unit = UiText.T(" min left");
+            return left >= 60 ? (left / 60) + " h " + (left % 60) + unit : left + unit;
         }
     }
 }

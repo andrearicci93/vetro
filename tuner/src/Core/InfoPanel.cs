@@ -26,7 +26,7 @@ namespace Tuner.Core
         /// <summary>"Sunday 8 November" in the given offset from UTC.</summary>
         public static string Date(long unix, TimeSpan offset)
         {
-            return DateTimeOffset.FromUnixTimeSeconds(unix).ToOffset(offset).ToString("dddd d MMMM", CultureInfo.InvariantCulture);
+            return UiText.Date(DateTimeOffset.FromUnixTimeSeconds(unix).ToOffset(offset), false);
         }
 
         /// <summary>

@@ -56,10 +56,10 @@ namespace Tuner.Core
         /// What a stretch with no programme says. A Samsung TV Plus channel gets its programmes from Samsung's TV Plus service over the internet,
         /// not from the broadcast the daemon reads, so the daemon has nothing for it: the guide says where they are instead of "No information".
         /// </summary>
-        public static string NothingFor(Channel c) { return c != null && c.Virtual ? TvPlusNothing : "No information"; }
+        public static string NothingFor(Channel c) { return c != null && c.Virtual ? TvPlusNothing : UiText.T("No information"); }
         public const string TvPlusNothing = "Guide in Samsung TV Plus";
         /// <summary>The Banner's and the Info panel's line when there is no programme: the same idea, in their words.</summary>
-        public static string NoProgrammeFor(bool tvPlus) { return tvPlus ? "Programmes in Samsung TV Plus" : "No programme information"; }
+        public static string NoProgrammeFor(bool tvPlus) { return tvPlus ? "Programmes in Samsung TV Plus" : UiText.T("No programme information"); }
 
         /// <summary>A "No information" cell: the ends are HatchEndW px each (pill.png's border), the stripes' tile is HatchTile px.</summary>
         public const int HatchEndW = 24, HatchTile = 16;
@@ -95,10 +95,10 @@ namespace Tuner.Core
             else
             {
                 // Not read yet is not "nothing known": the header says the same as the focused cell.
-                texts.Add(T(X0, GuideLayout.TitleTop, 64, 600, Faint, g.FocusLoading ? "Loading…" : NothingFor(fc), GuideLayout.TitleW));
+                texts.Add(T(X0, GuideLayout.TitleTop, 64, 600, Faint, g.FocusLoading ? UiText.T("Loading…") : NothingFor(fc), GuideLayout.TitleW));
                 if (fc != null) texts.Add(T(X0, GuideLayout.MetaTop, 30, 500, Muted, fc.Name, GuideLayout.MetaW));
             }
-            var date = T(GuideLayout.Right, GuideLayout.DateTop, 32, 500, Muted, DateTimeOffset.FromUnixTimeSeconds(g.FocusTime).ToOffset(offset).ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture), 400);
+            var date = T(GuideLayout.Right, GuideLayout.DateTop, 32, 500, Muted, UiText.Date(DateTimeOffset.FromUnixTimeSeconds(g.FocusTime).ToOffset(offset), true), 400);
             date.Right = true;
             texts.Add(date);
 
@@ -133,7 +133,7 @@ namespace Tuner.Core
                 }
                 int labelW = GuideLayout.LabelX + GuideLayout.LabelW - 12 - tx;
                 var num = T(tx, y + 12, 24, 500, focusRow ? Main : Muted, c.Major.ToString(), labelW);
-                var name = T(tx, y + 44, 26, focusRow ? 600 : 500, focusRow ? Main : Muted, c.Name, labelW);
+                var name = T(tx, y + 44, 26, focusRow ? 600 : 500, focusRow ? Main : Muted, c.ListName, labelW);
                 if (focusRow) { num.Key = "num"; name.Key = "name"; }
                 texts.Add(num); texts.Add(name);
 
@@ -147,7 +147,7 @@ namespace Tuner.Core
                         focus.Add(new Prim { Kind = PrimKind.Focus, X = cell.X, Y = cy, W = cell.W, H = GuideLayout.CellH, Alpha = FocusAlpha });
                         if (cell.W >= 64)
                         {
-                            string what = cell.Event != null ? cell.Event.Title : cell.Loading ? "Loading…" : NothingFor(c);
+                            string what = cell.Event != null ? cell.Event.Title : cell.Loading ? UiText.T("Loading…") : NothingFor(c);
                             texts.Add(Ink(T(cell.X + 20, cy + (cell.Event != null ? 12 : 26), 28, cell.Event != null ? 600 : 500, 255, what, tw)));
                         }
                         if (cell.Event != null && cell.W >= 128)
@@ -160,7 +160,7 @@ namespace Tuner.Core
                     if (cell.Loading)
                     {
                         fills.Add(Cell(cell, cy, CellLoading));
-                        if (cell.W >= 150) texts.Add(T(cell.X + 20, cy + 26, 24, 500, Faint, "Loading…", tw));
+                        if (cell.W >= 150) texts.Add(T(cell.X + 20, cy + 26, 24, 500, Faint, UiText.T("Loading…"), tw));
                     }
                     else if (cell.Event == null)
                     {
@@ -223,8 +223,9 @@ namespace Tuner.Core
                     keys.Add(new Prim { Kind = PrimKind.Key, X = x, Y = top - 2, W = w, H = KeyH, Alpha = KeyAlpha, Text = g.Key[i] });
                     x += w + (i < g.Key.Length - 1 ? PairGap : InnerGap);
                 }
-                int tw = measure(g.Value, FootSize, 500);
-                texts.Add(T(x, top + 4, FootSize, 500, Muted, g.Value, tw + 40));   // room to spare: a word is never cut by the measure
+                string word = UiText.T(g.Value);
+                int tw = measure(word, FootSize, 500);
+                texts.Add(T(x, top + 4, FootSize, 500, Muted, word, tw + 40));   // room to spare: a word is never cut by the measure
                 x += tw + GroupGap;
             }
         }

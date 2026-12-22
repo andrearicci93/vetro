@@ -94,7 +94,7 @@ namespace Tuner.Ui
             _name = s.HaloText(NameSize, Theme.TextMain, Theme.Font600);
             _title = s.HaloText(TitleSize, Theme.VeilTitle, Theme.Font500);
             _none = s.HaloText(NoneSize, Theme.VeilFaint, Theme.Font500);
-            Texts.Set(_none, "No programme information");
+            Texts.Set(_none, UiText.T("No programme information"));
             _progress = new ProgressView(s);
             _parts["num"] = new Part(_num, NumSize, true); _parts["name"] = new Part(_name, NameSize, true);
             _parts["title"] = new Part(_title, TitleSize, true); _parts["none"] = new Part(_none, NoneSize, true);
@@ -210,7 +210,7 @@ namespace Tuner.Ui
                 int y = Y + Pad + r * RowH;
                 Texts.Set(_num[r], c.Major.ToString());
                 int nameX = room ? X + 172 : X + 150;
-                Surface.SetFitted(_name[r], c.Name, X + W - 40 - nameX);
+                Surface.SetFitted(_name[r], c.ListName, X + W - 40 - nameX);
                 int ty = Theme.TopForCentre(y, RowH, 32);                         // capitals centred in the row (Evas metrics, not a measured offset)
                 Efl.evas_object_move(_num[r], NumRight - Texts.Advance(_num[r]), ty);
                 Efl.evas_object_move(_name[r], nameX, ty);
@@ -268,7 +268,7 @@ namespace Tuner.Ui
             _s = s;
             s.Panel().SetRect(X, Y, W, H, 40);
             _title = s.Text(26, Theme.TextMuted);
-            Texts.Set(_title, "Channel number");
+            Texts.Set(_title, UiText.T("Channel number"));
             Efl.evas_object_move(_title, X + Pad, Theme.TopFor(Y + TitleBase, 26));
             _typed = s.Text(76, Theme.TextMain);
             Efl.evas_object_move(_typed, X + Pad, Theme.TopFor(Y + TypedBase, 76));
@@ -288,7 +288,7 @@ namespace Tuner.Ui
             {
                 string t = NumberEntry.Label(i / NumberEntry.Cols, i % NumberEntry.Cols);
                 _label[i] = s.Text(t.Length > 1 ? 28 : 40, Theme.TextMain);
-                Texts.Set(_label[i], t);
+                Texts.Set(_label[i], UiText.T(t));
                 int r = i / NumberEntry.Cols, c = i % NumberEntry.Cols;
                 Efl.evas_object_move(_label[i], Left(c) + (KeyW - Texts.Advance(_label[i])) / 2, Theme.TopForCentre(Top(r), KeyH, t.Length > 1 ? 28 : 40));   // capitals and digits centred on the key
             }
@@ -355,7 +355,7 @@ namespace Tuner.Ui
                 Efl.evas_object_resize(_arrow[i], KeySize, KeySize);
                 Efl.evas_object_color_set(_arrow[i], KeyOff, KeyOff, KeyOff, KeyOff);
                 _label[i] = s.Text(Size, LabelOn, Theme.Font500);
-                Texts.Set(_label[i], labels[i]);
+                Texts.Set(_label[i], UiText.T(labels[i]));
                 Efl.evas_object_move(_label[i], LabelX, Theme.TopForCentre(top, RowH, Size));   // capitals centred in the row; the value shares the baseline
                 _value[i] = s.Text(Size, ValueOn, Theme.Font600);
                 Efl.evas_object_move(_value[i], ValueX, Theme.TopForCentre(top, RowH, Size));

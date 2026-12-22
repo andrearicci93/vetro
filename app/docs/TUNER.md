@@ -60,6 +60,30 @@ The pad's colour keys and teletext belong to Samsung's live TV app (HbbTV, telet
 
 The panel does not show resolution, audio format, subtitle or teletext badges, or the programme's genre: the tuner has not read them from the TV service yet, and it shows nothing rather than guess.
 
+## IPTV playlist (optional)
+
+For a TV with no antenna (or in addition to it) the tuner can list the channels of an M3U playlist instead of, or next to, Samsung's own. It is off unless the settings file `/opt/usr/home/owner/share/vetro-tuner.json.iptv` exists; without it the tuner is exactly what the rest of this page describes. The file is written by the owner (nothing in Vetro's pages creates it) and is only read at start; Vetro starts the tuner again by itself when it changes:
+
+```json
+{"mode": "m3u", "url": "http://host/lineup.m3u", "guide": "", "only": true, "playlistNumbers": true, "start": 1}
+```
+
+- `mode`: `m3u`. Other values are ignored (the tuner runs as if there were no file) and `GET /tuner` reports `supported: false`.
+- `url`: the playlist, an `http` or `https` address (no login in the address). Nothing is built into the tuner: no host, no provider.
+- `guide`: an XMLTV guide (plain or gzip). Empty: the one the playlist names in `#EXTM3U x-tvg-url="…"` (or `url-tvg`).
+- `only`: leave Samsung's channels out. The tuner then does not read the TV's channel list at all. Without it the playlist's channels follow Samsung's in the same list.
+- `playlistNumbers`: the number typed on the remote is the entry's `tvg-chno`; a number taken, or an entry without one, gets the next free number from `start`. Without it every entry is numbered from `start` in the playlist's order.
+
+What is read from an entry: `#EXTINF:-1 tvg-id=".." tvg-name=".." tvg-logo=".." group-title=".." tvg-chno=".." vetro-fallback="url|url"`, then the address. Entries with the same `tvg-id` and name are one channel with several streams (an FHD, an HD and an SD line, say); `vetro-fallback` lists more addresses for the same channel; `#4k`-style fragments are not sent. A film (a duration above 0) is skipped.
+
+- **Picture.** The TV's media player draws into the tuner's transparent window, so the Banner, the list, the pad, Info and the guide work as on antenna channels. A stream that fails is opened again up to twice, then the channel's next variant is tried; a variant that played ten minutes is left for the main stream on the next switch. When no variant is left the screen says "No signal" and the channel is tried again from its main stream every 30 seconds while it is on.
+- **Guide.** The programmes come from the XMLTV guide by `tvg-id` (times with or without a UTC offset), read when the tuner shows its list and every 45 minutes; the logos are fetched on demand into the temporary folder.
+- **Favourites.** Hold OK on a row of the list or the guide to mark a channel (a diamond before its name); Left at the start of a row shows only the favourites. They are kept by channel, not by number, in `vetro-tuner-favorites.json`; the control pipe takes `favorite` and `favorites` too.
+- **Words.** With a settings file and a TV set to Portuguese (`db/menu_widget/language`), the tuner's own texts are in Portuguese.
+- **Not for a playlist channel:** audio and subtitle tracks, teletext and the TV Plus tile (the Audio key says so). `--iptv-check FILE` reads the settings, the playlist and the guide once and prints their sizes, for a shell on the TV.
+- **Log.** Lines start with `iptv:` (counts, the variant in use, why a stream failed); no address or login is written.
+- `GET /tuner` carries `iptv: {configured, mode, only, playlistNumbers, start, guide, supported, active}` (`active`: the running tuner was started with this very file); never the playlist's address.
+
 ## How it fits together
 
 | Part | Where | Role |
@@ -80,7 +104,7 @@ Diagnostic reports include only counts and flags about the tuner, which of its f
 tuner/build.sh /path/to/Tizen.TV.Broadcast.TVService.dll    # or TVS_DLL=...
 ```
 
-The DLL is Samsung's and is read from a TV or a firmware dump. The script writes `vetro-tuner.dll` and its runtime config to `app/native/tuner/` and refuses to continue if Samsung's DLL ended up there. Tests of the logic (324 checks): `cd tuner/tests && dotnet run`. See `tuner/README.md` for how the tuner talks to the TV service.
+The DLL is Samsung's and is read from a TV or a firmware dump. The script writes `vetro-tuner.dll` and its runtime config to `app/native/tuner/` and refuses to continue if Samsung's DLL ended up there. Tests of the logic: `cd tuner/tests && dotnet run`. See `tuner/README.md` for how the tuner talks to the TV service.
 
 ## Other TVs: what is the same and what is not known
 

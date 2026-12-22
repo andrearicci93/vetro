@@ -78,6 +78,21 @@ namespace Tuner.Core
         public Channel FocusChannel { get { return _list.Count == 0 ? null : _list[FocusRow]; } }
 
         /// <summary>The channel on an on-screen row (0..Rows-1), or null past the end of the list.</summary>
+        /// <summary>True when Left would go nowhere: the focused programme is the earliest the grid shows (see <see cref="MoveTime"/>).</summary>
+        public bool AtEarliest
+        {
+            get
+            {
+                if (_list.Count == 0) return true;
+                List<Seg> segs = Segments(_list[FocusRow]);
+                int i = IndexAt(segs, FocusTime), j = i - 1;
+                return !(j >= 0 && segs[j].End > _minStart) && !(segs[i].Start < WindowStart && WindowStart > _minStart);
+            }
+        }
+
+        /// <summary>The channel at an index of the list this grid was made with (what <see cref="RowsToRead"/> gives).</summary>
+        public Channel At(int index) { return _list[index]; }
+
         public Channel RowChannel(int row) { int i = FirstRow + row; return i >= 0 && i < _list.Count ? _list[i] : null; }
 
         // ---- the row as a series of stretches ----
