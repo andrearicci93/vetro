@@ -114,6 +114,32 @@ function resolve() {
     return resolved;
 }
 exports.command = function () { return resolve(); };
+// #478, #480, #482. The service's access check describes its own process. Before
+// using the standalone launcher, check the system CLI where the TV apps run.
+// Prefer the 0.7.6 command only on a positive answer. A lost connection must
+// leave the choice open for the next start. Concurrent starts share the check.
+var checkingCli, cliMissing = false;
+function checkCli(execute) {
+    return Promise.resolve().then(function () {
+        return execute('if [ -x ' + CLI + ' ]; then echo cli; else echo missing; fi', 3000);
+    }).then(function (r) {
+        if (!r || r.exit_code !== 0 || r.timed_out) return false;
+        var result = String(r.stdout).trim();
+        if (result === 'cli') resolved = CLI;
+        else if (result === 'missing') cliMissing = true;
+        else return false;
+        return true;
+    }, function () { return false; });
+}
+exports.confirmCli = function (execute) {
+    if (cliMissing || resolve() !== LAUNCHER + ' --standalone') return Promise.resolve();
+    if (checkingCli) return checkingCli;
+    // Retry an inconclusive check once, before the launcher's long boot wait.
+    checkingCli = checkCli(execute).then(function (answered) {
+        if (!answered) return checkCli(execute);
+    }).then(function () { checkingCli = null; });
+    return checkingCli;
+};
 // One line for the dashboard and the dock error: which host, and whether the kernel refused its exec.
 exports.status = function () {
     var c = resolve();

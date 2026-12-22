@@ -312,11 +312,15 @@ Tuner.prototype.launch = function (quiet) {
     var self = this;
     try { this.writeFeatures(); } catch (e) { return Promise.reject(e); }
     this.changes++;
-    this.mark('startIssued');
     // As for the launcher: right after a boot the start script gets the long wait, and one that still runs out of time
     // is not a failure (the tuner usually comes up from that same attempt): waitRunning() decides.
-    var t0 = this.now(), epg = this.epgLocal();
-    return this.execute(wrap(this.startScript(quiet)), this.uptime() < BOOT_WINDOW_S ? BOOT_WAIT_MS : 10000).then(function (r) {
+    var t0, epg;
+    return dotnet.confirmCli(this.execute).then(function () {
+        self.mark('startIssued');
+        t0 = self.now();
+        epg = self.epgLocal();
+        return self.execute(wrap(self.startScript(quiet)), self.uptime() < BOOT_WINDOW_S ? BOOT_WAIT_MS : 10000);
+    }).then(function (r) {
         self.mark('startCallMs', self.now() - t0);
         if (r && r.timed_out) self.mark('startTimedOut', true);
         if (!r || !r.timed_out) check(r, 'Start');

@@ -36,7 +36,11 @@ function fixture(options) {
         if (script.includes('vconftool set') && script.includes('auto_start')) { tv.autorun = +/auto_start (\d)/.exec(script)[1]; return {exit_code: 0, stdout: ''}; }
         if (script.includes('vconftool get') && script.includes('auto_start')) return {exit_code: 0, stdout: 'db/menu/smart_hub/ontvsetting/auto_start, value = ' + tv.autorun + ' (Int32)\n'};
         if (script.includes('.appLayerCache')) return {exit_code: 0, stdout: tv.homeData};
-        if (script.includes('setsid nohup')) { tv.started = script; tv.running = !tv.neverStarts; return {exit_code: 0, stdout: 'started\n'}; }
+        if (script.includes('setsid nohup')) {
+            tv.started = script; tv.running = !tv.neverStarts;
+            const before = options.previousLine && script.includes('tail -n 1 /home/owner/tvlauncher.log') ? 'previous=' + options.previousLine + '\n' : '';
+            return {exit_code: 0, stdout: before + 'started\n'};
+        }
         if (script.includes('kill -9') && !script.includes('echo "dock=')) { tv.running = false; tv.stopped = (tv.stopped || 0) + 1; return {exit_code: 0, stdout: ''}; }
         if (script.includes('get_root_app')) { tv.powerOnShows = (tv.powerOnShows || 0) + 1; return {exit_code: 0, stdout: tv.rootApp ? 'shown\n' : ''}; }
         if (tv.facts && script.includes('vetro-facts')) return {exit_code: 0, stdout: tv.facts + '\n'};
@@ -442,6 +446,15 @@ function fixture(options) {
     assert.ok(f.tv.stopped >= 1, 'a half-started dock is stopped');
     assert.match((await f.dock.status()).error, /did not start/);
     assert.equal((await f.dock.status()).busy, false);
+
+    // #478: a normal pre-map from the previous run must not become the failure reason.
+    const previousLine = '23:51:26.131 window pre-mapped and released';
+    const oldLog = '23:51:25.640 elm_run\n' + previousLine;
+    f = fixture({neverStarts: true, log: oldLog, previousLine});
+    await assert.rejects(f.dock.enable(), /did not start\. No new log lines\. Host: /);
+    assert.equal((await f.dock.status()).log, oldLog, 'diagnostic history is kept');
+    f.tv.log += '\n23:52:30.000 fatal: no display';
+    await assert.rejects(f.dock.enable(), /Last log lines: 23:52:30.000 fatal: no display/);
 
     // A Home row that cannot be read stops everything before the dock is started.
     f = fixture({homeData: ''});

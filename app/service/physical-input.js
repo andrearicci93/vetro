@@ -123,6 +123,9 @@ Bridge.prototype.start = function (device, mode, tokens, list) {
         if(requestGeneration!==self.generation)throw new Error('input request cancelled');
         var selected=list.find(function(d){return (d.node===device || d.unique && d.name===device) && d.selectable;});
         if (!selected) throw new Error('select a unique physical remote device');
+        return dotnet.confirmCli(self.execute).then(function(){return selected;});
+    }).then(function(selected){
+        if(requestGeneration!==self.generation)throw new Error('input request cancelled');
         self.stop(); self.events=[]; self.lastError=null; var generation=self.generation, secret=crypto.randomBytes(32), nonce=crypto.randomBytes(32), seq=0, authenticated=false;
         self.current={mode:mode,device:selected.name,node:selected.node,connected:false,blocked:mode==='filter'?tokens:[]};
         return new Promise(function(resolve,reject){

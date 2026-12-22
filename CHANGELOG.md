@@ -2,6 +2,10 @@
 
 ## 0.7.7 — 2026-12-22
 
+### Hotfix for launcher, remote control and TV tuner
+
+On a QN80H running firmware 1245.5, Vetro selected a .NET launcher that exited immediately. The system runtime used in 0.7.6 still worked. Vetro now checks for that runtime when starting the launcher, remote or tuner, whichever starts first. A failed launcher start also distinguishes old log lines from new ones. See [#478](https://github.com/andrearicci93/vetro/issues/478), [#480](https://github.com/andrearicci93/vetro/issues/480) and [#482](https://github.com/andrearicci93/vetro/issues/482).
+
 ### Highlights
 
 - Restart the TV from Quick settings or the API, and adjust panel brightness from Home Assistant.

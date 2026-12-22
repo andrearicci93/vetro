@@ -30,6 +30,7 @@ var QUOTE_RE = /'/g;
 var AUTORUN_VALUE_RE = /value = (\d+)/;
 var PROBE_DOCK_RE = /^dock=(\d+)$/m;
 var PROBE_HOME_RE = /^home=(\d)$/m;
+var PREVIOUS_LOG_RE = /^previous=(.+)$/m;
 var TARGET_SYSTEM_RE = /^(?:sys|key|panel):/;
 var TARGET_PANEL_RE = /^panel:/;
 var TARGET_SOURCE_RE = /^source:/;
@@ -618,6 +619,9 @@ Dock.prototype.startScript = function () {
         (!state.customApp && this.cardsArg(state) ? ' --cards ' + this.cardsArg(state) : ' --no-tasks');
     return [
         this.stopLines(),
+        // The log survives upgrades. Remember the final timestamped line after the
+        // previous process stops, without deleting its diagnostic history (#478).
+        'echo "previous=$(tail -n 1 ' + LOG_FILE + ' 2>/dev/null)"',
         'rm -f ' + FIFO,
         'cd ' + q(this.dir),
         'systemd-run --unit=' + UNIT + ' --collect -p WorkingDirectory=' + q(this.dir) + ' -p KillSignal=SIGKILL -p Nice=-10 -p StandardOutput=null -p StandardError=null -p Restart=on-failure -p RestartSec=200ms ' +
@@ -729,7 +733,7 @@ Dock.prototype.hostVerdict = function (facts) {
 
 // Right after a boot the TV is still starting dozens of services, so a start that is slow but
 // alive is not a failure: it gets a long wait, and the next supervision tick finds it by its pid.
-Dock.prototype.waitRunning = function () {
+Dock.prototype.waitRunning = function (previousLine) {
     var self = this, deadline = this.now() + (this.uptime() < BOOT_WINDOW_S ? BOOT_WAIT_MS : START_WAIT_MS);
     // One probe that fails (the agent reconnecting, a probe out of time while the TV is busy) is not the dock failing to
     // start: it counts as "not seen yet". The wait between probes grows (1, 2, 3 s): each probe is a handful of processes
@@ -742,7 +746,11 @@ Dock.prototype.waitRunning = function () {
             if (p.running) return p;
             if (self.now() > deadline) return full(p).then(function (f) {
                 if (f.running) return f;
-                if (f.log) throw new Error('The dock did not start. Last log lines: ' + f.log.split('\n').slice(-2).join(' | '));
+                if (f.log) {
+                    var lines = f.log.split('\n'), last = lines.lastIndexOf(previousLine);
+                    if (last === lines.length - 1) throw new Error('The dock did not start. No new log lines. Host: ' + dotnet.status());
+                    throw new Error('The dock did not start. Last log lines: ' + lines.slice(last + 1).slice(-2).join(' | '));
+                }
                 return self.hostFacts().then(function (facts) {
                     var verdict = self.hostVerdict(facts);
                     throw new Error('The dock did not start. It wrote no log. Host: ' + dotnet.status() + (facts ? '; ' + facts : '') + (verdict ? ' — ' + verdict : ''));
@@ -760,6 +768,8 @@ Dock.prototype.launch = function (quick) {
     var self = this, custom = this.readState().customApp, saved = !custom && quick && this.hasSavedApps();
     this.changes++;
     return (custom ? this.writeCustomList(custom) : saved ? Promise.resolve() : this.writeCatalog()).then(function () {
+        return dotnet.confirmCli(self.execute);
+    }).then(function () {
         // Right after a boot systemd answers slowly, so the start script gets the long wait; a start that still runs
         // out of time is not a failure either (the dock usually comes up from that same attempt): waitRunning() decides.
         self.mark('startIssued');
@@ -769,8 +779,10 @@ Dock.prototype.launch = function (quick) {
             return r;
         });
     }).then(function (r) {
-        if (r && r.timed_out) self.mark('startTimedOut', true); else check(r, 'Start');
-        return self.waitRunning();
+        var previous;
+        if (r && r.timed_out) self.mark('startTimedOut', true);
+        else previous = PREVIOUS_LOG_RE.exec(check(r, 'Start'));
+        return self.waitRunning(previous && previous[1].trim());
     }).then(function (p) {
         if (saved) self.refreshPending = true;
         // Which build of Vetro started this process (see supervise): never a reason to fail a start that worked.

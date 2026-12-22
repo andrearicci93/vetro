@@ -276,11 +276,14 @@ function select(execute, type, options) {
         function note(via, ok) { last = {via: via, ok: ok, ms: Date.now() - started, at: Date.now()}; }
         function done(via) { return function (v) { note(via, true); return v; }; }
         function failed(via) { return function (e) { note(via, false); throw e; }; }
+        function viaLauncher() {
+            return dotnet.confirmCli(execute).then(function () { return attempt(command(item)); });
+        }
         if (legacy && item.sourceIcon) return attempt(legacy).then(done('key'), function () {
-            return attempt(command(item)).then(done('key-then-launcher'), failed('key-then-launcher'));
+            return viaLauncher().then(done('key-then-launcher'), failed('key-then-launcher'));
         });
         var via = legacy ? 'key' : 'launcher';
-        return attempt(legacy || command(item)).then(done(via), failed(via));
+        return (legacy ? attempt(legacy) : viaLauncher()).then(done(via), failed(via));
     });
 }
 var last = null;
