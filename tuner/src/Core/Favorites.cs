@@ -10,6 +10,8 @@ namespace Tuner.Core
     /// The channels the viewer marked, in a JSON array of keys in a file (vetro-tuner-favorites.json). A channel is known by what it is, never by
     /// its number (playlists renumber): an IPTV channel by its guide id and name, a broadcast one by its DVB triplet (or, without one, its service id).
     /// A file that is missing, unreadable or not an array is an empty set; a save that fails keeps the set in memory.
+    /// The older IPTV tuner kept an IPTV channel as "iptv:" and its name in lower case: those keys still mark the channel with that name, and are
+    /// dropped when it is unmarked.
     /// </summary>
     internal sealed class Favorites
     {
@@ -35,7 +37,15 @@ namespace Tuner.Core
             return "tv:" + c.Id.ToString("x");
         }
 
-        public bool Has(Channel c) { string k = KeyOf(c); return k != null && _keys.Contains(k); }
+        public bool Has(Channel c)
+        {
+            string k = KeyOf(c);
+            if (k == null) return false;
+            string old = OldKeyOf(c);
+            return _keys.Contains(k) || (old != null && _keys.Contains(old));
+        }
+
+        private static string OldKeyOf(Channel c) { return c.Iptv == null ? null : "iptv:" + (c.Name ?? "").Trim().ToLowerInvariant(); }
 
         /// <summary>Marks the channel if it was not marked, else unmarks it; saves; returns whether it is a favourite now (false too when the set is full).</summary>
         public bool Toggle(Channel c)
@@ -43,7 +53,10 @@ namespace Tuner.Core
             string k = KeyOf(c);
             if (k == null) return false;
             bool now;
-            if (_keys.Remove(k)) now = false;
+            string old = OldKeyOf(c);
+            bool removed = _keys.Remove(k);
+            if (old != null && _keys.Remove(old)) removed = true;
+            if (removed) now = false;
             else if (_keys.Count >= Max) return false;
             else { _keys.Add(k); now = true; }
             c.Favorite = now;

@@ -162,6 +162,11 @@ internal static partial class Tests
         Check(marked.FindAll(c => c.Favorite).Count == 2, "favourites: Mark sets the flag on the channels of a new list");
         ChannelList favList = new Favorites(file).Of(new ChannelList(marked), only[0].Id);
         Check(favList.Count == 2 && favList.Current != null && favList.Current.Id == only[0].Id, "favourites: the list of favourites, positioned on the channel on screen");
+        File.WriteAllText(file, "[\"iptv:alpha são paulo\",\"iptv:beta, o canal\"]");
+        var legacy = new Favorites(file);
+        Check(legacy.Has(only[0]) && legacy.Has(only[1]) && !legacy.Has(only[2]) && !legacy.Has(c3), "favourites: the keys of the older IPTV tuner (the name in lower case) still mark the channel with that name");
+        Check(!legacy.Toggle(only[0]) && !legacy.Has(only[0]) && legacy.Has(only[1]), "favourites: unmarking drops the old key");
+        Check(!new Favorites(file).Has(only[0]) && new Favorites(file).Has(only[1]) && legacy.Toggle(only[0]) && new Favorites(file).Has(only[0]), "favourites: and the file follows, with the new key for what is marked now");
         File.WriteAllText(file, "{not an array");
         Check(new Favorites(file).Count == 0, "favourites: a damaged file is an empty set");
         File.WriteAllText(file, "[1,\"iptv:x\",null]");
