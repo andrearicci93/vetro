@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <AssemblyName>VetroPhysmapProbe</AssemblyName>
+    <RootNamespace>VetroPhysmapProbe</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>false</PublishSingleFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="r12probe/**" />
+    <None Remove="r12probe/**" />
+  </ItemGroup>
+  <PropertyGroup>
+    <!-- Tizen .NET framework DLLs the app is built against. Point VETRO_TIZEN_FRAMEWORK at
+         <dump>/usr/share/dotnet.tizen/framework, or keep a copy in companion/tizen-framework. -->
+    <TizenFrameworkDir Condition="'$(TizenFrameworkDir)' == ''">$(VETRO_TIZEN_FRAMEWORK)</TizenFrameworkDir>
+    <TizenFrameworkDir Condition="'$(TizenFrameworkDir)' == ''">$(MSBuildThisFileDirectory)../tizen-framework</TizenFrameworkDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="ElmSharp"><HintPath>$(TizenFrameworkDir)/ElmSharp.dll</HintPath></Reference>
+    <Reference Include="Tizen.Applications.UI"><HintPath>$(TizenFrameworkDir)/Tizen.Applications.UI.dll</HintPath></Reference>
+    <Reference Include="Tizen.Applications.Common"><HintPath>$(TizenFrameworkDir)/Tizen.Applications.Common.dll</HintPath></Reference>
+    <Reference Include="Tizen.Core"><HintPath>$(TizenFrameworkDir)/Tizen.Core.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

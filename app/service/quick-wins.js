@@ -32,7 +32,7 @@
 //             (/mnt/systemrw/upgrade/.key) is the data migration after an OS upgrade has been written and is left alone.
 //             The two hosts one owner blocked to stop the "update available" notice go into the local DNS filter's
 //             list too (FW_DNS_HOSTS); the filter only exists while Vetro runs, so it is not there in that boot.
-//             Evidence: topics/firmware-update-channels.md in the private wiki (dump + live Q80A, 2026-11-19 and
+//             Evidence: firmware dump and live Q80A checks (2026-11-19 and
 //             2026-11-20; standalone path from the 6.0, 6.5 and 9 trees, 2026-11-23). Tried on a Q80A fw 2310.0
 //             after a cold reboot: the masks were in place 15 s after boot, before Vetro's service; other models are
 //             not tried, and the standalone guard is not tried on a TV yet. A firmware update that lands anyway

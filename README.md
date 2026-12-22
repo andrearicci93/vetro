@@ -109,6 +109,8 @@ Vetro needs root for the launcher, privacy switches and remapper. You can instal
 
 Whichever way you choose, finish with the same two steps: **open Vetro once** on the TV, then set **Host PC IP** to `127.0.0.1` in Developer Mode and restart the TV. Then open the dashboard from a phone or computer on the same network, at the address the Vetro app shows on the TV (port 8099 by default). [Full guide for all three ways →](app/docs/INSTALLATION.md)
 
+If the dashboard says that your TV needs **Vetro Root Companion**, open **Apps2Samsung**, search for **Vetro Root Companion** and download and install it from the catalog. Then open the companion on the TV and follow its **NEXT** instructions; unplug the TV only when its screen says **COLD REBOOT REQUIRED**.
+
 **Already on Vetro 0.7.0?** With root connected, open *Quick settings → General → Software update*, press **Check for update**, then **Update**. Your settings stay. On a Tizen 6.5 or later TV, 0.7.0 still restarts its old service, so restart the whole TV within 3 minutes once it says *Updating…* (hold the remote's power button until it restarts, or unplug it for 30 seconds; standby is not enough), or install with Apps2Samsung instead. If you are on **0.5.0 or earlier**, install the current version with Apps2Samsung or follow the installation guide. [Supported update paths](app/docs/UPDATING.md#which-versions-can-update)
 
 The Tizen 6–9 root path comes from [Chris Ritsen's Samsung TV root research](https://github.com/chris-ritsen/samsung-tv-root) and works through TV-local SDB, so no computer needs to stay connected. The Tizen 10 `vddebugmenu` backend follows the public minimal reproducer and test protocol from [geckods/samsung-tizen-root](https://github.com/geckods/samsung-tizen-root), discussed in [#221](https://github.com/andrearicci93/vetro/issues/221). Startup time varies by TV; wait for the status shown in the Vetro app. This is experimental software: privileged changes can disrupt TV features, so read what a switch does before turning it on.
@@ -131,14 +133,14 @@ Vetro is developed on a **Samsung Q80A**. The table also draws on community repo
 
 **Tizen 10 root support starts in Vetro 0.7.1.** The four positive reports below came from test builds on firmware variants ending in **2103.1**. They confirm that root connected on those sets. Feature coverage varies by model, and field reports for the final 0.7.1 build are still pending. [Tizen 10 validation summary](CHANGELOG.md#tizen-10) A later firmware, **2104.0**, reached `uid=0` on an S95H with the same one-shot sequence (root path only, see the table).
 
-**2022 TVs on firmware 1722.x and monitors on 1740.x: no root.** Owners reported losing root or being unable to connect on these versions. The archive route fails there, and the debug menu Vetro falls back to now refuses the command (it answers "Invalid Task Name (contains forbidden characters)"). From 0.7.6 Vetro recognises that answer and stops trying until the next restart: the diagnostic report says `vddebugTaskRefused`, the TV page and the dashboard say root is not supported on this firmware, and the app-only features keep working. [Firmware reports](https://github.com/andrearicci93/vetro/issues/223) · [1722.1 report](https://github.com/andrearicci93/vetro/issues/319) · [QN90B on 0.7.3](https://github.com/andrearicci93/vetro/issues/389) · [1740 reports](https://github.com/andrearicci93/vetro/issues/397) · [QN85B on 0.7.4](https://github.com/andrearicci93/vetro/issues/411)
+**2022 TVs on firmware 1722.x and monitors on 1740.x: check the exact firmware.** The older archive and debug-menu routes can fail there. On firmware families with a companion variant, Vetro 0.7.7 can ask for **Vetro Root Companion**, which you search for and download from **Apps2Samsung**; on unsupported families the app-only features keep working. Root on NikeL 1722.1/1740.1 is not demonstrated yet. [Firmware reports](https://github.com/andrearicci93/vetro/issues/223) · [1722.1 report](https://github.com/andrearicci93/vetro/issues/319) · [QN90B on 0.7.3](https://github.com/andrearicci93/vetro/issues/389) · [1740 reports](https://github.com/andrearicci93/vetro/issues/397) · [QN85B on 0.7.4](https://github.com/andrearicci93/vetro/issues/411)
 
 | Tizen (typical year) | Dashboard, app list, diagnostics | Root features (launcher, privacy switches, remapper) | Reports |
 | --- | --- | --- | --- |
 | **10** (2025–2026) | Reported working on some models | Root connected in test builds on the QE65S85F, Q70F, U8000F and QN900F on 2103.1. See the model reports for earlier failures. | QE65S85F, Q70F, U8000F, QN900F, QN74F, M70H, M73H, U8000H, QN80F |
 | **9** (2024–2025 and some older TVs after updates) | Reported working | Reported working on some TVs. Some TVs have service connection or root issues ([#122](https://github.com/andrearicci93/vetro/issues/122), [#99](https://github.com/andrearicci93/vetro/issues/99)). | S90C, S90D, S90F, S95F, Q7F, GU75CU7179, DUE77, DU6900, DU7700, CU8070 |
 | **7 and 8** (2023–2024) | Reported working | Reported working | S90C, S95C, Q65D, QN90D, DU7000, DU7179, DU8100 |
-| **6.5** (2022) | Reported working | Reported working on 1720.7. Not available on 1722.x and 1740.x: the firmware refuses both routes (Vetro stops trying from 0.7.6). | Q60B, Q67B, Q70B, QN85B, QN90B, QN95B, S95B, BU8002, BU8075, The Frame, Odyssey OLED G8 |
+| **6.5** (2022) | Reported working | Reported working on 1720.7. On firmware families with a companion variant, root can come from Vetro Root Companion; NikeL 1722.1/1740.1 is not demonstrated. Other firmwares keep their existing routes. | Q60B, Q67B, Q70B, QN85B, QN90B, QN95B, S95B, BU8002, BU8075, The Frame, Odyssey OLED G8 |
 | **6** (2021) | Reported working | Reported working; one TV needs the Host PC IP step to be confirmed ([#134](https://github.com/andrearicci93/vetro/issues/134)) | Q80A, Q70A, Q60A, QN85A, QN95A, AU7000, AU7170, AU7172 |
 | **5.5** (2020) | Reported working | Not available | TU7090, T4300 |
 | **5.0** (2019) | Not with the stock package | One Q80R works with a personal port ([#35](https://github.com/andrearicci93/vetro/issues/35)) | Q80R |
@@ -235,11 +237,12 @@ node rooting/tests/run.cjs
 dotnet run -c Release --project dock/tests
 python3 .github/scripts/test_parse_log.py
 python3 .github/scripts/audit_release.py
+python3 companion/verify.py --sources-only
 ```
 
-The launcher (`dock/`) and the tuner (`tuner/`) are .NET programs that run on the TV's own runtime; `sh dock/build.sh` rebuilds the launcher into `app/native/dock/`.
+The launcher (`dock/`) and the tuner (`tuner/`) are .NET programs that run on the TV's own runtime; `sh dock/build.sh` rebuilds the launcher into `app/native/dock/`. The companion (`companion/`) is the .NET TPK for firmware that refuses the archive root: `cd companion && python3 package.py` builds both variants into `companion/dist/`, and its 286 checks are described in [companion/README.md](companion/README.md).
 
-[App & platform contract](app/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+[Repository map](docs/README.md) · [Release checklist](docs/RELEASING.md) · [App & platform contract](app/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## Contributors
 

@@ -6,7 +6,7 @@
 // Configuration is read from a JSON file the service polls, so the broker can
 // be changed at runtime via the /mqtt endpoint without rebuilding the
 // widget. Shape:
-//   { "enabled": true, "host": "192.168.1.50", "port": 1883,
+//   { "enabled": true, "host": "192.0.2.50", "port": 1883,
 //     "username": null, "password": null, "topicPrefix": "vetro" }
 
 var fs = require('fs');

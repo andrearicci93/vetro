@@ -1,0 +1,38 @@
+# Vetro repository map
+
+Vetro is a single application repository. The TV app, launcher, tuner, the
+privileged companion package and the platform integration live under one release
+tag.
+
+| Directory | Scope |
+| --- | --- |
+| [app](../app/) | Vetro web app, TV screen, dashboard and service |
+| [dock](../dock/) | Launcher and Control center |
+| [tuner](../tuner/) | Live TV, channel list and programme guide |
+| [rooting](../rooting/) | Existing platform integration |
+| [companion](../companion/) | Vetro Root Companion: the TPK for firmware that refuses the archive root |
+| [design](../design/) | Shared visual references |
+| [docs](.) | Cross-component documentation and release conventions |
+
+Keep cross-component documentation here and app-specific guides in
+[app/docs](../app/docs/). Record user-visible changes in the shared
+[changelog](../CHANGELOG.md).
+
+## Version and release names
+
+Use **Vetro** as the product name and the repository tag `v<version>` for an
+app release. `app/config.xml`, `app/package.json` and
+`app/service/build-info.js` carry the same version; the build test enforces
+that they match.
+
+| Artifact | Name | Notes |
+| --- | --- | --- |
+| Stable WGT | `vetro-<version>.wgt` | Signed release asset, for example `vetro-0.7.7.wgt` |
+| Preview WGT | `vetro-<version>-preview-<label>.wgt` | Test build; include `unsigned` in the label when the package is unsigned |
+| Local build | `app/dist/vetro-app-only.wgt` | Generated output, ignored by Git and never a release asset |
+
+See the [release checklist](RELEASING.md) before tagging. Only the Vetro WGT is
+a release asset. The companion TPK is built here
+([companion](../companion/README.md)) and is never attached to a release: it is
+unsigned, an owner signs it with their own profile, and the built packages stay
+out of Git.

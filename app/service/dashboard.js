@@ -697,43 +697,59 @@ function setConnection(on,rootExpected,blocked){var c=$('connection');c.textCont
 function renderRootNote(d){
  var note=$('rootNote'),title=$('rootNoteTitle'),body=$('rootNoteText'),steps=$('rootNoteSteps');
  if(!note||!title||!body||!steps)return;
- var connected=!!(d&&d.agent&&d.agent.connected),root=(d&&d.rooting)||{},det=(d&&d.rootBackendDetection)||{};
+ var connected=!!(d&&d.agent&&d.agent.connected),root=(d&&d.rooting)||{},det=(d&&d.rootBackendDetection)||{},companion=(d&&d.companion)||{};
+ var installed=companion.installed===true?true:companion.installed===false?false:null;
  var backend=root.backend||null,code=root.failure&&root.failure.code?String(root.failure.code):null,declined=det.declined||null,tizen=det.platformVersion?String(det.platformVersion):null;
  function show(cls,heading,text,list){
   note.className='panel root-note '+cls;title.textContent=heading;body.textContent=text;
   steps.innerHTML=list&&list.length?'<ol>'+list.map(function(x){return '<li>'+x+'</li>'}).join('')+'</ol>':'';note.hidden=false;
  }
- var install=['Install the companion file from the build folder (<code>VetroPhysmapPersist-2.12.32.tpk</code> in these previews). It is unsigned: the TV needs Developer Mode (Apps &gt; 12345) and a package signed with your own profile, or it refuses it.',
-  'Open <strong>Vetro Root Companion</strong> on the TV and leave it open: its screen says what happened, and it serves one file with everything in it.',
+ var open=['Open <strong>Vetro Root Companion</strong> on the TV and leave it open: its screen says what happened, and it serves one file with everything in it.',
   'Only if its screen says COLD REBOOT REQUIRED: unplug the TV from the wall for 10 seconds. A normal restart is not enough.',
   'Open Vetro and wait a minute. If this card is still yellow, send the report: About, then Add your TV.'];
+ var install=['Open Apps2Samsung, search for <strong>Vetro Root Companion</strong> and download and install it from the catalog. Apps2Samsung handles the certificate, signing and installation.'].concat(open);
+ var installOrOpen=['If it is not installed, open Apps2Samsung, search for <strong>Vetro Root Companion</strong> and download and install it from the catalog. If it is already installed, skip this step. Apps2Samsung handles the certificate, signing and installation.'].concat(open);
+ var failure=['Open <strong>Vetro Root Companion</strong> on the TV and read the line under NEXT: it names the step that stopped.',
+  'Download the file from that same screen, while it is open: it is called <code>bundle.zip</code>, and the <code>[!!]</code> line carries the reason.',
+  'Send it to Vetro: About, then Add your TV (or the Discord link there). The file also carries the firmware, the mapping attempts and the firmware key.'];
+ var routeSteps=['Turn Developer Mode on (Apps &gt; 12345) and set Host PC IP to the address of this dashboard.','Open Vetro and wait for Root: connected.','If it stays off, download the diagnostics and send them: About, then Add your TV. The Platform section names the stage that failed.'];
+ var companionName=companion.label?String(companion.label):(companion.variant==='restore'?'Vetro Root Companion Restore':'Vetro Root Companion');
+ var seen=companion.stale?'The last TV inventory saw '+companionName+' installed':companionName+' is installed';
+ var noReinstall=companion.stale?'If it is still installed, do not install it again.':'Do not install it again.';
  if(d&&d.mode==='app-only'){note.hidden=true;return}
  if(backend==='physmap'){
-  if(connected)return show('ok','Root: active through the companion TPK','The companion package is installed and its agent is connected as uid 0. This TV needs no further install.');
-  // A failure means the package is already here and it tried: telling this person to install it would send them
-  // to a step they have done, while the sentence they need is on the package's own screen.
-  if(code)return show('need','Root: the companion TPK started and stopped',
-   'The package is installed on this TV and it tried; it did not finish. Nothing else has to be installed, and nothing you did caused this. Its own screen says which step stopped, and the report is what we need.',
-   ['Open <strong>Vetro Root Companion</strong> on the TV and read the line under NEXT: it names the step that stopped.',
-    'Download the file from that same screen, while it is open: it is called <code>bundle.zip</code>, and the <code>[!!]</code> line carries the reason.',
-    'Send it to Vetro: About, then Add your TV (or the Discord link there). The file also carries the firmware, the mapping attempts and the firmware key.']);
+  if(connected&&companion.variant==='restore')return show('ok','Root: connected; Restore is not the install Companion','Root is connected. '+(companion.stale?'The last app inventory identified':'The TV app inventory identifies')+' '+companionName+', not the install Companion. No further install is needed while root is connected.');
+  if(connected&&installed===true)return show('ok','Root: active through the companion TPK','The companion route has a connected uid 0 agent. This TV needs no further install.');
+  if(connected)return show('ok','Root: active through the companion route','The companion route has a connected uid 0 agent. The package variant is not confirmed; no further install is needed while root is connected.');
+  if(installed===true){
+   if(code)return show('need',companion.stale?'Root: Companion root is not connected':'Root: Companion is installed, but root is not connected',seen+'. '+noReinstall+' Last failure: '+code+'. Its own screen says which step stopped; the report is what we need.',failure);
+   return show('need',companion.stale?'Root: waiting for Vetro Root Companion':'Root: Companion is installed, waiting for it',seen+', but its agent is not connected yet. '+noReinstall+' Open it and follow NEXT; a cold reboot is needed only when that screen explicitly asks for it.',open);
+  }
+  if(code)return show('need','Root: the companion route did not connect',
+   'Vetro selected Vetro Root Companion, but '+(companion.variant==='restore'?'the TV app inventory identifies '+companionName+', not the install Companion':'the current package inventory has not confirmed it is installed')+'. If you already installed the install Companion, open it and read NEXT; otherwise use Apps2Samsung. Last failure: '+code+'.',
+   ['If it is not installed, open Apps2Samsung, search for <strong>Vetro Root Companion</strong> and download and install it from the catalog. If it is already installed, skip this step.'].concat(failure));
+  if(installed===false)return show('need','Root: this TV needs Vetro Root Companion',
+   'This firmware has no SDB route, so root comes from Vetro Root Companion'+(tizen?' (Tizen '+tizen+')':'')+'. '+(companion.variant==='restore'?'The TV app inventory identifies '+companionName+', not the install Companion.':'The current package inventory does not show it.')+' The service can only wait for it.',install);
   return show('need','Root: this TV needs Vetro Root Companion',
-   'This firmware has no SDB route, so root comes from Vetro Root Companion'+(tizen?' (Tizen '+tizen+')':'')+'. Until it is installed the service can only wait for it.',
-   install);
+   'This firmware has no SDB route, so root comes from Vetro Root Companion'+(tizen?' (Tizen '+tizen+')':'')+'. '+(companion.variant==='restore'?'The last app inventory identified '+companionName+', not the install Companion. If the install Companion is absent, install it from Apps2Samsung; do not use Restore for root.':'If it is already installed, open it; otherwise install it from Apps2Samsung.')+' The service is waiting for its agent.',installOrOpen);
  }
- if(backend==='vddebugmenu'){
-  if(connected)return show('ok','Root: active through the debug menu','No TPK on this firmware: the debug menu started the agent.');
-  var why=declined==='platform-unknown'?'The Tizen version could not be read, and Vetro does not try that menu on a guess.'
+ if(backend==='vddebugmenu'||backend==='sdb-archive'){
+  var debug=backend==='vddebugmenu',route=debug?'debug menu':'SDB';
+  if(installed===true){
+   if(connected)return show('ok','Root: connected; no Companion install needed','Root is connected. '+seen+'. The selected route is the '+route+', which does not require Vetro Root Companion. '+noReinstall);
+   return show('need',companion.stale?'Root: '+route+' is used here; Companion may already be installed':'Root: '+route+' is used here; Companion is already installed',seen+', but this firmware uses the '+route+' route. You do not need to reinstall or open Companion for this route.'+(code?' Last failure: '+code+'.':'')+' If Vetro later selects Companion, this card will change.',routeSteps);
+  }
+  if(connected)return show('ok','Root: active through the '+route,debug?'No TPK on this firmware: the debug menu started the agent.':'No TPK on this firmware: the agent was started over SDB.');
+  var why=debug?(declined==='platform-unknown'?'The Tizen version could not be read, and Vetro does not try that menu on a guess.'
    :declined==='platform-outside-window'?'The Tizen version is outside 6 to 9, the range where that menu exists.'
    :declined==='not-archive'?'The debug menu is not the fallback of the backend in use.'
-   :declined==='already-tried'?'The debug menu was tried once already in this session.':'This firmware uses the debug-menu route, so there is no package to install.';
-  return show('need','Root: no TPK on this firmware, the debug menu is used here',why+(code?' Last failure: '+code+'.':''),
-   ['Turn Developer Mode on (Apps &gt; 12345) and set Host PC IP to the address of this dashboard.','Open Vetro and wait for Root: connected.','If it stays off, download the diagnostics and send them: About, then Add your TV. The Platform section names the stage that failed.']);
+   :declined==='already-tried'?'The debug menu was tried once already in this session.':'This firmware uses the debug-menu route, so there is no package to install.')
+   :'This firmware uses the SDB route, so there is no package to install.';
+  return show('need','Root: no TPK on this firmware, '+route+' is used here',why+(code?' Last failure: '+code+'.':''),routeSteps);
  }
- if(backend==='sdb-archive'){
-  if(connected)return show('ok','Root: active through SDB','No TPK on this firmware: the agent was started over SDB.');
-  return show('need','Root: no TPK on this firmware, SDB is used here','This firmware uses the SDB route, so there is no package to install.'+(code?' Last failure: '+code+'.':''),
-   ['Turn Developer Mode on (Apps &gt; 12345) and set Host PC IP to the address of this dashboard.','Open Vetro and wait for Root: connected.','If it stays off, download the diagnostics and send them: About, then Add your TV. The Platform section names the stage that failed.']);
+ if(installed===true){
+  if(connected)return show('ok','Root: connected; no Companion install needed','Root is connected. '+seen+'. No further install is needed; the route used for this connection is not identified.');
+  return show('need',companion.stale?'Root: route unknown; Companion was previously seen':'Root: route unknown; Companion is already installed',seen+'. Vetro cannot yet identify the root route. '+(companion.stale?'If it is still installed, do not reinstall Companion while it checks.':'Do not reinstall Companion while it checks.')+' Download the diagnostics and send them: About, then Add your TV.',['Open Vetro and wait for the root route to be identified.','Download the diagnostics and send them: About, then Add your TV.']);
  }
  note.hidden=true;
 }
@@ -742,8 +758,8 @@ function applyStatus(d){setConnection(!!(d&&d.agent&&d.agent.connected),!!d&&d.m
 var statusRead=api('/status').then(function(d){applyStatus(d);
  // Whether the root agent is up: the Quick settings wins need it (without it /wins answers 503), and the firmware card then says what still works.
  quickData.root=!!(d.agent&&d.agent.connected);if(!quickData.root)renderQuick()}).catch(function(){setConnection(false)});
-// While the note asks for something, re-read the status so it turns green by itself after the reboot; once green, stop.
-setInterval(function(){var n=$('rootNote');if(document.hidden||!n||n.hidden||/\bok\b/.test(n.className))return;api('/status').then(applyStatus).catch(function(){})},20000);
+// Keep reading while the card is visible: a green card can become yellow when an agent disconnects.
+setInterval(function(){var n=$('rootNote');if(document.hidden||!n||n.hidden)return;api('/status').then(applyStatus).catch(function(){})},20000);
 
 var categories={user:'User apps',media:'Media',ads:'Advertising / viewing recognition',privacy:'Privacy',voice:'Voice assistants',connectivity:'Connectivity',hotel:'Hotel / retail',system:'System',protected:'Protected',other:'Other'};
 var origins={installed:'Installed',preinstalled:'Preinstalled',system:'System',unknown:'Unknown'};

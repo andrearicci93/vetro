@@ -11,6 +11,7 @@ certs/samsung/
 
 # Local log/marker files
 *.log
+/companion/CHANGELOG.md
 
 # OS
 .DS_Store
@@ -47,6 +48,15 @@ __pycache__/
 /dock/**/obj/
 /tuner/**/bin/
 /tuner/**/obj/
+
+# Root Companion build output and packages (built, signed and kept outside the checkout)
+/companion/dist/
+/companion/build/
+/companion/build-restore/
+/companion/svc-build/
+/companion/r12probe-build/
+/companion/**/bin/
+/companion/**/obj/
 
 # Design tooling and local firmware dumps
 .impeccable/
