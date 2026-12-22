@@ -23,8 +23,8 @@ Current version **2.12.32**. It is the last of the r110 rounds recorded in the
 Two packages come out of one source tree: the install TPK and a **Restore** TPK that puts the
 vendor script back and removes the hook. Both are unsigned — an owner signs them with their own
 profile (Developer Mode, Apps → 12345) or the TV refuses them. Only the install TPK is eligible
-for preview ZIPs and Apps2Samsung; Restore stays local for owner-led recovery and is never a
-distribution artifact.
+for preview ZIPs, Apps2Samsung or a GitHub release with explicit owner approval for that release;
+Restore stays local for owner-led recovery and is never a distribution artifact.
 
 ## Layout
 
@@ -78,10 +78,11 @@ against — the version is not cosmetic here.
 
 ## In the app
 
-`app/service/platform.js` picks this package as the root backend for the firmware families that
+`rooting/service/platform.js` picks this package as the root backend for the firmware families that
 carry one; `app/service/dashboard.js` tells the owner to search for and download Vetro Root Companion
-from Apps2Samsung. Neither file builds it: only the install TPK may go into preview ZIPs or the
-Apps2Samsung catalog, no TPK is a GitHub release asset, and both stay out of Git as the
+from Apps2Samsung. Neither file builds it: only the install TPK may go into preview ZIPs, the
+Apps2Samsung catalog or, with explicit owner approval for that release, a GitHub release.
+Both built packages stay out of Git and Restore is never distributed, as the
 [release checklist](../docs/RELEASING.md) says.
 
 ## What is proven

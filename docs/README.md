@@ -31,8 +31,8 @@ that they match.
 | Preview WGT | `vetro-<version>-preview-<label>.wgt` | Test build; include `unsigned` in the label when the package is unsigned |
 | Local build | `app/dist/vetro-app-only.wgt` | Generated output, ignored by Git and never a release asset |
 
-See the [release checklist](RELEASING.md) before tagging. Only the Vetro WGT is
-a release asset. The companion TPK is built here
-([companion](../companion/README.md)) and is never attached to a release: it is
-unsigned, an owner signs it with their own profile, and the built packages stay
-out of Git.
+See the [release checklist](RELEASING.md) before tagging. The signed Vetro WGT is
+a release asset. The install companion TPK built in
+[companion](../companion/README.md) may also be attached only with explicit
+owner approval for that release; Restore is never attached. Packages are unsigned,
+an owner signs them with their own profile, and built packages stay out of Git.

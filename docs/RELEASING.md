@@ -1,7 +1,9 @@
 # Releasing Vetro
 
-A release is one repository tag and one signed WGT for the Vetro TV app. Package
-signing keys, generated packages and local build directories stay out of Git.
+A release is one repository tag and one signed WGT for the Vetro TV app. When the
+owner explicitly approves it for that release, the install companion TPK may also
+be attached. Package signing keys, generated packages and local build directories
+stay out of Git.
 
 ## Before building
 
@@ -63,11 +65,13 @@ lives outside this repository and needs separate owner approval before changes.
 Publishing needs explicit owner approval. When approved:
 
 1. Create the annotated tag `v<version>` from the audited commit.
-2. Create a GitHub release whose only package asset is the signed WGT.
-3. Attach a SHA-256 checksum and the matching changelog section.
-4. Re-download the asset and verify its checksum and manifest.
+2. Create a GitHub release with the signed WGT and, only when explicitly approved
+   for that release, the install companion TPK as package assets.
+3. Attach SHA-256 checksums and the matching changelog section.
+4. Re-download the assets and verify their checksums and manifests.
 
-Do not attach local builds, signing material, diagnostic reports or TPK
-packages. The companion source is in [companion](../companion/README.md) and is
-built there, but no TPK is a release asset: the packages are unsigned and an
-owner signs them with their own profile.
+Do not attach local builds, signing material, diagnostic reports, the Restore TPK
+or any companion TPK not explicitly approved for that release. The companion
+source is in [companion](../companion/README.md) and is built there; packages are
+unsigned, an owner signs them with their own profile, and built packages stay out
+of Git.
