@@ -286,8 +286,8 @@ i_call = src.index('string uepLine = DisarmUep(mem, variant, delta);')
 i_install = src.index('try { r = Persist.Install(); }')
 ck(i_read < i_call and i_fail < i_call and i_hook < i_call and i_call < i_install and src.count('DisarmUep(mem, variant, delta)') == 1 and '#if !RESTORE\n                    // Root is ours' in src and 'S.Add(uepLine); Say(uepLine);' in src, 'r103: called once, after the cred read-back and the root/monitor/failed-walk guards, before the hook install, never in the restore build; the line goes to S and the report file')
 ck('"UEP disarmed"' in src and '"UEP still armed ("' in src and 'string uepRow = UepRow(report);' in src and 'if (uepRow.Length > 0) L.Add(uepRow);' in src and 'ReportValue(report, "UEP=")' in src, 'r103: screen row is [OK] UEP disarmed for OFF/ALREADY-OFF, [--] UEP still armed (...) for FAIL/SKIP, and absent when the report has no UEP line')
-rd = open(P('CHANGELOG.md'), encoding='utf-8').read()
-ck('## 2.12.32 (r103)' in rd and 's_uepStatus' in rd and '0xC08C26C4' in rd and 'dock host' in rd and 'Shards' in rd and 'not yet proven' in rd.lower(), 'r103: CHANGELOG says what the word is, where its address comes from, that it is read back, why (dock host/Shards) and that a TV has not proven it yet')
+rd = open(P('..', 'CHANGELOG.md'), encoding='utf-8').read()
+ck('## 0.7.7' in rd and 's_uepStatus' in rd and '0xC08C26C4' in rd and 'recovered .NET host' in rd and "a Shard's own binaries" in rd and 'no tv has yet shown unsigned code running after it' in rd.lower(), 'r103: the public release notes say what the word is, where its address comes from, that it is read back, why (recovered host/Shards) and that a TV has not proven it yet')
 
 # r104: the product has a name - Vetro is the app, Vetro Root Companion is what the TPK installs.
 _main = open(P('src/tizen-manifest.xml'), encoding='utf-8').read()

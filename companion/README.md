@@ -5,8 +5,8 @@ It patches its own process credentials through a physical-memory primitive the T
 exposes, then stays on the TV as the root agent the app talks to. Vetro's own package
 (`app/`) is the app you open; this is the piece that stays underneath.
 
-Current version **2.12.32**. It is the last of the r110 rounds recorded in the
-[build log](CHANGELOG.md).
+Current version **2.12.32** (r110). The round-by-round build log is a local record and is
+intentionally not tracked; the public release notes are in [CHANGELOG.md](../CHANGELOG.md).
 
 ## What it does on the TV
 
@@ -39,7 +39,7 @@ Restore stays local for owner-led recovery and is never a distribution artifact.
 | [package.py](package.py) | Builds both TPKs into `dist/` |
 | [verify.py](verify.py) | 286 checks over the sources and both built TPKs |
 | [tools/make-icon.py](tools/make-icon.py) | Rebuilds the icon from [design/icon-reference.png](../design/icon-reference.png) |
-| [CHANGELOG.md](CHANGELOG.md) | The package's own build log, round by round |
+| [CHANGELOG.md](../CHANGELOG.md) | The public release notes; the round-by-round build log stays local and out of Git |
 
 `src/vetro-cve.elf`, `src/vetro-physprobe.elf` and `src/vetro-winner.elf` are prebuilt ARM payloads
 committed as build inputs; `app/native/dotnet1720` and `app/native/libsystemd-shared-244.so` are
