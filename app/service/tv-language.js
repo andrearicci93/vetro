@@ -8,8 +8,9 @@
 var fs = require('fs');
 var atomicFile = require('./atomic-file.js');
 var FILE = '/opt/usr/home/owner/share/vetro-language';
-// English and every language with a file in dock/res and tuner/res.
-var LANGUAGES = ['en', 'cs'];
+// English and every language with a file in dock/res and tuner/res, by its own name.
+var NAMES = {en: 'English', cs: 'Čeština'};
+var LANGUAGES = Object.keys(NAMES);
 var CHOICES = ['auto'].concat(LANGUAGES);
 
 function TvLanguage(options) { this.file = options && options.file || FILE; }
@@ -34,4 +35,4 @@ TvLanguage.prototype.arg = function () {
         : language);
 };
 
-module.exports = {TvLanguage: TvLanguage, LANGUAGES: LANGUAGES, CHOICES: CHOICES, FILE: FILE};
+module.exports = {TvLanguage: TvLanguage, NAMES: NAMES, LANGUAGES: LANGUAGES, CHOICES: CHOICES, FILE: FILE};

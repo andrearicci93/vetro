@@ -10,7 +10,7 @@ Vetro is written in English. A language is added next to the code, and a text wi
 
 The Spanish side menu is a small dictionary inside `dashboard.js`.
 
-To add a language: copy the three Czech files, translate the right side, then add the code to `EXTERNAL` in `i18n.js`, to `LANGUAGES` in
+To add a language: copy the three Czech files, translate the right side, then add the code to `EXTERNAL` in `i18n.js`, to `NAMES` in
 `tv-language.js`, and to the picker and `TV_LANGUAGES` in `dashboard.js`. The TV files need no rebuild: the programs read them at start.
 
 New text in the C# code goes through `Lang.T("…")`, or `Lang.F("… {0}", value)` when it holds a value. `app/tests/i18n.test.cjs` fails when a

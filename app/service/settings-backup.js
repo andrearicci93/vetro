@@ -9,6 +9,7 @@
 //   makes anyway (POST /dock, /wins, /quick ...), one at a time, so every check, lock, read-back and record of those routes
 //   still applies. A step that needs root is listed as blocked while the root agent is not connected; nothing waits.
 // - Loading switches off what the file has off; it never switches a Quick settings group back on.
+var tvLanguage = require('./tv-language.js');
 var FORMAT = 'vetro-settings', SCHEMA = 1, MAX_BYTES = 256 * 1024;
 var WIN_IDS = ['firmware', 'quickboot', 'multiscreen', 'ambient', 'telemetry', 'airplay', 'remotesupport', 'delivery', 'wifipresence'];
 // Launcher switches, in the order they are applied (before the launcher itself is switched on, which then starts with them).
@@ -16,8 +17,8 @@ var DOCK_SWITCHES = ['fixTizenTube', 'closeIdleHome', 'volumePill', 'numberPad',
 var DOCK_ROOT = {useSourceImages: true, connectedSourcesOnly: true, hideTvSource: true};     // these read the TV's sources even with the launcher off
 var EDGES = ['left', 'right', 'top', 'bottom', 'hidden'], STORES = ['tvstore', 'samsung'], CLOCKS = ['off', '12', '24'];
 var ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/, CARD_RE = /^(?:tasks|audio|picture|sleep|shard:[A-Za-z0-9._-]{1,64})$/;
-var SECTIONS = ['launcher', 'tuner', 'remapper', 'essentials', 'performance', 'keepRemoved', 'quickSettings', 'dns', 'mqtt', 'shards'];
-var LABELS = {launcher: 'Launcher', tuner: 'Vetro TV Tuner', remapper: 'Remapper', essentials: 'Essential settings', performance: 'Extra performance mode',
+var SECTIONS = ['language', 'launcher', 'tuner', 'remapper', 'essentials', 'performance', 'keepRemoved', 'quickSettings', 'dns', 'mqtt', 'shards'];
+var LABELS = {language: 'Language on the TV', launcher: 'Launcher', tuner: 'Vetro TV Tuner', remapper: 'Remapper', essentials: 'Essential settings', performance: 'Extra performance mode',
     keepRemoved: 'Keep removed apps removed', quickSettings: 'Quick settings', dns: 'DNS blocking', mqtt: 'MQTT', shards: 'Shards'};
 var WIN_LABELS = {firmware: 'Block firmware and software updates', quickboot: 'Quick boot', multiscreen: 'Disable Multi View autostart', ambient: 'Stop Ambient',
     telemetry: 'Stop viewing-data collection', airplay: 'Disable AirPlay', remotesupport: 'Disable Samsung remote support', delivery: 'Disable background app delivery',
@@ -41,6 +42,7 @@ function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
 // src: what main.js reads. Each part may be null when it could not be read; the file then says so in notRead.
 function build(src) {
     var s = {}, notRead = {};
+    if (tvLanguage.CHOICES.indexOf(src.tvLanguage) >= 0) s.language = {tv: src.tvLanguage}; else notRead.language = 'unreadable';
     var d = src.dock;
     if (d) s.launcher = {mode: d.customApp ? 'custom' : d.enabled ? 'vetro' : 'off', customApp: d.customApp || null,
         fixTizenTube: bool(d.fixTizenTube), closeIdleHome: d.closeIdleHome !== false, volumePill: bool(d.volumePill), numberPad: bool(d.numberPad),
@@ -90,6 +92,7 @@ function parse(file) {
     function take(name, ok) { if (src[name] === undefined) return; if (ok(src[name])) out[name] = src[name]; else dropped.push(name); }
     function obj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
     function isBool(v) { return v === true || v === false; }
+    take('language', function (v) { return obj(v) && tvLanguage.CHOICES.indexOf(v.tv) >= 0; });
     take('launcher', function (v) {
         return obj(v) && ['vetro', 'custom', 'off'].indexOf(v.mode) >= 0 && (v.mode !== 'custom' || (typeof v.customApp === 'string' && ID_RE.test(v.customApp))) &&
             DOCK_SWITCHES.every(function (k) { return v[k] === undefined || isBool(v[k]); }) &&
@@ -156,6 +159,11 @@ function plan(want, cur) {
         if (f.hadPassword && !now.hadPassword) skip('mqtt', 'MQTT password', 'The file never holds the password: type it again in MQTT.');
     });
     section('remapper', function (f, now) { if (!same(f.rules, now.rules)) step('remapper', f.rules.length + ' Remapper rule' + (f.rules.length === 1 ? '' : 's'), '/remap', {rules: f.rules}, false); });
+    // Before the launcher and the tuner, which then start with it; one that is on now starts again.
+    section('language', function (f, now) {
+        if (f.tv !== now.tv) step('language', LABELS.language + ': ' + (tvLanguage.NAMES[f.tv] || 'the same as the TV’s menu'), '/tv-language', {language: f.tv},
+            !!(c.launcher && c.launcher.mode === 'vetro') || !!(c.tuner && c.tuner.enabled));
+    });
     section('launcher', function (f, now) {
         var running = now.mode !== 'off';
         DOCK_SWITCHES.forEach(function (k) {

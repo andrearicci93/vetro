@@ -349,7 +349,7 @@ function settingsSource() {
     function safe(fn) { try { return fn(); } catch (e) { return null; } }
     var root = safe(function () { return platform.status().agent.connected === true; }) === true;
     return {appVersion: buildInfo.version, now: new Date().toISOString(), root: root,
-        dock: safe(function () { return dock.readState(); }), tuner: safe(function () { return tuner.readState(); }),
+        tvLanguage: tvLanguage.read(), dock: safe(function () { return dock.readState(); }), tuner: safe(function () { return tuner.readState(); }),
         rules: remapStore.rules, wins: safe(function () { return wins.load(); }), keyGuides: safe(function () { return keyGuides.chosen(); }),
         perf: safe(function () { return perfMode.load(); }), keepRemoved: safe(function () { return keepRemoved.state().enabled; }),
         mqtt: safe(function () { var m = require('./mqtt-bridge.js'); return m.publicConfig(m.readConfig()); }),

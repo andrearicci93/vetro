@@ -1697,7 +1697,7 @@ function runBackup(){
    mark(message,'Checked on the TV');backupView.plan=null;
    return {state:bad?'warning':'success',resultLabel:bad?'Partly loaded':'Loaded',message:message};
   });
- }).finally(function(){backupView.busy=false;renderBackup();loadQuick(true);[loadDock,loadRules,loadMqtt,loadPerf,function(){return loadPlugins(true)}].forEach(function(f){try{Promise.resolve(f()).catch(function(){})}catch(e){}})});
+ }).finally(function(){backupView.busy=false;renderBackup();loadQuick(true);[loadDock,loadRules,loadMqtt,loadPerf,function(){return loadTvLanguage().then(renderUi)},function(){return loadPlugins(true)}].forEach(function(f){try{Promise.resolve(f()).catch(function(){})}catch(e){}})});
 }
 // --- Launcher: a minimal launcher for the Home key. The service builds its app list from Samsung's Home row. ---
 var dockData=null,dockError=null,dockBusy=false,dockTab='row',customConfirm=false,customChoice=null,customChosen='';
