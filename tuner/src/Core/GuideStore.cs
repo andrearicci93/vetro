@@ -61,6 +61,9 @@ namespace Tuner.Core
             }
         }
 
+        /// <summary>Forgets every schedule (the IPTV guide was read again: what was stored while it was missing is not true any more).</summary>
+        public void Clear() { lock (_items) _items.Clear(); }
+
         public ChannelSchedule Get(ulong id) { lock (_items) { ChannelSchedule c; return _items.TryGetValue(id, out c) ? c : null; } }
 
         /// <summary>The programme on air at <paramref name="now"/>, or null (unknown channel, no data, or the list does not reach now).</summary>

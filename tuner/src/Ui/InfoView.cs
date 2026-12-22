@@ -91,7 +91,7 @@ namespace Tuner.Ui
         {
             bool on = start.Length > 0 && title.Length > 0;
             int top = Theme.TopOf(NextTop, DescSize, Theme.HaloPad);
-            Texts.Set(_nextLabel, on ? "Next" : "");
+            Texts.Set(_nextLabel, on ? UiText.T("Next") : "");
             Texts.Set(_nextTime, on ? start : "");
             int timeX = X0 + Texts.Advance(_nextLabel) + NextGap;
             Theme.MoveHalo(_nextTime, timeX, top);

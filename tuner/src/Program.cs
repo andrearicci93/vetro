@@ -58,8 +58,12 @@ namespace Tuner
         private static readonly TvsClient Tvs = new TvsClient();
         private static readonly LogoSource Logos = new LogoSource();   // the TV's own channel logos; read once after the list, nothing is downloaded
         /// <summary>True when there are logos to show and the "logos" switch is on: the views then keep room for one in every row.</summary>
-        private static bool LogosOn { get { return Logos.Available && _features.On("logos"); } }
-        private static string LogoOf(Channel c) { return LogosOn ? Logos.PathFor(c) : null; }
+        private static bool LogosOn { get { return (Logos.Available || _iptvHasLogos) && _features.On("logos"); } }
+        private static string LogoOf(Channel c)
+        {
+            if (!LogosOn || c == null) return null;
+            return c.Iptv != null ? _iptvSource.LogoPath(c) : Logos.PathFor(c);
+        }
         private static ChannelList _list;            // null until the worker has read it
         private static Channel _shown;                // the channel the screen (and, soon, the daemon) is on
         private static Channel _previous;             // the one watched before it: Back goes there, as on Samsung's own tuner (and back again on the next Back)
@@ -195,8 +199,77 @@ namespace Tuner
         private static readonly Efl.FdCb OnInput = (d, h) => { try { return ReadInput((int)d); } catch (Exception ex) { Log("input: " + ex.Message); return 1; } };
         private static readonly Efl.FdCb OnControlFd = (d, h) => { try { OnControl(); } catch (Exception ex) { Log("control: " + ex.Message); } return 1; };
 
+        // ---- IPTV (--iptv FILE) ----
+        // With the settings file named by --iptv the channels of an IPTV playlist (Core/IptvPlaylist.cs) replace the TV's own or join them, are
+        // played by the TV's media player into this window (Native/IptvPlayer.cs), and take their programmes from the playlist's XMLTV guide
+        // (Tvs/IptvSource.cs). Without it none of this exists: _iptvSource stays null and every line below it is skipped.
+        private static IptvSettings _iptvConfig;
+        private static IptvSource _iptvSource;
+        private static IptvPlayer _iptvPlayer;
+        private static IntPtr _iptvBackdrop;                // opaque, under the views: covers Samsung's live TV while there is no picture of ours
+        private static IptvState _iptvState = IptvState.Idle;
+        private static bool _iptvOnly;
+        private static volatile bool _iptvHasLogos;
+        private static volatile Dictionary<ulong, IptvEntry> _iptvById = new Dictionary<ulong, IptvEntry>();   // replaced whole with the list; the worker reads it
+        private static Favorites _favorites;
+        private static int _logoLoading, _logoAround = -1;
+
+        private static bool IsIptv(ulong id) { return _iptvById.ContainsKey(id); }
+        private static IptvEntry IptvOf(ulong id) { IptvEntry e; return _iptvById.TryGetValue(id, out e) ? e : null; }
+        /// <summary>The channel on screen comes from the playlist, or only the playlist's channels exist: the TV's tuner services (audio, subtitles, teletext, TV Plus) have nothing to say.</summary>
+        private static bool IptvScreen() { return _iptvOnly || (_shown != null && _shown.Iptv != null); }
+
+        private static void ConfigureIptv(string path)
+        {
+            if (path == null) return;
+            IptvSettings settings;
+            try { settings = IptvSettings.Read(path); }
+            catch (Exception ex) { Log("iptv: settings unreadable (" + ex.GetType().Name + "), the TV's own channels only"); return; }
+            if (!settings.Usable) { Log("iptv: settings ignored (mode must be m3u, with an http(s) url), the TV's own channels only"); return; }
+            _iptvConfig = settings;
+            _iptvOnly = settings.Only;
+            _iptvSource = new IptvSource(settings);
+            _iptvSource.TrimLogos();
+            UiText.Select(TvLocale());
+            Log("iptv: mode=" + settings.Mode + " only=" + (settings.Only ? "true" : "false") + " playlistNumbers=" + (settings.PlaylistNumbers ? "true" : "false") + " start=" + settings.Start + (UiText.Translated ? " language=pt" : ""));
+        }
+
+        /// <summary>The TV's language setting ("pt_BR.utf8"), null when it cannot be read.</summary>
+        private static string TvLocale()
+        {
+            try
+            {
+                IntPtr text = Efl.vconf_get_str("db/menu_widget/language");
+                return text == IntPtr.Zero ? null : Marshal.PtrToStringAnsi(text);
+            }
+            catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException) { return null; }
+        }
+
+        /// <summary>--iptv-check FILE: reads the settings, the playlist and the guide once and prints what it found (no window, no TV service). Exit 0 when the playlist has channels.</summary>
+        private static int IptvCheck(string path)
+        {
+            try
+            {
+                IptvSettings settings = IptvSettings.Read(path);
+                if (!settings.Usable) { Console.WriteLine("settings: not usable (mode m3u and an http(s) url are needed)"); return 1; }
+                var source = new IptvSource(settings);
+                List<IptvEntry> entries = source.ReadPlaylist();
+                int variants = 0, logos = 0, numbered = 0;
+                foreach (IptvEntry e in entries) { variants += e.Streams.Count - 1; if (e.Logo != null) logos++; if (e.Number > 0) numbered++; }
+                Console.WriteLine("settings: mode=" + settings.Mode + " only=" + settings.Only + " playlistNumbers=" + settings.PlaylistNumbers + " start=" + settings.Start);
+                Console.WriteLine("playlist: channels=" + entries.Count + " variants=" + variants + " logos=" + logos + " numbered=" + numbered);
+                string status;
+                source.LoadGuide(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), out status);
+                Console.WriteLine(status);
+                return 0;
+            }
+            catch (Exception ex) { Console.WriteLine("iptv: " + ex.GetType().Name + ": " + ex.Message); return 1; }
+        }
+
         private static int Main(string[] args)
         {
+            string iptvCheck = StrArg(args, "--iptv-check", null);
+            if (iptvCheck != null) return IptvCheck(iptvCheck);
             long mMain = _clock.ElapsedMilliseconds;
             // --perf (by hand, never in the service's start line): timings in the log, see Ui/Perf.cs and the README.
             Perf.On = Flag(args, "--perf");
@@ -222,6 +295,8 @@ namespace Tuner
             Anim.Switch = () => _features.On("motion");
             OpenLog();
             if (takeover != null && _takeoverApp == null) Log("takeover: bad app id ignored");
+            ConfigureIptv(StrArg(args, "--iptv", null));
+            if (_iptvSource != null) _favorites = new Favorites(StrArg(args, "--favorites", null));
             WritePid();
             _ownPid = Libc.getpid();
             Log("start pid=" + _ownPid + (_resident ? " resident" : ""));
@@ -262,6 +337,15 @@ namespace Tuner
                 Efl.evas_object_resize(back, ScreenW, ScreenH);
                 Efl.evas_object_show(back);
             }
+            if (_iptvSource != null)
+            {
+                // Under every view (made before them): the same slate as the views' ground, hidden while the picture plays.
+                _iptvBackdrop = Efl.evas_object_rectangle_add(Efl.evas_object_evas_get(_win));
+                Efl.evas_object_color_set(_iptvBackdrop, 13, 19, 28, 255);
+                Efl.evas_object_resize(_iptvBackdrop, ScreenW, ScreenH);
+                _iptvPlayer = new IptvPlayer(_win, Ui, Log, IptvStatus);
+                Efl.evas_object_show(_iptvBackdrop);
+            }
             long mWin = _clock.ElapsedMilliseconds;
             BuildViews(Path.Combine(AppContext.BaseDirectory, "res"));
             long mViews = _clock.ElapsedMilliseconds;
@@ -296,6 +380,7 @@ namespace Tuner
             }
 
             Efl.elm_run();
+            if (_iptvPlayer != null) _iptvPlayer.Stop();
             Log("elm_run returned");
             if (_controlFd >= 0) { Libc.close(_controlFd); Libc.unlink(_controlPath); }
             RemovePid();
@@ -343,6 +428,7 @@ namespace Tuner
             if (_shown != null && !QuietStart()) ShowBanner(_shown);
             StartPrefetch();                                            // schedules may have gone stale while hidden (the store ages them), and a zap may have happened from the pipe
             if (_list != null) { _resyncLeft = 1; ResyncNow(); }        // Samsung's app may have changed the channel while we were hidden
+            if (_iptvSource != null) StartIptvOnShow();
             Log("shown");
             if (Perf.On) Perf.Handled("show", perfAt);
         }
@@ -353,6 +439,7 @@ namespace Tuner
         {
             CloseList(); ClosePad(); CloseGuide(); CloseInfo();
             _banner.Hide(); HideToasts();
+            if (_iptvPlayer != null) _iptvPlayer.Stop();                // the picture and the sound end with the window
             Anim.FinishAll();                                           // the window goes: nothing is left half way
             if (hold) TakeoverState.Dismissed();
             if (!_resident) { Efl.elm_exit(); return; }
@@ -388,9 +475,24 @@ namespace Tuner
         {
             string status = "";
             List<Channel> all = null;
-            if (first) all = Tvs.ReadChannels(out status);
+            if (_iptvOnly) status = "iptv only: the TV's own channels are not read";
+            else if (first) all = Tvs.ReadChannels(out status);
             else try { all = Tvs.ReadChannels(out status); } catch (Exception ex) { status = "list: " + ex.Message; }
             Log("tvs: " + status);
+            Dictionary<ulong, IptvEntry> iptvById = null;
+            if (_iptvSource != null)
+            {
+                List<IptvEntry> entries = ReadIptvPlaylist();
+                if (entries != null) all = IptvPlaylist.Lineup(all, entries, _iptvOnly, _iptvConfig.Start, _iptvConfig.PlaylistNumbers);
+                else if (_iptvOnly || _iptvById.Count > 0) all = null;   // no playlist now: the list in use stays (and the read is asked again)
+                if (all != null)
+                {
+                    _favorites.Mark(all);
+                    iptvById = new Dictionary<ulong, IptvEntry>();
+                    foreach (Channel c in all) if (c.Iptv != null) iptvById[c.Id] = c.Iptv;
+                    Log("iptv: list count=" + all.Count + " only=" + (_iptvOnly ? "true" : "false"));
+                }
+            }
             bool usable = all != null && all.Count > 0;
             Ui(() =>
             {
@@ -404,23 +506,31 @@ namespace Tuner
                 _listRetries = 0;
                 bool had = _list != null && _list.Count > 0;
                 if (had && (_listView.Visible || _padView.Visible || GuideOpen)) return;   // something on screen is walking the old list: the next time
+                if (iptvById != null)
+                {
+                    _iptvById = iptvById;
+                    _iptvHasLogos = _iptvSource != null && all.Exists(c => c.Iptv != null && c.Iptv.Logo != null);
+                }
                 _list = new ChannelList(all);
                 _grid = null;                                          // the guide's grid holds the list it was made with
                 _listReadMs = _clock.ElapsedMilliseconds;
                 Channel on = _shown;
                 if (on != null) _list.SetCurrent(on.Id);
-                else { _resyncLeft = 1; ResyncNow(); }                 // the first read found nothing on: ask again now that the list is here
+                else if (!_iptvOnly) { _resyncLeft = 1; ResyncNow(); } // the first read found nothing on: ask again now that the list is here
                 if (!had && _startMajor > 0)
                 {
                     Channel want = _list.ByNumber(_startMajor);
                     if (want != null && (on == null || want.Id != on.Id)) GoTo(want);   // never re-tune the channel that is already on
                 }
+                if (_iptvOnly && _shown == null) GoTo(IptvStartChannel());   // nothing is on until the viewer picks: the first channel is
                 StartPrefetch();                                       // the neighbours of where we are, before the first key
                 if (_guideView == null) Restart(ref _guideBuildTimer, IdleWork.FirstDelay, OnGuideBuild);   // the guide's objects, made while nothing happens
                 // A tuner that is not resident shows itself at start (Activate waits for the list); a resident one is shown by the takeover poll.
                 if (!_resident && !_active && Ready()) Activate();
             });
             if (!usable) return;
+            if (_iptvSource != null) LoadIptvGuide();                  // after the list is out: the guide is a download of seconds
+            if (_iptvOnly) return;                                     // no broadcast channel has a logo in the TV's tables to look for
             string logoStatus = "";
             LogoIndex logoIndex = null;
             if (first) logoIndex = Logos.Read(all, out logoStatus);
@@ -431,6 +541,99 @@ namespace Tuner
             {
                 Logos.Install(logoIndex);
                 if (_active && _banner.Visible && _shown != null) _banner.SetLogo(LogoOf(_shown), LogosOn);   // the banner that came up before the logos were read
+            });
+        }
+
+        /// <summary>Worker: the playlist, or null (logged) when it cannot be read or holds no live channel.</summary>
+        private static List<IptvEntry> ReadIptvPlaylist()
+        {
+            try
+            {
+                List<IptvEntry> entries = _iptvSource.ReadPlaylist();
+                Log("iptv: playlist channels=" + entries.Count);
+                return entries;
+            }
+            catch (Exception ex) { Log("iptv: playlist unavailable (" + ex.GetType().Name + ": " + ex.Message + ")"); return null; }
+        }
+
+        /// <summary>Worker: reads the XMLTV guide when it is due (the first time, then every 45 minutes), and what was shown without it is read again.</summary>
+        private static void LoadIptvGuide()
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            if (!_iptvSource.GuideDue(now)) return;
+            string note;
+            bool ok = _iptvSource.LoadGuide(now, out note);
+            Log("iptv: " + note);
+            if (!ok) return;
+            Ui(() =>
+            {
+                Store.Clear();
+                if (_active && _shown != null) { _programAttempt = 0; RequestProgram(); }
+                if (GuideOpen) GuideChanged(true);
+            });
+        }
+
+        /// <summary>Where an IPTV-only tuner starts: the channel of --major, else the first.</summary>
+        private static Channel IptvStartChannel()
+        {
+            Channel c = _startMajor > 0 ? _list.ByNumber(_startMajor) : null;
+            return c ?? _list.Step(+1);
+        }
+
+        /// <summary>The tuner comes on screen: the IPTV channel it was on plays again; with only IPTV channels and none on, the first one starts.</summary>
+        private static void StartIptvOnShow()
+        {
+            if (_shown != null && _shown.Iptv != null) _iptvPlayer.Tune(_shown);
+            else if (_iptvOnly && _list != null && _list.Count > 0) GoTo(IptvStartChannel());
+        }
+
+        /// <summary>A channel is chosen: a playlist channel plays in our window, a channel of the TV stops the player (GoTo's job tells the daemon).</summary>
+        private static void PlayIptv(Channel c)
+        {
+            if (_iptvPlayer == null) return;
+            if (c.Iptv == null) _iptvPlayer.Stop();
+            else if (_active) _iptvPlayer.Tune(c);
+        }
+
+        /// <summary>The player's state changed (UI thread). The picture is the video plane under this window: with none yet, an opaque backdrop hides what Samsung's live TV shows.</summary>
+        private static void IptvStatus(IptvState state)
+        {
+            _iptvState = state;
+            if (state == IptvState.Playing) { Efl.evas_object_hide(_iptvBackdrop); if (_toast.Visible) _toast.Hide(); }
+            else Efl.evas_object_show(_iptvBackdrop);
+            if (_active && (state == IptvState.Buffering || state == IptvState.NoSignal)) ShowToast(UiText.T(state == IptvState.NoSignal ? "No signal" : "Buffering…"));
+        }
+
+        /// <summary>
+        /// The logos of the channels around <paramref name="around"/> (a row of the list on screen) and of the one on screen are fetched on a pool
+        /// thread, one pass at a time; what is on screen is drawn again when a picture came. A request made during a pass is run when it ends.
+        /// </summary>
+        private static void QueueIptvLogos(int around)
+        {
+            if (_iptvSource == null || !LogosOn || _list == null) return;
+            _logoAround = around;
+            if (Interlocked.Exchange(ref _logoLoading, 1) != 0) return;
+            int centre = around;
+            var wanted = new List<Channel>();
+            if (_shown != null && _shown.Iptv != null) wanted.Add(_shown);
+            for (int i = Math.Max(0, centre - 8); i < Math.Min(_list.Count, centre + 9); i++)
+                if (_list[i].Iptv != null && !wanted.Contains(_list[i])) wanted.Add(_list[i]);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                bool any = false;
+                try { foreach (Channel c in wanted) any |= _iptvSource.CacheLogo(c); }
+                catch (Exception ex) { Log("iptv: logos: " + ex.Message); }
+                Ui(() =>
+                {
+                    Interlocked.Exchange(ref _logoLoading, 0);
+                    if (any && _active)
+                    {
+                        if (_banner.Visible && _shown != null) _banner.SetLogo(LogoOf(_shown), LogosOn);
+                        if (_listView.Visible) DrawList();
+                        if (GuideOpen) DrawGuide();
+                    }
+                    if (_logoAround != centre) QueueIptvLogos(_logoAround);
+                });
             });
         }
 
@@ -457,7 +660,9 @@ namespace Tuner
                 int answered = 0;
                 using (new Timer(_ => { if (Volatile.Read(ref answered) == 0) Log("tvs: no answer from the TV service after " + TvsSlowMs / 1000 + " s"); }, null, TvsSlowMs, Timeout.Infinite))
                 {
-                    Channel first = Tvs.ReadCurrent(out status);
+                    Channel first = null;
+                    status = "iptv only: the TV's channel is not read";
+                    if (!_iptvOnly) first = Tvs.ReadCurrent(out status);
                     Volatile.Write(ref answered, 1);
                     _firstRead = first;
                 }
@@ -520,6 +725,7 @@ namespace Tuner
             if (_resyncTimer != IntPtr.Zero) { Efl.ecore_timer_del(_resyncTimer); _resyncTimer = IntPtr.Zero; }
             if (_list != null) _list.Select(c);
             SetShown(c);
+            PlayIptv(c);
             Interlocked.Increment(ref _prefetchGen);                    // a pass reading other channels gives way to the tune
             if (_active) { ShowBanner(c, false); ShowKnown(c); }        // the programme is asked for below, once the tune has gone out
             Interlocked.Exchange(ref _wantId, (long)c.Id);
@@ -535,6 +741,7 @@ namespace Tuner
                     GuideEvent e = Store.Current(id, t0);
                     if (e != null) Ui(() => ApplyProgram(shown, true, e.Start, e.Duration, e.Title, 0));
                 }
+                if (IsIptv(id)) return;                               // the player has it (PlayIptv); the daemon has nothing to tune
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 int r = -1;
                 try { r = Tvs.Tune(id); } catch (Exception ex) { Log("tune: " + ex.Message); }
@@ -550,7 +757,13 @@ namespace Tuner
         private static void GoToOrShow(Channel c)
         {
             if (c == null) return;
-            if (_shown != null && _shown.Id == c.Id) { if (_list != null) _list.Select(c); if (_active) ShowBanner(c); return; }
+            if (_shown != null && _shown.Id == c.Id)
+            {
+                if (_list != null) _list.Select(c);
+                if (c.Iptv != null && _active && _iptvState == IptvState.NoSignal) _iptvPlayer.Tune(c);   // chosen again with no signal: another try from the main stream
+                if (_active) ShowBanner(c);
+                return;
+            }
             GoTo(c);
         }
 
@@ -594,12 +807,15 @@ namespace Tuner
         private static bool _epgLocal;
         private static bool ReadPresent(ulong id, out long start, out long duration)
         {
+            if (IsIptv(id)) { start = duration = 0; return false; }     // the playlist's guide is a schedule only (ReadSchedule)
             bool ok = Tvs.ReadPresent(id, out start, out duration);
             start = EpgClock.FromDaemon(start, _epgLocal, _utcOffset);
             return ok;
         }
         private static bool ReadSchedule(ulong id, long start, long seconds, bool keepDescription, out List<GuideEvent> events)
         {
+            IptvEntry iptv = IptvOf(id);
+            if (iptv != null) { events = _iptvSource.Schedule(iptv.GuideId, start, seconds, keepDescription); return true; }   // true UTC already (IptvGuide)
             TimeSpan offset = _utcOffset;
             bool ok = Tvs.ReadSchedule(id, EpgClock.ToDaemon(start, _epgLocal, offset), seconds, keepDescription, out events);
             EpgClock.FromDaemon(events, _epgLocal, offset);
@@ -619,7 +835,7 @@ namespace Tuner
                 List<GuideEvent> events;
                 ok = ReadSchedule(id, now, GuideGrid.HorizonSeconds, false, out events);
                 if (ok) Store.Put(id, events, now, now + GuideGrid.HorizonSeconds);
-                if (ok && events.Count == 0) Counted(ref _scheduleEmpty, "schedule: empty reply");
+                if (ok && events.Count == 0 && !IsIptv(id)) Counted(ref _scheduleEmpty, "schedule: empty reply");   // most of a playlist has no guide: not worth a line
             }
             catch (Exception ex) { Exception e = ex.InnerException ?? ex; why = "schedule: " + e.GetType().Name + ": " + e.Message; }
             if (!ok)
@@ -718,7 +934,7 @@ namespace Tuner
         private static void OpenGuide()
         {
             if (_audioToast.Visible || !_features.On("guide")) return;
-            if (_list == null || _list.Count == 0) { ShowToast("Channels not loaded yet"); return; }
+            if (_list == null || _list.Count == 0) { ShowToast(UiText.T("Channels not loaded yet")); return; }
             if (_guideView == null) MakeGuideView();                        // not made yet while idle (a key came first, or "guide" was off then)
             if (_grid == null) _grid = new GuideGrid(_list, Store);
             Choreo.Shot from = _banner.Visible ? Choreo.Capture(_banner) : null;   // Banner -> guide: the number and the name fly to their row
@@ -773,6 +989,7 @@ namespace Tuner
         private static void GuideChanged(bool rowsMayHaveChanged)
         {
             DrawGuide();
+            if (_grid != null) QueueIptvLogos(_grid.FocusRow);
             if (rowsMayHaveChanged) LoadGuideRows();
             Restart(ref _detailTimer, DetailDelay, OnDetailTimer);
             Restart(ref _guideTimer, GuideSeconds, OnGuideTimeout);
@@ -990,7 +1207,7 @@ namespace Tuner
         {
             if (_audioToast.Visible || !_features.On("info")) return;
             Channel c = _shown;
-            if (c == null) { ShowToast("Channel not known yet"); return; }
+            if (c == null) { ShowToast(UiText.T("Channel not known yet")); return; }
             Choreo.Shot from = _banner.Visible ? Choreo.Capture(_banner) : null;   // Banner -> Info: the shared parts fly, the veil grows
             CloseList(); ClosePad(); CloseGuide(); _banner.Hide(); HideToasts();
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -1038,9 +1255,17 @@ namespace Tuner
             if (e == null && ReadIntoStore(c.Id, now)) e = Store.Current(c.Id, now);
             GuideEvent next = Store.Next(c.Id, now);                    // the same schedule holds it: no other read
             string desc = "", audio = "", source = "";
-            try { desc = GuideText.Description(Tvs.ReadPresentTexts(c.Id)); } catch (Exception ex) { Log("info text: " + ex.Message); }
-            try { int idx; string code = Tvs.ReadAudio(out idx); audio = InfoText.Audio(code, idx); } catch (Exception ex) { Log("info audio: " + ex.Message); }
-            try { source = Tvs.ReadSource(); } catch (Exception ex) { Log("info source: " + ex.Message); }
+            if (c.Iptv != null)
+            {
+                if (e != null) foreach (GuideEvent x in _iptvSource.Schedule(c.Iptv.GuideId, e.Start, 1, true)) if (x.Start == e.Start) { desc = x.Description; break; }
+                source = c.Iptv.Group.Length > 0 ? c.Iptv.Group : "IPTV";
+            }
+            else
+            {
+                try { desc = GuideText.Description(Tvs.ReadPresentTexts(c.Id)); } catch (Exception ex) { Log("info text: " + ex.Message); }
+                try { int idx; string code = Tvs.ReadAudio(out idx); audio = InfoText.Audio(code, idx); } catch (Exception ex) { Log("info audio: " + ex.Message); }
+                try { source = Tvs.ReadSource(); } catch (Exception ex) { Log("info source: " + ex.Message); }
+            }
             Log("info: " + (e != null ? "\"" + e.Title + "\"" : "no programme") + (next != null ? ", next " + ProgramClock.Clock(next.Start, _utcOffset) + " \"" + next.Title + "\"" : "") + ", text " + desc.Length + " chars, audio " + audio + ", source " + source);
             Ui(() =>
             {
@@ -1112,7 +1337,7 @@ namespace Tuner
                 if (!WakeOnKey(code)) return;                           // resident and hidden: keys are not ours, unless Samsung's app is up and this is a TV key
                 if (IsChannelKey(code)) { _noHold = code; ResyncSoon(); return; }   // Samsung's app has the same key and changes the channel itself: ours would be a second step from a stale channel (and no hold zap on it)
             }
-            if (Teletext.IsKey(code))
+            if (Teletext.IsKey(code) && !IptvScreen())
             {
                 // The TV's own teletext opens over live TV: step aside for it and stay away, as the tuner replaces the TV tuner, not its
                 // teletext pages. CH+/- then turn the page in Samsung's teletext (see WakeOnKey). While the tuner was on screen it had the keys,
@@ -1126,7 +1351,7 @@ namespace Tuner
                 Log("teletext: CH left to Samsung (page up/down)");
                 return;
             }
-            if (SubtitleHandoff.IsKey(code))
+            if (SubtitleHandoff.IsKey(code) && !IptvScreen())
             {
                 // The TV's own subtitles open over live TV (Samsung's app gets the same press): step aside for them and stay away, as the
                 // tuner replaces the TV tuner, not its subtitle renderer. The subtitles own no channel key, so CH+/- still zap and wake, and
@@ -1259,12 +1484,14 @@ namespace Tuner
         /// <summary>The channel may have changed behind our back (Samsung's app answered a key, or Samsung's own list was used): ask the daemon what is on now, at 0.8 s and again at 2.5 s because a channel change takes a moment to show.</summary>
         private static void ResyncSoon()
         {
+            if (IptvScreen()) return;                                   // the daemon's channel is the TV's own, not what the player shows
             _resyncLeft = 2;
             Restart(ref _resyncTimer, 0.8, OnResync);
         }
 
         private static void ResyncNow()
         {
+            if (IptvScreen()) { _resyncLeft = 0; return; }
             if (_resyncLeft-- > 1) Restart(ref _resyncTimer, 1.7, OnResync);
             int goGen = Volatile.Read(ref _goGen);
             Work.Add(() =>
@@ -1441,6 +1668,7 @@ namespace Tuner
         private static void DrawList()
         {
             _listView.Draw(_list, _sel, LogoOfFn, LogosOn);
+            QueueIptvLogos(_sel);
             Restart(ref _listTimer, ListSeconds, OnListTimeout);
         }
 
@@ -1462,7 +1690,7 @@ namespace Tuner
         private static void DrawPad()
         {
             Channel c = Entry.Text.Length > 0 && _list != null ? _list.ByNumber(Entry.Value) : null;
-            _padView.Draw(Entry, c != null ? c.Name : (Entry.Text.Length > 0 ? "No such channel" : ""), c != null ? LogoOf(c) : null);
+            _padView.Draw(Entry, c != null ? c.Name : (Entry.Text.Length > 0 ? UiText.T("No such channel") : ""), c != null ? LogoOf(c) : null);
             Restart(ref _padTimer, PadSeconds, OnPadTimeout);
         }
 
@@ -1494,7 +1722,7 @@ namespace Tuner
             ClosePad();
             Channel c = n > 0 && _list != null ? _list.ByNumber(n) : null;
             if (c != null) GoToOrShow(c);
-            else { Log("no channel " + n); ShowToast(n > 0 ? "No channel " + n : "Type a channel number"); }
+            else { Log("no channel " + n); ShowToast(n > 0 ? UiText.NoChannel(n) : UiText.T("Type a channel number")); }
         }
 
         // ---- audio menu (Left) ----
@@ -1502,9 +1730,10 @@ namespace Tuner
         private static void OpenAudioToast()
         {
             if (_audioToast.Visible || !_features.On("audio")) return;
+            if (IptvScreen()) { ShowToast(UiText.T("No audio options on IPTV")); return; }
             CloseList(); ClosePad(); CloseGuide(); CloseInfo();
             StopHold();
-            _audioValue = "Reading…";
+            _audioValue = UiText.T("Reading…");
             _subs = null;
             _subtitlesFocused = false;
             _subtitleConfirmPending = false;
@@ -1579,7 +1808,7 @@ namespace Tuner
         /// <summary>UI thread: a reading of the subtitles of the channel on screen, after the jobs already queued (a tune, its programme). Only with the "audio" switch on and once the client has answered.</summary>
         private static void QueueSubtitleRead(Channel c)
         {
-            if (c == null || !_features.On("audio")) return;
+            if (c == null || c.Iptv != null || !_features.On("audio")) return;
             Work.Add(() =>
             {
                 Channel on = _shown;
@@ -1691,6 +1920,7 @@ namespace Tuner
         {
             if (c == null || !_features.On("banner") || _listView.Visible || _padView.Visible || GuideOpen || InfoOpen) return;
             _banner.ShowChannel(c.Major.ToString(), c.Name, LogoOf(c), LogosOn);
+            if (c.Iptv != null && _list != null) QueueIptvLogos(Math.Max(0, _list.CurrentIndex));
             Restart(ref _bannerTimer, BannerSeconds, OnBannerTimeout);
             if (readProgram) ShowKnown(c);
             if (readProgram) { _programAttempt = 0; RequestProgram(); }   // already on this channel: the programme is there to read
@@ -2123,7 +2353,7 @@ namespace Tuner
         /// </summary>
         private static void LiveCheckChannel()
         {
-            if (Tvs == null) return;
+            if (Tvs == null || _iptvOnly) return;
             int asked = ++_liveGen;
             Work.Add(() =>
             {
@@ -2173,6 +2403,7 @@ namespace Tuner
         {
             _liveAskedAt = -1;
             _liveGen++;
+            if (_iptvOnly) { TvPlusAsk.Cancel(); Log("tvplus: only IPTV channels here, live TV as before"); Resume(); return; }
             if (!_resident || _takeoverApp == null || _takeoverBroken || _frontBroken) { TvPlusAsk.Cancel(); Log("tvplus: no takeover or no front reading here, live TV as before"); Resume(); return; }
             TvPlusAsk.Ask(Efl.ecore_time_get());
             Log("tvplus: the launcher's TV Plus tile, waiting for Samsung's app in front");

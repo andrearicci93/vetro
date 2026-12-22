@@ -35,6 +35,10 @@ var PID_FILE = RUN_DIR + '/vetro-tuner.pid';
 var LOG_FILE = RUN_DIR + '/vetro-tuner.log';
 var CONTROL = '/tmp/vetro-tuner.ctl';                 // the pipe a resident tuner listens on (created by the tuner, mode 0666)
 var FEATURES_FILE = SHARE + '/vetro-tuner-features';  // "name=0" lines the tuner re-reads without a restart; today only "motion=0" (Reduce motion)
+// IPTV: with this file the tuner shows the channels of an M3U playlist (tuner/src/Core/IptvSettings.cs for what it says). Without it the tuner is
+// Samsung's channel list only, as before. The favourites are the viewer's own marks, kept next to it.
+var IPTV_FILE = SHARE + '/vetro-tuner.json.iptv';
+var FAVORITES_FILE = SHARE + '/vetro-tuner-favorites.json';
 var DLL = 'vetro-tuner.dll';
 var UNIT = 'vetro-tuner';                             // the tuner's own systemd unit
 var TARGET_APP = 'org.tizen.tv-viewer';               // Samsung's live TV app
@@ -75,6 +79,8 @@ function Tuner(options) {
     this.dir = options.dir || path.join(__dirname, '..', 'native', 'tuner');
     this.stateFile = options.stateFile || STATE_FILE;
     this.featuresFile = options.featuresFile || FEATURES_FILE;
+    this.iptvFile = options.iptvFile || IPTV_FILE;
+    this.favoritesFile = options.favoritesFile || FAVORITES_FILE;
     this.sleep = options.sleep || function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     this.now = options.now || Date.now;
     this.onChange = options.onChange || function () {};   // told after the tuner is switched on or off (main.js: the remote bridge's key list includes Guide while the tuner is on)
@@ -87,6 +93,7 @@ function Tuner(options) {
     this.noMotion = options.noMotion || null;   // the launcher's Reduce motion setting: the tuner follows it
     this.localSet = options.localSet || null;   // the TV's local set (Vetro page probe): guide times in local time for some (epgLocalTime)
     this.epgStarted = null;                     // whether this run started the tuner with --epg-local-time
+    this.iptvStarted = null;                    // the IPTV file's stamp (iptvStamp) the running tuner was started with; '' for none
     this.cheapBroken = false;                   // as for the launcher: the full probe found running a pid the cheap check did not
     this.changes = 0;                           // counts starts and stops: the supervision goes back to its short interval when it moves
     // First start of this service run, in seconds since the TV booted (as the launcher's bootTimeline): serviceStart, agentSeen,
@@ -123,6 +130,34 @@ Tuner.prototype.epgChanged = function (saved) {
     return started !== this.epgLocal();
 };
 
+// The IPTV settings as the dashboard and the Raspberry Pi check read them (GET /tuner, "iptv"), or null without the file. Only what the tuner's
+// behaviour depends on: never the playlist's address or a login, which an older file may hold.
+function iptvSummary(text) {
+    var f;
+    try { f = JSON.parse(text); } catch (e) { return null; }
+    if (!f || typeof f !== 'object') return null;
+    function on(v) { return v === true || v === 'true'; }
+    var mode = typeof f.mode === 'string' ? f.mode : '', start = parseInt(f.start, 10);
+    return {configured: true, mode: mode, only: on(f.only), playlistNumbers: on(f.playlistNumbers),
+        start: start >= 1 && start <= 9999 ? start : 1, guide: typeof f.guide === 'string' && f.guide.length > 0, supported: mode === 'm3u'};
+}
+
+// The saved settings, or null when there is no file or it is not JSON.
+Tuner.prototype.iptv = function () {
+    try { return iptvSummary(fs.readFileSync(this.iptvFile, 'utf8')); } catch (e) { return null; }
+};
+
+// What tells one version of the IPTV file from another (size and time): the tuner reads the file only at start.
+Tuner.prototype.iptvStamp = function () {
+    try { var st = fs.statSync(this.iptvFile); return st.size + ':' + Math.floor(st.mtimeMs); } catch (e) { return ''; }
+};
+
+// The running tuner was started with another version of the IPTV file (or with none): the file changed after its start.
+Tuner.prototype.iptvChanged = function (saved) {
+    var started = typeof this.iptvStarted === 'string' ? this.iptvStarted : typeof saved.iptvStamp === 'string' ? saved.iptvStamp : '';
+    return started !== this.iptvStamp();
+};
+
 Tuner.prototype.readState = function () {
     try {
         var s = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
@@ -132,6 +167,7 @@ Tuner.prototype.readState = function () {
         if (s && typeof s.build === 'string') state.build = s.build;   // the Vetro build that last started the tuner
         if (s && typeof s.buildPid === 'number') state.buildPid = s.buildPid;   // and the process it started
         if (s && typeof s.epgLocal === 'boolean') state.epgLocal = s.epgLocal;   // and whether with --epg-local-time
+        if (s && typeof s.iptvStamp === 'string') state.iptvStamp = s.iptvStamp;   // and with which version of the IPTV file
         return state;
     } catch (e) { return {enabled: false, since: null}; }
 };
@@ -242,6 +278,8 @@ Tuner.prototype.status = function () {
     var base = {installed: this.installed(), enabled: state.enabled, since: state.since, busy: this.busy,
         error: this.lastError, failures: this.failures, target: TARGET_APP, bootTimeline: this.timeline,
         runningCheck: this.cheapBroken ? 'full' : 'cheap'};
+    var iptv = this.iptv();
+    if (iptv) { iptv.active = !this.iptvChanged(state) && iptv.supported; base.iptv = iptv; }   // active: the running tuner has this very file
     return this.probe().then(function (p) {
         var reason = unsupportedReason(p);
         self.unsupported = reason;
@@ -265,7 +303,8 @@ Tuner.prototype.startScript = function (quiet) {
     var state = this.readState();
     var run = dotnet.command();
     var args = DLL + ' --resident --notif --control ' + CONTROL + ' --log ' + LOG_FILE + ' --pid-file ' + PID_FILE +
-        ' --takeover ' + TARGET_APP + ' --features ' + q(this.featuresFile) + (quiet ? ' --quiet' : '') + (this.epgLocal() ? ' --epg-local-time' : '');
+        ' --takeover ' + TARGET_APP + ' --features ' + q(this.featuresFile) + (quiet ? ' --quiet' : '') + (this.epgLocal() ? ' --epg-local-time' : '') +
+        (this.iptvStamp() ? ' --iptv ' + q(this.iptvFile) + ' --favorites ' + q(this.favoritesFile) : '');
     return [
         this.stopLines(),
         'cd ' + q(this.dir),
@@ -315,7 +354,7 @@ Tuner.prototype.launch = function (quiet) {
     this.mark('startIssued');
     // As for the launcher: right after a boot the start script gets the long wait, and one that still runs out of time
     // is not a failure (the tuner usually comes up from that same attempt): waitRunning() decides.
-    var t0 = this.now(), epg = this.epgLocal();
+    var t0 = this.now(), epg = this.epgLocal(), iptvStamp = this.iptvStamp();
     return this.execute(wrap(this.startScript(quiet)), this.uptime() < BOOT_WINDOW_S ? BOOT_WAIT_MS : 10000).then(function (r) {
         self.mark('startCallMs', self.now() - t0);
         if (r && r.timed_out) self.mark('startTimedOut', true);
@@ -325,7 +364,9 @@ Tuner.prototype.launch = function (quiet) {
         self.mark('running');
         self.startedHere = true;   // in memory too: a state that cannot be saved must not restart the tuner at every round
         self.epgStarted = epg;
+        self.iptvStarted = iptvStamp;
         try { if (self.readState().epgLocal !== epg) self.patchState({epgLocal: epg}); } catch (e) { /* epgStarted holds it for this run */ }
+        try { if (self.readState().iptvStamp !== iptvStamp) self.patchState({iptvStamp: iptvStamp}); } catch (e) { /* iptvStarted holds it for this run */ }
         if (self.build) { try { self.rememberBuild(p); } catch (e) {} }
         return p;
     });
@@ -408,7 +449,7 @@ Tuner.prototype.supervise = function (agentConnected) {
     return this.runningNow().then(function (c) { return c.cheap && !c.running ? self.probe() : c; }).then(function (p) {
         // A tuner started by another build of Vetro (the package was installed again over a running one) is the old
         // binary in its own unit: it is started again, once. See the launcher's supervise (dock.js).
-        if (p.running && (self.otherBuild(saved, p) || self.epgChanged(saved))) return self.launch(true).then(function () { self.failures = 0; self.superviseFailed = false; self.lastError = null; return 'started'; });
+        if (p.running && (self.otherBuild(saved, p) || self.epgChanged(saved) || self.iptvChanged(saved))) return self.launch(true).then(function () { self.failures = 0; self.superviseFailed = false; self.lastError = null; return 'started'; });
         // A warning left by an earlier failed round is stale once the tuner is seen running.
         var age = self.lastStartAt ? self.now() - self.lastStartAt : Infinity;
         if (p.running) {
@@ -445,4 +486,4 @@ Tuner.prototype.restartAfterUpdate = function () {
     return this.runningNow().then(function (p) { return p.running && !self.otherBuild(self.readState(), p) ? self.status() : self.restart(true); });
 };
 
-module.exports = {Tuner: Tuner, epgLocalTime: epgLocalTime, LOG_FILE: LOG_FILE, PID_FILE: PID_FILE, STATE_FILE: STATE_FILE, TARGET_APP: TARGET_APP, CONTROL: CONTROL, unsupportedReason: unsupportedReason, COMMANDS: COMMANDS};
+module.exports = {Tuner: Tuner, epgLocalTime: epgLocalTime, iptvSummary: iptvSummary, IPTV_FILE: IPTV_FILE, FAVORITES_FILE: FAVORITES_FILE, LOG_FILE: LOG_FILE, PID_FILE: PID_FILE, STATE_FILE: STATE_FILE, TARGET_APP: TARGET_APP, CONTROL: CONTROL, unsupportedReason: unsupportedReason, COMMANDS: COMMANDS};
