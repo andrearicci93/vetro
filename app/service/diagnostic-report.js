@@ -1,6 +1,6 @@
 'use strict';
-// Export a new allowlisted object. Never serialize raw endpoint responses,
-// command output, settings strings, MQTT messages, or user action history.
+// Default reports use a per-section allowlist. Even an encrypted full report
+// keeps the input protections and the separate firmware key consent checks.
 var settings = require('./tv-settings.js').ITEMS;
 var buildInfo = require('./build-info.js');
 var execError = require('./exec-error.js');
@@ -115,8 +115,8 @@ var HELPER_ERROR_RE=/^[A-Za-z]{1,40}Exception: [A-Za-z0-9_ .,<>:-]{1,100}$/;   /
 // osd 123), and the Audio card's speaker-selection number. Fixed shapes only: the time of day is cut, Bluetooth addresses never pass
 // (the "outputs: <device>" lines are not in the list), an exception message passes only without slashes or quotes.
 var DOCK_EVENT_RES=[/^command (?:Show|Hide|Toggle|VolUp|VolDown|VolMute|Pad|Rescan|Reload)$/,/^volume: (?:the level cannot be read|level change refused|pill ready|elm_win_add failed)$/,
-    /^pad: (?:ready|elm_win_add failed)$/,/^source \d{1,5}: (?:request with icon rc=-?\d{1,6}|no icon, request not sent|no icon, key XF86Discret[A-Za-z0-9]{1,20} rc=-?\d{1,6})$/,/^(?:volume|pad): asset missing [A-Za-z0-9_]{1,40}$/,/^unmute key rc=-?\d{1,6}$/,/^pad: sending [A-Za-z0-9_ -]{1,40} rc=-?\d{1,6}$/,
-    /^outputs: speaker selection -?\d{1,3}, \d{1,3} rows, read in \d{1,6} ms$/,/^outputs: (?:UseTv TV speakers|UseExternal [A-Za-z ()+-]{1,30}) (?:ok|refused \([A-Za-z0-9 .,:=_-]{0,80}\))$/,/^launch com\.samsung\.tv\.csfs rc=-?\d{1,6}$/,/^launch via HbbTV (?:request \d{1,6} ms|failed)$/,/^(?:volume|volume hold|volume tick|pad|pad tick|pad key|pad send|pad closed|fifo|screen): [A-Za-z0-9 .,()_:=-]{1,160}$/,
+    /^pad: (?:ready|elm_win_add failed|sent rc=-?\d{1,6}|tuner Audio menu is open|keygrab failed, falling back to focus activation)$/,/^source \d{1,5}: (?:request with icon rc=-?\d{1,6}|no icon, request not sent|no icon, key XF86Discret[A-Za-z0-9]{1,20} rc=-?\d{1,6})$/,/^(?:volume|pad): asset missing [A-Za-z0-9_]{1,40}$/,/^unmute key rc=-?\d{1,6}$/,
+    /^outputs: speaker selection -?\d{1,3}, \d{1,3} rows, read in \d{1,6} ms$/,/^outputs: (?:UseTv TV speakers|UseExternal [A-Za-z ()+-]{1,30}) (?:ok|refused \([A-Za-z0-9 .,:=_-]{0,80}\))$/,/^launch com\.samsung\.tv\.csfs rc=-?\d{1,6}$/,/^launch via HbbTV (?:request \d{1,6} ms|failed)$/,/^(?:volume|volume hold|volume tick|fifo|screen): [A-Za-z0-9 .,()_:=-]{1,160}$/,
     /^home: (?:claim (?:granted|refused|unavailable)|window keys (?:on|refused|unavailable)|claimed press from the window|picture check not started rc=-?\d{1,6})$/];
 // The launcher's last openings (its OpenProbe lines): what opened and how long it took from the key to the first and the last frame of the
 // entrance, the key handler's own time and the longest gap between two frames, in ms. Fixed names, numbers only.
@@ -124,6 +124,7 @@ var OPEN_RE=/^(?:\d{2}:\d{2}:\d{2}\.\d{3} )?perf open (home|fifo show|fifo toggl
 function dockOpenings(text){return String(text||'').split('\n').map(function(l){var m=OPEN_RE.exec(l.trim());return m?{what:m[1],frames:+m[2],firstFrameMs:+m[4],lastFrameMs:+m[5],handlerMs:+m[6],maxGapMs:+m[7]}:null;}).filter(Boolean).slice(-12);}
 // A launch through the HbbTV app (#200) keeps only its outcome and timing: which app it was is the user's business.
 function dockEvents(text){return String(text||'').split('\n').map(function(l){return l.replace(/^\d{2}:\d{2}:\d{2}\.\d{3} /,'').trim()
+        .replace(/^pad: sending .+ (rc=-?\d{1,6})$/,'pad: sent $1')
         .replace(/^launch [A-Za-z0-9_.-]{1,120} via HbbTV request (\d{1,6}) ms$/,'launch via HbbTV request $1 ms').replace(/^launch via HbbTV failed: .*$/,'launch via HbbTV failed');})
     .filter(function(l){return DOCK_EVENT_RES.some(function(re){return re.test(l);});}).slice(-16);}
 // The tuner's own log, only its start and its talk with Samsung's TV client, in fixed shapes: EFL's start, which client copy was loaded
@@ -148,12 +149,13 @@ var TUNER_EVENT_RES=[/^start pid=\d{1,7}(?: [a-z]{1,12})?$/,/^elm_init (?:start|
     /^teletext: (?:stepping aside for the TV's own teletext|CH left to Samsung \(page up\/down\)|page closed, resuming live TV|no page after the press, XF86TTXMIX passed on to Samsung's app rc=-?\d{1,6}|not passed on \(mode (?:-?\d{1,3}|unknown), front (?:Unknown|Own|Tv|Other)(?:, tuner shown)?\))$/,
     /^subtitles: (?:stepping aside for the TV's own subtitles|off again, resuming live TV|active selection unavailable \([A-Za-z][A-Za-z0-9_.]{0,80}Exception\))$/,
     // The launcher's TV Plus tile through the tuner: waiting, what it tuned (a number, as the live lines), or why nothing was tuned.
-    /^tvplus: (?:the launcher's TV Plus tile, waiting for Samsung's app in front|no takeover or no front reading here, live TV as before|the current channel cannot be read|the TV is on \d{1,6} \((?:TV Plus|antenna)\)|no TV Plus channel in the list, live TV as before|the TV is already on TV Plus \d{1,6}, showing the tuner without a tune|tuning \d{1,6} \(the (?:last TV Plus channel on screen|first TV Plus channel of the list)\) and showing the tuner|(?:key \d{1,3}|hide|resume|live|tune) came first, nothing tuned|(?:no live TV within \d{1,3}(?:\.\d{1,3})? s|the input is -?\d{1,3}, not the TV|another app came in front), nothing tuned)$/,
+    /^tvplus: (?:the launcher's TV Plus tile, waiting for Samsung's app in front|no takeover or no front reading here, live TV as before|the current channel cannot be read|the TV is on \d{1,6} \((?:TV Plus|antenna)\)|no TV Plus channel in the list, live TV as before|the TV is already on TV Plus \d{1,6}, showing the tuner without a tune|tuning \d{1,6} \(the (?:last TV Plus channel on screen|first TV Plus channel of the list)\) and showing the tuner|(?:key (?:\d{1,3}|typed)|hide|resume|live|tune) came first, nothing tuned|(?:no live TV within \d{1,3}(?:\.\d{1,3})? s|the input is -?\d{1,3}, not the TV|another app came in front), nothing tuned)$/,
     // Which window has the keys while the tuner shows (on the Q80A the tuner keeps them, so a key meant for Samsung's app reaches only the tuner).
     /^focus: (?:the tuner has the keys|another window has the keys|cannot be read \([A-Za-z][A-Za-z0-9_.]{0,80}Exception\), keys not gated)$/];
 function tunerEvents(text){return String(text||'').split('\n').map(function(l){
         var m=/^\+(\d{1,7})ms (.*)$/.exec(l.trim());if(!m)return null;
-        var body=m[2].replace(/^(tvs: .*?) -> .*$/,'$1').replace(/^(tvs worker: [A-Za-z][A-Za-z0-9_.]{0,80}Exception)[:\s].*$/,'$1').replace(/^(schedule: [A-Za-z][A-Za-z0-9_.]{0,80}Exception)[:\s].*$/,'$1').trim();
+        var body=m[2].replace(/\bkey (\d+)\b/g,function(line,code){return TYPED_KEY(+code)?'key typed':line;})
+            .replace(/^(tvs: .*?) -> .*$/,'$1').replace(/^(tvs worker: [A-Za-z][A-Za-z0-9_.]{0,80}Exception)[:\s].*$/,'$1').replace(/^(schedule: [A-Za-z][A-Za-z0-9_.]{0,80}Exception)[:\s].*$/,'$1').trim();
         return TUNER_EVENT_RES.some(function(re){return re.test(body);})?{ms:+m[1],line:body}:null;}).filter(Boolean).slice(0,50);}
 // The tuner's threads, one "name|state|wait|stack" line each (main.js): the thread's name, its state letter, the kernel function it waits
 // in, and for a thread stuck in D the function names of its kernel stack. Kernel and thread names only, nothing of the user's.
@@ -219,8 +221,11 @@ function firmwareSection(d){
         serviceApp:{svcProc:intIn(d.svcProc,0,99),agentLockAlive:bit(d.agentLockAlive),rootReport:d.svcReport?/ROOT=YES/.test(String(d.svcReport)):null,serviceReport:d.svcReport?/SERVICE=physmap-svc/.test(String(d.svcReport)):null,daemonReport:d.svcReport?/DAEMON=INSTALLED/.test(String(d.svcReport)):null,agentReport:d.svcReport?/AGENT=/.test(String(d.svcReport)):null} };
 }
 var KEY_NAME_RE=/^[A-Z][A-Z0-9_]{1,31}$/, SCAN_RE=/^0x[0-9A-F]{8}$/;
-// Linux key codes that type something: the digits (KEY_1..KEY_0, the keypad's, KEY_NUMERIC_0..9) and the letters.
-function TYPED_KEY(c){return (c>=2&&c<=11)||(c>=16&&c<=25)||(c>=30&&c<=38)||(c>=44&&c<=50)||[71,72,73,75,76,77,79,80,81,82].indexOf(c)>=0||(c>=512&&c<=521);}
+// Printable keyboard, keypad and remote numeric keys can be part of a PIN or password.
+function TYPED_KEY(c){
+    return (c>=2&&c<=13)||(c>=16&&c<=27)||(c>=30&&c<=41)||(c>=43&&c<=53)||
+        (c>=71&&c<=83)||(c>=512&&c<=523)||[55,57,86,98,117,121].indexOf(c)>=0;
+}
 var ROOT_CODES=['platformUnsupported','prepare-failed','token-write-failed','preflight-failed','runtime-unsupported','runtime-probe-failed',
     'capabilities-probe-failed','dotnet-capabilities-missing','launcher-capabilities-missing','tar-probe-failed','tar-unsupported','agent-disconnected','agent-timeout',
     'sdbRefused','sdbTimeout','sdbReset','sdbAuthRequired','sdbError','sdbClosed','sdbStreamFailed','sdbStreamError',
@@ -288,7 +293,7 @@ var projectors = {
         appCount:numeric((d.apps||{}).count),rowFrom:choice((d.apps||{}).rowFrom,['csfs','media']),homeStores:homeStores((d.apps||{}).homeStores),skippedCount:Array.isArray((d.apps||{}).skipped)?d.apps.skipped.length:null,failures:numeric(d.failures),hasError:boolean(d.hasError),
         tizenTubeTile:Array.isArray(d.entries)?d.entries.some(function(e){return LAUNCHER_RE.test(String(e.appId));}):null},
         flags(d,['installed','enabled','running','samsungHome','busy','fixTizenTube','noMotion','nameLabels','showOnWake','sourcesPage','controlCenterHint','autorunSwitchedOff','customHomeDisabled','customApi','customApiActive']),
-        {mode:['off','vetro','custom'].indexOf(d.mode)>=0?d.mode:null,clock:choice(d.clock,['off','12','24']),customApp:boolean(!!d.customApp),volumeBar:boolean(d.volumePill),numberPad:boolean(d.numberPad),
+        {mode:['off','vetro','custom'].indexOf(d.mode)>=0?d.mode:null,clock:choice(d.clock,['off','12','24']),customApp:boolean(!!d.customApp),volumeBar:boolean(d.volumePill),receiverVolume:boolean(d.receiverVolume),bluetoothVolume:boolean(d.bluetoothVolume),opticalVolume:boolean(d.opticalVolume),numberPad:boolean(d.numberPad),
          cardCount:Array.isArray(d.cards)?d.cards.length:null,
          // Custom tiles and the names and pictures given to tiles (#290): counts only, never a name, an action or a picture.
          tileCount:Array.isArray(d.tiles)?d.tiles.length:null,tileNames:looksCount(d.looks,'name'),tilePictures:looksCount(d.looks,'picture'),lastTilePressFailed:d.lastTilePress&&typeof d.lastTilePress==='object'?!!d.lastTilePress.error:null,homePictureClears:numeric(d.homePictureClears),homePictureAgoSeconds:numeric(d.homePictureAgoSeconds),
@@ -345,6 +350,16 @@ var projectors = {
                 flags(c,['declaredOnBoot','declaredAutoRestart','taskmanage','registeredOnBoot','registeredAutoRestart','differs']));})};})};},
     // #135: read only. Whether db/FactoryApp/Aging exists and its value (1 = the factory colour test starts at every boot).
     factoryTest:function(d){return {present:boolean(d.present),value:numeric(d.value),type:token(d.type),active:boolean(d.active)};},
+    // The firmware package key, read on the TV by firmware-key.js through the root agent. The reader already leaves the
+    // material out unless the export's toggles asked for it; here the shapes are checked again: a length, a format, a
+    // SHA-256 fingerprint of the derived board key, a bounded hex string. The OpenAPI blob's per-device answer is never read.
+    firmwareKey:function(d,opts){var o=opts||{},out={bytes:numeric(d.bytes),source:choice(d.source,['swu-ta','decrypted-file']),format:choice(d.format,['formatted-ascii','raw'])};
+        // The projector knows the export's toggles too: hash and raw hex pass only when the export asked for them.
+        if(o.keyhash===true&&typeof d.sha256==='string'&&HASH_RE.test(d.sha256))out.sha256=d.sha256;
+        if(o.keyhash===true&&typeof d.sha256Md5==='string'&&HASH_RE.test(d.sha256Md5))out.sha256Md5=d.sha256Md5;
+        if(o.keyraw===true&&typeof d.hex==='string'&&/^[0-9a-f]{32,8192}$/.test(d.hex))out.hex=d.hex;
+        if(o.keyraw===true&&typeof d.keyHex==='string'&&/^[0-9a-f]{64}$/.test(d.keyHex))out.keyHex=d.keyHex;
+        if(o.keyraw===true&&typeof d.keyHexMd5==='string'&&/^[0-9a-f]{32}$/.test(d.keyHexMd5))out.keyHexMd5=d.keyHexMd5;return out;},
     serviceApis:function(d){return flags(d,['tizenObject','webapisObject','application','package','tvinputdevice','systeminfo']);},
     // The remote interception, in counts and yes/no only (remote names can be personal): whether it is on and holds a remote, whether the
     // saved remote is among the remotes now, how many input nodes share its name (a Bluetooth remote can split its keys over several)
@@ -406,16 +421,31 @@ var projectors = {
 // commands run one at a time: behind the startup listing (13 s) their own read can start well after the 20 s base
 // and the section died as a timeout with no data at all on 1722 TVs. The export's ceiling is startup, which is
 // already 4x, so these two change nothing about the worst case.
-var SLOW = {startup: 4, components: 3, settings: 2, launcher: 2, input: 2, tuner: 2, quickWins: 2, firmware: 2, factoryTest: 2};
-function collect(readers, timeoutMs) {
+var SLOW = {startup: 4, components: 3, settings: 2, launcher: 2, input: 2, tuner: 2, quickWins: 2, firmware: 2, factoryTest: 2, firmwareKey: 4};
+function collect(readers, timeoutMs, opts) {
+    var full = opts && opts.full === true;
     return Promise.all(Object.keys(projectors).map(function(name){
+        // Skip the read itself, including its extended deadline. A full export
+        // does not change consent. Use a fixed reason even if no reader was supplied.
+        if(name==='firmwareKey' && !(opts && (opts.keyhash===true || opts.keyraw===true)))
+            return {name:name,status:'unavailable',reason:'not-requested'};
+        // Raw launcher and tuner status include extra log tails with key presses.
+        var raw = full && name!=='firmwareKey' && name!=='input' && name!=='launcher' && name!=='tuner';
         if(typeof readers[name]!=='function')return {name:name,status:'unavailable',reason:'no-reader'};
         return new Promise(function(resolve){var done=false,timer=setTimeout(function(){finish({name:name,status:'timeout',reason:'report-deadline'});},(timeoutMs||20000)*(SLOW[name]||1));
             function finish(v){if(done)return;done=true;clearTimeout(timer);resolve(v);}
             function fail(e){var f=failure(e);finish({name:name,status:'unavailable',reason:f.reason,exitCode:f.exitCode});}
-            Promise.resolve().then(readers[name]).then(function(d){if(!d||d.error)throw Error('unavailable');finish({name:name,status:'ok',data:projectors[name](d)});},fail).catch(fail);
+            Promise.resolve().then(readers[name]).then(function(d){if(!d||d.error)throw Error('unavailable');finish({name:name,status:'ok',data:raw?d:projectors[name](d,opts)});},fail).catch(fail);
         });
-    })).then(function(results){var sections={};results.forEach(function(r){sections[r.name]={status:r.status};if(r.reason)sections[r.name].reason=r.reason;if(r.exitCode!==undefined)sections[r.name].exitCode=r.exitCode;if(r.data)sections[r.name].data=r.data;});return {format:'vetro-diagnostics',schemaVersion:1,appVersion:buildInfo.version,sourceRevision:buildInfo.sourceRevision,sourceDirty:boolean(buildInfo.sourceDirty),privacy:{policy:'allowlist-v1',excluded:['credentials','network addresses','serial numbers','device identity','hostnames','user names','custom display names','URLs','MQTT topics and payloads','command lines','raw logs and errors','viewing history','action history'],note:'Installed package IDs and current process names are included. This is a technical snapshot, not a record of watched content.'},limitations:['One snapshot; not a performance benchmark. CPU rates come from two samples taken a moment apart and may be unavailable.','Catalog entries describe firmware capabilities, not confirmed working controls.','Dependencies are declared registry links only.','Model, firmware and API probes are reported by the Vetro widget and may be out of date; see probeAgeMinutes.','Settings marked implemented have a write path in Vetro; they were not written during this export or tested on this TV.'],sections:sections};});
+    })).then(function(results){var sections={};results.forEach(function(r){sections[r.name]={status:r.status};if(r.reason)sections[r.name].reason=r.reason;if(r.exitCode!==undefined)sections[r.name].exitCode=r.exitCode;if(r.data)sections[r.name].data=r.data;});
+    // The raw firmware key leaves the TV only through the export's explicit raw toggle; the report says so itself.
+    var warnings=[];
+    if(sections.firmwareKey&&sections.firmwareKey.data&&(typeof sections.firmwareKey.data.hex==='string'||typeof sections.firmwareKey.data.keyHex==='string'||typeof sections.firmwareKey.data.keyHexMd5==='string'))warnings.push('sections.firmwareKey.data: the raw firmware package key material (the TA answer and/or the keys derived from it) is in this file because the export was asked for it; diagnostic reports are often posted publicly');
+    var privacy=full
+        ?{policy:'full-unredacted',note:'This encrypted report may include raw logs, serial numbers and network addresses. Input, launcher and tuner data stay filtered. Firmware key data requires separate consent.'}
+        :{policy:'allowlist-v1',excluded:['credentials','network addresses','serial numbers','device identity','hostnames','user names','custom display names','URLs','MQTT topics and payloads','command lines','raw logs and errors','viewing history','action history'],note:'Installed package IDs and current process names are included. This is a technical snapshot, not a record of watched content.'};
+    if(warnings.length)privacy.warnings=warnings;
+    return {format:'vetro-diagnostics',schemaVersion:1,appVersion:buildInfo.version,sourceRevision:buildInfo.sourceRevision,sourceDirty:boolean(buildInfo.sourceDirty),privacy:privacy,limitations:['One snapshot; not a performance benchmark. CPU rates come from two samples taken a moment apart and may be unavailable.','Catalog entries describe firmware capabilities, not confirmed working controls.','Dependencies are declared registry links only.','Model, firmware and API probes are reported by the Vetro widget and may be out of date; see probeAgeMinutes.','Settings marked implemented have a write path in Vetro; they were not written during this export or tested on this TV.'],sections:sections};});
 }
 // CPU and fault rates need two samples. The second only runs while the report
 // deadline still has room, so a slow TV returns the first, rate-less sample

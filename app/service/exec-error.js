@@ -1,7 +1,7 @@
 'use strict';
 // Diagnostic reports carry a failure code from a fixed vocabulary, never the
 // command output. Readers attach it to the Error they already throw.
-var CODES = ['no-root-agent', 'command-timeout', 'command-missing', 'command-failed', 'incomplete', 'unreadable', 'not-requested', 'agent-busy'];
+var CODES = ['no-root-agent', 'command-timeout', 'command-missing', 'command-failed', 'incomplete', 'unreadable', 'not-requested', 'agent-busy', 'ta-refused'];
 function failed(r, message) {
     var error = new Error(message);
     // 127 is the shell's "command not found": on a TV whose systemd was built without busctl every settings,

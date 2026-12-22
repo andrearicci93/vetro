@@ -54,7 +54,6 @@ var FORMAT_QUERY_RE = /(?:^|&)format=(hosts|domains)(?:&|$)/;
 var KEY_CAPABILITY_RE = /[1-9a-f]/i;
 var RC_EMPTY_RE = /^NAME=rc-empty$/m;
 var PLUGIN_SESSION_API_RE = /^\/plugins\/[^\/]+\/s\/[0-9a-f]{32}\/api(?:\/|$)/;
-var COMPONENTS_QUERY_RE = /(?:\?|&)components=1(?:&|$)/;
 var MENU_ID_QUERY_RE = /[?&]id=([^&]+)/;
 var SCOPE_QUERY_RE = /[?&]scope=([^&]*)/;
 var MONITOR_SCOPE_RE = /^(summary|full)$/;
@@ -394,21 +393,24 @@ function settingsNow(forPlan) {
         ((src.shards && src.shards.list) || []).forEach(function (p) { if (p && !p.bundled) shards[p.id] = {enabled: p.enabled === true, version: p.version || null}; });
         quickSettings.GROUPS.forEach(function (g) { labels[g.id] = g.label; });
         var cur = settingsBackup.build(src);
-        return {src: src, cur: {sections: cur.sections, root: root, shards: shards, quick: quick, quickLabels: labels, hbbtvValue: hbbtvValue}};
+        return {src: src, cur: {sections: cur.sections, root: root, shards: shards, quick: quick, quickLabels: labels, hbbtvValue: hbbtvValue,
+            appliedVolumeEdge: src.dock && src.dock.appliedVolumeEdge}};
     });
 }
 
-var diagnosticPending = null, diagnosticComponents = false;
+var diagnosticPending = null, diagnosticSig = null;
 function diagnosticParts(text) { return require('./diagnostic-report.js').parts(text); }
-function downloadDiagnostics(res, withComponents) {
+function downloadDiagnostics(res, withComponents, keyHash, keyRaw, full) {
     // The CPU rate needs a second sample 1.5 s after the first, and the TV runs its commands one after the other:
     // read together, the sample waited behind the 13 s startup listing and came back without a rate (4 of 7 reports).
     // The other reads start once the second sample is queued, so it runs right after the first.
     function later(fn) { return function () { return new Promise(function (r) { setTimeout(r, 1700); }).then(fn); }; }
     withComponents = withComponents === true;
-    // A plain download never joins one that is already reading the manifests, and the other way round.
-    if (diagnosticPending && diagnosticComponents !== withComponents) return diagnosticPending.then(function () { return downloadDiagnostics(res, withComponents); }, function () { return downloadDiagnostics(res, withComponents); });
-    diagnosticComponents = withComponents;
+    keyHash = keyHash === true; keyRaw = keyRaw === true; full = full === true;
+    // A download never joins one already running with different report options, and the other way round.
+    var sig = (withComponents ? 'c' : '') + (keyHash ? 'h' : '') + (keyRaw ? 'r' : '') + (full ? 'f' : '');
+    if (diagnosticPending && diagnosticSig !== sig) return diagnosticPending.then(function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw, full); }, function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw, full); });
+    diagnosticSig = sig;
     if (!diagnosticPending) diagnosticPending = require('./diagnostic-report.js').collect({
         platform: function () { return Object.assign({}, platform.status(), {serviceMetadata: serviceMetadataState}); },
         // The user's choices as the Settings file would save them, from Vetro's own files only (Quick settings and DNS are in their own sections).
@@ -587,6 +589,11 @@ function downloadDiagnostics(res, withComponents) {
                 return out;
             });
         }),
+        // A full report does not imply consent to a firmware key read.
+        firmwareKey: keyHash || keyRaw ? function () {
+            if (!platform.status().agent.connected) throw require('./exec-error.js').coded('no-root-agent', 'no root agent connected');
+            return require('./firmware-key.js').read(agentExecute, {hash: keyHash, raw: keyRaw});
+        } : null,
         factoryTest: later(function () { return factoryTest.read(); }),
         // Opt-in: the manifests of the components the catalog does not know. Without the box ticked the section says so.
         components: withComponents
@@ -594,11 +601,21 @@ function downloadDiagnostics(res, withComponents) {
             : function () { throw require('./exec-error.js').coded('not-requested', 'not requested'); },
         probe: function () { return state; },
         serviceApis: serviceApiProbe
-    }).finally(function () { diagnosticPending = null; });
+    }, undefined, {full: full, keyhash: keyHash, keyraw: keyRaw}).finally(function () { diagnosticPending = null; });
     return diagnosticPending.then(function (report) {
         if (res.destroyed || res.writableEnded) return;
-        res.setHeader('Content-Disposition', 'attachment; filename="vetro-diagnostics.json"');
         res.setHeader('Cache-Control', 'no-store');
+        if (full || keyRaw) {
+            // Sensitive variants never leave the TV in clear: the service encrypts the report to the
+            // developer's public key (report-crypto.js) and serves only the envelope. On failure nothing
+            // is served - there is no plaintext fallback.
+            var sealed;
+            try { sealed = require('./report-crypto.js').encrypt(JSON.stringify(report, null, 2) + '\n'); }
+            catch (e) { return serveJson(res, {error:'Report encryption failed; nothing was saved'}, 500); }
+            res.setHeader('Content-Disposition', 'attachment; filename="vetro-diagnostics.enc.json"');
+            return serveJson(res, sealed);
+        }
+        res.setHeader('Content-Disposition', 'attachment; filename="vetro-diagnostics.json"');
         serveJson(res, report);
     }).catch(function () { serveJson(res, {error:'Diagnostic export unavailable'}, 503); });
 }
@@ -1680,12 +1697,13 @@ function showPairingCode(attempt) {
 var server = http.createServer(function (req, res) {
     var url = (req.url || '/').split('?')[0];
     res.vetroGzip = GZIP_RE.test(String(req.headers && req.headers['accept-encoding'] || ''));
-    // The physmap TPK downloads the same report the dashboard does, authenticated with the secret in its own token file
-    // (or by the sign-in gate below, which it cannot pass). Only this one route is open this way, and only for a GET.
+    // The physmap TPK downloads the standard allowlisted report, authenticated with the secret in its own token file
+    // (or by the sign-in gate below, which it cannot pass). Only this one route is open this way, only for a GET,
+    // and query flags cannot enable the dashboard's full, component or raw-key options.
     if (url === '/diagnostics/agent') {
         if (req.method !== 'GET') return serveJson(res, {error:'Use GET to download diagnostics'}, 405);
         var bearer = /^Bearer ([A-Za-z0-9+/=]{8,128})$/.exec(String(req.headers && req.headers.authorization || ''));
-        if (!bearer || !platform.agentSecret(bearer[1])) return serveJson(res, {error:'agent token required'}, 401);
+        if (!bearer || typeof platform.agentSecret !== 'function' || !platform.agentSecret(bearer[1])) return serveJson(res, {error:'agent token required'}, 401);
         return downloadDiagnostics(res, false);
     }
     // A sandboxed plugin page carries no sign-in cookie; its URL holds a session token the plugin host checks.
@@ -1706,7 +1724,11 @@ var server = http.createServer(function (req, res) {
     }
     if (url === '/diagnostics/download') {
         if (req.method !== 'GET') return serveJson(res, {error:'Use GET to download diagnostics'}, 405);
-        return downloadDiagnostics(res, COMPONENTS_QUERY_RE.test(req.url || ''));
+        // A flag must be a single query parameter, never text inside another value.
+        var flags = require('querystring').parse(req.url.slice(url.length + 1));
+        if (['components', 'keyhash', 'keyraw', 'full'].some(function (k) { return Array.isArray(flags[k]); }))
+            return serveJson(res, {error:'Repeated diagnostic option'}, 400);
+        return downloadDiagnostics(res, flags.components === '1', flags.keyhash === '1', flags.keyraw === '1', flags.full === '1');
     }
     // Packaged widget documents use an opaque (null) origin, or on some runtimes a non-web scheme. Allow
     // only its probe/status exchange, including the JSON POST preflight. The sign-in gate already decided

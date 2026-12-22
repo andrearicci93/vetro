@@ -17,6 +17,7 @@ namespace Launcher.Core
         public const int Pad = 4;
         public const int Thickness = 88, LongVertical = 480, LongHorizontal = 640;
         public const int Inset = 12, IconSize = 40, NumberSize = 32;
+        public const int CommandLength = 152, SignSize = 44;
         public const int NumberBand = 56, IconBand = 64;      // vertical: room above the track for the number and below it for the icon
         public const int HIconX = 24, HTrackX = 80, HNumberRoom = 100, HNumberRight = 28;
 
@@ -39,6 +40,24 @@ namespace Launcher.Core
                 case "hidden": return VolumeEdge.Hidden;
                 default: return VolumeEdge.Left;
             }
+        }
+
+        // A direction has no level. Centre a shorter capsule inside the same
+        // window so switching back to a level never moves the screen edge.
+        public VolumePlacement Command()
+        {
+            var p = new VolumePlacement {
+                Vertical = Vertical, WinX = WinX, WinY = WinY, WinW = WinW, WinH = WinH,
+                BodyW = Vertical ? Thickness : CommandLength,
+                BodyH = Vertical ? CommandLength : Thickness
+            };
+            p.BodyX = BodyX + (BodyW - p.BodyW) / 2;
+            p.BodyY = BodyY + (BodyH - p.BodyH) / 2;
+            p.IconX = p.BodyX + (Thickness - IconSize) / 2;
+            p.IconY = p.BodyY + (Vertical ? CommandLength - Thickness : 0) + (Thickness - IconSize) / 2;
+            p.NumberCenterX = p.BodyX + (Vertical ? Thickness / 2 : CommandLength - Thickness / 2);
+            p.NumberCenterY = p.BodyY + Thickness / 2;
+            return p;
         }
 
         public static VolumePlacement For(VolumeEdge edge, int screenW, int screenH)

@@ -68,6 +68,12 @@ namespace Launcher.Tests
         private static int Main()
         {
             SourceSwitchTests.Run();
+            T.Run("receiver volume and mute snapshots", ReceiverFeedbackTests.Run);
+            ReceiverSessionTests.Run();
+            BluetoothOutputTests.Run();
+            BluetoothSessionTests.Run();
+            OpticalOutputTests.Run();
+            OpticalSessionTests.Run();
             UsbSourcesTests.Run();
             ProcFileTests.Run();
             T.Run("catalog parses well-formed lines", () =>
@@ -818,37 +824,29 @@ namespace Launcher.Tests
                 for (int v = 2; v <= 100; v++) T.True(VolumeModel.FillHeight(v, false, 280) > VolumeModel.FillHeight(v - 1, false, 280), "every step moves the top edge at " + v); T.Eq(VolumeModel.FillHeight(100, false, 280), 280, "full");
             });
 
-            T.Run("Bluetooth volume: Vetro's bar, Samsung's level (U8000F + Echo Dot, 2026-12-18)", () =>
+            T.Run("Bluetooth volume: one opt-in owner, no automatic second route", () =>
             {
-                T.True(BluetoothVolume.Applies(5, false, true) && BluetoothVolume.Applies(6, false, true), "Vol on Bluetooth: Vetro's bar");
-                T.True(!BluetoothVolume.Applies(5, true, true), "mute on Bluetooth keeps Samsung's banner");
-                T.True(!BluetoothVolume.Applies(5, false, false), "no Bluetooth level to show: Samsung's bar, as before");
-                T.True(!BluetoothVolume.Applies(2, false, true) && !BluetoothVolume.Applies(1, false, true) && !BluetoothVolume.Applies(-1, false, true),
-                    "a receiver, an optical soundbar or an unknown output keep Samsung's bar");
-                T.Eq(BluetoothVolume.Predicted(60, -1, -1, 1), 61, "first press: one step up from Samsung's level");
-                T.Eq(BluetoothVolume.Predicted(60, -1, -1, -1), 59, "first press: one step down");
-                T.Eq(BluetoothVolume.Predicted(60, 61, 0.2, 1), 62, "a quick second press steps from the level the bar shows");
-                T.Eq(BluetoothVolume.Predicted(63, 61, 2.0, 1), 64, "a later press steps from Samsung's level again");
-                T.Eq(BluetoothVolume.Predicted(100, -1, -1, 1), 100, "no more than 100");
-                T.Eq(BluetoothVolume.Predicted(0, -1, -1, -1), 0, "no less than 0");
-                T.Eq(BluetoothVolume.BannerKey, "memory/volume-app/banner_disable", "the switch org.tizen.volume-app reads");
-                T.Eq(BluetoothVolume.LevelKey, "memory/menu/network/screenmirroring/get_volume_level_bt", "the level connectivity-common-daemon writes");
-
-                var hold = new BannerHold();
-                T.True(hold.Take(0) && hold.Held, "Samsung's banner on: Vetro turns it off and holds it");
-                T.True(!hold.Take(1), "a second press while held: nothing to write");
-                T.True(hold.Release() && !hold.Held, "given back once");
-                T.True(!hold.Release(), "given back only once");
-                var other = new BannerHold();
-                T.True(!other.Take(1) && !other.Held, "a banner another app turned off is not Vetro's");
-                T.True(!other.Release(), "and Vetro never turns it back on");
-                var refused = new BannerHold();
-                refused.Take(0); refused.Failed();
-                T.True(!refused.Held && !refused.Release(), "a switch Vetro could not set is not held");
-                T.True(BluetoothVolume.LeftHeld(true, true, 1), "a launcher killed in the hold: the next start puts Samsung's bar back");
-                T.True(!BluetoothVolume.LeftHeld(false, true, 1), "no marker: a banner another app turned off stays off");
-                T.True(!BluetoothVolume.LeftHeld(true, true, 0) && !BluetoothVolume.LeftHeld(true, false, 1), "already back, or unreadable: nothing written");
-                T.True(BluetoothVolume.HoldMarker.StartsWith("/tmp/"), "the marker goes with the reboot, like the memory key");
+                var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+                while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "src", "Program.cs"))) dir = dir.Parent;
+                T.True(dir != null, "the launcher's source is next to the tests");
+                string launcher = dir == null ? "" : System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "src", "Program.cs"));
+                Func<string, string> body = head =>
+                {
+                    int a = launcher.IndexOf(head, StringComparison.Ordinal);
+                    int b = a < 0 ? -1 : launcher.IndexOf("\n        private static ", a + head.Length, StringComparison.Ordinal);
+                    return a < 0 || b < 0 ? "" : launcher.Substring(a, b - a);
+                };
+                string volume = body("private static void VolumeKey(Command key)");
+                int mainAt = launcher.IndexOf("private static int Main(string[] args)", StringComparison.Ordinal);
+                string main = mainAt < 0 ? "" : launcher.Substring(mainAt);
+                T.True(volume.Contains("bool receiver = _receiver != null && _receiver.Key("), "the opt-in receiver session sees the key");
+                T.True(main.Contains("visibleBar && Flag(args, \"--bluetooth-volume\")"), "the session starts only with its switch and a visible bar");
+                int passed = volume.IndexOf("if (VolumePassOn.Passed(rc, detached)) return;", StringComparison.Ordinal);
+                int masterPill = volume.IndexOf("ShowPill(volume", StringComparison.Ordinal);
+                T.True(passed >= 0 && masterPill > passed, "a successful external handoff returns before the TV-master pill");
+                T.True(!launcher.Contains("BluetoothVolume") && !launcher.Contains("BannerHold") && !launcher.Contains("KeepSamsungBarAway") &&
+                    !launcher.Contains("ShowBluetoothLevel") && !launcher.Contains("/tmp/vetro-volume-banner.held"),
+                    "the automatic banner holder and predicted pill cannot run beside the opt-in session");
             });
 
             T.Run("commands: partial lines wait, case and spaces tolerated", () =>

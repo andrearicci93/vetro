@@ -22,7 +22,8 @@ namespace Launcher.Ui
 
         private readonly string _assets;
         private readonly Action<string> _log;
-        private readonly VolumePlacement _p;
+        private readonly VolumePlacement _p, _command;
+        private bool _directionOnly;
         private IntPtr _win, _rim, _body, _track, _fill, _clip, _num;
         private readonly IntPtr[] _icons = new IntPtr[3];
         private IntPtr _animator, _holdTimer;
@@ -38,6 +39,7 @@ namespace Launcher.Ui
         public VolumePill(string assets, Action<string> log, int screenW, int screenH, VolumeEdge edge)
         {
             _assets = assets; _log = log; _p = VolumePlacement.For(edge, screenW, screenH);
+            _command = _p.Command();
             _edge = edge; _screenW = screenW;
             _tick = Tick; _holdEnd = OnHoldEnd;
         }
@@ -51,9 +53,46 @@ namespace Launcher.Ui
         public void Show(int volume, bool muted)
         {
             if (!Build()) return;
+            SetDirectionOnly(false);
+            Update(volume, muted);
+            Present();
+        }
+
+        public void ShowDirection(int direction)
+        {
+            if ((direction != 1 && direction != -1) || !Build()) return;
+            SetDirectionOnly(true);
+            _muted = false;
+            _fillLength = 0;
+            _iconLevel = 2;
+            SetLabel(_command, direction > 0 ? "+" : "\u2212");
+            Present();
+        }
+
+        private void SetDirectionOnly(bool compact)
+        {
+            if (_directionOnly == compact) return;
+            var p = compact ? _command : _p;
+            int x = p.BodyX - p.WinX, y = p.BodyY - p.WinY;
+            Efl.evas_object_move(_rim, x - 2, y - 2);
+            Efl.evas_object_resize(_rim, p.BodyW + 4, p.BodyH + 4);
+            Efl.evas_object_move(_body, x, y);
+            Efl.evas_object_resize(_body, p.BodyW, p.BodyH);
+            foreach (var icon in _icons) Efl.evas_object_move(icon, p.IconX - p.WinX, p.IconY - p.WinY);
+            Efl.evas_object_text_font_set(_num, Font, compact ? VolumePlacement.SignSize : VolumePlacement.NumberSize);
+            if (compact)
+            {
+                Efl.evas_object_hide(_track);
+                Efl.evas_object_hide(_fill);
+            }
+            else Efl.evas_object_show(_track);
+            _directionOnly = compact;
+        }
+
+        private void Present()
+        {
             int offset = VolumeScreenProbe.Offset;
             if (offset != _edgeOffset) { _edgeOffset = offset; Efl.evas_object_move(_win, _p.WinX + offset, _p.WinY); }
-            Update(volume, muted);
             double now = Efl.ecore_time_get();
             _until = now + HoldSeconds;
             if (!_shown)
@@ -85,7 +124,16 @@ namespace Launcher.Ui
             return 0;
         }
 
-        private bool Build()
+        public void Dismiss()
+        {
+            if (!_shown) return;
+            _shown = false;
+            CancelHold();
+            Efl.evas_object_hide(_win);
+            // An animator already in flight will retire on its next frame.
+        }
+
+        public bool Build()
         {
             if (_built) return true;
             if (_failed) return false;
@@ -182,10 +230,15 @@ namespace Launcher.Ui
                 }
             }
             _iconLevel = VolumeModel.IconLevel(volume, muted);
-            Efl.evas_object_text_text_set(_num, muted ? "\u2014" : volume.ToString());
+            SetLabel(_p, muted ? "\u2014" : volume.ToString());
+        }
+
+        private void SetLabel(VolumePlacement p, string label)
+        {
+            Efl.evas_object_text_text_set(_num, label);
             int w = Efl.evas_object_text_horiz_advance_get(_num), h = Efl.evas_object_text_vert_advance_get(_num);
-            int nx = _p.Vertical ? _p.NumberCenterX - w / 2 : _p.NumberRight - w;
-            Efl.evas_object_move(_num, nx - ox, _p.NumberCenterY - h / 2 - oy);
+            int nx = p.Vertical || _directionOnly ? p.NumberCenterX - w / 2 : p.NumberRight - w;
+            Efl.evas_object_move(_num, nx - p.WinX, p.NumberCenterY - h / 2 - p.WinY);
         }
 
         private void Apply(double a)
@@ -214,6 +267,7 @@ namespace Launcher.Ui
         {
             try
             {
+                if (!_shown) { _animator = IntPtr.Zero; return 0; }
                 double now = Efl.ecore_time_get();
                 double a = VolumeFade.Alpha(now, _shownAt, _until);
                 if (a <= 0)

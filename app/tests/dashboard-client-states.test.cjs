@@ -369,6 +369,23 @@ process.on('exit', code => { if (code === 0 && !finished) { console.error('FAIL 
     delete response['GET /dock']; delete response['POST /dock'];
     console.log('PASS late launcher answers do not replace newer ones');
 
+    // --- Launcher messages: both sides of the 0.7.7 merge keep their own confirmation ---------------------------------------
+    const dockMessages = [
+        ['showOnWake', {enabled:true, mode:'vetro', showOnWake:true}, 'Open at wake on; the launcher was restarted.'],
+        ['customApi', {enabled:false, mode:'custom', customApp:'org.example.home', customApi:true, customApiActive:true}, 'org.example.home can control Vetro.'],
+        ['receiverVolume', {enabled:true, mode:'vetro', receiverVolume:true, receiverVolumeActive:true}, 'Receiver volume on; the launcher was restarted.'],
+        ['bluetoothVolume', {enabled:true, mode:'vetro', bluetoothVolume:true, bluetoothVolumeActive:true}, 'Bluetooth volume on.'],
+        ['bluetoothVolume', {enabled:true, mode:'vetro', bluetoothVolume:true, bluetoothVolumeActive:false}, 'Bluetooth volume on. Turn on the Volume bar and choose a visible edge.'],
+        ['opticalVolume', {enabled:true, mode:'vetro', opticalVolume:true, opticalVolumeActive:true}, 'Optical volume on.']
+    ];
+    for (const [action, data, message] of dockMessages) {
+        response['POST /dock'] = data;
+        await sandbox.setDock(action, action, {on:true});
+        assert.equal(latest().message, message, action + ' keeps its confirmation');
+    }
+    delete response['POST /dock'];
+    console.log('PASS launcher confirmations keep wake, custom API and external-volume messages');
+
     // --- Restore and Remove: they wait for the other Quick settings actions instead of clearing their busy flag ------------------
     for (const flag of ['quickBusy', 'winsBusy', 'keepBusy']) {
         sandbox[flag] = true; calls.length = 0;

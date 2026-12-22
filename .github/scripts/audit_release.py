@@ -16,7 +16,16 @@ for name in filter(None, paths):
         or path.suffix.lower() in ('.p12', '.pfx', '.wgt', '.cer', '.key', '.log')
         or name.split('/')[-1].startswith('.env')):
         problems.append('Private/generated artifact tracked: ' + name)
-    if path.suffix.lower() in ('.png', '.jpg', '.jpeg', '.dll', '.ico'):
+    if path.suffix.lower() == '.dll':
+        # CodeView RSDS records store a GUID, age and NUL-terminated UTF-8 PDB name.
+        # Permit a bare file name or the virtual /_/ root used by Release PathMap.
+        for pdb in re.findall(rb'RSDS.{20}([^\x00]+\.pdb)\x00', path.read_bytes(), re.S | re.I):
+            pdb = pdb.replace(b'\\', b'/')
+            if b'/' in pdb and not pdb.startswith(b'/_/'):
+                problems.append('Build directory in DLL debug record: ' + name)
+                break
+        continue
+    if path.suffix.lower() in ('.png', '.jpg', '.jpeg', '.ico'):
         continue
     try:
         text = path.read_text()

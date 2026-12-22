@@ -302,8 +302,6 @@ namespace Launcher
                 }
                 if (_dockMapped) OverlayFlag.Mark(OverlayFlag.DockPath, false, null);
                 if (_pad != null && _pad.IsOnScreen) OverlayFlag.Mark(OverlayFlag.PadPath, false, null);
-                // A stop inside the 1.5 s Bluetooth hold: Samsung's bar is put back now, not at the next start.
-                if (_bannerHold.Release()) { Efl.vconf_set_int(BluetoothVolume.BannerKey, 0); OverlayFlag.Mark(BluetoothVolume.HoldMarker, false, null); }
             }
             catch (Exception) { }
         }
@@ -2081,6 +2079,12 @@ namespace Launcher
         }
 
         private static VolumePill _pill;
+        private static ReceiverVolume _receiver;
+        private static VolumePill Pill()
+        {
+            if (_pill == null) _pill = new VolumePill(Path.Combine(AppContext.BaseDirectory, "res"), Log, _pillScreenW, _pillScreenH, _volumeEdge);
+            return _pill;
+        }
         private static VolumeEdge _volumeEdge = VolumeEdge.Left;
         private static int _pillScreenW = DefaultScreenW, _pillScreenH = DefaultScreenH;
 
@@ -2414,25 +2418,20 @@ namespace Launcher
             // The Audio card offers the external output again only once it has been seen playing; the card read it only when it opened, so
             // a TV switched to the TV speakers from Samsung's menu lost its Optical row (S95C, 2026-11-20). Vol reads it at every press.
             if (known) LastExternal(output);
+            // Capture a baseline before forwarding once. Mute and output changes release any volume-only display.
+            int direction = key == Command.VolUp ? 1 : key == Command.VolDown ? -1 : 0;
+            bool receiver = _receiver != null && _receiver.Key(known ? output : -1, direction);
             if (known && !OutputPickerModel.VetroSetsLevel(output))
             {
                 string native = key == Command.VolUp ? "XF86AudioRaiseVolume" : key == Command.VolDown ? "XF86AudioLowerVolume" : "XF86AudioMute";
                 bool detached = VolumePassOn.Works;
-                // On Bluetooth Samsung's bar is kept away before the key reaches Samsung, and Vetro draws its own with Samsung's Bluetooth
-                // level (BluetoothVolume). Mute, another output or an unreadable level: Samsung's bar draws, as before.
-                int btLevel;
-                bool btBar = BluetoothVolume.Applies(output, key == Command.VolMute, ReadInt(BluetoothVolume.LevelKey, out btLevel))
-                    && KeepSamsungBarAway();
-                if (!btBar) GiveSamsungBarBack();
                 int rc = Libc.system(VolumePassOn.Command(KeyTool + native));
                 Log("volume: sound on output " + output + ", key passed to Samsung" + (detached ? " in the background" : "") + " rc=" + rc);
                 // input_keyevent is only known on 2021 firmware: if it is missing or refuses, Vetro changes the TV's level itself, as before,
                 // rather than leaving Vol dead.
-                if (VolumePassOn.Passed(rc, detached))
-                {
-                    if (btBar) ShowBluetoothLevel(btLevel, key == Command.VolUp ? 1 : -1, keyAt);
-                    return;
-                }
+                if (VolumePassOn.Passed(rc, detached)) return;
+                // The TV master cannot stand in for the receiver, even on a failed handoff.
+                if (receiver) { _receiver.Stop(); return; }
             }
             int volume;
             if (!Sound.TryGetVolume(out volume)) { Log("volume: the level cannot be read"); return; }
@@ -2460,7 +2459,7 @@ namespace Launcher
         {
             if (_volumeEdge == VolumeEdge.Hidden) return;      // the level changes, no bar is drawn
             bool first = _pill == null;
-            if (_pill == null) _pill = new VolumePill(Path.Combine(AppContext.BaseDirectory, "res"), Log, _pillScreenW, _pillScreenH, _volumeEdge);
+            Pill();
             bool probe = _perf && !_pill.IsOnScreen;
             if (probe)
             {
@@ -2470,101 +2469,6 @@ namespace Launcher
             }
             _pill.Show(volume, muted);
             if (probe) _pillProbe.HandlerDone(Efl.ecore_time_get());
-        }
-
-        private static bool ReadInt(string key, out int value)
-        {
-            value = 0;
-            try { return Efl.vconf_get_int(key, out value) == 0; } catch (Exception) { return false; }
-        }
-
-        private static readonly BannerHold _bannerHold = new BannerHold();
-        private static IntPtr _bannerTimer;
-        private static readonly Efl.TaskCb BannerBackCb = OnBannerBack;
-
-        /// <summary>Keeps Samsung's volume banner away until <see cref="BluetoothVolume.BannerHoldSeconds"/> after this press. False when it
-        /// cannot: Samsung's bar then draws and Vetro's does not, so there are never two.</summary>
-        private static bool KeepSamsungBarAway()
-        {
-            int current;
-            if (!ReadInt(BluetoothVolume.BannerKey, out current)) { Log("volume: Samsung's banner switch cannot be read"); return false; }
-            if (_bannerHold.Take(current))
-            {
-                int rc = Efl.vconf_set_int(BluetoothVolume.BannerKey, 1);
-                if (rc != 0) { _bannerHold.Failed(); Log("volume: Samsung's bar cannot be kept away rc=" + rc); return false; }
-                OverlayFlag.Mark(BluetoothVolume.HoldMarker, true, Log);
-                Log("volume: sound on Bluetooth, Samsung's bar kept away");
-            }
-            if (_bannerTimer != IntPtr.Zero) Efl.ecore_timer_del(_bannerTimer);
-            _bannerTimer = Efl.ecore_timer_add(BluetoothVolume.BannerHoldSeconds, BannerBackCb, IntPtr.Zero);
-            return true;
-        }
-
-        /// <summary>Samsung's banner draws again (only when Vetro had turned it off).</summary>
-        private static void GiveSamsungBarBack()
-        {
-            if (_bannerTimer != IntPtr.Zero) { Efl.ecore_timer_del(_bannerTimer); _bannerTimer = IntPtr.Zero; }
-            if (_bannerHold.Release())
-            {
-                Log("volume: Samsung's bar back rc=" + Efl.vconf_set_int(BluetoothVolume.BannerKey, 0));
-                OverlayFlag.Mark(BluetoothVolume.HoldMarker, false, Log);
-            }
-        }
-
-        /// <summary>At start: a launcher that was killed while it held Samsung's bar away leaves it off; it comes back here.</summary>
-        private static void RecoverBannerHold()
-        {
-            try
-            {
-                if (!File.Exists(BluetoothVolume.HoldMarker)) return;
-                int key;
-                bool read = ReadInt(BluetoothVolume.BannerKey, out key);
-                if (BluetoothVolume.LeftHeld(true, read, key))
-                    Log("volume: Samsung's bar back after a launcher that held it rc=" + Efl.vconf_set_int(BluetoothVolume.BannerKey, 0));
-                OverlayFlag.Mark(BluetoothVolume.HoldMarker, false, Log);
-            }
-            catch (Exception ex) { Log("volume: " + ex.Message); }
-        }
-
-        private static byte OnBannerBack(IntPtr data)
-        {
-            _bannerTimer = IntPtr.Zero;
-            try { GiveSamsungBarBack(); } catch (Exception ex) { Log("volume: " + ex.Message); }
-            return 0;
-        }
-
-        private static int _btShown = -1;
-        private static double _btPressAt = -1;
-        private static IntPtr _btRereadTimer;
-        private static readonly Efl.TaskCb BtRereadCb = OnBtReread;
-
-        /// <summary>Vetro's bar for a Vol press Samsung handles on Bluetooth: the level Samsung is about to set at once, then the level it
-        /// wrote (<see cref="BluetoothVolume.RereadSeconds"/> later, once the speaker has answered).</summary>
-        private static void ShowBluetoothLevel(int read, int dir, double keyAt)
-        {
-            double now = Efl.ecore_time_get();
-            _btShown = BluetoothVolume.Predicted(read, _btShown, _btPressAt < 0 ? -1 : now - _btPressAt, dir);
-            _btPressAt = now;
-            ShowPill(_btShown, false, keyAt);
-            if (_btRereadTimer != IntPtr.Zero) Efl.ecore_timer_del(_btRereadTimer);
-            _btRereadTimer = Efl.ecore_timer_add(BluetoothVolume.RereadSeconds, BtRereadCb, IntPtr.Zero);
-        }
-
-        private static byte OnBtReread(IntPtr data)
-        {
-            _btRereadTimer = IntPtr.Zero;
-            try
-            {
-                int level;
-                if (ReadInt(BluetoothVolume.LevelKey, out level) && level != _btShown && _pill != null && _pill.IsOnScreen)
-                {
-                    Log("volume: Bluetooth level " + level + " (the bar showed " + _btShown + ")");
-                    _btShown = level;
-                    _pill.Show(level, false);
-                }
-            }
-            catch (Exception ex) { Log("volume: " + ex.Message); }
-            return 0;
         }
 
         private static byte OnFifo(IntPtr data, IntPtr handler)
@@ -3267,9 +3171,13 @@ namespace Launcher
             {
                 string engine = SetupEnvironment();
                 Log("start pid=" + Libc.getpid() + " uid=" + Libc.getuid() + " engine=" + engine);
-                RecoverBannerHold();
 
                 Efl.elm_init(0, IntPtr.Zero);
+                // Ecore can now retry releases from a killed instance even with the bar off.
+                bool visibleBar = _volumeEdge != VolumeEdge.Hidden;
+                _receiver = ReceiverVolume.Start(new SourceControl(), Pill, Log,
+                    visibleBar && Flag(args, "--receiver-volume"), visibleBar && Flag(args, "--bluetooth-volume"),
+                    visibleBar && Flag(args, "--optical-volume"));
                 _win = Efl.elm_win_add(IntPtr.Zero, "tvlauncher", Efl.ElmWinNotification);
                 if (_win == IntPtr.Zero) { Log("elm_win_add failed"); return 2; }
 
@@ -3432,7 +3340,12 @@ namespace Launcher
                 if (_claimHome) PreloadEcoreKeyEvent();
                 DrainStartupInput();   // after the collection: a Home answered here goes straight to its first frame
                 Log("elm_run");
-                Efl.elm_run();
+                try { Efl.elm_run(); }
+                finally
+                {
+                    if (_receiver != null && !ReceiverVolume.Recover(new SourceControl()))
+                        Log("receiver: could not restore Samsung banners on exit");
+                }
                 Log("elm_run returned");
                 Efl.elm_shutdown();
             }

@@ -46,6 +46,19 @@ const execError = require('../service/exec-error');
   assert.equal(lateRoot.sections.firmware.data.front, 'samsung-home', 'the late facts are projected as usual');
   assert.equal(lateRoot.sections.factoryTest.status, 'ok', 'factoryTest gets twice the base budget');
 
+  // Every merged deadline multiplier stays distinct: two-times sections arrive after 260 ms against a 200 ms base,
+  // components (3x), startup and firmwareKey (4x) arrive after 450 ms. They run together, so this adds one delay, not ten.
+  const delayed = (ms, value) => () => new Promise(r => setTimeout(() => r(value), ms));
+  const budgets = await report.collect({
+    settings: delayed(260, {items: []}), launcher: delayed(260, {}), input: delayed(260, {}),
+    tuner: delayed(260, {}), quickWins: delayed(260, {}), firmware: delayed(260, {}), factoryTest: delayed(260, {}),
+    components: delayed(450, {}), startup: delayed(450, []),
+    firmwareKey: delayed(450, {bytes: 416, source: 'swu-ta', format: 'raw'})
+  }, 200, {keyhash: true});
+  ['settings', 'launcher', 'input', 'tuner', 'quickWins', 'firmware', 'factoryTest', 'components', 'startup', 'firmwareKey'].forEach(name => {
+    assert.equal(budgets.sections[name].status, 'ok', name + ' keeps its merged report deadline');
+  });
+
   // Projections: kernel threads counted, idle networks and dead fields dropped, provenance labelled.
   const now = Math.floor(Date.now() / 1000);
   const full = await report.collect({
