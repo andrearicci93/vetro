@@ -157,13 +157,15 @@ Updater.prototype.notePid = function (pid) {
 
 Updater.prototype._file = function (n) { return path.join(this.workDir, n); };
 Updater.prototype.status = function () {
+    var pending = readJson(this._file('pending.json'));
     return {
         configured: !!this.publicKey,
         source: this.source,
         version: this.buildInfo.version || null,
         shell: this.buildInfo.shell || 1,
         busy: this.busy,
-        pending: readJson(this._file('pending.json')),
+        pending: pending,
+        pendingExpired: !!pending && !this._pendingUpdate(pending),
         last: readJson(this._file('result.json')),
         canRollBack: this._backupFits(readJson(this._file('backup.json'))),
         registry: this.registrySync || null
@@ -237,8 +239,8 @@ Updater.prototype._adapt = function (files) {
 // first update's files. The record lives on disk, so this also holds after a service restart; it stops counting once
 // the watchdog's waiting time (plus a margin) has passed, so a record left behind by a dead watchdog cannot block
 // updates forever. rollback() stays allowed: it is the way out of this state.
-Updater.prototype._pendingUpdate = function () {
-    var pending = readJson(this._file('pending.json'));
+Updater.prototype._pendingUpdate = function (pending) {
+    if (pending === undefined) pending = readJson(this._file('pending.json'));
     if (!pending) return null;
     var at = typeof pending.at === 'number' ? pending.at : 0;
     return Date.now() - at < this.waitSteps * 2000 + 60000 ? pending : null;

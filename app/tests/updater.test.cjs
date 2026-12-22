@@ -111,6 +111,7 @@ const cases = {
         assert.match(f.read('service/build-info.js'), /"port":9123/);
         assert.equal(fs.readFileSync(path.join(f.work, 'backup', 'service', 'a.js'), 'utf8'), 'old a');
         assert.equal(f.u.status().pending.to, '0.4.1'); assert.equal(f.u.status().canRollBack, true);
+        assert.equal(f.u.status().pendingExpired, false);
         assert.ok(!fs.readdirSync(path.join(f.install, 'service')).some(n => /\.vnew$/.test(n)), 'no temp copies left');
         // the new version starts and confirms itself; the watchdog then leaves the files alone
         const up = new Updater({ publicKey: publicPem, installDir: f.install, workDir: f.work, buildInfo: { version: '0.4.1', shell: 1 }, execute: () => Promise.reject(new Error('unused')) });
@@ -178,6 +179,8 @@ const cases = {
         const pendingFile = path.join(f.work, 'pending.json');
         const rec = JSON.parse(fs.readFileSync(pendingFile, 'utf8')); rec.at = Date.now() - 3600 * 1000; fs.writeFileSync(pendingFile, JSON.stringify(rec));
         assert.equal(again._pendingUpdate(), null);
+        assert.equal(again.status().pendingExpired, true, 'the dashboard can distinguish stale records using TV time');
+        assert.equal(again.status().pending.to, '0.4.1', 'preserve the record for diagnostics');
         // and the way out stays open: manual rollback is allowed while pending
         fs.writeFileSync(pendingFile, JSON.stringify({ from: '0.4.0', to: '0.4.1', dock: false, at: Date.now() }));
         await f.u.rollback();

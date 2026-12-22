@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Dashboard updates.** Vetro now waits for startup confirmation before announcing a successful update. If you reopen the dashboard while confirmation is pending, it keeps checking. If Vetro returns to the previous version, the dashboard reports the version without guessing why ([#484](https://github.com/andrearicci93/vetro/issues/484)).
+
 ## 0.7.8 — 2026-12-22
 
 ### Hotfix for launcher, remote control and TV tuner
