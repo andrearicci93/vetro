@@ -10,10 +10,12 @@
 // is none twice in a row it starts vetrotvapp.svc alone, never the app with its screen. A launcher process left behind without a service
 // is ended first (the -k / -s pair of updater.js), because starting an app the TV thinks is running does nothing.
 //
-// It waits 5 minutes after a try, then 10, 20, 40 and 60, and stops trying after MAX_TRIES until the service has been up for
-// CALM_ROUNDS. It does nothing while an update waits for its confirmation (the updater's watchdog has that time), and it ends by itself
-// when the switch is off, when Vetro is uninstalled or its service disabled, or when the TV is shutting down. The unit is
-// transient: a restart of the TV removes it, and Vetro starts it again while the switch is on.
+// It waits 5 minutes after a try, then 10, 20, 40 and 60, and stops trying after MAX_TRIES. A run of CALM_ROUNDS (10 minutes) counts as
+// a start that worked and clears both the count and the wait. So a service that ends again and again after a useful run is started
+// every time (the S95B: after about 22, 25 and 45 minutes), and one that ends within a few minutes of each start is given up on. It
+// does nothing while an update waits for its confirmation (the updater's watchdog has that time), and it ends by itself when the
+// switch is off, when Vetro is uninstalled or its service disabled, or when the TV is shutting down. The unit is transient: a restart
+// of the TV removes it, and Vetro starts it again while the switch is on.
 //
 // Tested with a real shell and fake TV commands; not tried on a TV.
 var fs = require('fs');
@@ -26,7 +28,7 @@ var UNIT = 'vetro-service-keeper';
 var APP_ID = 'vetrotvapp.svc';
 var DB = '/opt/dbspace/.pkgmgr_parser.db';
 var CHECK_MS = 10 * 60000;
-var MAX_TRIES = 6, CALM_ROUNDS = 30, UPDATE_ROUNDS = 6;
+var MAX_TRIES = 6, CALM_ROUNDS = 10, UPDATE_ROUNDS = 6;
 var PATH_RE = /^\/[A-Za-z0-9_.\/-]+$/;
 
 function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base64 -d | sh'; }
@@ -46,7 +48,7 @@ function loop(o) {
         'while sleep ' + (o.round || 60) + ' </dev/null; do',
         '  chosen || exit 0',
         '  [ $wait -gt 0 ] && wait=$((wait-1))',
-        '  if up; then gone=0; held=0; calm=$((calm+1)); [ $calm -ge ' + CALM_ROUNDS + ' ] && tries=0; continue; fi',
+        '  if up; then gone=0; held=0; calm=$((calm+1)); [ $calm -ge ' + CALM_ROUNDS + ' ] && { tries=0; wait=0; }; continue; fi',
         '  calm=0; gone=$((gone+1)); [ $gone -ge 2 ] || continue',
         '  if [ -f ' + paths[1] + '/pending.json ] && [ $held -lt ' + UPDATE_ROUNDS + ' ]; then held=$((held+1)); continue; fi',
         '  [ $wait -eq 0 ] && [ $tries -lt ' + MAX_TRIES + ' ] || continue',

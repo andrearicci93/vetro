@@ -36,12 +36,27 @@ function play(rounds, o) {
   fs.writeFileSync(at('choice.json'), o.choice || '{"on":true}');
   fs.writeFileSync(at('registered'), o.registered === undefined ? '1' : o.registered);
   fs.writeFileSync(at('system'), o.system || 'running');
+  if (o.calls) fs.writeFileSync(at('calls'), o.calls);
   if (o.stub) fs.writeFileSync(at('stub'), '');
   if (o.pending) fs.writeFileSync(at('update/pending.json'), '{}');
   const text = loop({file: sh + '/choice.json', updateDir: sh + '/update', countFile: sh + '/starts', proc: sh + '/proc', port: 8099});
-  const r = spawnSync('sh', ['-c', 'PATH=' + sh + '/bin:$PATH; export PATH; ' + wrap(text)], {encoding: 'utf8', timeout: 50000});
+  const r = spawnSync('sh', ['-c', 'PATH=' + sh + '/bin:$PATH; export PATH; ' + wrap(text)], {encoding: 'utf8', timeout: 110000});
   assert.equal(r.stderr, '');
   return {calls: read('calls').split('\n').filter(Boolean), starts: read('starts').trim(), left: read('rounds')};
+}
+
+// The same loop with a service that listens for `run` rounds after every start and then ends. Gives the rounds of the starts.
+function live(run, rounds) {
+  const scripted = fs.readFileSync(at('bin/sleep'), 'utf8');
+  command('sleep', `[ "$1" = 8 ] && exit 0
+read -r n < ${sh}/round; n=$((n+1)); [ $n -le ${rounds} ] || exit 1; echo $n > ${sh}/round; echo x >> ${sh}/count
+while read -r a x; do s=$a; done < ${sh}/calls; [ $((n-s)) -le ${run} ] && l=0A || l=01
+echo "   0: 00000000:1FA3 00000000:0000 $l 00000000:00000000" > ${sh}/proc/net/tcp`);
+  fs.writeFileSync(at('round'), '0\n');
+  const calls = play('', {calls: '0 first run\n'}).calls.slice(1);
+  fs.writeFileSync(at('bin/sleep'), scripted, {mode: 0o755});
+  assert.equal(read('round').trim(), String(rounds), 'played to the end');
+  return calls.map(c => parseInt(c, 10));
 }
 
 (async () => {
@@ -57,6 +72,13 @@ function play(rounds, o) {
   assert.deepEqual(r.calls.map(c => parseInt(c, 10)), [2, 7, 17, 37, 77, 137]); assert.equal(r.calls.length, MAX_TRIES);
   // Up for half an hour: the count starts again.
   assert.deepEqual(play('dd' + 'u'.repeat(30) + 'dd' + 'd'.repeat(6)).calls.map(c => parseInt(c, 10)), [2, 34, 39]);
+  // Up for ten minutes is enough, and it clears the wait of an earlier try too (the fourth one would hold until round 77). Nine is not.
+  assert.deepEqual(play('d'.repeat(37) + 'u'.repeat(10) + 'dd').calls.map(c => parseInt(c, 10)), [2, 7, 17, 37, 49]);
+  assert.deepEqual(play('d'.repeat(37) + 'u'.repeat(9) + 'ddd').calls.map(c => parseInt(c, 10)), [2, 7, 17, 37]);
+  // 500 minutes with a service that ends 22 minutes after every start: started again every time, at the second look.
+  assert.deepEqual(live(22, 500), Array.from({length: 20}, (_, i) => 24 * (i + 1)));
+  // One that ends 3 minutes after every start: given up on after MAX_TRIES.
+  assert.equal(live(3, 200).length, MAX_TRIES);
   // Up for less: the wait goes on, so a service that keeps ending is not started over and over.
   assert.deepEqual(play('dduudd').calls.length, 1);
   // An update that waits for its confirmation: left to the updater for six rounds.
