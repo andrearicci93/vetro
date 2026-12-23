@@ -737,8 +737,16 @@ function renderRootNote(d){
  if(backend==='vddebugmenu'||backend==='sdb-archive'){
   var debug=backend==='vddebugmenu',route=debug?'debug menu':'SDB';
   if(installed===true){
-   if(connected)return show('ok','Root: connected; no Companion install needed','Root is connected. '+seen+'. The selected route is the '+route+', which does not require Vetro Root Companion. '+noReinstall);
-   return show('need',companion.stale?'Root: '+route+' is used here; Companion may already be installed':'Root: '+route+' is used here; Companion is already installed',seen+', but this firmware uses the '+route+' route. You do not need to reinstall or open Companion for this route.'+(code?' Last failure: '+code+'.':'')+' If Vetro later selects Companion, this card will change.',routeSteps);
+   // This route never reads the companion package: root comes from SDB or the debug menu, and the package changes nothing
+   // here. So an install of it is not a step to take and not evidence to read: the card ignores it and says to remove it,
+   // which is the instruction it was missing. The steps name the app in prose only, so no TV value reaches the fixed markup.
+   var removeSteps=['Open <strong>Apps and processes</strong>, find the Companion app and choose <strong>Uninstall package</strong>. If it is not listed there, open Apps on the TV, go to the settings icon of the Apps screen, select it and choose <strong>Delete</strong>; menu names vary by model and year. Apps2Samsung lists the installed apps and can remove it too.',
+    'Come back to this page. The Companion plays no part in this route, so root works the same with it gone.'],
+    removal=companion.stale?'If it is still on the TV, it can be removed':'It can be removed';
+   if(connected)return show('ok','Root: connected; Companion is not needed','Root is connected through the '+route+' route, which does not use Vetro Root Companion. '+seen+'. '+removal+' from Apps and processes, and root stays as it is.');
+   return show('need','Root: Companion is not needed on the '+route+' route',
+    (companion.stale?'The last TV inventory saw '+companionName+' installed':'The app inventory shows '+companionName+' installed')+', but this TV does not need it: root on this TV comes from the '+route+' route, which ignores the package.'+(code?' Last failure: '+code+'.':'')+(companion.stale?' If it is still on the TV, remove it with the steps below, then fix the route.':' Remove it with the steps below, then fix the route.'),
+    removeSteps.concat(routeSteps));
   }
   if(connected)return show('ok','Root: active through the '+route,debug?'No TPK on this firmware: the debug menu started the agent.':'No TPK on this firmware: the agent was started over SDB.');
   var why=debug?(declined==='platform-unknown'?'The Tizen version could not be read, and Vetro does not try that menu on a guess.'

@@ -124,18 +124,47 @@ assert.match(text(), /outside 6 to 9/);
 sandbox.renderRootNote({mode: 'tv-integration', rooting: {backend: 'sdb-archive'}, agent: {connected: false}});
 assert.match(title(), /SDB is used here/);
 
-// A redundant Companion install on an SDB TV is named, without sending the user to Apps2Samsung again.
+// A redundant Companion install on an SDB TV: this route ignores the package, so the card says to remove it instead of
+// asking the owner to open or reinstall it (#484: the card never asked for the removal).
 sandbox.renderRootNote({mode: 'tv-integration', companion: {installed: true, stale: false}, rooting: {backend: 'sdb-archive'}, agent: {connected: false}});
-assert.match(title(), /SDB is used here; Companion is already installed/);
-assert.match(text(), /do not need to reinstall or open Companion for this route/);
-assert.doesNotMatch(steps(), /Apps2Samsung/);
-assert.match(steps(), /Developer Mode/);
+assert.match(title(), /Companion is not needed on the SDB route/, 'the heading is the removal, not an install');
+assert.match(text(), /The app inventory shows Vetro Root Companion installed, but this TV does not need it/);
+assert.match(text(), /which ignores the package/);
+assert.match(text(), /Remove it with the steps below, then fix the route/);
+assert.match(steps(), /Apps and processes<\/strong>, find the Companion app and choose <strong>Uninstall package/);
+assert.match(steps(), /settings icon of the Apps screen/, 'the TV menu is the fallback when the package is not listed');
+assert.doesNotMatch(steps(), /search for <strong>Vetro Root Companion<\/strong> and download and install/, 'nothing asks for an install on this route');
+assert.match(steps(), /Developer Mode/, 'the route steps still come after the removal');
+assert.equal((steps().match(/<li>/g) || []).length, 5, 'two removal steps, then the three route steps');
 
-// The same redundant install with root already connected is green and needs no action.
+// A failure code is carried, and the removal still comes first.
+sandbox.renderRootNote({mode: 'tv-integration', companion: {installed: true, stale: false}, rooting: {backend: 'vddebugmenu', failure: {code: 'preflight-failed'}}, agent: {connected: false}});
+assert.match(title(), /not needed on the debug menu route/);
+assert.match(text(), /Last failure: preflight-failed/);
+
+// A stale positive asks for the removal conditionally, and names the label the TV actually exposed.
+sandbox.renderRootNote({mode: 'tv-integration', companion: {installed: true, stale: true, variant: 'install', label: 'Vetro Physmap Persist'}, rooting: {backend: 'sdb-archive'}, agent: {connected: false}});
+assert.match(text(), /The last TV inventory saw Vetro Physmap Persist installed/);
+assert.match(text(), /If it is still on the TV, remove it with the steps below/);
+
+// Restore shares the package ID: the removal uses the label the TV exposed, and never calls it the root app.
+sandbox.renderRootNote({mode: 'tv-integration', companion: {installed: true, stale: false, variant: 'restore', label: 'Vetro Root Companion Restore'}, rooting: {backend: 'sdb-archive'}, agent: {connected: false}});
+assert.match(text(), /Vetro Root Companion Restore installed/);
+assert.match(text(), /which ignores the package/);
+
+// The same redundant install with root already connected is green, and still says it can go.
 sandbox.renderRootNote({mode: 'tv-integration', companion: {installed: true, stale: false}, rooting: {backend: 'vddebugmenu'}, agent: {connected: true, uid: 0}});
 assert.match(note().className, /ok/);
-assert.match(title(), /no Companion install needed/);
-assert.equal(steps(), '');
+assert.match(title(), /Companion is not needed/);
+assert.match(text(), /Root is connected through the debug menu route, which does not use Vetro Root Companion/);
+assert.match(text(), /It can be removed from Apps and processes, and root stays as it is/);
+assert.equal(steps(), '', 'green needs no steps');
+
+// A label from the TV stays text on this route too: the removal steps never carry it.
+sandbox.renderRootNote({mode: 'tv-integration', companion: {installed: true, stale: false, variant: 'unknown', label: '<img src=x onerror=alert(1)>'}, rooting: {backend: 'sdb-archive'}, agent: {connected: false}});
+assert.match(text(), /<img src=x onerror=alert\(1\)> installed/, 'the label is kept as text');
+assert.ok(!/onerror/.test(steps()), 'no label reaches the fixed removal steps');
+assert.ok(!/onerror/.test(title()));
 
 // An unknown route never hides a confirmed redundant install.
 sandbox.renderRootNote({mode: 'tv-integration', companion: {installed: true, stale: false}, rooting: {backend: null}, agent: {connected: false}});
