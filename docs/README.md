@@ -27,11 +27,11 @@ that they match.
 
 | Artifact | Name | Notes |
 | --- | --- | --- |
-| Stable WGT | `vetro-<version>.wgt` | Signed release asset, for example `vetro-0.7.7.wgt` |
+| Stable WGT | `vetro-<version>.wgt` | Unsigned release asset, signed by Apps2Samsung at install; for example `vetro-0.7.7.wgt` |
 | Preview WGT | `vetro-<version>-preview-<label>.wgt` | Test build; include `unsigned` in the label when the package is unsigned |
 | Local build | `app/dist/vetro-app-only.wgt` | Generated output, ignored by Git and never a release asset |
 
-See the [release checklist](RELEASING.md) before tagging. The signed Vetro WGT is
+See the [release checklist](RELEASING.md) before tagging. The unsigned Vetro WGT is
 a release asset. The install companion TPK built in
 [companion](../companion/README.md) may also be attached only with explicit
 owner approval for that release; Restore is never attached. Packages are unsigned,
