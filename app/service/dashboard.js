@@ -739,11 +739,13 @@ function renderRootNote(d){
   if(installed===true){
    // This route never reads the companion package: root comes from SDB or the debug menu, and the package changes nothing
    // here. So an install of it is not a step to take and not evidence to read: the card ignores it and says to remove it,
-   // which is the instruction it was missing. The steps name the app in prose only, so no TV value reaches the fixed markup.
-   var removeSteps=['Open <strong>Apps and processes</strong>, find the Companion app and choose <strong>Uninstall package</strong>. If it is not listed there, open Apps on the TV, go to the settings icon of the Apps screen, select it and choose <strong>Delete</strong>; menu names vary by model and year. Apps2Samsung lists the installed apps and can remove it too.',
-    'Come back to this page. The Companion plays no part in this route, so root works the same with it gone.'],
+   // which is the instruction it was missing. The removal is the TV's own: the package is not removed from inside Vetro.
+   // The steps name the app in prose only, so no TV value reaches the fixed markup.
+   var removeSteps=['On the TV, open <strong>Apps</strong>, go to the settings icon of the Apps screen, select the Companion app and choose <strong>Delete</strong>. Menu names vary by model and year.',
+    'If that menu does not offer Delete, use <strong>Apps2Samsung</strong>: its desktop and Android apps list the installed apps and can remove them from there.',
+    'Open Vetro again. The Companion plays no part in this route, so root works the same with it gone.'],
     removal=companion.stale?'If it is still on the TV, it can be removed':'It can be removed';
-   if(connected)return show('ok','Root: connected; Companion is not needed','Root is connected through the '+route+' route, which does not use Vetro Root Companion. '+seen+'. '+removal+' from Apps and processes, and root stays as it is.');
+   if(connected)return show('ok','Root: connected; Companion is not needed','Root is connected through the '+route+' route, which does not use Vetro Root Companion. '+seen+'. '+removal+' from the TV’s Apps screen, and root stays as it is.');
    return show('need','Root: Companion is not needed on the '+route+' route',
     (companion.stale?'The last TV inventory saw '+companionName+' installed':'The app inventory shows '+companionName+' installed')+', but this TV does not need it: root on this TV comes from the '+route+' route, which ignores the package.'+(code?' Last failure: '+code+'.':'')+(companion.stale?' If it is still on the TV, remove it with the steps below, then fix the route.':' Remove it with the steps below, then fix the route.'),
     removeSteps.concat(routeSteps));

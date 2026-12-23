@@ -6,7 +6,7 @@
 
 - **Dashboard updates.** Vetro now waits for startup confirmation before announcing a successful update. If you reopen the dashboard while confirmation is pending, it keeps checking. If Vetro returns to the previous version, the dashboard reports the version without guessing why ([#484](https://github.com/andrearicci93/vetro/issues/484)).
 
-- **Root Companion when it is not used.** On a TV whose root comes from the SDB route or the debug menu, the dashboard now ignores an installed Vetro Root Companion and says to remove it, with the steps for it, instead of asking the owner to open or reinstall it. Removing the package changes nothing about root on those routes ([#484](https://github.com/andrearicci93/vetro/issues/484)).
+- **Root Companion when it is not used.** On a TV whose root comes from the SDB route or the debug menu, the dashboard now ignores an installed Vetro Root Companion and says to remove it, with the steps for it: the TV's own Apps screen, or Apps2Samsung, not Vetro's own uninstall. Removing the package changes nothing about root on those routes ([#484](https://github.com/andrearicci93/vetro/issues/484)).
 
 ## 0.7.8 — 2026-12-22
 

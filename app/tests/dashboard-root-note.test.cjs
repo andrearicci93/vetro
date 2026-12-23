@@ -131,11 +131,13 @@ assert.match(title(), /Companion is not needed on the SDB route/, 'the heading i
 assert.match(text(), /The app inventory shows Vetro Root Companion installed, but this TV does not need it/);
 assert.match(text(), /which ignores the package/);
 assert.match(text(), /Remove it with the steps below, then fix the route/);
-assert.match(steps(), /Apps and processes<\/strong>, find the Companion app and choose <strong>Uninstall package/);
-assert.match(steps(), /settings icon of the Apps screen/, 'the TV menu is the fallback when the package is not listed');
+assert.match(steps(), /On the TV, open <strong>Apps<\/strong>, go to the settings icon of the Apps screen, select the Companion app and choose <strong>Delete<\/strong>/, 'the TV menu comes first');
+assert.match(steps(), /If that menu does not offer Delete, use <strong>Apps2Samsung<\/strong>/);
+assert.doesNotMatch(steps(), /Apps and processes/, 'the package is not removed from inside Vetro');
+assert.doesNotMatch(steps(), /Uninstall package/, 'Vetro does not offer its own uninstall for the Companion');
 assert.doesNotMatch(steps(), /search for <strong>Vetro Root Companion<\/strong> and download and install/, 'nothing asks for an install on this route');
 assert.match(steps(), /Developer Mode/, 'the route steps still come after the removal');
-assert.equal((steps().match(/<li>/g) || []).length, 5, 'two removal steps, then the three route steps');
+assert.equal((steps().match(/<li>/g) || []).length, 6, 'three removal steps, then the three route steps');
 
 // A failure code is carried, and the removal still comes first.
 sandbox.renderRootNote({mode: 'tv-integration', companion: {installed: true, stale: false}, rooting: {backend: 'vddebugmenu', failure: {code: 'preflight-failed'}}, agent: {connected: false}});
@@ -157,7 +159,7 @@ sandbox.renderRootNote({mode: 'tv-integration', companion: {installed: true, sta
 assert.match(note().className, /ok/);
 assert.match(title(), /Companion is not needed/);
 assert.match(text(), /Root is connected through the debug menu route, which does not use Vetro Root Companion/);
-assert.match(text(), /It can be removed from Apps and processes, and root stays as it is/);
+assert.match(text(), /It can be removed from the TV’s Apps screen, and root stays as it is/);
 assert.equal(steps(), '', 'green needs no steps');
 
 // A label from the TV stays text on this route too: the removal steps never carry it.
