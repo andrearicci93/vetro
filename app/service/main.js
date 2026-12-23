@@ -416,7 +416,7 @@ function downloadDiagnostics(res, withComponents, keyHash, keyRaw, full) {
     if (diagnosticPending && diagnosticSig !== sig) return diagnosticPending.then(function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw, full); }, function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw, full); });
     diagnosticSig = sig;
     if (!diagnosticPending) diagnosticPending = require('./diagnostic-report.js').collect({
-        platform: function () { return Object.assign({}, platform.status(), {serviceMetadata: serviceMetadataState}); },
+        platform: function () { return Object.assign({}, platform.status(), {serviceMetadata: serviceMetadataState, lastEnd: serviceEnd.last}); },
         // The user's choices as the Settings file would save them, from Vetro's own files only (Quick settings and DNS are in their own sections).
         choices: function () { return settingsBackup.build(settingsSource()).sections; },
         // The widget's probe wins. The service adds the firmware and Tizen version it reads itself; that read starts at once
@@ -1456,11 +1456,15 @@ function inputRetryFailed(){if(++inputFailures>=INPUT_RETRY_FAST)inputRetryAt=Da
 function stopHelpers(){extraInputs.forEach(function(b){b.stop();});extraInputs=[];physical.stop();}
 function pauseInputFault(message){inputError=message;inputFaultUntil=Date.now()+INPUT_FAULT_PAUSE_MS;stopHelpers();}
 var inputLifecycleActive=true, inputGeneration=0;
+// How this service ends and how the run before it ended (service-end.js).
+var serviceEndModule=require('./service-end.js'), serviceEnd=new serviceEndModule.ServiceEnd();
+var serviceBeatTimer=setInterval(function(){serviceEnd.beat();},serviceEndModule.BEAT_MS);if(serviceBeatTimer.unref)serviceBeatTimer.unref();
 function startInputLifecycle(){inputLifecycleActive=true;}
 function stopInputLifecycle(){inputLifecycleActive=false;stopInput('lifecycle');if(keyObserver)keyObserver.stop();}
+function stopFromRuntime(){serviceEnd.note('stopped');stopInputLifecycle();}
 if(typeof module!=='undefined'){
     module.exports.onStart=startInputLifecycle;module.exports.onRequest=startInputLifecycle;
-    module.exports.onStop=stopInputLifecycle;module.exports.onExit=stopInputLifecycle;
+    module.exports.onStop=stopFromRuntime;module.exports.onExit=stopFromRuntime;
 }
 function inputPreference(){var p=remapStore.input;return p&&p.enabled===true&&typeof p.device==='string'?p:{enabled:false};}
 // The interception holds every remote: saved as all:true, with one of the remotes in device and node as well. An older Vetro
@@ -1871,6 +1875,7 @@ function becomeOwner() {
     if (serviceOwner) return;
     serviceOwner = true;
     updater.notePid(process.pid);
+    serviceEnd.start();
     startBridge();
     platform.start();
     plugins.start();
@@ -2021,13 +2026,13 @@ dock.setShards(plugins);       // plugins that take over an app's launcher tile 
 plugins.register(require('./plugin-tuner.js').definition(tuner));
 // A plugin's timer or socket callback throws outside every guard the host has. Without this the whole service ended with it
 // (and, past the first minute after a boot, came back with the plugin enabled and ended again). Plugin code is stopped and the
-// service goes on; an error from anywhere else is printed and ends the process, as it always did.
+// service goes on; an error from anywhere else is printed and ends the service in a way the TV starts it again after (service-end.js).
 process.on('uncaughtException', function (e) {
     var handled = false;
     try { handled = plugins.handleCrash(e); } catch (x) { handled = false; }
     if (handled) { try { console.error('plugin stopped after an uncaught error: ' + (e && e.message)); } catch (x) { /* none */ } return; }
     try { console.error(e && e.stack || e); } catch (x) { /* none */ }
-    process.exit(1);
+    serviceEnd.leave(e);
 });
 // A deliberate stop is not a crash: close the boot marker so the next start is not put in safe mode.
 // Plugins with an async stop() (e.g. restoring YouTube's DB row) get a short bounded grace window before exit.
@@ -2036,6 +2041,7 @@ var shuttingDown = false;
     process.on(sig, function () {
         if (shuttingDown) return;
         shuttingDown = true;
+        serviceEnd.note('signal');
         stopInputLifecycle();
         var done = false;
         function leave() { if (!done) { done = true; process.exit(0); } }

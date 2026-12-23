@@ -261,9 +261,13 @@ function looksCount(o,f){return o&&typeof o==='object'?Object.keys(o).filter(fun
 function choices(o,at){var out={};Object.keys(o&&typeof o==='object'?o:{}).slice(0,64).forEach(function(k){var v=o[k],p=at?at+'.'+k:k;
     out[k]=v===null||v===undefined?null:typeof v==='boolean'?v:Array.isArray(v)?Math.min(v.length,9999):typeof v==='object'?choices(v,p):
         CHOICE_WORDS[p]&&CHOICE_WORDS[p].indexOf(v)>=0?v:v!=='';});return out;}
+// How the run of the service before this one ended (service-end.js): fixed words, numbers, and for an error its class and the place in Vetro's code.
+var END_PLACE_RE = /^[a-z0-9-]{1,40}\.js:\d{1,6}$/;
+function lastEnd(d){return d?{how:choice(d.how,['error','stopped','signal','unknown']),error:token(d.error),code:token(d.code),place:typeof d.place==='string'&&END_PLACE_RE.test(d.place)?d.place:null,
+    ranSeconds:numeric(d.ranSeconds),downSeconds:numeric(d.downSeconds),availableKiB:numeric(d.availableKiB),sameProcess:boolean(d.sameProcess)}:null;}
 var projectors = {
     choices:function(d){return choices(d,'');},
-    platform:function(d){return {mode:token(d.mode),running:boolean(d.running),prepared:boolean(d.prepared),rootAgent:{connected:boolean((d.agent||{}).connected),uid:numeric((d.agent||{}).uid)},rooting:rooting(d),rootAttempts:attempts(d),rootChannel:channel(d),rootRuntime:choice((d.preflight||{}).runtime,['3.1','6.0']),runtime:token((d.self||{}).node),persistence:'unknown',backgroundExecution:'unknown',serviceMetadata:choice(d.serviceMetadata,['unsupported','unregistered','present','added','failed']),
+    platform:function(d){return {mode:token(d.mode),running:boolean(d.running),prepared:boolean(d.prepared),rootAgent:{connected:boolean((d.agent||{}).connected),uid:numeric((d.agent||{}).uid)},rooting:rooting(d),rootAttempts:attempts(d),rootChannel:channel(d),rootRuntime:choice((d.preflight||{}).runtime,['3.1','6.0']),runtime:token((d.self||{}).node),persistence:'unknown',backgroundExecution:'unknown',serviceMetadata:choice(d.serviceMetadata,['unsupported','unregistered','present','added','failed']),lastEnd:lastEnd(d.lastEnd),
         bootstrap:d.bootstrap?{step:token(d.bootstrap.step),status:token(d.bootstrap.status)}:null,
         rootBackendDetection:d.rootBackendDetection?{source:choice(d.rootBackendDetection.source,['environment','stored-probe','tizen-release','legacy-default','widget-platform-capability','archive-fallback','archive-gate','firmware','stored-probe-firmware','vddebug-fallback']),platformVersion:require('./device-info.js').version(d.rootBackendDetection.platformVersion),declined:choice(d.rootBackendDetection.declined,['already-tried','not-archive','platform-unknown','platform-outside-window'])}:null,
         vdProfile:choice(d.vdProfile,['paced','generic'])};},

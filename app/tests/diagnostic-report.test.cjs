@@ -22,7 +22,7 @@ const probeStore=require('../service/probe');
  const secret='PERSONAL_SENTINEL@example.com';
  const poison={username:secret,password:secret,serial:secret,hostname:secret,bootId:secret,token:secret,error:null,unknown:secret};
  const readers={
-  platform:()=>({...poison,serviceMetadata:'added',mode:'tv-integration',running:true,agent:{connected:true,uid:0,pid:123,identity:secret},self:{node:'v12.4.0',pid:123},timing:{firstConnect:{ms:65400}},
+  platform:()=>({...poison,serviceMetadata:'added',lastEnd:{...poison,how:'error',error:'TypeError',code:null,place:'mqtt-bridge.js:41',ranSeconds:600,downSeconds:60,availableKiB:800000,sameProcess:true},mode:'tv-integration',running:true,agent:{connected:true,uid:0,pid:123,identity:secret},self:{node:'v12.4.0',pid:123},timing:{firstConnect:{ms:65400}},
    attempts:[{phase:'launch',t:Date.now()-120000,connect:'fail:sdbClosed',err:secret},{phase:'agent-connected',output:secret},{phase:'launch',t:Date.now()-60000,connect:'fail:'+secret},{phase:'launch',t:Date.now()-30000,connect:'fail:preflight-failed'},{phase:'launch',t:Date.now(),connect:'ok'},{phase:'launch',t:Date.now()}]}),
   device:()=>({...poison,model:'QE50Q80A',firmware:'T-NKM2DEUC-2301.1',realModel:'192.0.2.10'}),
   inventory:()=>({...poison,apps:[{...poison,name:secret,author:secret,appId:'com.samsung.tv.acr',packageId:'com.samsung.tv.acr-service',version:'1.0',disabled:true,onboot:false,dependencies:[{packageId:'org.tizen.test',version:'1.0',token:secret}]}]}),
@@ -58,6 +58,7 @@ const probeStore=require('../service/probe');
  assert.deepEqual(d.sections.mqtt.data.keyEvents,{mode:'selected',keys:3},'the key events mode and how many codes, never the codes');assert.equal(d.sections.mqtt.data.playback,true);assert.equal(d.sections.mqtt.data.programme,false);
  const su=d.sections.selfUpdate.data;assert.equal(su.version,'0.7.4');assert.equal(su.pending,true);assert.equal(su.lastState,'updated');assert.deepEqual([su.registry.ok,su.registry.changed,su.registry.version,su.registry.hasError],[true,true,'0.7.4',false]);assert(su.registry.ageMinutes>=1&&su.registry.ageMinutes<=3);
  assert.equal(d.sections.platform.data.persistence,'unknown');
+ assert.deepEqual(d.sections.platform.data.lastEnd,{how:'error',error:'TypeError',code:null,place:'mqtt-bridge.js:41',ranSeconds:600,downSeconds:60,availableKiB:800000,sameProcess:true},'how the run before this one ended, and nothing else of it');
  assert.equal(d.sections.platform.data.serviceMetadata,'added','whether the boot-start key reached the registry is in the report');
  assert.equal(d.sections.inventory.data.apps[0].disabled,true);
  assert.equal(d.sections.settings.data.items[0].value,65538);
