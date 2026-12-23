@@ -22,7 +22,7 @@ package for a working device integration.
 - [Performance measurements and limitations](docs/PERFORMANCE.md)
 - [Startup delay test](docs/BOOT-TEST.md)
 
-The app catalog (`service/app-facts.js`) is generated from a private firmware dump:
+The app catalog (`service/app-facts.js`) is generated from a firmware dump:
 
 ```sh
 python3 scripts/build-app-catalog.py /path/to/dump/rootfs /tmp/app-facts-full.json --compact service/app-facts.js

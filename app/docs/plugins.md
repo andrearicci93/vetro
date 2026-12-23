@@ -315,6 +315,11 @@ HTTP (on the TV, port of the dashboard):
 | `* /plugins/<id>/api/<sub>` | your `route()` |
 | `GET /plugins/launcher/api/card?plugin=<id>` · `POST /plugins/launcher/api/card-select?plugin=<id>&row=<row id>` | used by the launcher itself for a Shard's Control center card: tab-separated text lines, always `200` (`status ok` or `unavailable`, `note`, `choosable`, `row id label value ticked`) |
 | `POST /plugins/launcher/api/open?slug=<tile>` | used by the launcher itself when a tile is taken over by a Shard: answers `202` at once and starts the app in the background |
+| `GET /plugins/launcher/api/home-wait?ms=<1000..30000>` | for a custom launcher app (the app Home opens): waits for the next Home press and answers `{home: true, id}`, or `{home: false}` when the time runs out. One waiter, the newest. From the TV only |
+| `POST /plugins/launcher/api/home-ack?id=<id>&take=1\|0` | the app's answer to `{home: true}`: `take=1` keeps the press (Home does not open the app), `take=0` lets Home open it as before. No answer within 1.2 s counts as `take=0` |
+| `POST /plugins/launcher/api/home-press` | used by the launcher itself before it opens the custom launcher app: `{taken: true}` when the waiting app took the press |
+
+A custom launcher app reads these answers only while the owner has turned on **Let *app* control Vetro** (Launcher → Settings): Tizen drops Vetro's replies to another package until then, and with it on the app has Vetro's rights, root commands included.
 
 Bundle: `{ "format": "vetro-plugin", "version": 1, "manifest": {…}, "files": { "index.js": "…" } }`.
 

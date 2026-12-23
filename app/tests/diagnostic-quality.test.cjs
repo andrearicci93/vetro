@@ -19,7 +19,14 @@ const execError = require('../service/exec-error');
   }, 50);
   assert(!JSON.stringify(d).includes(secret));
   assert.deepStrictEqual(d.sections.startup, {status: 'unavailable', reason: 'command-timeout'});
-  assert.deepStrictEqual(d.sections.monitor, {status: 'unavailable', reason: 'command-failed', exitCode: 127});
+  assert.deepStrictEqual(d.sections.monitor, {status: 'unavailable', reason: 'command-missing', exitCode: 127});
+  // 127 is "command not found", not a command that ran and failed: the difference is what tells a reader the
+  // TV lacks the tool instead of the command being wrong. Anything else keeps the old code.
+  const ex = require('../service/exec-error');
+  assert.equal(ex.failed({exit_code: 127}, 'x').code, 'command-missing');
+  assert.equal(ex.failed({exit_code: 1}, 'x').code, 'command-failed');
+  assert.equal(ex.failed({exit_code: 127, timed_out: true}, 'x').code, 'command-timeout');
+  assert.ok(ex.CODES.indexOf('command-missing') >= 0, 'the new code is in the vocabulary the report validates');
   assert.equal(d.sections.privacy.reason, 'error');
   assert.equal(d.sections.hbbtv.reason, 'no-root-agent');
   assert.deepStrictEqual(d.sections.catalog, {status: 'unavailable', reason: 'error'});
@@ -27,6 +34,30 @@ const execError = require('../service/exec-error');
   assert.equal(d.sections.mqtt.reason, 'no-reader');
   assert.equal(d.sections.firmware.reason, 'no-root-agent');
   assert.equal(d.sections.quickWins.reason, 'agent-busy');
+
+  // A root read that starts late is not missing data: firmware and factoryTest wait behind the startup listing in the
+  // agent's queue, so each gets twice the base budget. At 260 ms against a 200 ms base they must still arrive, and
+  // before this they were dropped whole on 1722 TVs (X22UD, BU8000 reports).
+  const lateRoot = await report.collect({
+    firmware: () => new Promise(r => setTimeout(() => r({front: 'com.samsung.tv.csfs'}), 260)),
+    factoryTest: () => new Promise(r => setTimeout(() => r({present: true}), 260))
+  }, 200);
+  assert.equal(lateRoot.sections.firmware.status, 'ok', 'firmware gets twice the base budget');
+  assert.equal(lateRoot.sections.firmware.data.front, 'samsung-home', 'the late facts are projected as usual');
+  assert.equal(lateRoot.sections.factoryTest.status, 'ok', 'factoryTest gets twice the base budget');
+
+  // Every merged deadline multiplier stays distinct: two-times sections arrive after 260 ms against a 200 ms base,
+  // components (3x), startup and firmwareKey (4x) arrive after 450 ms. They run together, so this adds one delay, not ten.
+  const delayed = (ms, value) => () => new Promise(r => setTimeout(() => r(value), ms));
+  const budgets = await report.collect({
+    settings: delayed(260, {items: []}), launcher: delayed(260, {}), input: delayed(260, {}),
+    tuner: delayed(260, {}), quickWins: delayed(260, {}), firmware: delayed(260, {}), factoryTest: delayed(260, {}),
+    components: delayed(450, {}), startup: delayed(450, []),
+    firmwareKey: delayed(450, {bytes: 416, source: 'swu-ta', format: 'raw'})
+  }, 200, {keyhash: true});
+  ['settings', 'launcher', 'input', 'tuner', 'quickWins', 'firmware', 'factoryTest', 'components', 'startup', 'firmwareKey'].forEach(name => {
+    assert.equal(budgets.sections[name].status, 'ok', name + ' keeps its merged report deadline');
+  });
 
   // Projections: kernel threads counted, idle networks and dead fields dropped, provenance labelled.
   const now = Math.floor(Date.now() / 1000);
@@ -79,10 +110,33 @@ const execError = require('../service/exec-error');
     vdProfile: 'paced'
   });
   assert.deepStrictEqual(lastAttempt.bootstrap, {step: 'vddebugmenu', status: 'dispatching'});
-  assert.deepStrictEqual(lastAttempt.rootBackendDetection, {source: 'archive-fallback'});
+  assert.deepStrictEqual(lastAttempt.rootBackendDetection, {source: 'archive-fallback', platformVersion: null, declined: null});
   assert.equal(lastAttempt.vdProfile, 'paced');
   assert(!JSON.stringify(lastAttempt).includes(secret));
-  assert.deepStrictEqual(report.projectors.platform({rootBackendDetection: {source: secret}, vdProfile: secret}).rootBackendDetection, {source: null});
+  assert.deepStrictEqual(report.projectors.platform({rootBackendDetection: {source: secret}, vdProfile: secret}).rootBackendDetection, {source: null, platformVersion: null, declined: null});
+  // The platform version is what the handover to the debug menu turns on, so it is kept (digits and dots only)
+  // together with the fixed word saying why the handover did not happen.
+  assert.deepStrictEqual(report.projectors.platform({rootBackendDetection: {source: 'legacy-default', platformVersion: '6.5', declined: 'platform-unknown'}}).rootBackendDetection,
+    {source: 'legacy-default', platformVersion: '6.5', declined: 'platform-unknown'});
+  assert.equal(report.projectors.platform({rootBackendDetection: {platformVersion: '6.5 '}}).rootBackendDetection.platformVersion, null);
+  assert.equal(report.projectors.platform({rootBackendDetection: {declined: secret}}).rootBackendDetection.declined, null);
+  // The .NET host the launcher runs on (dotnet.js facts) and the dock's own control execs: fixed words, numbers and a short
+  // directory name, so a report says why the dock did not start without carrying a path or a command line.
+  const hostData = report.projectors.launcher({
+    host: {route: 'media', refused: 'EPERM', loaders: ['no-x', 'ENOENT', secret], media: ['x', 'no-x']},
+    hostFacts: {dyn: 126, ldroute: 126, media: 0, mediaDir: 'vprobe', text: secret}
+  });
+  assert.deepStrictEqual(hostData.host, {route: 'media', refused: 'EPERM', loaders: ['no-x', 'ENOENT', null], media: ['x', 'no-x']});
+  assert.deepStrictEqual(hostData.hostFacts, {dyn: 126, ldroute: 126, media: 0, mediaDir: 'vprobe'});
+  assert(!JSON.stringify(hostData).includes(secret));
+  assert.equal(report.projectors.launcher({host: {route: secret, refused: secret, loaders: secret}}).host.route, null);
+  assert.deepStrictEqual(report.projectors.launcher({hostFacts: {dyn: secret, mediaDir: secret}}).hostFacts,
+    {dyn: null, ldroute: null, media: null, mediaDir: null});
+  // The systemd library on /dev/shm: a symlink to the TV's own copy after 0.7.7, a plain file before.
+  const sysd = report.projectors.firmware({libShm: '1', libShmKind: 'symlink'}).systemd;
+  assert.equal(sysd.libShm, true);
+  assert.equal(sysd.libShmKind, 'symlink');
+  assert.equal(report.projectors.firmware({libShmKind: secret}).systemd.libShmKind, null);
   assert.equal(report.projectors.platform({vdProfile: secret}).vdProfile, null);
   // The root channel: why each agent was lost, late answers and busy refusals; numbers and fixed words only.
   const channel = report.projectors.platform({timing: {losses: 2}, channel: {lateAnswers: 3, lateMaxMs: 12400, busyRefusals: 1,

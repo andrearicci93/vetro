@@ -21,10 +21,11 @@ var fs = require('fs');
 var os = require('os');
 var path = require('path');
 var atomicFile = require('./atomic-file.js');
+var dotnet = require('./dotnet.js');
 // Regular expressions compiled once at module load, not on every call.
 var QUOTE_RE = /'/g;
 var PROBE_TUNER_RE = /^tuner=(\d+)$/m;
-var PROBE_FLAG_RE = /^(client|tvs|dotnet|viewer)=([01])$/gm;       // stateful: reset lastIndex before each use
+var PROBE_FLAG_RE = /^(client|tvs|dotnet|launcher|viewer)=([01])$/gm;       // stateful: reset lastIndex before each use
 var LOG_SPLIT = 'log:\n';
 
 var SHARE = '/opt/usr/home/owner/share';
@@ -85,6 +86,8 @@ function Tuner(options) {
     this.build = options.build || null;         // this Vetro build: a tuner started by another one is restarted (supervise)
     this.language = options.language || null;   // the language of the texts on the TV (tv-language.js)
     this.noMotion = options.noMotion || null;   // the launcher's Reduce motion setting: the tuner follows it
+    this.localSet = options.localSet || null;   // the TV's local set (Vetro page probe): guide times in local time for some (epgLocalTime)
+    this.epgStarted = null;                     // whether this run started the tuner with --epg-local-time
     this.cheapBroken = false;                   // as for the launcher: the full probe found running a pid the cheap check did not
     this.changes = 0;                           // counts starts and stops: the supervision goes back to its short interval when it moves
     // First start of this service run, in seconds since the TV booted (as the launcher's bootTimeline): serviceStart, agentSeen,
@@ -103,6 +106,24 @@ Tuner.prototype.installed = function () {
     catch (e) { return false; }
 };
 
+// Local sets whose broadcasts carry guide times in local wall-clock time, which Samsung's daemon keeps as if they were UTC (#460:
+// Brazil's ISDB-T, measured on a Q70A). The tuner gets --epg-local-time there and converts (tuner/src/Core/EpgClock.cs). The local
+// set comes from the Vetro page's probe (productinfo.getLocalSet); a region is added here only with a measurement from a TV of it.
+var EPG_LOCAL_TIME_SETS = ['BRA_DTV'];
+function epgLocalTime(localSet) {
+    return typeof localSet === 'string' && EPG_LOCAL_TIME_SETS.indexOf(localSet.trim().toUpperCase()) >= 0;
+}
+
+Tuner.prototype.epgLocal = function () {
+    try { return epgLocalTime(this.localSet ? this.localSet() : null); } catch (e) { return false; }
+};
+
+// The running tuner was started with the other guide clock: the local set arrived after its start (the Vetro page probes later).
+Tuner.prototype.epgChanged = function (saved) {
+    var started = typeof this.epgStarted === 'boolean' ? this.epgStarted : typeof saved.epgLocal === 'boolean' ? saved.epgLocal : false;
+    return started !== this.epgLocal();
+};
+
 Tuner.prototype.readState = function () {
     try {
         var s = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
@@ -111,6 +132,7 @@ Tuner.prototype.readState = function () {
         var state = {enabled: !!s && s.enabled === true, since: s && typeof s.since === 'number' ? s.since : null};
         if (s && typeof s.build === 'string') state.build = s.build;   // the Vetro build that last started the tuner
         if (s && typeof s.buildPid === 'number') state.buildPid = s.buildPid;   // and the process it started
+        if (s && typeof s.epgLocal === 'boolean') state.epgLocal = s.epgLocal;   // and whether with --epg-local-time
         return state;
     } catch (e) { return {enabled: false, since: null}; }
 };
@@ -144,11 +166,12 @@ Tuner.prototype.writeFeatures = function () {
 Tuner.prototype.probe = function () {
     var self = this;
     var script = [
-        'p=$(cat ' + PID_FILE + ' 2>/dev/null)',
+        'echo -n System > /proc/self/attr/current 2>/dev/null; p=$(cat ' + PID_FILE + ' 2>/dev/null)',
         'if [ -n "$p" ] && tr "\\0" " " < /proc/$p/cmdline 2>/dev/null | grep -q ' + DLL + '; then echo "tuner=$p"; else echo "tuner="; fi',
         'if ls ' + CLIENT_GLOB + ' >/dev/null 2>&1' + CLIENT_FIXED.map(function (f) { return ' || [ -e ' + f + ' ]'; }).join('') + '; then echo client=1; else echo client=0; fi',
         'if pidof tvs-daemon >/dev/null 2>&1; then echo tvs=1; else echo tvs=0; fi',
         'if [ -x /usr/bin/dotnet ]; then echo dotnet=1; else echo dotnet=0; fi',
+        'if [ -x /usr/bin/dotnet-launcher ]; then echo launcher=1; else echo launcher=0; fi',
         'if [ -e /usr/apps/' + TARGET_APP + ' ]; then echo viewer=1; else echo viewer=0; fi',
         // The version folders of Samsung's client, for the diagnostic report (which versions exist on which firmware is not known yet).
         'echo "clientver=$(ls ' + CLIENT_ROOT + ' 2>/dev/null | tr "\\n" ",")"',
@@ -172,7 +195,7 @@ Tuner.prototype.probe = function () {
         var elsewhere = /^clientelse=(.*)$/m.exec(out);
         if (elsewhere) self._clientElsewhere = elsewhere[1].split(',').filter(function (v) { return v.length > 0; }).slice(0, 6);
         return {running: !!pid, pid: pid ? +pid[1] : null, client: flags.client === true, tvs: flags.tvs === true,
-            dotnet: flags.dotnet === true, viewer: flags.viewer === true,
+            dotnet: flags.dotnet === true, launcher: flags.launcher === true, viewer: flags.viewer === true,
             clientVersions: versions ? versions[1].split(',').filter(function (v) { return CLIENT_VERSION_RE.test(v); }).slice(0, 5) : [],
             clientFiles: dlls ? dlls[1].split(',').filter(function (v) { return v.length > 0; }).slice(0, 12) : [],
             clientElsewhere: self._clientElsewhere || [],
@@ -209,7 +232,7 @@ Tuner.prototype.runningNow = function () {
 
 // The reason this TV cannot run the tuner, or null when it can.
 function unsupportedReason(p) {
-    if (!p.dotnet) return 'This TV cannot run Vetro’s tuner.';   // no .NET runtime (the report's tuner.prerequisites says which part is missing)
+    if (!p.dotnet && !p.launcher) return 'This TV cannot run Vetro’s tuner.';   // no .NET runtime (the report's tuner.prerequisites says which part is missing)
     if (!p.client) return 'This TV cannot run Vetro’s tuner: the part of Samsung’s live TV it uses is missing.';
     if (!p.tvs) return 'The TV’s tuner is not running.';
     return null;
@@ -224,7 +247,7 @@ Tuner.prototype.status = function () {
         var reason = unsupportedReason(p);
         self.unsupported = reason;
         return Object.assign(base, {running: p.running, pid: p.pid, supported: reason === null, unsupportedReason: reason,
-            samsungTunerFound: p.viewer, prerequisites: {dotnet: p.dotnet, client: p.client, tvs: p.tvs, viewer: p.viewer},
+            samsungTunerFound: p.viewer, prerequisites: {dotnet: p.dotnet, launcher: p.launcher, client: p.client, tvs: p.tvs, viewer: p.viewer},
             clientVersions: p.clientVersions, clientFiles: p.clientFiles, clientElsewhere: p.clientElsewhere, log: p.log});
     }).catch(function (e) {
         return Object.assign(base, {running: null, pid: null, supported: null, unsupportedReason: null, samsungTunerFound: null, prerequisites: null, clientVersions: [], clientFiles: [], clientElsewhere: [], log: '', probeError: e.message});
@@ -241,14 +264,15 @@ Tuner.prototype.status = function () {
 Tuner.prototype.startScript = function (quiet) {
     var env = 'HOME=/home/owner XDG_RUNTIME_DIR=/run WAYLAND_DISPLAY=wayland-0 DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0';
     var state = this.readState();
+    var run = dotnet.command();
     var args = DLL + ' --resident --notif --control ' + CONTROL + ' --log ' + LOG_FILE + ' --pid-file ' + PID_FILE +
-        ' --takeover ' + TARGET_APP + ' --features ' + q(this.featuresFile) + (this.language ? this.language.arg() : '') + (quiet ? ' --quiet' : '');
+        ' --takeover ' + TARGET_APP + ' --features ' + q(this.featuresFile) + (this.language ? this.language.arg() : '') + (quiet ? ' --quiet' : '') + (this.epgLocal() ? ' --epg-local-time' : '');
     return [
         this.stopLines(),
         'cd ' + q(this.dir),
         'systemd-run --unit=' + UNIT + ' --collect -p WorkingDirectory=' + q(this.dir) + ' -p KillSignal=SIGKILL -p StandardOutput=null -p StandardError=null ' +
-            '/usr/bin/env ' + env + ' /usr/bin/dotnet ' + args + ' >/dev/null 2>&1 || ' +
-        '{ ' + env + ' setsid nohup /usr/bin/dotnet ' + args + ' </dev/null >/dev/null 2>&1 & }',
+            '/usr/bin/env ' + env + ' ' + run + ' ' + args + ' >/dev/null 2>&1 || ' +
+        '{ echo -n System > /proc/self/attr/current 2>/dev/null; ' + env + ' setsid nohup ' + run + ' ' + args + ' </dev/null >/dev/null 2>&1 & }',
         'echo started'
     ].join('\n');
 };
@@ -289,11 +313,15 @@ Tuner.prototype.launch = function (quiet) {
     var self = this;
     try { this.writeFeatures(); } catch (e) { return Promise.reject(e); }
     this.changes++;
-    this.mark('startIssued');
     // As for the launcher: right after a boot the start script gets the long wait, and one that still runs out of time
     // is not a failure (the tuner usually comes up from that same attempt): waitRunning() decides.
-    var t0 = this.now();
-    return this.execute(wrap(this.startScript(quiet)), this.uptime() < BOOT_WINDOW_S ? BOOT_WAIT_MS : 10000).then(function (r) {
+    var t0, epg;
+    return dotnet.confirmCli(this.execute).then(function () {
+        self.mark('startIssued');
+        t0 = self.now();
+        epg = self.epgLocal();
+        return self.execute(wrap(self.startScript(quiet)), self.uptime() < BOOT_WINDOW_S ? BOOT_WAIT_MS : 10000);
+    }).then(function (r) {
         self.mark('startCallMs', self.now() - t0);
         if (r && r.timed_out) self.mark('startTimedOut', true);
         if (!r || !r.timed_out) check(r, 'Start');
@@ -301,6 +329,8 @@ Tuner.prototype.launch = function (quiet) {
     }).then(function (p) {
         self.mark('running');
         self.startedHere = true;   // in memory too: a state that cannot be saved must not restart the tuner at every round
+        self.epgStarted = epg;
+        try { if (self.readState().epgLocal !== epg) self.patchState({epgLocal: epg}); } catch (e) { /* epgStarted holds it for this run */ }
         if (self.build) { try { self.rememberBuild(p); } catch (e) {} }
         return p;
     });
@@ -383,7 +413,7 @@ Tuner.prototype.supervise = function (agentConnected) {
     return this.runningNow().then(function (c) { return c.cheap && !c.running ? self.probe() : c; }).then(function (p) {
         // A tuner started by another build of Vetro (the package was installed again over a running one) is the old
         // binary in its own unit: it is started again, once. See the launcher's supervise (dock.js).
-        if (p.running && self.otherBuild(saved, p)) return self.launch(true).then(function () { self.failures = 0; self.superviseFailed = false; self.lastError = null; return 'started'; });
+        if (p.running && (self.otherBuild(saved, p) || self.epgChanged(saved))) return self.launch(true).then(function () { self.failures = 0; self.superviseFailed = false; self.lastError = null; return 'started'; });
         // A warning left by an earlier failed round is stale once the tuner is seen running.
         var age = self.lastStartAt ? self.now() - self.lastStartAt : Infinity;
         if (p.running) {
@@ -420,4 +450,4 @@ Tuner.prototype.restartAfterUpdate = function () {
     return this.runningNow().then(function (p) { return p.running && !self.otherBuild(self.readState(), p) ? self.status() : self.restart(true); });
 };
 
-module.exports = {Tuner: Tuner, LOG_FILE: LOG_FILE, PID_FILE: PID_FILE, STATE_FILE: STATE_FILE, TARGET_APP: TARGET_APP, CONTROL: CONTROL, unsupportedReason: unsupportedReason, COMMANDS: COMMANDS};
+module.exports = {Tuner: Tuner, epgLocalTime: epgLocalTime, LOG_FILE: LOG_FILE, PID_FILE: PID_FILE, STATE_FILE: STATE_FILE, TARGET_APP: TARGET_APP, CONTROL: CONTROL, unsupportedReason: unsupportedReason, COMMANDS: COMMANDS};

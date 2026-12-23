@@ -773,6 +773,7 @@ internal static class SamsungTvRemoteInputAgent
         int codeOffset = typeOffset + 2;
         int valueOffset = codeOffset + 2;
         Dictionary<int, string> keyNames = ReadKeyNames();
+        bool hdmiVolume = filter && Environment.GetEnvironmentVariable("VETRO_HDMI_VOLUME") == "1";
         Dictionary<ushort, bool> pressedBlocked = new Dictionary<ushort, bool>();
         HashSet<ushort> pressedWake = new HashSet<ushort>();
         long sequence = 0;
@@ -870,7 +871,9 @@ internal static class SamsungTvRemoteInputAgent
                     bool original;
                     if (value == 1)
                     {
-                        block = first;
+                        // Keep Samsung's native press, repeats and release together for ARC.
+                        // A synthetic volume key can return success without reaching CEC.
+                        block = first && !PassHdmiVolume(code, hdmiVolume);
                         pressedBlocked[code] = block;
                     }
                     else if (pressedBlocked.TryGetValue(code, out original))
@@ -1162,6 +1165,14 @@ internal static class SamsungTvRemoteInputAgent
             {
             }
         });
+    }
+
+    private static bool PassHdmiVolume(ushort code, bool enabled)
+    {
+        if (!enabled || code < 66 || code > 68) return false;
+        int output;
+        try { return VconfGetInt("file/private/sound/feature/SpeakerSelection", out output) == 0 && output == 2; }
+        catch (Exception) { return false; }
     }
 
     private static int ReadCurrentSourceType()

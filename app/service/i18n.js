@@ -6,6 +6,7 @@
 //
 //  * A key is the English text of one element. {0}, {1}… stand for values ("Installed: Vetro {0}").
 //  * Forms that depend on the number are separated by ^: "few^many" or "one^few^many". The first number in the text decides.
+//  * A key that ends with a space is a text with markup after it: "Open " before an app's name is not the button "Open".
 //  * A text without an entry of its own is tried in parts: what stands between " · ", then sentence by sentence.
 (function (root) {
     'use strict';
@@ -39,7 +40,7 @@
                 var numeric = count && first; first = false;
                 return numeric ? '(\\d[\\d.,]*)' : key.charAt(0) === '{' && p === '{0}' && parts[1] === '' ? '(.*?)' : '(.*?\\S|)';
             }).join('');
-            patterns.push({test: longest, length: parts.join('').length, re: new RegExp('^' + source + '$'), text: texts[key], order: order});
+            patterns.push({test: longest, length: parts.join('').length, short: parts.join('').length < 15 && !/[:“]/.test(key), re: new RegExp('^' + source + '$'), text: texts[key], order: order});
         });
         patterns.sort(function (a, b) { return b.length - a.length; });   // the most specific one first
 
@@ -57,6 +58,8 @@
                 var p = patterns[i], m;
                 if (s.indexOf(p.test) < 0 || !(m = p.re.exec(s))) continue;
                 if (!loose && m.slice(1).some(function (v) { return / · |[.!?…]\s+[A-Z“‘]/.test(v); })) continue;
+                // "Open {0}" is for a name. More of a sentence ("Open at wake on") would come out half translated: rather English, whole.
+                if (p.short && m.slice(1).some(function (v) { return /^[a-z]+('s)?\s/.test(v) && look(v, depth + 1) === v; })) continue;
                 var values = []; p.order.forEach(function (n, k) { values[n] = m[k + 1]; });
                 return form(p.text, values).replace(/\{(\d+)\}/g, function (x, n) { return depth < 3 ? look(values[n] || '', depth + 1) : values[n] || ''; });
             }
@@ -84,7 +87,7 @@
             s = String(s);
             if (has.call(cache, s)) return cache[s];
             if (++cached > 4000) { cache = {}; cached = 0; }
-            return (cache[s] = look(s, 0));
+            return (cache[s] = has.call(texts, s) ? texts[s] : look(s, 0));
         };
     }
 

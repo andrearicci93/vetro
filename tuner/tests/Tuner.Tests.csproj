@@ -15,6 +15,7 @@
     <Compile Include="../src/Input/Evdev.cs" />
     <Compile Include="../src/Core/NumberEntry.cs" />
     <Compile Include="../src/Core/ProgramClock.cs" />
+    <Compile Include="../src/Core/EpgClock.cs" />
     <Compile Include="../src/Core/GuideText.cs" />
     <Compile Include="../src/Core/Lang.cs" />
     <Compile Include="../src/Core/Languages.cs" />

@@ -118,6 +118,27 @@ internal static partial class Tests
         Check(ProgramClock.Remaining(1000, 4500, 1000 + 4500 - 1500) == "25 min left", "twenty-five minutes left");
         Check(ProgramClock.Remaining(1000, 100, 5000) == "", "nothing left for a stale programme");
 
+        // The guide's clock (#460). Brazil's ISDB-T (BRA_DTV, UTC-03:00): the daemon keeps local wall-clock seconds. Numbers from the
+        // reporter's probe on a Q70A at 17:08:35 UTC (14:08:35 local): asked from local "now", the first entry is "Jornal Hoje" at 13:25.
+        TimeSpan brt = TimeSpan.FromHours(-3);
+        long utcNow = 1797613715;
+        Check(EpgClock.ToDaemon(utcNow, true, brt) == 1797602915, "epg clock: a local-time guide is asked from local now, not from UTC");
+        long jornal = EpgClock.FromDaemon(1797600300, true, brt);
+        Check(jornal == 1797611100, "epg clock: 13:25 local-as-UTC is 16:25 UTC");
+        Check(ProgramClock.Fraction(jornal, 4800, utcNow) != null && ProgramClock.Clock(jornal, brt) == "13:25"
+            && ProgramClock.Clock(jornal + 4800, brt) == "14:45", "epg clock: Jornal Hoje is on air and reads 13:25 - 14:45");
+        Check(ProgramClock.Fraction(1797600300, 4800, utcNow) == null, "epg clock: read as UTC it was not on air (the bug)");
+        var brEvents = new List<GuideEvent> { new GuideEvent { Start = 1797600300, Duration = 4800 }, new GuideEvent { Start = 1797605100, Duration = 3000 } };
+        EpgClock.FromDaemon(brEvents, true, brt);
+        Check(brEvents[0].Start == 1797611100 && brEvents[1].Start == 1797615900 && brEvents[1].Duration == 3000, "epg clock: a whole reply moves, lengths stay");
+        Check(EpgClock.FromDaemon(0, true, brt) == 0, "epg clock: no programme stays no programme");
+        // DVB-T2 (UTC-05:00, a U8000F's probe): the times are UTC and nothing moves.
+        TimeSpan est = TimeSpan.FromHours(-5);
+        Check(EpgClock.ToDaemon(1797634069, false, est) == 1797634069 && EpgClock.FromDaemon(1797627600, false, est) == 1797627600, "epg clock: off, UTC stays UTC");
+        var dvb = new List<GuideEvent> { new GuideEvent { Start = 1797627600, Duration = 11700 } };
+        EpgClock.FromDaemon(dvb, false, est);
+        Check(dvb[0].Start == 1797627600 && ProgramClock.Fraction(dvb[0].Start, 11700, 1797634069) != null, "epg clock: a DVB programme on air stays on air");
+
         // programme text from a real reply (Q80A, channel 9, 2026-11-07)
         string hex = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "present-reply.hex")).Trim();
         var reply = Array.ConvertAll(hex.Split('-'), x => Convert.ToByte(x, 16));

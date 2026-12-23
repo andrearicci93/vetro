@@ -18,7 +18,7 @@ assert.equal(i18n.chosen(win('?lang=xx', 'en-GB'), known), 'en');
 
 // The lookup itself, with a dictionary of its own.
 const tr = i18n.translator({'Off': 'Vypnuto', '{0} apps': '{0} aplikace^{0} aplikací', '{0} item': '{0} položka', 'Installed: Vetro {0}': 'Nainstalováno: Vetro {0}',
-  'Nothing was changed.': 'Nic se nezměnilo.', 'Could not read {0}.': 'Nejde přečíst: {0}.', 'the list': 'seznam', '{0}: partly done': '{0}: jen část'});
+  'Nothing was changed.': 'Nic se nezměnilo.', 'Could not read {0}.': 'Nejde přečíst: {0}.', 'the list': 'seznam', '{0}: partly done': '{0}: jen část', 'Open {0}': 'Otevřít {0}', 'Open': 'Otevřít', 'Open ': 'Otevři '});
 assert.equal(tr('Off'), 'Vypnuto');
 assert.equal(tr('  Off\n'), '  Vypnuto\n', 'the space around a text stays');
 assert.equal(tr('3 apps'), '3 aplikace'); assert.equal(tr('5 apps'), '5 aplikací'); assert.equal(tr('Hidden apps'), 'Hidden apps', 'a count takes a number');
@@ -26,6 +26,8 @@ assert.equal(tr('Installed: Vetro 0.7.6'), 'Nainstalováno: Vetro 0.7.6');
 assert.equal(tr('Could not read the list. Nothing was changed.'), 'Nejde přečíst: seznam. Nic se nezměnilo.', 'by sentence, and a value that is a text itself');
 assert.equal(tr('Off · 5 apps · Netflix'), 'Vypnuto · 5 aplikací · Netflix', 'part by part');
 assert.equal(tr('Off · '), 'Vypnuto · ', 'a separator at the end');
+assert.equal(tr('Open'), 'Otevřít'); assert.equal(tr('Open '), 'Otevři ', 'a text with markup after it');
+assert.equal(tr('Open Plex'), 'Otevřít Plex'); assert.equal(tr('Open at wake on'), 'Open at wake on', 'never half translated');
 assert.equal(tr('Not translated yet'), 'Not translated yet'); assert.equal(tr('constructor'), 'constructor');
 
 const holders = s => (s.match(/\{\d+\}/g) || []).filter((x, i, a) => a.indexOf(x) === i).sort().join();

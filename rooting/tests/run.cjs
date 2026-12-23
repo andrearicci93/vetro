@@ -1,14 +1,5 @@
 'use strict';
-const fs = require('fs');
-const path = require('path');
-const spawnSync = require('child_process').spawnSync;
-const tests = fs.readdirSync(__dirname).filter(name => name.endsWith('.test.cjs')).sort();
-for (const name of tests) {
-  console.log('\n' + name);
-  const result = spawnSync(process.execPath, [path.join(__dirname, name)], {stdio: 'inherit', timeout: 30000});
-  if (result.error || result.status !== 0) {
-    if (result.error) console.error(result.error.message);
-    process.exit(1);
-  }
-}
-console.log('\nPASS ' + tests.length + ' test suites');
+// Every *.test.cjs in its own Node process, several at a time, with the application tests' runner (30 s per suite here).
+// VETRO_TEST_JOBS=1 runs them one after another.
+require('../../app/tests/run.cjs').run(__dirname, {timeoutMs: 30000,
+  slowFirst: ['update-compat.test.cjs', 'sdb-tunnel.test.cjs', 'root-preflight-capture.test.cjs', 'root-agent.test.cjs']});

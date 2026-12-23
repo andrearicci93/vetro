@@ -38,6 +38,7 @@ namespace Launcher.Native
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] public delegate void CanvasCb(IntPtr data, IntPtr evas, IntPtr eventInfo);
 
         // --- elementary ---
+        [DllImport(Elm)] public static extern byte elm_config_access_get();
         [DllImport(Elm)] public static extern int elm_init(int argc, IntPtr argv);
         [DllImport(Elm)] public static extern void elm_run();
         [DllImport(Elm)] public static extern void elm_shutdown();
@@ -139,6 +140,8 @@ namespace Launcher.Native
         [DllImport(AppControl)] public static extern int app_control_add_extra_data(IntPtr ac, string key, string value);
         [DllImport("libvconf.so.0")] public static extern int vconf_get_int(string key, out int value);
         [DllImport("libvconf.so.0")] public static extern int vconf_get_bool(string key, out int value);
+        /// <summary>A string key; the result is malloc'd (Libc.free), IntPtr.Zero when the key cannot be read.</summary>
+        [DllImport("libvconf.so.0")] public static extern IntPtr vconf_get_str(string key);
         /// <summary>Read-only: the app the TV treats as Home for the "main" operation (what the Home key launches).</summary>
         [DllImport("libcapi-appfw-app-operation-tv.so.0")] public static extern int app_operation_get_current_app(string operation, out IntPtr appId);
 

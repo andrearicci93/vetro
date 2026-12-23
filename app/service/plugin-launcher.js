@@ -9,7 +9,7 @@
 // client changes. The same routes are also reachable as /plugins/launcher/api/<sub>.
 //
 //   GET  api/status   the launcher's state and the preview of its list      (was GET /dock)
-//   POST api/action   {action: enable|disable|refresh|fixTizenTube|noMotion|nameLabels|sourcesPage|controlCenterHint|clock|cards|resetRow|row|allAppsHidden|appStore|enableCustom|disableCustom, on, cards, store, appId, row, keys}     (was POST /dock)
+//   POST api/action   {action: enable|disable|refresh|fixTizenTube|noMotion|nameLabels|showOnWake|sourcesPage|controlCenterHint|receiverVolume|bluetoothVolume|opticalVolume|clock|cards|resetRow|row|allAppsHidden|appStore|enableCustom|disableCustom|customApi, on, cards, store, appId, row, keys}     (was POST /dock)
 //   GET  api/icon     ?slug=<tile>  the PNG of a tile                       (was GET /dock/icon)
 //   GET  api/card        ?plugin=<id>  the Control center card of a Shard, as text lines (the launcher has no JSON parser): see dock.js shardCardText
 //   POST api/card-select ?plugin=<id>&row=<row id>  choose a row of that card; answers the card as it is after the choice
@@ -23,6 +23,11 @@
 //                       icon library says which), or {png: null} to go back to the tile's own icon
 //   POST api/name       {key, name}  a tile's own name in the launcher, or name null to go back to the app's
 //   POST api/tile       ?id=<tile>  the launcher reports a press of a custom tile; its actions run here (from the TV only; answers 202 at once)
+//   GET  api/home-wait  ?ms=<1000..30000>  a custom Home app with another app in front waits here for the next Home press: answered
+//                       {home: true, id} by that press, {home: false} after ms (from the TV only; one waiter, the newest)
+//   POST api/home-press the launcher asks before it launches the custom Home app: {taken: true} when the waiting app took the press
+//   POST api/home-ack   ?id=<press>&take=1|0  the waiting app's answer to {home: true}; take=0 (or no answer in time) launches it as before
+//                       The app reads these answers only while the owner lets it use Vetro (action customApi, dock.js setCustomApi).
 //
 // Plain ES5, like every module the TV loads.
 
@@ -30,6 +35,7 @@
 var homeCleanup = require('./home-cleanup.js');
 
 var SLUG_QUERY_RE = /[?&]slug=([^&#]*)/;
+var MS_QUERY_RE = /[?&]ms=([^&#]*)/, TAKE_QUERY_RE = /[?&]take=([^&#]*)/;
 var PLUGIN_QUERY_RE = /[?&]plugin=([^&#]*)/, ROW_QUERY_RE = /[?&]row=([^&#]*)/, ID_QUERY_RE = /[?&]id=([^&#]*)/, KEY_QUERY_RE = /[?&]key=([^&#]*)/;
 var auth = require('./auth.js');
 // A tile's picture is sent as base64 in JSON: 512 KB of PNG is about 683 KB of text.
@@ -55,6 +61,17 @@ var ROUND_TICKS = 5;         // every 5th tick (10 s) the launcher is checked ev
 var SLOW_AFTER = 3;          // rounds in a row found running before each step
 function roundTicks(streak) { return streak < SLOW_AFTER ? ROUND_TICKS : streak < 2 * SLOW_AFTER ? 15 : 30; }
 
+// Home over an app, for a custom Home app (api/home-wait, home-press, home-ack). Launched by Home, the app makes the TV treat the
+// press as an app switch, and the app in front pauses (its video too) even under a see-through window. Handed the press
+// instead, the custom app can draw a bar over the app that goes on playing, as Vetro's own launcher does with its notification
+// window. The launcher still launches it when nothing waits, when the app declines (Home again over its own bar) and when it
+// does not answer within HOME_ACK_MS, so a stuck app never leaves Home dead.
+var HOME_WAIT_MS = 25000, HOME_WAIT_MIN_MS = 1000, HOME_WAIT_MAX_MS = 30000, HOME_ACK_MS = 1200;
+function homeWaitMs(raw) {
+    var n = parseInt(raw, 10);
+    return isFinite(n) ? Math.max(HOME_WAIT_MIN_MS, Math.min(HOME_WAIT_MAX_MS, n)) : HOME_WAIT_MS;
+}
+
 // dock: a Dock from dock.js. options.tickMs: the supervision interval (tests). options.runActions(actions): carries out a custom tile's
 // actions (main.js runActions, the Remapper's); without it a tile press is answered and does nothing. Everything else the plugin needs from the shell comes in ctx.vetro (bundled plugins only):
 //   agentConnected()          whether the root agent is connected
@@ -74,6 +91,22 @@ function definition(dock, options) {
         permissions: ['exec'],     // it runs root commands through the agent; a label, as for every plugin
         create: function (ctx) {
             var vetro = ctx.vetro, timer = null, agentWas = false, hadAgent = false, ticks = 0, streak = 0, seenChanges = dock.changes;
+            var homeWait = null, homePress = null, homeSeq = 0;
+            var setT = options && options.setTimeout || setTimeout, clearT = options && options.clearTimeout || clearTimeout;
+
+            function endHomeWait(answer) {
+                var w = homeWait;
+                if (!w) return;
+                homeWait = null; clearT(w.timer);
+                vetro.json(w.res, answer);
+            }
+            function endHomePress(taken, how) {
+                var p = homePress;
+                if (!p) return;
+                homePress = null; clearT(p.timer);
+                dock.lastHomeHandOff = { at: Date.now(), how: how };
+                vetro.json(p.res, { taken: !!taken });
+            }
 
             function tick() {
                 var up = !!vetro.agentConnected(), edge = up && !agentWas;
@@ -109,11 +142,15 @@ function definition(dock, options) {
                 if (p.action === 'fixTizenTube') return dock.setFixTizenTube(p.on);
                 if (p.action === 'noMotion') return dock.setNoMotion(p.on);
                 if (p.action === 'nameLabels') return dock.setNameLabels(p.on);
+                if (p.action === 'showOnWake') return dock.setShowOnWake(p.on);
                 if (p.action === 'sourcesPage') return dock.setSourcesPage(p.on);
                 if (p.action === 'controlCenterHint') return dock.setControlCenterHint(p.on);
                 if (p.action === 'clock') return dock.setClock(p.clock);
                 if (p.action === 'closeIdleHome') return dock.setCloseIdleHome(p.on);
                 if (p.action === 'volumePill') return dock.setVolumePill(p.on);
+                if (p.action === 'receiverVolume') return dock.setReceiverVolume(p.on);
+                if (p.action === 'bluetoothVolume') return dock.setBluetoothVolume(p.on);
+                if (p.action === 'opticalVolume') return dock.setOpticalVolume(p.on);
                 if (p.action === 'volumeEdge') return dock.setVolumeEdge(p.edge);
                 if (p.action === 'numberPad') return dock.setNumberPad(p.on);
                 if (p.action === 'cards') return dock.setCards(p.cards);
@@ -124,6 +161,7 @@ function definition(dock, options) {
                 if (p.action === 'useSourceImages' || p.action === 'connectedSourcesOnly' || p.action === 'hideTvSource') return dock.setSourceOption(p.action, p.on);
                 if (p.action === 'enableCustom') return dock.enableCustom(p.appId);
                 if (p.action === 'disableCustom') return dock.disableCustom();
+                if (p.action === 'customApi') return dock.setCustomApi(p.on);
                 return Promise.reject(new Error('Invalid dock action'));
             }
 
@@ -139,6 +177,8 @@ function definition(dock, options) {
                 stop: function () {
                     if (timer) timers.clearInterval(timer);
                     timer = null;
+                    endHomeWait({ home: false });
+                    endHomePress(false, 'stopped');
                 },
                 status: function () {
                     var state = dock.readState();
@@ -247,6 +287,32 @@ function definition(dock, options) {
                             Promise.resolve().then(function () { return options.runActions(actions); })
                                 .then(function (r) { dock.lastTilePress.result = r; }, function (e) { dock.lastTilePress.error = e.message; });
                         }
+                        return true;
+                    }
+                    if ((sub === 'home-wait' && req.method === 'GET') || (sub === 'home-press' && req.method === 'POST') || (sub === 'home-ack' && req.method === 'POST')) {
+                        if (!auth.fromThisTv(req.socket && req.socket.remoteAddress)) { vetro.json(res, { ok: false, error: 'Home hand-over is for apps on the TV only' }, 403); return true; }
+                        if (sub === 'home-wait') {
+                            endHomeWait({ home: false, replaced: true });
+                            var w = { res: res, timer: null };
+                            w.timer = setT(function () { if (homeWait === w) endHomeWait({ home: false }); }, homeWaitMs(queryOf(MS_QUERY_RE, req.url)));
+                            homeWait = w;
+                            // The app went away (closed, or its request timed out on its side): nothing waits any more.
+                            if (typeof res.on === 'function') res.on('close', function () { if (homeWait === w) { clearT(w.timer); homeWait = null; } });
+                            return true;
+                        }
+                        if (sub === 'home-press') {
+                            if (!homeWait) { vetro.json(res, { taken: false }); return true; }
+                            endHomePress(false, 'superseded');
+                            var press = { id: String(++homeSeq), res: res, timer: null };
+                            press.timer = setT(function () { if (homePress === press) endHomePress(false, 'no answer'); }, HOME_ACK_MS);
+                            homePress = press;
+                            endHomeWait({ home: true, id: press.id });
+                            return true;
+                        }
+                        if (!homePress || homePress.id !== queryOf(ID_QUERY_RE, req.url)) { vetro.json(res, { ok: false, error: 'No Home press waits for that answer' }, 409); return true; }
+                        var take = queryOf(TAKE_QUERY_RE, req.url) === '1';
+                        endHomePress(take, take ? 'taken' : 'declined');
+                        vetro.json(res, { ok: true });
                         return true;
                     }
                     if (sub === 'icon' && req.method === 'GET') {

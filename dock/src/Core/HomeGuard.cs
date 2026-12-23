@@ -51,11 +51,18 @@ namespace Launcher.Core
         /// <c>app_launcher -e</c> starts or resumes the app without Samsung's loader, so the four-dot animation is not drawn on every press
         /// even when the app is already running; the plain <c>-s</c> launch (through the loader) is the fallback when -e fails. Both return
         /// 255 for an app that is not installed. On the 2021 Q80A (Tizen 6.0), -e started a stopped app in about 0.5 s and resumed a running
-        /// one in about 50 ms, the same as -s. The id is checked (Catalog.ValidAppId), so it is safe on a command line.</summary>
-        public static string Command(string appId)
+        /// one in about 50 ms, the same as -s. The id is checked (Catalog.ValidAppId), so it is safe on a command line.
+        /// Before launching, the service is asked whether the app waits for this press itself (api/home-press): with another app in
+        /// front, a custom Home app can take the press and draw its bar over that app, which a launch would pause (the TV treats it as
+        /// an app switch). Anything but {"taken":true} launches as before: no app waiting, the app declining (Home again over its own
+        /// bar), no answer within the service's 1.2 s, or no service (curl gives up after 2 s). port 0 skips the question.</summary>
+        public static string Command(string appId, int port)
         {
             if (!Catalog.ValidAppId(appId)) throw new ArgumentException("Invalid Home launch app id");
-            return "( /usr/bin/app_launcher -e " + appId + " || /usr/bin/app_launcher -s " + appId + " ) >/dev/null 2>&1 &";
+            string launch = "/usr/bin/app_launcher -e " + appId + " || /usr/bin/app_launcher -s " + appId;
+            if (port <= 0 || port > 65535) return "( " + launch + " ) >/dev/null 2>&1 &";
+            return "( /usr/bin/curl -sf -m 2 -X POST 'http://127.0.0.1:" + port + "/plugins/launcher/api/home-press' 2>/dev/null | grep -q '\"taken\":true' || "
+                + launch + " ) >/dev/null 2>&1 &";
         }
     }
 }

@@ -24,11 +24,13 @@ var path = require('path');
 var catalog = require('./dock-catalog.js');
 var atomicFile = require('./atomic-file.js');
 var remap = require('./remap.js');
+var dotnet = require('./dotnet.js');
 // Regular expressions compiled once at module load, not on every call.
 var QUOTE_RE = /'/g;
 var AUTORUN_VALUE_RE = /value = (\d+)/;
 var PROBE_DOCK_RE = /^dock=(\d+)$/m;
 var PROBE_HOME_RE = /^home=(\d)$/m;
+var PREVIOUS_LOG_RE = /^previous=(.+)$/m;
 var TARGET_SYSTEM_RE = /^(?:sys|key|panel):/;
 var TARGET_PANEL_RE = /^panel:/;
 var TARGET_SOURCE_RE = /^source:/;
@@ -43,6 +45,7 @@ var RUN_DIR = '/home/owner';                          // the dock's own pid, fif
 var PID_FILE = RUN_DIR + '/tvlauncher.pid';
 var FIFO = RUN_DIR + '/tvlauncher.fifo';
 var LOG_FILE = RUN_DIR + '/tvlauncher.log';
+var HOST_FACTS_FILE = '/tmp/vetro-dock-host.txt';
 var DLL = 'tvlauncher-dotnet.dll';
 var UNIT = 'vetro-dock';                              // the dock's own systemd unit
 var HOME_APP = 'com.samsung.tv.csfs';
@@ -121,11 +124,13 @@ function Dock(options) {
     this.home = options.home || null;
     this.appCheck = options.appCheck || null;
     this.onVolumeChange = options.onVolumeChange || null;
+    this.onReceiverChange = options.onReceiverChange || null;
     this.port = options.port || null;                         // the service's port (a number or a function), for the launcher's own calls to Vetro
     this.build = options.build || null;                       // this Vetro build: a launcher started by another one is restarted (supervise)
     this.onMotionChange = options.onMotionChange || null;     // Reduce motion changed: the tuner follows the same setting
     this.language = options.language || null;                 // the language of the texts on the TV (tv-language.js)
     this.appCheckedAt = null;     // this.now() of the last lookup of the custom launcher's app
+    this.apiAccess = null;        // {appId, packageId} the SMACK rules were written for in this run (allowCustomApi)
     this.goneRounds = 0;
     this.inputsFile = options.inputsFile || path.join(path.dirname(this.appsFile), 'vetro-dock-inputs.tsv');
     this.allAppsFile = options.allAppsFile || path.join(path.dirname(this.appsFile), 'vetro-dock-allapps.tsv');
@@ -181,6 +186,17 @@ Dock.prototype.installed = function () {
 // The launcher's clock above the bar (the dock's --clock): none, 12-hour or 24-hour.
 var CLOCKS = ['off', '12', '24'];
 var VOLUME_EDGES = ['left', 'right', 'top', 'bottom', 'hidden'];   // where the volume bar sits (the dock's --volume-edge); hidden: the level changes, no bar
+// Experimental receiver volume (the dock's --receiver-volume): the bar shows the reported level of a receiver on plain HDMI ARC/eARC. It is an
+// opt-in that only means something while the bar itself is on and drawn, so the launcher is started with it only then.
+function receiverActive(state) { return !!state && state.receiverVolume === true && state.volumePill === true && state.volumeEdge !== 'hidden'; }
+// Experimental Bluetooth volume (--bluetooth-volume): the same kind of opt-in, independent of the receiver one. Samsung keeps Vol for the
+// Bluetooth device; the bar only shows a level the TV reports for one device, so it too needs the bar on and drawn.
+function bluetoothActive(state) { return !!state && state.bluetoothVolume === true && state.volumePill === true && state.volumeEdge !== 'hidden'; }
+// Experimental optical volume (--optical-volume): the same kind of opt-in, independent of the other two. Samsung keeps Vol and Mute for the
+// plain optical output; the bar only shows a level the TV reports (or a + or - for a command it detects), so it too needs the bar on and drawn.
+function opticalActive(state) { return !!state && state.opticalVolume === true && state.volumePill === true && state.volumeEdge !== 'hidden'; }
+// Which of the three start arguments a state gives: a running launcher is restarted only when this changes.
+function volumeArgs(state) { return (receiverActive(state) ? ' --receiver-volume' : '') + (bluetoothActive(state) ? ' --bluetooth-volume' : '') + (opticalActive(state) ? ' --optical-volume' : ''); }
 // The Control center's cards (Down on the apps row), in the order they stand on screen; at most four (3 visible at once, scrollable).
 var CARDS = ['tasks', 'audio', 'picture', 'sleep'], MAX_CARDS = 4;
 // A Shard (plugin) can add one card (manifest "controlCenter"): it is named "shard:<plugin id>". A saved list keeps such a name even while
@@ -301,8 +317,12 @@ Dock.prototype.readState = function () {
     try {
         var s = this.readStateFile();
         return {enabled: s && s.enabled === true, since: typeof s.since === 'number' ? s.since : null, fixTizenTube: s && s.fixTizenTube === true,
-            noMotion: s && s.noMotion === true, nameLabels: s && s.nameLabels === true, sourcesPage: !(s && s.sourcesPage === false), controlCenterHint: !(s && s.controlCenterHint === false), clock: s && CLOCKS.indexOf(s.clock) > 0 ? s.clock : 'off', volumePill: s && s.volumePill === true, volumeEdge: s && VOLUME_EDGES.indexOf(s.volumeEdge) >= 0 ? s.volumeEdge : 'left', numberPad: s && s.numberPad === true, taskManager: stateCards(s).indexOf('tasks') >= 0, cards: stateCards(s), closeIdleHome: s && typeof s.closeIdleHome === 'boolean' ? s.closeIdleHome : true, row: cleanRow(s && s.row), tiles: cleanTiles(s && s.tiles), looks: cleanLooks(s && s.looks), allAppsHidden: cleanKeys(s && s.allAppsHidden), autorunWas: s && s.autorunWas === 1 ? 1 : null,
+            noMotion: s && s.noMotion === true, nameLabels: s && s.nameLabels === true, showOnWake: !(s && s.showOnWake === false), sourcesPage: !(s && s.sourcesPage === false), controlCenterHint: !(s && s.controlCenterHint === false), clock: s && CLOCKS.indexOf(s.clock) > 0 ? s.clock : 'off', volumePill: s && s.volumePill === true, receiverVolume: s && s.receiverVolume === true, bluetoothVolume: s && s.bluetoothVolume === true, opticalVolume: s && s.opticalVolume === true, volumeEdge: s && VOLUME_EDGES.indexOf(s.volumeEdge) >= 0 ? s.volumeEdge : 'left', appliedVolumeEdge: s && VOLUME_EDGES.indexOf(s.appliedVolumeEdge) >= 0 ? s.appliedVolumeEdge : null, numberPad: s && s.numberPad === true, taskManager: stateCards(s).indexOf('tasks') >= 0, cards: stateCards(s), closeIdleHome: s && typeof s.closeIdleHome === 'boolean' ? s.closeIdleHome : true, row: cleanRow(s && s.row), tiles: cleanTiles(s && s.tiles), looks: cleanLooks(s && s.looks), allAppsHidden: cleanKeys(s && s.allAppsHidden), autorunWas: s && s.autorunWas === 1 ? 1 : null,
             customApp: s && typeof s.customApp === 'string' && APP_ID_RE.test(s.customApp) ? s.customApp : null,
+            customPackage: s && typeof s.customPackage === 'string' && SMACK_PKG_RE.test(s.customPackage) ? s.customPackage : null,   // its package id, for allowCustomApi
+            customApi: s && s.customApi === true,   // the owner let this app use Vetro's API (setCustomApi); off for every new app
+            // the package the rules were last written for, until a revoke is known to have worked (revokeStaleApi retries it)
+            customApiGranted: s && typeof s.customApiGranted === 'string' && SMACK_PKG_RE.test(s.customApiGranted) ? s.customApiGranted : null,
             customSince: s && typeof s.customSince === 'number' ? s.customSince : null,
             customHomeDisabled: s && s.customHomeDisabled === true,
             build: s && typeof s.build === 'string' ? s.build : null,
@@ -320,7 +340,7 @@ Dock.prototype.readState = function () {
             hideTvSource: s && s.hideTvSource === true,
             // The store pill of All apps: TV-Store when it is installed (the default), or Samsung's store.
             appStore: s && s.appStore === 'samsung' ? 'samsung' : 'tvstore'};
-    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, volumeEdge: 'left', numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customSince: null, customHomeDisabled: false,
+    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, showOnWake: true, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, receiverVolume: false, bluetoothVolume: false, opticalVolume: false, volumeEdge: 'left', appliedVolumeEdge: null, numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customPackage: null, customApi: false, customApiGranted: null, customSince: null, customHomeDisabled: false,
         showHomeSources: true, useSourceImages: true, sourceImagesChosen: false, connectedSourcesOnly: false, hideTvSource: false, appStore: 'tvstore'}; }
 };
 
@@ -514,12 +534,16 @@ Dock.prototype.bootSettled = function () {
 Dock.prototype.statusNow = function () {
     var self = this, state = this.readState();
     var base = {installed: this.installed(), enabled: state.enabled, since: state.since, busy: this.busy,
-        error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, sourcesPage: state.sourcesPage, controlCenterHint: state.controlCenterHint, clock: state.clock, volumePill: state.volumePill, volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, visibleCards: 3, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, idleHomeReturns: this.idleHomeReturns || 0, idleHomeStopped: !!this.idleHomeStopped, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, autorunSwitchedOff: state.autorunWas === 1,
+        error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, showOnWake: state.showOnWake, sourcesPage: state.sourcesPage, controlCenterHint: state.controlCenterHint, clock: state.clock, volumePill: state.volumePill, receiverVolume: state.receiverVolume, receiverVolumeActive: receiverActive(state), bluetoothVolume: state.bluetoothVolume, bluetoothVolumeActive: bluetoothActive(state), opticalVolume: state.opticalVolume, opticalVolumeActive: opticalActive(state), volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, visibleCards: 3, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, idleHomeReturns: this.idleHomeReturns || 0, idleHomeStopped: !!this.idleHomeStopped, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, autorunSwitchedOff: state.autorunWas === 1,
         mode: state.customApp ? 'custom' : state.enabled ? 'vetro' : 'off', customApp: state.customApp, customSince: state.customSince,
+        customApi: state.customApi, customApiActive: !!(this.apiAccess || state.customApiGranted),
         customHomeDisabled: state.customHomeDisabled,
-        tiles: state.tiles, looks: state.looks, maxTiles: MAX_TILES, maxTileActions: MAX_TILE_ACTIONS, lastTilePress: this.lastTilePress || null, iconLibrary: this.iconLibrary,
+        tiles: state.tiles, looks: state.looks, maxTiles: MAX_TILES, maxTileActions: MAX_TILE_ACTIONS, lastTilePress: this.lastTilePress || null, lastHomeHandOff: this.lastHomeHandOff || null, iconLibrary: this.iconLibrary,
         entries: this.entries(), inputs: this.inputEntries(), allApps: this.allAppEntries(), allAppsHidden: this.hiddenAppEntries(), lastShardLaunch: this.lastShardLaunch, bootTimeline: this.timeline,
-        runningCheck: this.cheapBroken ? 'full' : 'cheap'};   // which check the supervision uses (see runningNow)
+        runningCheck: this.cheapBroken ? 'full' : 'cheap',   // which check the supervision uses (see runningNow)
+        // The .NET host the launcher (and the tuner, and the input helpers) run on, and the last control execs the dock made
+        // when a start failed: the answer to "the dock did not start" without another round trip (dotnet.js facts).
+        host: dotnet.facts(), hostFacts: this.hostFactsLast || null};
     return this.probe().then(function (p) {
         return Object.assign(base, {running: p.running, pid: p.pid, samsungHome: p.samsungHome, log: p.log});
     }).catch(function (e) {
@@ -583,6 +607,7 @@ Dock.prototype.startScript = function () {
     // .NET Core 3.1 (Tizen 6.0 and 6.5) reads only COMPlus_EnableDiagnostics; .NET 6 and 8 (Tizen 9 and 10) read both spellings.
     var env = 'HOME=/home/owner XDG_RUNTIME_DIR=/run WAYLAND_DISPLAY=wayland-0 TVLAUNCHER_ENGINE=egl TVLAUNCHER_DIR=' + RUN_DIR + ' DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0';
     var state = this.readState();
+    var run = dotnet.command();
     // Custom mode: headless. The one-line list only gives the process something to load; the window is never shown.
     var args = DLL + ' --apps ' + q(state.customApp ? this.customAppsFile : this.appsFile) + ' --inputs ' + q(this.inputListPath()) +
         (!state.customApp && fs.existsSync(this.allAppsFile) ? ' --all-apps ' + q(this.allAppsFile) : '') +
@@ -591,16 +616,19 @@ Dock.prototype.startScript = function () {
         ' --hidden --claim-home' + (state.customApp ? ' --no-premap --no-warmup --home-launch ' + state.customApp : '') +
         // The launcher calls Vetro for a tile a plugin took over and to save the row: on the port this build answers on.
         (servicePort(this.port) ? ' --service-port ' + servicePort(this.port) : '') +
-        ' --home-code ' + HOME_CODE + ' --kill-on-home ' + HOME_KILL.join(',') + (state.noMotion && !state.customApp ? ' --no-motion' : '') + (state.clock !== 'off' && !state.customApp ? ' --clock ' + state.clock : '') + (state.nameLabels && !state.customApp ? ' --name-labels' : '') + (!state.sourcesPage && !state.customApp ? ' --no-sources' : '') + (!state.controlCenterHint && !state.customApp ? ' --no-cards-hint' : '') + ' --volume-edge ' + state.volumeEdge +
+        ' --home-code ' + HOME_CODE + ' --kill-on-home ' + HOME_KILL.join(',') + (state.noMotion && !state.customApp ? ' --no-motion' : '') + (state.clock !== 'off' && !state.customApp ? ' --clock ' + state.clock : '') + (state.nameLabels && !state.customApp ? ' --name-labels' : '') + (state.showOnWake && !state.customApp ? ' --show-on-wake' : '') + (!state.sourcesPage && !state.customApp ? ' --no-sources' : '') + (!state.controlCenterHint && !state.customApp ? ' --no-cards-hint' : '') + ' --volume-edge ' + state.volumeEdge + volumeArgs(state) +
         // The Control center (Down from the apps row) is opt-in: without a card the dock looks and acts as before.
         (!state.customApp && this.cardsArg(state) ? ' --cards ' + this.cardsArg(state) : ' --no-tasks') + (this.language && !state.customApp ? this.language.arg() : '');
     return [
         this.stopLines(),
+        // The log survives upgrades. Remember the final timestamped line after the
+        // previous process stops, without deleting its diagnostic history (#478).
+        'echo "previous=$(tail -n 1 ' + LOG_FILE + ' 2>/dev/null)"',
         'rm -f ' + FIFO,
         'cd ' + q(this.dir),
         'systemd-run --unit=' + UNIT + ' --collect -p WorkingDirectory=' + q(this.dir) + ' -p KillSignal=SIGKILL -p Nice=-10 -p StandardOutput=null -p StandardError=null -p Restart=on-failure -p RestartSec=200ms ' +
-            '/usr/bin/env ' + env + ' /usr/bin/dotnet ' + args + ' >/dev/null 2>&1 || ' +
-        '{ ' + env + ' nice -n -10 setsid nohup /usr/bin/dotnet ' + args + ' </dev/null >/dev/null 2>&1 & }',
+            '/usr/bin/env ' + env + ' ' + run + ' ' + args + ' >/dev/null 2>&1 || ' +
+        '{ ' + env + ' nice -n -10 setsid nohup ' + run + ' ' + args + ' </dev/null >/dev/null 2>&1 & }',
         PREVIEW_OFF,
         'echo started'
     ].join('\n');
@@ -613,7 +641,18 @@ Dock.prototype.stopLines = function () {
         'i=0; while [ $i -lt 30 ]; do case "$(systemctl is-active ' + UNIT + '.service 2>/dev/null)" in active|activating|deactivating|reloading) sleep 0.1; i=$((i+1)) ;; *) break ;; esac; done; ' +
         'systemctl reset-failed ' + UNIT + '.service >/dev/null 2>&1 || true; ' +
         'p=$(cat ' + PID_FILE + ' 2>/dev/null || true); if [ -n "$p" ] && tr "\\0" " " < /proc/$p/cmdline 2>/dev/null | grep -q ' + DLL +
-        '; then kill -9 $p; sleep 0.3; fi; rm -f ' + PID_FILE;
+        '; then kill -9 $p; sleep 0.3; fi; rm -f ' + PID_FILE + '; ' +
+        // SIGKILL skips the shutdown handler. Go back may already have replaced the DLL with an older one.
+        // Match only our pending request and keep its marker for startup if the readback fails.
+        // Bluetooth and optical request only volume. Keep the existing marker for rollback compatibility.
+        'if [ -f /run/vetro-bluetooth-volume.pending ]; then ' +
+        "if app_launcher -s org.tizen.volume-app enable volume called_app vetrotvapp.svc >/dev/null 2>&1; then " +
+        'sleep 0.3; case "$(vconftool get memory/volume-app/disabled_state 2>/dev/null)" in ' +
+        '*"value = 0 ("*|*"value = 1 ("*|*"value = 4 ("*|*"value = 5 ("*) rm -f /run/vetro-bluetooth-volume.pending ;; esac; fi; fi; ' +
+        'if [ -f /run/vetro-receiver-volume.pending ]; then ' +
+        "if app_launcher -s org.tizen.volume-app enable 'mute|volume' called_app vetrotvapp.svc >/dev/null 2>&1; then " +
+        'sleep 0.3; case "$(vconftool get memory/volume-app/disabled_state 2>/dev/null)" in ' +
+        '*"value = 0 ("*|*"value = 4 ("*) rm -f /run/vetro-receiver-volume.pending ;; esac; fi; fi';
 };
 
 Dock.prototype.writeCatalog = function () {
@@ -643,9 +682,60 @@ Dock.prototype.saveLists = function (c) {
     return changed;
 };
 
+// The one thing dotnet.js cannot see: why the kernel refuses the host. Three control execs separate "this file"
+// from "this directory" (a copy of the system's own dynamic env in /dev/shm), test the loader route, and try the
+// same copy on a real filesystem, the only route left where /dev/shm refuses dynamic loading outright, so the
+// dashboard names a cause instead of a refusal. Read-only: the copy is removed again and the dock is not started.
+Dock.prototype.hostFacts = function () {
+    var self = this;
+    var script = [
+        '{',
+        'echo "mounts:"; grep \' /dev/shm \' /proc/mounts 2>/dev/null | head -n 1',
+        'echo "loaders:"; ls -l ' + dotnet.loaders.join(' ') + ' 2>&1',
+        'cp /usr/bin/env /dev/shm/vetro-facts 2>/dev/null; chmod 755 /dev/shm/vetro-facts 2>/dev/null',
+        'd=0; /dev/shm/vetro-facts true 2>/dev/null || d=$?; rm -f /dev/shm/vetro-facts; echo "dyn=$d"',
+        'l=0; ' + dotnet.hostLoaderProbe + ' 2>/dev/null || l=$?; echo "ldroute=$l"',
+        // The media route: the same signed dynamic binary as dyn, on a real filesystem instead of tmpfs. "none" means
+        // no candidate directory is there at all, which is the answer on a TV where the hook never ran.
+        'm=none; for f in ' + dotnet.mediaFiles.join(' ') + '; do d=${f%/*}; [ -d "$d" ] || continue; ' +
+            'if cp /usr/bin/env "$f" 2>/dev/null && chmod 755 "$f" 2>/dev/null; then m=0; "$f" true 2>/dev/null || m=$?; fi; ' +
+            'rm -f "$f"; m="$m@$d"; break; done; echo "media=$m"',
+        '} > ' + HOST_FACTS_FILE + ' 2>&1',
+        'tail -n 3 ' + HOST_FACTS_FILE
+    ].join('\n');
+    return this.execute(wrap(script), 8000).then(function (r) {
+        if (!r || r.exit_code || r.timed_out) return '';
+        var text = String(r.stdout || '').replace(/\s+/g, ' ').trim();
+        // The same three answers as numbers, so the diagnostic report can carry them without the text: the exit code of a
+        // signed dynamic binary on tmpfs, through its interpreter, and on a real filesystem (with the directory it used).
+        var facts = {}, m = /\bdyn=(-?\d{1,3})/.exec(text);
+        if (m) facts.dyn = +m[1];
+        m = /\bldroute=(-?\d{1,3})/.exec(text);
+        if (m) facts.ldroute = +m[1];
+        m = /\bmedia=(none|-?\d{1,3})@([A-Za-z0-9_./-]{0,80})/.exec(text);
+        if (m) { facts.media = m[1] === 'none' ? null : +m[1]; facts.mediaDir = m[2] === '/opt/usr/media/vprobe' ? 'vprobe' : m[2] === '/opt/usr/home/owner/share' ? 'share' : 'other'; }
+        self.hostFactsLast = Object.keys(facts).length ? facts : null;
+        return text;
+    }, function () { return ''; });
+};
+
+// The three control execs answer "does this TV run an unsigned program at all", and on X22UD (T-X22UDDEUC-1722.0,
+// Tizen 6.5, 2026-12-21) the answer is no: a signed dynamic binary copied to /dev/shm exits 126 AND the same copy on a
+// real filesystem exits 126, so the media fallback cannot rescue the host. When both agree, say that instead of
+// leaving a tester with three numbers: the only route on that firmware is a signed package.
+Dock.prototype.hostVerdict = function (facts) {
+    if (!facts) return '';
+    var dir = facts.mediaDir === 'vprobe' ? '/opt/usr/media/vprobe' : facts.mediaDir === 'share' ? '/opt/usr/home/owner/share' : 'a real filesystem';
+    if (facts.dyn === 126 && facts.media === 126)
+        return 'this TV refuses to run any program Vetro writes to disk (126 on /dev/shm and on ' + dir + '), so the launcher needs a signed package here';
+    if (facts.dyn === 126)
+        return 'this TV refuses Vetro\'s own .NET host on /dev/shm (126), so the launcher needs a signed package here';
+    return '';
+};
+
 // Right after a boot the TV is still starting dozens of services, so a start that is slow but
 // alive is not a failure: it gets a long wait, and the next supervision tick finds it by its pid.
-Dock.prototype.waitRunning = function () {
+Dock.prototype.waitRunning = function (previousLine) {
     var self = this, deadline = this.now() + (this.uptime() < BOOT_WINDOW_S ? BOOT_WAIT_MS : START_WAIT_MS);
     // One probe that fails (the agent reconnecting, a probe out of time while the TV is busy) is not the dock failing to
     // start: it counts as "not seen yet". The wait between probes grows (1, 2, 3 s): each probe is a handful of processes
@@ -658,7 +748,15 @@ Dock.prototype.waitRunning = function () {
             if (p.running) return p;
             if (self.now() > deadline) return full(p).then(function (f) {
                 if (f.running) return f;
-                throw new Error('The dock did not start. ' + (f.log ? 'Last log lines: ' + f.log.split('\n').slice(-2).join(' | ') : 'It wrote no log.'));
+                if (f.log) {
+                    var lines = f.log.split('\n'), last = lines.lastIndexOf(previousLine);
+                    if (last === lines.length - 1) throw new Error('The dock did not start. No new log lines. Host: ' + dotnet.status());
+                    throw new Error('The dock did not start. Last log lines: ' + lines.slice(last + 1).slice(-2).join(' | '));
+                }
+                return self.hostFacts().then(function (facts) {
+                    var verdict = self.hostVerdict(facts);
+                    throw new Error('The dock did not start. It wrote no log. Host: ' + dotnet.status() + (facts ? '; ' + facts : '') + (verdict ? ' — ' + verdict : ''));
+                });
             });
             return self.sleep(Math.min(3000, 1000 * ++round)).then(poll);
         });
@@ -672,6 +770,8 @@ Dock.prototype.launch = function (quick) {
     var self = this, custom = this.readState().customApp, saved = !custom && quick && this.hasSavedApps();
     this.changes++;
     return (custom ? this.writeCustomList(custom) : saved ? Promise.resolve() : this.writeCatalog()).then(function () {
+        return dotnet.confirmCli(self.execute);
+    }).then(function () {
         // Right after a boot systemd answers slowly, so the start script gets the long wait; a start that still runs
         // out of time is not a failure either (the dock usually comes up from that same attempt): waitRunning() decides.
         self.mark('startIssued');
@@ -681,15 +781,21 @@ Dock.prototype.launch = function (quick) {
             return r;
         });
     }).then(function (r) {
-        if (r && r.timed_out) self.mark('startTimedOut', true); else check(r, 'Start');
-        return self.waitRunning();
+        var previous;
+        if (r && r.timed_out) self.mark('startTimedOut', true);
+        else previous = PREVIOUS_LOG_RE.exec(check(r, 'Start'));
+        return self.waitRunning(previous && previous[1].trim());
     }).then(function (p) {
         if (saved) self.refreshPending = true;
         // Which build of Vetro started this process (see supervise): never a reason to fail a start that worked.
         // Kept in memory too: if the state cannot be saved, the launcher must still be restarted only once per run.
         self.startedHere = true;
         if (self.build) { try { self.rememberBuild(p); } catch (e) {} }
-        try { var st = self.readState(); if (!st.customApp) self.patchState({shownCards: self.cardsArg(st)}); } catch (e) { /* only decides whether a Shard's change restarts the launcher */ }
+        try {
+            var st = self.readState(), applied = {appliedVolumeEdge: st.volumeEdge};
+            if (!st.customApp) applied.shownCards = self.cardsArg(st);
+            self.patchState(applied);
+        } catch (e) { /* a state-write failure must not fail a start that worked */ }
         return p;
     });
 };
@@ -929,9 +1035,9 @@ function customAppCheck(rows, appId, strict) {
     var row = (rows || []).filter(function (r) { return r && r.appId === appId; })[0];
     if (!row) return {ok: false, reason: 'the app is not installed any more.'};
     if (row.disabled === true) return {ok: false, reason: 'the app is disabled.'};
-    if (typeof row.disabled !== 'boolean') return strict ? {ok: false, reason: 'the state of the app could not be read.'} : {ok: true, label: row.name || appId};
+    if (typeof row.disabled !== 'boolean') return strict ? {ok: false, reason: 'the state of the app could not be read.'} : {ok: true, label: row.name || appId, packageId: row.packageId || null};
     if (!customCandidate(row)) return {ok: false, reason: 'only an app you installed yourself, with a launcher entry, can be the custom launcher.'};
-    return {ok: true, label: row.name || appId};
+    return {ok: true, label: row.name || appId, packageId: row.packageId || null};
 }
 
 function customLine(appId) { return 'custom\tCustom launcher\t' + appId + '\n'; }
@@ -950,6 +1056,81 @@ Dock.prototype.requireCustomParts = function () {
     return null;
 };
 
+// The custom launcher may use Vetro's API from the TV itself (no Origin, see auth.js selfTv): it is the face, Vetro the engine.
+// Tizen's SMACK keeps apart the sockets of different packages, so the service's replies to that app on 127.0.0.1 are dropped
+// (dmesg: smack_socket_sock_rcv_skb denied, subject User::Pkg::vetrotvapp, object User::Pkg::<the app's package>, w). Two rules,
+// write only, one each way between Vetro's package and the chosen app's, let the two talk over the loopback and nothing else.
+// The app gets the same rights over Vetro as the TV itself (auth.js selfTv): every route, /exec and its root shell included.
+// So the rules are written only when the owner turns on customApi for this app (setCustomApi), never by choosing it.
+// They live in the kernel only: written once per run of the service while the mode is on (a failed write is tried again on the next supervision round), taken out when it ends or the app
+// changes, and gone after a restart anyway. Best effort: without them the launcher works, it just cannot reach Vetro.
+var VETRO_SMACK = 'User::Pkg::vetrotvapp';
+var SMACK_PKG_RE = /^[A-Za-z0-9_.-]{1,120}$/;
+function apiAccessScript(packageId, allow) {
+    if (!SMACK_PKG_RE.test(packageId || '') || /^vetrotvapp$/.test(packageId)) throw new Error('Not a package id: ' + packageId);
+    var app = 'User::Pkg::' + packageId, access = allow ? ' w -' : ' - w';
+    return "printf '%s' '" + VETRO_SMACK + ' ' + app + access + "' > /sys/fs/smackfs/change-rule && " +
+        "printf '%s' '" + app + ' ' + VETRO_SMACK + access + "' > /sys/fs/smackfs/change-rule";
+}
+
+// The package id is kept in the state (customPackage) when the app is chosen, so a start of the service needs no registry
+// lookup to write the rules; a state written by an older build gets it from the lookup made about once a minute (checkCustomApp).
+Dock.prototype.allowCustomApi = function () {
+    var self = this, state = this.readState(), appId = state.customApp, pkg = state.customPackage;
+    if (!state.customApi || !appId || !pkg || /^vetrotvapp$/.test(pkg) || (this.apiAccess && this.apiAccess.packageId === pkg)) return Promise.resolve(null);
+    // An older package whose revoke failed comes first: one record (customApiGranted), so no new grant hides it.
+    return this.revokeStaleApi().then(function () {
+        var g = self.readState().customApiGranted;
+        if (g && g !== pkg) return null;
+        return self.execute(apiAccessScript(pkg, true), 8000).then(function (r) {
+            if (!r || r.exit_code !== 0) return null;
+            self.apiAccess = {appId: appId, packageId: pkg};
+            try { self.patchState({customApiGranted: pkg}); } catch (e) { /* the rules hold; a revoke still finds them through apiAccess */ }
+            return 'allowed';
+        });
+    }).catch(function () { return null; });
+};
+
+// packageId: the package to take access from when this run wrote no rules (the service restarted while they were on); else the
+// one kept as customApiGranted. That record is cleared only by a revoke that worked: a failed one (no agent, a refused write) is
+// tried again on every supervision round (revokeStaleApi), so the app does not keep root once the switch is off.
+Dock.prototype.revokeCustomApi = function (packageId) {
+    var a = this.apiAccess, pkg = a ? a.packageId : packageId || this.readState().customApiGranted;
+    this.apiAccess = null;
+    return this.revokePackage(pkg);
+};
+
+Dock.prototype.revokePackage = function (pkg) {
+    var self = this;
+    if (!pkg || !SMACK_PKG_RE.test(pkg) || /^vetrotvapp$/.test(pkg)) return Promise.resolve(null);
+    return this.execute(apiAccessScript(pkg, false), 8000).then(function (r) {
+        if (!r || r.exit_code !== 0) return null;
+        if (self.readState().customApiGranted === pkg) try { self.patchState({customApiGranted: null}); } catch (e) { /* tried again next round */ }
+        return 'revoked';
+    }, function () { return null; });
+};
+
+// Rules still granted to a package that should not have them (switch off, mode ended, app changed) after a revoke that failed.
+Dock.prototype.revokeStaleApi = function () {
+    var state = this.readState(), g = state.customApiGranted;
+    if (!g || (state.customApi && state.customApp && state.customPackage === g)) return Promise.resolve(null);
+    if (this.apiAccess && this.apiAccess.packageId === g) this.apiAccess = null;
+    return this.revokePackage(g);
+};
+
+// The owner's switch: let the custom launcher's app use Vetro's API (rules written at once), or take it away.
+Dock.prototype.setCustomApi = function (on) {
+    var self = this;
+    if (typeof on !== 'boolean') return Promise.reject(new Error('Invalid value'));
+    if (this.busy) return Promise.reject(new Error('Another launcher change is in progress'));
+    var state = this.readState();
+    if (!state.customApp) return Promise.reject(new Error('Turn on the custom launcher first'));
+    try { this.patchState({customApi: on}); }
+    catch (e) { return Promise.reject(e); }
+    var change = on ? this.allowCustomApi() : this.revokeCustomApi(state.customPackage);
+    return change.then(function () { return self.status(); });
+};
+
 // Turn the custom launcher on, or change its app when it is on already. Order: the app is checked, the headless
 // process is started and seen running, and Autorun Smart Hub is switched off. The intent is written before the
 // start, as autorunWas is, so that a crash in the middle leaves something the service can finish or undo.
@@ -966,10 +1147,13 @@ Dock.prototype.enableCustom = function (appId) {
     return this.appCheck(appId, true).then(function (c) {
         if (!c || c.ok !== true) throw new Error((c && c.reason) || 'This app cannot be used as a launcher');
         // Written first: if this process dies now, supervision starts the headless dock for this app.
-        self.patchState({customApp: appId, customSince: changing ? before.customSince : self.now()});
+        self.patchState({customApp: appId, customPackage: c.packageId || null, customApi: false, customSince: changing ? before.customSince : self.now()});
         return self.launch();
     }).then(function () {
         self.failures = 0; self.nextTry = 0; self.goneRounds = 0;
+        return (before.customPackage && before.customPackage !== self.readState().customPackage ? self.revokeCustomApi(before.customPackage) : Promise.resolve())
+            .then(function () { return self.allowCustomApi(); });
+    }).then(function () {
         if (changing) return null;
         return self.turnOffAutorun()
             .catch(function (e) { self.lastError = 'The custom launcher is on, but Autorun Smart Hub could not be switched off: ' + e.message; });
@@ -988,11 +1172,11 @@ Dock.prototype.undoCustomStart = function (before) {
     var self = this;
     function failed(label) { return function (e) { self.lastError = (self.lastError ? self.lastError + ' · ' : '') + label + ': ' + e.message; }; }
     if (before.customApp) {                          // it was a change of app: the old app goes back
-        try { self.patchState({customApp: before.customApp}); } catch (e) { return Promise.resolve(); }
+        try { self.patchState({customApp: before.customApp, customPackage: before.customPackage, customApi: before.customApi === true}); } catch (e) { return Promise.resolve(); }
         return self.launch().catch(failed('The previous app was not started again'));
     }
-    try { self.patchState({customApp: null, customSince: null, customHomeDisabled: false}); } catch (e) { failed('The setting was not cleared')(e); }
-    return self.stopDock().catch(function () {}).then(function () { return self.restoreAutorun(); }).catch(failed('Autorun Smart Hub was not put back'));
+    try { self.patchState({customApp: null, customPackage: null, customApi: false, customSince: null, customHomeDisabled: false}); } catch (e) { failed('The setting was not cleared')(e); }
+    return self.revokeCustomApi().then(function () { return self.stopDock(); }).catch(function () {}).then(function () { return self.restoreAutorun(); }).catch(failed('Autorun Smart Hub was not put back'));
 };
 
 // Turn the custom launcher off. If an earlier build had disabled Samsung's Home, it goes back first: when it cannot
@@ -1010,9 +1194,9 @@ Dock.prototype.leaveCustom = function (options) {
     var self = this, state = this.readState();
     var home = state.customHomeDisabled && !(options && options.keepHome) ? (this.home ? this.home.restore() : Promise.reject(new Error('Samsung Home cannot be put back from here'))) : Promise.resolve();
     return home.then(function () {
-        self.patchState({customApp: null, customSince: null, customHomeDisabled: false});
+        self.patchState({customApp: null, customPackage: null, customApi: false, customSince: null, customHomeDisabled: false});
         self.failures = 0; self.nextTry = 0; self.goneRounds = 0;
-        return self.stopDock();
+        return self.revokeCustomApi(state.customPackage).then(function () { return self.stopDock(); });
     }).then(function () {
         return self.restoreAutorun().catch(function (e) { self.lastError = 'The custom launcher is off, but Autorun Smart Hub was not put back: ' + e.message; });
     });
@@ -1137,6 +1321,21 @@ Dock.prototype.setNameLabels = function (on) {
     catch (e) { return Promise.reject(e); }
     if (!state.enabled) return this.status();
     return this.refreshOr(function () { self.patchState({nameLabels: state.nameLabels}); });
+};
+
+// Open at wake (#122): the launcher opens when the TV wakes from standby (Instant On), over Live TV or an input, as it does once after a
+// cold boot (showAtPowerOn). The launcher watches deviced's display state itself (dock WakeShow): no root command, no service timer. On by
+// default; a start argument like Names under icons, so a running dock is restarted and a failed restart puts the old choice back.
+Dock.prototype.setShowOnWake = function (on) {
+    var self = this;
+    if (typeof on !== 'boolean') return Promise.reject(new Error('Invalid value'));
+    if (this.busy) return Promise.reject(new Error('Another launcher change is in progress'));
+    var state = this.readState();
+    if (state.showOnWake === on) return this.status();
+    try { this.patchState({showOnWake: on}); }
+    catch (e) { return Promise.reject(e); }
+    if (!state.enabled) return this.status();
+    return this.refreshOr(function () { self.patchState({showOnWake: state.showOnWake}); });
 };
 
 // Sources page: Up on the row opens the Sources page. Off (--no-sources), Up does nothing and the bar says nothing about it; the
@@ -1504,7 +1703,7 @@ Dock.prototype.keysChanged = function () {
     };
 });
 
-// Glass volume pill: the dock draws it for Vol+ and Vol- (the bridge holds those keys back). The dock needs no restart;
+// Glass volume pill: the dock draws it for Vol+ and Vol- (the bridge holds those keys back). Only a change to the external volume arguments restarts the dock.
 // onVolumeChange lets the service restart the remote bridge so the new key list takes effect.
 Dock.prototype.setVolumePill = function (on) { return this.setKeyOption('volumePill', on); };
 // Which edge of the screen the pill sits on. It is a start argument, so a running dock is restarted.
@@ -1515,30 +1714,62 @@ Dock.prototype.setVolumeEdge = function (edge) {
     var state = this.readState();
     try { this.patchState({volumeEdge: edge}); }
     catch (e) { return Promise.reject(e); }
-    if (!state.enabled) return this.status();
-    return this.refreshOr(function () { self.patchState({volumeEdge: state.volumeEdge}); });
+    // A custom launcher runs the same dock with the Vetro launcher off: restart it when a visible bar changes edge.
+    if (!state.enabled && !(state.customApp && state.volumePill && state.volumeEdge !== edge)) return this.status();
+    return this.refreshOr(function () { self.patchState({volumeEdge: state.volumeEdge}); }).then(function (status) {
+        if (self.onReceiverChange && receiverActive(state) !== receiverActive(status)) self.onReceiverChange();
+        return status;
+    });
 };
 // The same for the number pad that replaces Samsung's 123 pad.
 Dock.prototype.setNumberPad = function (on) { return this.setKeyOption('numberPad', on); };
 Dock.prototype.setKeyOption = function (name, on) {
     if (typeof on !== 'boolean') return Promise.reject(new Error('Invalid value'));
     var patch = {}; patch[name] = on;
+    return this.changeKeys(patch, on);
+};
+// Experimental: the volume bar also follows the level of a receiver on plain HDMI ARC/eARC (a start argument of the launcher).
+Dock.prototype.setReceiverVolume = function (on) { return this.setKeyOption('receiverVolume', on); };
+// Experimental: the same for one Bluetooth device that reports its own level (Vol only; Mute stays with Samsung).
+Dock.prototype.setBluetoothVolume = function (on) { return this.setKeyOption('bluetoothVolume', on); };
+// Experimental: the same for the plain optical output (Vol up/down on the TV remote; Samsung keeps the keys and Mute).
+Dock.prototype.setOpticalVolume = function (on) { return this.setKeyOption('opticalVolume', on); };
+
+// Saves the key switches, tells the service (the answer waits for that, so the page reads the result: it may turn the remote interception
+// on for these keys) and restarts the running launcher, the Vetro one or the custom one, only when --receiver-volume, --bluetooth-volume or --optical-volume has to appear or go:
+// the pill itself needs no restart. A restart that fails with the launcher down puts the old switches back and tells the service again.
+Dock.prototype.changeKeys = function (patch, on) {
+    var self = this, before = this.readState(), after = Object.assign({}, before, patch);
+    var argsChanged = volumeArgs(before) !== volumeArgs(after);
+    // The edge is a start argument. If it changed while a custom launcher's bar was off, turning the bar on must
+    // restart only when the running process still has the old edge; an already current process is left alone.
+    var edgeRestart = !!before.customApp && after.volumePill && before.appliedVolumeEdge !== after.volumeEdge &&
+        (patch.volumePill !== undefined || argsChanged);
+    var restart = (before.enabled || !!before.customApp) && (argsChanged || edgeRestart);
+    if (restart && this.busy) return Promise.reject(new Error('Another launcher change is in progress'));
+    var old = {}; Object.keys(patch).forEach(function (k) { old[k] = before[k]; });
     try { this.patchState(patch); }
     catch (e) { return Promise.reject(e); }
-    var self = this, follow = null;
-    if (this.onVolumeChange) { try { follow = this.onVolumeChange(on); } catch (e) {} }
-    // The service may turn the remote interception on for these keys: the answer waits for that, so the page reads the result.
-    return Promise.resolve(follow).catch(function () {}).then(function () { return self.status(); });
+    function tell() {
+        var follow = null;
+        if (patch.receiverVolume === undefined && patch.bluetoothVolume === undefined && patch.opticalVolume === undefined && self.onVolumeChange) { try { follow = self.onVolumeChange(on); } catch (e) {} }
+        return Promise.resolve(follow).catch(function () {});
+    }
+    if (!restart) return tell().then(function () { return self.status(); });
+    return tell().then(function () {
+        return self.refreshOr(function () { self.patchState(old); });
+    }).then(function (status) {
+        if (patch.receiverVolume !== undefined && self.onReceiverChange && receiverActive(before) !== receiverActive(status)) self.onReceiverChange();
+        return status;
+    }).catch(function (e) {
+        return tell().then(function () { throw e; });
+    });
 };
 
 // The volume bar and the number pad together (the TV screen's Vetro UI tile): one save, and the remote bridge is told once.
 Dock.prototype.setKeys = function (on) {
     if (typeof on !== 'boolean') return Promise.reject(new Error('Invalid value'));
-    try { this.patchState({volumePill: on, numberPad: on}); }
-    catch (e) { return Promise.reject(e); }
-    var self = this, follow = null;
-    if (this.onVolumeChange) { try { follow = this.onVolumeChange(on); } catch (e) {} }
-    return Promise.resolve(follow).catch(function () {}).then(function () { return self.status(); });
+    return this.changeKeys({volumePill: on, numberPad: on}, on);
 };
 
 // The kind of picture a preview icon is, from its first bytes: a PNG, or a WebP (Samsung's own pictures for HDMI inputs on 2025 TVs, Tizen 9
@@ -1549,6 +1780,10 @@ function imageType(data) {
     return null;
 }
 Dock.imageType = imageType;
+Dock.volumeArgs = volumeArgs;
+Dock.receiverActive = receiverActive;
+Dock.bluetoothActive = bluetoothActive;
+Dock.opticalActive = opticalActive;
 
 // The file behind one tile of the preview: the app's own icon when the list names one that is a
 // safe path, else the dock's packaged icon. Returns a Buffer (PNG or WebP) or null.
@@ -1587,6 +1822,7 @@ function idleHomeScript(allowKill) {
     return [
         'f=$(vconftool get memory/appfw/current_fullscreen_appid 2>/dev/null | sed -n "s/.*value = \\([^ (]*\\).*/\\1/p")',
         'case "$f" in com.samsung.tv.csfs|com.samsung.tv.home.*|com.samsung.tv.coba.*) echo fg; exit 0;; esac',
+        'h=$(vconftool get memory/avoc/home_shown 2>/dev/null | sed -n "s/.*value = \\(-*[0-9][0-9]*\\).*/\\1/p"); [ "$h" = "1" ] && { echo fg; exit 0; }',
         'enlightenment_info -topvwins 2>/dev/null | awk \'' + HOME_ON_SCREEN_AWK + '\' && { echo fg; exit 0; }',
         'csfs=0; help=0',
         'if pidof ' + HOME_APP + ' >/dev/null 2>&1 || grep -qE "(^|[._])csfs$" /proc/[0-9]*/comm 2>/dev/null; then csfs=1; fi',
@@ -1712,7 +1948,14 @@ var HOME_PICTURE_SCRIPT = 'h=$(vconftool get memory/avoc/home_shown 2>/dev/null 
     '[ "$h" = 1 ] || exit 0; case "$f" in com.samsung.tv.csfs|com.samsung.tv.home.*|com.samsung.tv.coba.*) exit 0;; esac; ' +
     'busctl --timeout=3 call org.tizen.tv.avoc /org/tizen/tv/avoc org.tizen.tv.avoc.AvOutputControl SetNewHome i 0 >/dev/null 2>&1 && echo cleared';
 
+// Each round first takes back API access a failed revoke left behind (revokeStaleApi), in every mode, Vetro launcher and off included.
 Dock.prototype.supervise = function (agentConnected) {
+    var self = this;
+    if (!agentConnected || this.busy || !this.readState().customApiGranted) return this.superviseRound(agentConnected);
+    return this.revokeStaleApi().catch(function () { return null; }).then(function () { return self.superviseRound(agentConnected); });
+};
+
+Dock.prototype.superviseRound = function (agentConnected) {
     var self = this, state = this.readState(), custom = !!state.customApp;
     if ((!state.enabled && !custom) || this.busy || !agentConnected || this.now() < this.nextTry) return Promise.resolve(null);
     if (!this.installed()) return Promise.resolve(null);
@@ -1745,7 +1988,10 @@ Dock.prototype.supervise = function (agentConnected) {
         if (p.running) { self.failures = 0; if (self.superviseFailed) { self.superviseFailed = false; self.lastError = null; } self.up(); return self.closeHomeOnce(p.samsungHome).then(function () { return self.maintainIdleHome(state); }).then(function () { return self.showAtPowerOn(state); }).then(function () { return self.refreshCatalogLater(); }).then(function () { return 'running'; }); }
         return self.launch(true).then(function () { self.failures = 0; self.superviseFailed = false; self.lastError = null; self.up(); return self.refreshCatalogLater(); }).then(function () { return 'started'; });
     }).then(function (result) {
-        return custom ? self.checkCustomApp(state.customApp).then(function (gone) { return gone || result; }) : result;
+        if (!custom) return result;
+        return self.checkCustomApp(state.customApp).then(function (gone) {
+            return gone || self.allowCustomApi().then(function () { return result; });
+        });
     }).catch(function (e) {
         self.failures++; self.superviseFailed = true;
         var first = self.uptime() < BOOT_WINDOW_S ? RETRY_BOOT_MS : RETRY_FIRST_MS;
@@ -1778,11 +2024,16 @@ Dock.prototype.checkCustomApp = function (appId) {
     if (now - this.appCheckedAt < APP_CHECK_MS) return Promise.resolve(null);
     this.appCheckedAt = now;
     return this.appCheck(appId).then(function (c) {
-        if (c && c.ok === true) { self.goneRounds = 0; return null; }
+        if (c && c.ok === true) {
+            self.goneRounds = 0;
+            // A state from a build that did not keep the package id: learned here, used by allowCustomApi on this round.
+            if (c.packageId && SMACK_PKG_RE.test(c.packageId) && self.readState().customPackage !== c.packageId) try { self.patchState({customPackage: c.packageId}); } catch (e) { /* tried again in a minute */ }
+            return null;
+        }
         if (++self.goneRounds < APP_GONE_ROUNDS) return null;
         return self.giveUpCustom((c && c.reason) || 'the app is no longer available.');
     }, function () { return null; });
 };
 
 module.exports = {MAX_TILES: MAX_TILES, MAX_LOOKS: MAX_LOOKS, checkPicture: checkPicture, cleanTiles: cleanTiles, cleanLooks: cleanLooks, HOME_PICTURE_SCRIPT: HOME_PICTURE_SCRIPT, HOME_ON_SCREEN_AWK: HOME_ON_SCREEN_AWK, idleHomeScript: idleHomeScript, parseAudio: parseAudio, rowAfter: rowAfter, cleanRow: cleanRow, Dock: Dock, runningCheck: runningCheck, parseCheck: parseCheck, STATE_FILE: STATE_FILE, APPS_FILE: APPS_FILE, CUSTOM_APPS_FILE: CUSTOM_APPS_FILE,
-    customCandidate: customCandidate, customAppCheck: customAppCheck, hexLabel: hexLabel, LOG_FILE: LOG_FILE, shardCardText: shardCardText, cleanCards: cleanCards};
+    customCandidate: customCandidate, customAppCheck: customAppCheck, apiAccessScript: apiAccessScript, hexLabel: hexLabel, LOG_FILE: LOG_FILE, shardCardText: shardCardText, cleanCards: cleanCards};

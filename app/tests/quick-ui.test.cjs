@@ -101,7 +101,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
  sandbox.quickGroups.splice(-2,2);sandbox.inventory.pop();sandbox.renderQuick();assert.equal(el('quickAppsGroup').hidden,true,'no app on the TV, no group');
  await sandbox.loadKeep();   // read by the Uninstall tab, which the checks further down open on their own
  assert.doesNotMatch(el('quickMemory').innerHTML,/Keep removed apps removed/,'it sits in the Uninstall tab, not in the Disable tab');assert.match(el('quickKeep').innerHTML,/<h3>Keep removed apps removed<\/h3>/);assert.match(el('quickKeep').innerHTML,/data-keep-switch[^>]*checked/);assert.match(el('quickKeep').innerHTML,/On · 2 apps on the list/);
- assert.match(el('quickKeep').innerHTML,/data-keep-allow="MCmYXNxgcu"/);assert.match(el('quickKeep').innerHTML,/Select Allow again before reinstalling/);
+ assert.match(el('quickKeep').innerHTML,/data-keep-allow="MCmYXNxgcu"/);assert.match(el('quickKeep').innerHTML,/Install one again yourself and Vetro takes it off the list/);
  const kp={dataset:{keepSwitch:''},checked:false};await el('quick').onchange({target:kp});await tick();await tick();
  assert.deepEqual(keepPost,{action:'disable'},'the global switch posts enable or disable');
  assert.match(sandbox.operationEntries[0].message,/Off: the ids Vetro added are taken out of Samsung’s list/);
@@ -209,8 +209,8 @@ const tick=()=>new Promise(r=>setImmediate(r));
 // which would suggest root may still come; a TV whose agent is only down keeps "Root not connected".
 (async()=>{
  for(const [status,expected] of [
-  [{agent:{connected:false},unsupported:true,rooting:{phase:'unsupported',failure:{stage:'launch-command',code:'vddebugTaskRefused'}},mode:'tv-integration',app:{version:'9.9.9'}},'Root not supported on this firmware'],
-  [{agent:{connected:false},unsupported:true,rooting:{phase:'unsupported',failure:{stage:'preparation',code:'platformUnsupported'}},mode:'tv-integration',app:{version:'9.9.9'}},'Root not connected'],
+  [{agent:{connected:false},unsupported:true,rooting:{phase:'unsupported',failure:{stage:'launch-command',code:'vddebugTaskRefused'}},mode:'tv-integration',app:{version:'9.9.9'}},'Root failed on this TV'],
+  [{agent:{connected:false},unsupported:true,rooting:{phase:'unsupported',failure:{stage:'preparation',code:'platformUnsupported'}},mode:'tv-integration',app:{version:'9.9.9'}},'Root not supported on this firmware'],
   [{agent:{connected:false},rooting:{phase:'retrying',failure:{stage:'sdb-handshake',code:'sdbClosed'}},mode:'tv-integration',app:{version:'9.9.9'}},'Root not connected']]){
   const nodes3={};const el3=id=>nodes3[id]||(nodes3[id]={id,value:'',hidden:true,textContent:'',innerHTML:'',disabled:false,focus(){}});
   const sb={document:{getElementById:el3,querySelectorAll:()=>[],querySelector:()=>null,addEventListener(){}},console,setTimeout(fn){return 1},clearTimeout(){},setInterval(){},
@@ -223,5 +223,5 @@ const tick=()=>new Promise(r=>setImmediate(r));
   for(let i=0;i<4;i++)await new Promise(r=>setImmediate(r));
   assert.equal(el3('connection').textContent,expected,JSON.stringify(status.rooting));
  }
- console.log('PASS dashboard corner: a firmware that refuses root says so; any other missing root stays "Root not connected"');
+ console.log('PASS dashboard corner: a root attempt that failed says so on the chip (any failure code, connected to /status); a missing root with no failure stays "Root not connected"');
 })().catch(e=>{console.error(e);process.exitCode=1});

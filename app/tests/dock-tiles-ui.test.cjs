@@ -8,7 +8,7 @@ const nodes = {}, calls = [];
 const el = id => nodes[id] || (nodes[id] = {id, value: '', hidden: true, textContent: '', innerHTML: '', disabled: false, focus() {}});
 let tiles = [{id: 'plex', label: 'Plex', actions: [{type: 'key', key: 'KEY_HDMI1'}, {type: 'mqtt', topic: 'vetro', payload: '{"input":"plex"}'}]}];
 let looks = {'tile:plex': {picture: '0123456789ab'}};
-const dock = {iconLibrary: 'https://icons.example/lib/', installed: true, enabled: true, running: true, mode: 'vetro', busy: false, error: null, apps: null, log: '', entries: [{slug: 'netflix', label: 'Netflix', appId: 'org.example.netflix', key: 'app:org.example.netflix'}, {slug: 'plex', label: 'Plex', appId: 'tile:plex', key: 'tile:plex'}], inputs: [], allApps: [{slug: 'netflix', label: 'Netflix', key: 'app:org.example.netflix'}, {slug: 'stremio', label: 'Stremio', key: 'app:org.example.stremio'}], allAppsHidden: [], maxTiles: 20, maxTileActions: 5};
+const dock = {iconLibrary: 'https://icons.example/lib/', installed: true, enabled: true, running: true, mode: 'vetro', busy: false, error: null, apps: null, log: '', entries: [{slug: 'netflix', label: 'Netflix', appId: 'org.example.netflix', key: 'app:org.example.netflix'}, {slug: 'plex', label: 'Plex', appId: 'tile:plex', key: 'tile:plex'}], inputs: [], allApps: [{slug: 'netflix', label: 'Netflix', key: 'app:org.example.netflix'}, {slug: 'stremio', label: 'Stremio', key: 'app:org.example.stremio'}, {slug: 'samsung-store', label: 'Samsung app store', appId: 'sys:com.samsung.tv.store', key: 'app:com.samsung.tv.store', system: true}], allAppsHidden: [], maxTiles: 20, maxTileActions: 5};
 const sandbox = {document: {getElementById: el, querySelectorAll: () => [], querySelector: () => null, addEventListener() {}}, console, setTimeout() { return 1; }, clearTimeout() {}, setInterval() {},
     fetch: async (url, opts) => {
         const body = opts && opts.body ? JSON.parse(opts.body) : null;
@@ -189,6 +189,7 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     await click({rowAddOpen: ''});
     assert.match(row(), /data-row-add="app:org.example.stremio"/, 'an app off the row can be added');
     assert.doesNotMatch(row(), /data-row-add="app:org.example.netflix"/, 'one on the row cannot');
+    assert.doesNotMatch(row(), /com\.samsung\.tv\.store/, 'Samsung\'s store tile of All apps (a system launch) is not offered for the row');
     await click({rowAdd: 'app:org.example.stremio'});
     assert.match(row(), /data-row-select="app:org.example.stremio" aria-pressed="true"/);
     await click({rowAddClose: ''}); await click({rowCancel: ''});
@@ -206,6 +207,7 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     await click({dockTab: 'apps'});
     let apps = el('dockApps').innerHTML;
     assert.match(apps, /data-app-visible="app:org.example.netflix" checked aria-label="Show Netflix in All apps"/);
+    assert.match(apps, /data-app-visible="app:com.samsung.tv.store" checked aria-label="Show Samsung app store in All apps"/, 'it can be hidden from All apps');
     await el('dock').onchange({target: {dataset: {appVisible: 'app:org.example.netflix'}, checked: false}}); await tick(); await tick();
     assert.deepEqual(calls.filter(c => c.body).slice(-1)[0].body, {action: 'allAppsHidden', keys: ['app:org.example.netflix']});
     apps = el('dockApps').innerHTML;

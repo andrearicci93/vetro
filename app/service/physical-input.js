@@ -2,6 +2,7 @@
 // Local authenticated evdev bridge. The optional integration supplies the native
 // helper; this feature never acquires privileges or uses the LAN remote API.
 var net = require('net'), crypto = require('crypto'), path = require('path');
+var dotnet = require('./dotnet.js');
 // Regular expressions compiled once at module load, not on every call.
 var QUOTE_RE = /'/g;
 var BLANK_LINE_RE = /\n\s*\n/;
@@ -41,10 +42,20 @@ function blockHasKeys(block) {
 }
 // A node that also moves a pointer (EV_REL or EV_ABS): the helper's copy of a remote has keys only (UinputForwarder), so holding such
 // a node would stop its pointer and scroll. On the Q80A the Smart Control 2016 has one beside its key node (uhid, mouse2, REL=fe03).
-var POINTER_EV_BITS = 4 | 8;
+// Relative motion is only a pointer where the kernel made a mouse device for the node: on an S95B (QE65S95BATXXH, T-PTMDEUC-1720.7,
+// 2026-12-15) the IR receiver's node and the "Smart Control" node of the Bluetooth remote (both bus 0006) declare EV_REL with
+// "Handlers=kbd eventN" and no mouse handler, and no cursor moves on them. Read that way the two are ordinary key nodes, which is
+// what that TV has to hold; the uhid node with mouse2 stays the TV's as before.
+var POINTER_REL_BIT = 4, POINTER_ABS_BIT = 8;
+var MOUSE_HANDLER_RE = /\bmouse\d+\b/;
 function blockHasPointer(block) {
     var ev = DEVICE_EV_RE.exec(block);
-    return !!ev && (parseInt(ev[1].slice(-8), 16) & POINTER_EV_BITS) !== 0;
+    if (!ev) return false;
+    var bits = parseInt(ev[1].slice(-8), 16);
+    if (bits & POINTER_ABS_BIT) return true;
+    if ((bits & POINTER_REL_BIT) === 0) return false;
+    var handlers = DEVICE_HANDLERS_RE.exec(block);
+    return !!handlers && MOUSE_HANDLER_RE.test(handlers[1]);
 }
 function devices(text) {
     var parts = String(text).split(COPIES_LINE), copies = (parts[1] || '').split('\n').map(function (l) { return l.trim(); })
@@ -101,7 +112,7 @@ Bridge.prototype.stop = function (reason) {
 // A helper whose remote is gone: stop it and drop its last error, which no longer describes a remote.
 Bridge.prototype.retire = function () {this.stop(); this.lastError=null;};
 // list (optional): the device list the caller has just read (restoreInput, Vetro UI), so it is not read a second time.
-Bridge.prototype.start = function (device, mode, tokens, list) {
+Bridge.prototype.start = function (device, mode, tokens, list, hdmiVolume) {
     var self=this;
     if (mode==='off') {self.stop(); return Promise.resolve(self.status());}
     if (mode!=='observe' && mode!=='filter') return Promise.reject(new Error('invalid input mode'));
@@ -112,6 +123,9 @@ Bridge.prototype.start = function (device, mode, tokens, list) {
         if(requestGeneration!==self.generation)throw new Error('input request cancelled');
         var selected=list.find(function(d){return (d.node===device || d.unique && d.name===device) && d.selectable;});
         if (!selected) throw new Error('select a unique physical remote device');
+        return dotnet.confirmCli(self.execute).then(function(){return selected;});
+    }).then(function(selected){
+        if(requestGeneration!==self.generation)throw new Error('input request cancelled');
         self.stop(); self.events=[]; self.lastError=null; var generation=self.generation, secret=crypto.randomBytes(32), nonce=crypto.randomBytes(32), seq=0, authenticated=false;
         self.current={mode:mode,device:selected.name,node:selected.node,connected:false,blocked:mode==='filter'?tokens:[]};
         return new Promise(function(resolve,reject){
@@ -178,7 +192,8 @@ Bridge.prototype.start = function (device, mode, tokens, list) {
                 // otherwise replace them. The node is /dev/input/eventN (devices()), so the name needs no quoting.
                 var log=helperLog(selected.node);
                 if(!log){fail(new Error('invalid input node'));return;}
-                var command=stale+'umask 077; mv -f '+log+' '+log.replace(LOG_SUFFIX_RE,'.prev.log')+' 2>/dev/null; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 nohup /usr/bin/dotnet '+quote(helper)+' '+args.map(quote).join(' ')+' </dev/null >'+log+' 2>&1 &';
+                var audioEnv=mode==='filter'&&hdmiVolume===true?'VETRO_HDMI_VOLUME=1 ':'';
+                var command=stale+'umask 077; mv -f '+log+' '+log.replace(LOG_SUFFIX_RE,'.prev.log')+' 2>/dev/null; printf %s '+quote(secret.toString('base64'))+' > '+quote(token)+'; '+audioEnv+'DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 nohup '+dotnet.command()+' '+quote(helper)+' '+args.map(quote).join(' ')+' </dev/null >'+log+' 2>&1 &';
                 self.execute(command,5000,active).then(function(r){if(r.exit_code||r.timed_out)fail(new Error('input helper launch failed'));}).catch(fail);
             });
         });

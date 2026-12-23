@@ -24,5 +24,16 @@ console.log('PASS MQTT rules: exact topic and payload, wildcard rejection and cr
  assert.equal(commands.length,1);assert.ok(commands[0].includes("echo 'tune 31' >&3")&&commands[0].includes('/usr/bin/input_keyevent 3; /usr/bin/input_keyevent 1'),'channel 31');
  commands.length=0;await new Promise(r=>setTimeout(r,520));
  for(const bad of ['0','31; reboot','abc','12345'])context.bridge.onMessage({topic:'vetro/tv/channel/set',payload:Buffer.from(bad)});await context.actionQueue;assert.equal(commands.length,0,'a payload that is not a channel number runs nothing');
+ // backlight/set (#64): a whole number 0-50 reads the TV's Backlight, writes it with the value it replaces, anything else runs nothing
+ const tvs=context.tvSettings,calls=[];let current=20;
+ tvs.read=()=>Promise.resolve({items:[{id:'backlight',writable:true,value:current}]});tvs.write=p=>{calls.push(p);current=p.value;return Promise.resolve({ok:true});};
+ await new Promise(r=>setTimeout(r,520));
+ context.bridge.onMessage({topic:'vetro/tv/backlight/set',payload:Buffer.from('35')});await context.actionQueue;
+ assert.equal(JSON.stringify(calls),JSON.stringify([{id:'backlight',value:35,expected:20}]),'brightness 35 replaces 20');
+ await new Promise(r=>setTimeout(r,520));calls.length=0;
+ context.bridge.onMessage({topic:'vetro/tv/backlight/set',payload:Buffer.from('35')});await context.actionQueue;assert.equal(calls.length,0,'the same value writes nothing');
+ for(const bad of ['51','-1','abc','3.5','20; reboot',''])context.bridge.onMessage({topic:'vetro/tv/backlight/set',payload:Buffer.from(bad)});await context.actionQueue;assert.equal(calls.length,0,'a payload that is not a brightness writes nothing');
+ await new Promise(r=>setTimeout(r,520));
+ tvs.read=()=>Promise.resolve({items:[{id:'backlight',writable:false,value:20}]});context.bridge.onMessage({topic:'vetro/tv/backlight/set',payload:Buffer.from('10')});await context.actionQueue;assert.equal(calls.length,0,'a TV without the control writes nothing');
  console.log('PASS automatic MQTT trigger: exact payload, selected native app, MQTT action, burst limit and explicit disconnected failure');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -764,7 +764,7 @@ namespace Launcher.Ui
         public void Apply(Controller c)
         {
             int slide = c.Slide;
-            int presence = (int)Math.Round(255f * c.Presence);
+            int presence = (int)Math.Round(255f * c.ChromePresence);   // the glass and rim; the items follow Presence (ItemPresence)
             float fp = c.FocusPos, scroll = c.Scroll;
 
             // Backdrop: moves only while the dock slides in or out.

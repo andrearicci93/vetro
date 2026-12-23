@@ -1,0 +1,6 @@
+'use strict';
+// Public half of the key that diagnostic reports are encrypted to (full=1 / keyraw=1 downloads).
+// The private half (vetro-report-private.pem) is kept offline by the maintainer and never committed.
+// Generate a new pair with `node app/scripts/gen-report-key.cjs <folder>` and paste the public PEM here,
+// the same pattern as update-key.js for the update-signing key.
+module.exports = "-----BEGIN PUBLIC KEY-----\nMIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAqQIqdSqslAbdwR9S8QfB\n/YisjZsvr3U4gUYCzOTiJ5eqFuYF1/7AEWG5AB2mKIxWMdH+XUpspJrJGVGtWMjo\ns3AUhUWKjNq5wR4zzmudmqJe5G5NKXg20DdCHKs2Mm/sr4vnclaBusQc+mOecbcW\nCNlfM59cOX7Gomv7mKOocTEtGF9uPi4HVdeu1QvPOvQfvQjx2SupYnJ7YZj2Zjbg\nKkF1fIFHOGO1bftP6ox5l6KsjB/IMikh29Qh8uG5SPpUdmtY+10BtmkD5Pr8jQbq\nbV1HDVTkZOP1ADh/mArzuuHrTtlXJXWNop2PnS9E+xyHqZxKv5J2Zx/mxpHaaPSd\nFpLIt7smdB1F+Httqoj/wDJHfJRGa4ZsmAKSByh4LeN3Vk3fTVOOJzfRNaAhdRSD\n/oOP6YW6IIOrFJ7bu49xMo9wOcoZF4OaQkHYHgEdWDOqraVC3ZCf+pnfGJjMB8A9\nqipmDxlJHjXwW40ND76Bnqu7Tmp70LOSgsfW9isaUNY66OCF1CkySBTY2O+ShzZa\ni9A5EwRMfXS2dADw7rEt2ZyHel5UhdRUtPpoiGKFf7SoBEzmElQc61Riuw5Zy7Ie\nBnRR72+DBx/m5/1A/OC6Fcsj3CdMAWREuZbQVKWUiAIi1CBVmSjPTmT0m8rJEXsS\ncVuHiWsg9sWpGP2ese6V/YsCAwEAAQ==\n-----END PUBLIC KEY-----\n";

@@ -21,7 +21,8 @@ function load(overrides) {
         appendFileSync: function (p, d) { files[p] = (files[p] || '') + String(d); },
         statSync: function (p) { if (files[p] == null) throw new Error('ENOENT'); return {size: Buffer.byteLength(files[p])}; },
         mkdirSync: function () {}, readdirSync: function () { return []; }, existsSync: function () { return false; },
-        unlinkSync: function () {}, symlinkSync: function () {}
+        unlinkSync: function (p) { delete files[p]; }, symlinkSync: function () {},
+        renameSync: function (a, b) { files[b] = files[a]; delete files[a]; }
     };
     let opts = null;
     const dependencies = Object.assign({
@@ -55,6 +56,37 @@ function settle() { return new Promise(r => setImmediate(r)); }
     assert.equal(policy.callbackWait(0), 30000);
     assert.equal(policy.callbackWait(10), policy.MAX_MS);
     console.log('PASS retry delay doubles from 8 s up to a ceiling');
+    // --- the agent secret: what the physmap TPK sends to fetch the diagnostic report ------------------------
+    {
+        const t = load({});
+        assert.equal(t.provider.matchesAgentSecret('c2VjcmV0LXZhbHVl', 'c2VjcmV0LXZhbHVl'), true, 'the token from its own file is accepted');
+        assert.equal(t.provider.matchesAgentSecret('c2VjcmV0LXZhbHVl', 'c2VjcmV0LXZhbHVl\n'), false, 'the trailing newline of the file is not part of it');
+        assert.equal(t.provider.matchesAgentSecret('c2VjcmV0LXZhbHVl', 'c2VjcmV0LXZhbHVm'), false);
+        assert.equal(t.provider.matchesAgentSecret('c2VjcmV0LXZhbHVl', 'c2VjcmV0'), false, 'a prefix is not enough');
+        assert.equal(t.provider.matchesAgentSecret(null, 'x'), false);
+        assert.equal(t.provider.matchesAgentSecret('x', null), false);
+        assert.equal(typeof t.provider.agentSecret, 'function', 'the route asks this one, with the secret of this service life');
+        assert.equal(t.provider.agentSecret('not-the-secret'), false);
+        // The positive path, from the file the physmap TPK reads: the service writes the token on start, and what it holds
+        // is exactly what the route accepts.
+        process.env.VETRO_ROOT_BACKEND = 'physmap';
+        const p = load({});
+        delete process.env.VETRO_ROOT_BACKEND;
+        assert.equal(p.provider.status().rootBackendDetection.backend, 'physmap', 'the env override selects the companion backend');
+        p.provider.start();
+        await settle(); await settle();
+        const raw = p.files['/opt/usr/home/owner/share/vetro-physmap-agent.json'];
+        assert.ok(raw, 'the token file is written when the backend starts');
+        const secret = JSON.parse(String(raw)).secret;
+        assert.equal(typeof secret, 'string');
+        assert.equal(p.provider.agentSecret(secret), true, 'the secret in the token file is the one the route accepts');
+        assert.equal(p.provider.agentSecret(secret + 'x'), false);
+        assert.equal(p.provider.agentSecret(secret.slice(0, -1)), false);
+        assert(!String(JSON.stringify(p.provider.status())).includes(secret), 'the secret never reaches the status');
+        p.provider.stop();
+        console.log('PASS the diagnostic report route accepts only the agent secret of this service life');
+    }
+
 
     // --- bounded log -----------------------------------------------------------------------------------------
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vetro-log-'));
@@ -320,6 +352,23 @@ function settle() { return new Promise(r => setImmediate(r)); }
         assert(status.bootstrapLog.some(x => x.event === 'step-preflight' && /fallback/.test(x.detail)), 'the fallback is in the bootstrap log');
         t.provider.stop();
         console.log('PASS the 1722 archive preflight failure falls back to vddebugmenu once with the 3.1 payload');
+    }
+
+    // --- no readable Tizen version: the debug-menu fallback is refused, and the report says so ---------------
+    {
+        const t = load({
+            './root-preflight.js': {checkTarget: () => { const e = new Error('preflight capture failed'); e.code = 'preflight-failed'; return Promise.reject(e); }},
+            './sdb.js': {connect: () => Promise.resolve({}), close: () => {}, exec: () => Promise.resolve('')},
+            './vddebugmenu.js': {run: () => new Promise(() => {})}
+        });
+        t.context.state.rootBackendDetection = {backend: 'sdb-archive', source: 'legacy-default', platformVersion: null};
+        t.provider.start();
+        await settle(); await settle();
+        const status = t.provider.status();
+        assert.equal(status.rooting.backend, 'sdb-archive', 'an unknown Tizen version keeps the archive route');
+        assert.equal(status.rootBackendDetection.declined, 'platform-unknown', 'and the detection records why the debug menu was never tried');
+        t.provider.stop();
+        console.log('PASS an unknown platform version is recorded instead of switching to the debug menu blind');
     }
 
     // --- the .NET dev gate (Smart Monitor, factory Local Set 0) falls back to vddebugmenu once ------------------
@@ -593,69 +642,141 @@ function settle() { return new Promise(r => setImmediate(r)); }
         console.log('PASS an agent listener that cannot open is tried again for two minutes; stop() cancels it');
     }
 
-    // --- 1722.x / 1740.x: the debug menu refuses the task name, so that route is not retried ------------------
-    // (#223 #319 #389 #397 #411) The archive preflight fails, the fallback opens the menu, the menu answers "Invalid Task Name
-    // (contains forbidden characters)". Every attempt gets the same answer: one attempt, a fixed code, no timer left, the TV's
-    // SDB connection let go, and the TV screen cannot start another. A new service start tries once more.
+    // --- the chain: sdb archive fails, the debug menu fails, the companion package is the last step ---------------
+    // (#223 #319 #389 #397 #411, 0.7.7) Three routes in the order a TV can use them: the SDB archive, then the debug menu
+    // (paced, then one-shot), then the companion TPK. Each handover is recorded on the detection, and an operator who pinned
+    // the backend with VETRO_ROOT_BACKEND keeps it, refusals included.
     {
-        const refused = () => { const e = new Error('vddebugmenu refused the task name'); e.code = 'vddebugTaskRefused'; return Promise.reject(e); };
-        for (const setup of ['fallback', 'tizen10']) {
-            let runs = 0, connects = 0, closes = 0;
+        // 1) The archive preflight fails and the menu refuses the task name: the chain ends on the companion package.
+        {
+            let runs = 0, closes = 0;
             const t = load({
                 './root-preflight.js': {checkTarget: () => { const e = new Error('preflight capture failed'); e.code = 'preflight-failed'; return Promise.reject(e); }},
-                './sdb.js': {connect: () => { connects++; return Promise.resolve({id: connects}); }, close: () => { closes++; }, exec: () => Promise.resolve('')},
-                './vddebugmenu.js': {run: () => { runs++; return refused(); }}
+                './sdb.js': {connect: () => Promise.resolve({}), close: () => { closes++; }, exec: () => Promise.resolve('')},
+                './vddebugmenu.js': {run: () => { runs++; const e = new Error('vddebugmenu refused the task name'); e.code = 'vddebugTaskRefused'; return Promise.reject(e); }}
             });
-            if (setup === 'fallback') t.context.state.rootBackendDetection = {backend: 'sdb-archive', source: 'stored-probe', platformVersion: '6.5'};
-            else t.provider.setRootBackend('vddebugmenu', '10.0');
+            t.context.state.rootBackendDetection = {backend: 'sdb-archive', source: 'stored-probe', platformVersion: '6.5'};
             t.provider.start();
-            for (let i = 0; i < 12; i++) await settle();
-            const status = t.provider.status();
-            assert.equal(runs, 1, setup + ': the menu is opened once');
-            assert.equal(status.rooting.backend, 'vddebugmenu');
-            assert.equal(status.unsupported, true, setup + ': the route is marked unusable');
-            assert.equal(status.rooting.phase, 'unsupported');
-            assert.deepEqual(JSON.parse(JSON.stringify(status.rooting.failure)), {stage: 'launch-command', code: 'vddebugTaskRefused'});
-            assert.equal(status.bootstrap.step, 'vddebugmenu');
-            assert.equal(status.bootstrap.status, 'refused');
-            assert.equal(t.context.launching, false);
-            assert.equal(t.context.callbackTimer, null, setup + ': no callback wait left');
-            assert.equal(t.context.relaunchTimer, null, setup + ': no relaunch armed');
-            assert.equal(t.context.launchClient, null, setup + ': the SDB connection is let go');
-            assert.equal(t.provider.retryNow(), false, setup + ': the TV screen cannot start another attempt');
-            // Whatever timer is still pending (the tunnel's, a guard) starts no attempt.
-            t.timers.filter(x => !x.cleared && !x.fired).forEach(x => { x.fired = true; x.fn(); });
-            for (let i = 0; i < 6; i++) await settle();
-            assert.equal(runs, 1, setup + ': still one attempt after every timer fired');
-            // A new start of the service (the next boot) tries once more.
-            t.provider.stop();
-            t.provider.start();
-            for (let i = 0; i < 12; i++) await settle();
-            assert.equal(runs, 2, setup + ': a new start tries again once');
-            assert.equal(t.provider.status().rooting.failure.code, 'vddebugTaskRefused');
+            for (let i = 0; i < 16; i++) await settle();
+            const s = t.provider.status();
+            assert.equal(runs, 1, 'the menu is opened once');
+            assert.equal(s.rooting.backend, 'physmap', 'the chain ends on the companion package');
+            assert.equal(s.rootBackendDetection.source, 'vddebug-fallback', 'the handover is recorded as the menu fallback');
+            assert.equal(s.unsupported, false, 'the route is not marked unusable any more');
+            assert(s.bootstrapLog.some(x => x.event === 'step-vddebug-menu' && /companion TPK/.test(x.detail)), 'the handover is in the bootstrap log');
+            assert.equal(t.context.relaunchTimer, null, 'the companion backend arms no SDB relaunch');
+            assert.equal(t.context.callbackTimer, null, 'and no callback wait');
+            assert.equal(closes > 0, true, 'the SDB connection is let go');
             t.provider.stop();
         }
-        // The refusal arrives after the callback wait expired while the menu was still open: no deferred retry either.
+        // 2) The menu answers nothing twice (paced, then one-shot): same end, with the profile that died on record.
         {
-            let runs = 0, rejectRun;
+            let runs = 0;
+            const t = load({
+                './root-preflight.js': {checkTarget: () => Promise.resolve({runtime: '3.1', source: 'detected'})},
+                './sdb.js': {connect: () => Promise.resolve({}), close: () => {}, exec: () => Promise.resolve('')},
+                './vddebugmenu.js': {run: () => { runs++; const e = new Error('menu desync'); e.code = 'vddebugDesync'; return Promise.reject(e); }}
+            });
+            t.provider.setRootBackend('vddebugmenu', '6.5');
+            t.context.state.rootBackendDetection = {backend: 'vddebugmenu', source: 'archive-fallback', platformVersion: '6.5'};
+            t.provider.start();
+            for (let i = 0; i < 6; i++) await settle();
+            assert.equal(runs, 1, 'the paced profile goes first');
+            const wait = t.timers.filter(x => !x.cleared && !x.fired && x.ms >= 30000).pop();
+            assert.ok(wait, 'a callback wait is armed after the menu failure');
+            wait.fired = true; wait.cleared = true; wait.fn();
+            for (let i = 0; i < 10; i++) await settle();
+            assert.ok(runs >= 2, 'the one-shot profile is tried');
+            const s = t.provider.status();
+            assert.equal(s.rooting.backend, 'physmap', 'both profiles failed: the chain ends on the companion package');
+            assert.equal(s.rootBackendDetection.source, 'vddebug-fallback');
+            assert(s.bootstrapLog.some(x => x.event === 'step-vddebug-menu' && /one-shot/.test(x.detail)), 'the line names the profile that gave up');
+            t.provider.stop();
+        }
+        // 3) A pinned backend keeps its own behaviour: whoever set VETRO_ROOT_BACKEND gets the refusal, not the package.
+        {
+            process.env.VETRO_ROOT_BACKEND = 'vddebugmenu';
             const t = load({
                 './sdb.js': {connect: () => Promise.resolve({}), close: () => {}, exec: () => Promise.resolve('')},
-                './vddebugmenu.js': {run: () => { runs++; return new Promise((_, reject) => { rejectRun = reject; }); }}
+                './vddebugmenu.js': {run: () => { const e = new Error('vddebugmenu refused the task name'); e.code = 'vddebugTaskRefused'; return Promise.reject(e); }}
             });
-            t.provider.setRootBackend('vddebugmenu', '10.0');
+            delete process.env.VETRO_ROOT_BACKEND;
+            assert.equal(t.provider.status().rootBackendDetection.source, 'environment', 'the override is what chose');
             t.provider.start();
-            for (let i = 0; i < 8; i++) await settle();
-            const wait = t.context.callbackTimer;
-            wait.fired = true; wait.fn();
-            const e = new Error('vddebugmenu refused the task name'); e.code = 'vddebugTaskRefused';
-            rejectRun(e);
-            for (let i = 0; i < 8; i++) await settle();
-            assert.equal(runs, 1, 'the expired wait does not retry a refused route');
-            assert.equal(t.provider.status().rooting.failure.code, 'vddebugTaskRefused');
-            assert.equal(t.context.launchFailures, 0);
+            for (let i = 0; i < 14; i++) await settle();
+            const s = t.provider.status();
+            assert.equal(s.rooting.backend, 'vddebugmenu', 'a chosen backend is not moved');
+            assert.equal(s.unsupported, true);
+            assert.equal(s.rooting.phase, 'unsupported');
+            assert.deepEqual(JSON.parse(JSON.stringify(s.rooting.failure)), {stage: 'launch-command', code: 'vddebugTaskRefused'});
+            assert.equal(s.rootBackendDetection.declined, 'chosen', 'and the report says why the chain stopped there');
+            assert.equal(t.context.relaunchTimer, null, 'no relaunch armed');
             t.provider.stop();
         }
-        console.log('PASS 1722/1740: a refused task name stops the debug-menu route after one attempt, with a fixed code and no timer left');
+        console.log('PASS sdb archive fails, the debug menu fails, and the companion TPK is the last step');
+    }
+
+    // --- ROOT-07: per-boot SDB preflight cache (invalidated on archive failure/stop) + post-connect /tmp/s-* sweep ---
+    {
+        let preflightCalls = 0, sdbConnects = 0, sdbExecs = 0, rootCleanCmds = [];
+        const tmpDirs = ['s-0123456789abcdef', 's-fedcba9876543210', 'not-a-gate'];
+        let rmdirShouldFail = false;
+        const removedGates = [];
+        const t = load({
+            fs: {
+                readFileSync: (p, enc) => { if (String(p).indexOf(root) === 0) return fs.readFileSync(p, enc); throw new Error('ENOENT'); },
+                writeFileSync: () => {}, appendFileSync: () => {},
+                statSync: () => { throw new Error('ENOENT'); },
+                mkdirSync: () => {}, existsSync: () => false, unlinkSync: () => {}, symlinkSync: () => {},
+                readdirSync: p => p === '/tmp' ? tmpDirs.slice() : [],
+                rmdirSync: p => { if (rmdirShouldFail) { const e = new Error('EPERM'); e.code = 'EPERM'; throw e; } removedGates.push(p); const i = tmpDirs.indexOf(path.basename(p)); if (i >= 0) tmpDirs.splice(i, 1); }
+            },
+            './root-preflight.js': {checkTarget: () => { preflightCalls++; return Promise.resolve({runtime: '3.1', source: 'detected'}); }},
+            './sdb.js': {connect: () => { sdbConnects++; return Promise.resolve({}); }, close: () => {}, exec: () => { sdbExecs++; return Promise.resolve('ok'); }}
+        });
+        // Verify buildInjection NEVER deletes its own /tmp/s-<gate> (deduplication invariant!)
+        const inj = t.context.buildInjection('echo hi');
+        const b64m = /%s\$\{IFS\}([A-Za-z0-9+/=]+)/.exec(inj);
+        assert.ok(b64m, 'buildInjection produces base64 payload');
+        const decodedInj = Buffer.from(b64m[1], 'base64').toString('utf8');
+        assert.ok(decodedInj.includes('/bin/mkdir /tmp/s-'), 'buildInjection creates gate dir');
+        assert.ok(!decodedInj.includes('rmdir') && !decodedInj.includes('rm -'), 'ROOT-07: buildInjection NEVER removes /tmp/s-<gate>');
+
+        // Boot attempt 1: preflight runs once
+        t.provider.start();
+        for (let i = 0; i < 8; i++) await settle();
+        assert.equal(preflightCalls, 1, 'initial boot runs SDB preflight');
+        assert.equal(t.provider.status().preflight.source, 'detected');
+        // Connect agent -> sweeps /tmp/s-* gates cleanly
+        t.agentOptions().onConnect({identity: {pid: 1, uid: 0, gid: 0, cap_eff: '0', smack: ''}, _socket: {destroy() {}},
+            execute: cmd => { rootCleanCmds.push(cmd); return Promise.resolve({exit_code: 0}); }});
+        assert.deepEqual(removedGates.sort(), ['/tmp/s-0123456789abcdef', '/tmp/s-fedcba9876543210'], 'onConnect sweeps only s-<16hex> dirs');
+        assert.equal(rootCleanCmds.length, 0, 'no root command needed when rmdirSync cleared all gates');
+
+        // Simulate wake from standby (disconnect -> relaunch): preflight MUST be served from cache!
+        t.agentOptions().onClose();
+        const wakeTimer = t.timers.filter(x => !x.cleared && !x.fired && x.ms === 8000).pop();
+        wakeTimer.fired = true; wakeTimer.cleared = true; wakeTimer.fn();
+        for (let i = 0; i < 8; i++) await settle();
+        assert.equal(preflightCalls, 1, 'ROOT-07: wake relaunch skips SDB preflight using cached assessment');
+        assert.equal(t.provider.status().preflight.source, 'cached');
+
+        // Simulate callback timeout (archive launch failure): invalidates cachedPreflight so retry re-runs checkTarget!
+        const cbWait = t.context.callbackTimer;
+        cbWait.fired = true; cbWait.fn();
+        for (let i = 0; i < 8; i++) await settle();
+        assert.equal(preflightCalls, 2, 'ROOT-07: archive launch failure invalidates preflight cache and re-probes');
+
+        // Root-owned /tmp/s-* gate fallback after agentConnected
+        tmpDirs.push('s-aaaa1111bbbb2222');
+        rmdirShouldFail = true;
+        t.agentOptions().onConnect({identity: {pid: 2, uid: 0, gid: 0, cap_eff: '0', smack: ''}, _socket: {destroy() {}},
+            execute: cmd => { rootCleanCmds.push(cmd); return Promise.resolve({exit_code: 0}); }});
+        assert.equal(rootCleanCmds.length, 1, 'root rmdir fallback runs after agentConnected when rmdirSync hits EPERM');
+        assert.ok(!rootCleanCmds[0].includes('\\'), 'root cleanup command is 100% backslash-free');
+        t.provider.stop();
+        assert.equal(t.context.cachedPreflight, null, 'stop() clears cachedPreflight');
+        console.log('PASS ROOT-07: SDB preflight cached across wake, invalidated on failure/stop, and stale /tmp/s-* swept only post-connect');
     }
 
 })().catch(e => { console.error(e); process.exit(1); });

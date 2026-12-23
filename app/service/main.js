@@ -13,6 +13,8 @@ var PluginHost = require('./plugin-host.js').PluginHost;
 var Updater = require('./updater.js').Updater;
 var debloat = require('./debloat.js');
 var control = require('./control.js');
+var dotnet = require('./dotnet.js');
+require('./systemd-lib.js').ensure();
 var inputSources = require('./input-sources.js');
 var packageInfo = require('./package-info.js');
 var platform = require('./platform.js');
@@ -24,10 +26,12 @@ var remapGestures = require('./remap-gestures.js');
 var dockCatalog = require('./dock-catalog.js');
 var hbbtvLink = dockCatalog.hbbtvLink;
 var settings = require('./settings.js');
-var TVSettings = require('./tv-settings.js').Store;
+var TVSettings = require('./tv-settings.js').Store, TVSettingsItems = require('./tv-settings.js').ITEMS;
 var AppRegistry = require('./app-registry.js');
 var physicalInput = require('./physical-input.js'), PhysicalInput = physicalInput.Bridge;
-// The dashboard page is the largest file of the service: it is loaded when a browser first asks for it, not at every start.
+// The dashboard page is the largest file of the service. A package carries it rendered and compressed at build time
+// (native/dashboard.html.gz, app/build.cjs) and does NOT carry dashboard.js: only a source checkout renders it here, when
+// a browser first asks for it. build.test.cjs knows this one require is build-only and checks the package has the .gz.
 function renderDashboard() { return require('./dashboard.js')(); }
 var SystemMonitor = require('./system-monitor.js').Monitor;
 // Regular expressions compiled once at module load, not on every call.
@@ -50,7 +54,6 @@ var FORMAT_QUERY_RE = /(?:^|&)format=(hosts|domains)(?:&|$)/;
 var KEY_CAPABILITY_RE = /[1-9a-f]/i;
 var RC_EMPTY_RE = /^NAME=rc-empty$/m;
 var PLUGIN_SESSION_API_RE = /^\/plugins\/[^\/]+\/s\/[0-9a-f]{32}\/api(?:\/|$)/;
-var COMPONENTS_QUERY_RE = /(?:\?|&)components=1(?:&|$)/;
 var MENU_ID_QUERY_RE = /[?&]id=([^&]+)/;
 var SCOPE_QUERY_RE = /[?&]scope=([^&]*)/;
 var MONITOR_SCOPE_RE = /^(summary|full)$/;
@@ -77,6 +80,10 @@ var dock = new dockModule.Dock({execute: agentExecute, language: tvLanguage, bui
     // Vol/123 switched, or the launcher mode changed: the bridge restarts with the new key list, and Vetro UI turns the
     // remote interception on (or back off, if it had turned it on itself) when its keys need it.
     onVolumeChange: function () { stopInput('keys'); return vetroUiInput(); },
+    // Receiver feedback changes how the filter forwards Vol, but never enables interception.
+    onReceiverChange: function () {
+        if(inputPreference().enabled&&!inputPaused){stopInput('keys');restoreInput();}
+    },
     onMotionChange: function () { tuner.writeFeatures(); },
     home: {
         restore: function () { return applySamsungHome(false); }
@@ -95,6 +102,7 @@ var dock = new dockModule.Dock({execute: agentExecute, language: tvLanguage, bui
 // Vetro TV Tuner: a native part like the launcher (tuner.js), run by the bundled plugin registered below.
 var tunerModule = require('./tuner.js');
 var tuner = new tunerModule.Tuner({execute: agentExecute, language: tvLanguage, build: nativeBuild, noMotion: function () { return dock.readState().noMotion; },
+    localSet: function () { return state && state.settings ? state.settings.localSet : null; },   // the Vetro page's probe (#460)
     // The Guide key is held back by the remote bridge only while the tuner is on: the bridge restarts with the new key list, if it is on.
     onChange: function () { if (inputPreference().enabled) { stopInput('keys'); return vetroUiInput(); } }});
 var hbbtv = new (require('./hbbtv.js').Control)(agentExecute);
@@ -320,21 +328,51 @@ function serveI18n(req, res, name) {
 
 function dashboardHtml() { return renderDashboard(); }
 
-// The dashboard is the same text for every request (about 440 KB): it is built and compressed once, and a browser that
-// already has it is told so (ETag) instead of being sent it again. Only the compressed copy is kept in memory.
+// The dashboard is static HTML (~590 KB): packaged builds ship pre-rendered and pre-gzipped native/dashboard.html.gz so V8
+// never parses dashboard.js on the TV (~2.5 MiB RSS saved); dev/test runs fall back to dashboard.js lazily.
 var dashboardCache = null;
+var DASHBOARD_GZ_PATH = path.join(__dirname, '..', 'native', 'dashboard.html.gz');
+function loadPrebakedDashboard() {
+    try {
+        var buf = fs.readFileSync(DASHBOARD_GZ_PATH);
+        if (Buffer.isBuffer(buf) && buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) return buf;
+    } catch (e) { /* dev/test checkout without pre-rendered asset */ }
+    return null;
+}
+// A package without a readable native/dashboard.html.gz has no way to build the page (dashboard.js is not packaged):
+// say so plainly instead of failing the request with a stack.
+function dashboardMissing(res, e) {
+    console.error('Dashboard page unavailable: ' + (e && e.message));
+    res.writeHead(500, {'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store'});
+    res.end('The dashboard page is missing from this install (native/dashboard.html.gz). Install Vetro again.');
+}
 function serveDashboard(req, res) {
     var headers = (req && req.headers) || {};
     if (!dashboardCache) {
-        var text = auth.decorate(dashboardHtml()), packed = null;
-        try { packed = require('zlib').gzipSync(Buffer.from(text, 'utf8')); } catch (e) { /* served plain */ }
-        if (!packed) return serveHtml(res, text);
-        dashboardCache = {gzip: packed, etag: '"' + require('crypto').createHash('sha1').update(packed).digest('hex').slice(0, 20) + '"'};
+        var prebaked = loadPrebakedDashboard();
+        if (prebaked) {
+            dashboardCache = {gzip: prebaked, prebaked: true, etag: '"' + require('crypto').createHash('sha1').update(prebaked).digest('hex').slice(0, 20) + '"'};
+        } else {
+            var text;
+            try { text = auth.decorate(dashboardHtml()); }
+            catch (e) { return dashboardMissing(res, e); }
+            var packed = null;
+            try { packed = require('zlib').gzipSync(Buffer.from(text, 'utf8')); } catch (e) { /* served plain */ }
+            if (!packed) return serveHtml(res, text);
+            dashboardCache = {gzip: packed, prebaked: false, etag: '"' + require('crypto').createHash('sha1').update(packed).digest('hex').slice(0, 20) + '"'};
+        }
     }
     var out = {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'etag': dashboardCache.etag, 'vary': 'accept-encoding',
         'x-frame-options': FRAME_GUARD['x-frame-options'], 'content-security-policy': FRAME_GUARD['content-security-policy']};
     if (headers['if-none-match'] === dashboardCache.etag) { res.writeHead(304, out); return res.end(); }
-    if (!/\bgzip\b/.test(String(headers['accept-encoding'] || ''))) return serveHtml(res, auth.decorate(dashboardHtml()));
+    if (!/\bgzip\b/.test(String(headers['accept-encoding'] || ''))) {
+        if (dashboardCache.prebaked) {
+            var plain;
+            try { plain = require('zlib').gunzipSync(dashboardCache.gzip); } catch (e) { return dashboardMissing(res, e); }
+            return serveHtml(res, plain);
+        }
+        try { return serveHtml(res, auth.decorate(dashboardHtml())); } catch (e) { return dashboardMissing(res, e); }
+    }
     out['content-encoding'] = 'gzip';
     res.writeHead(200, out);
     res.end(dashboardCache.gzip);
@@ -373,21 +411,24 @@ function settingsNow(forPlan) {
         ((src.shards && src.shards.list) || []).forEach(function (p) { if (p && !p.bundled) shards[p.id] = {enabled: p.enabled === true, version: p.version || null}; });
         quickSettings.GROUPS.forEach(function (g) { labels[g.id] = g.label; });
         var cur = settingsBackup.build(src);
-        return {src: src, cur: {sections: cur.sections, root: root, shards: shards, quick: quick, quickLabels: labels, hbbtvValue: hbbtvValue}};
+        return {src: src, cur: {sections: cur.sections, root: root, shards: shards, quick: quick, quickLabels: labels, hbbtvValue: hbbtvValue,
+            appliedVolumeEdge: src.dock && src.dock.appliedVolumeEdge}};
     });
 }
 
-var diagnosticPending = null, diagnosticComponents = false;
+var diagnosticPending = null, diagnosticSig = null;
 function diagnosticParts(text) { return require('./diagnostic-report.js').parts(text); }
-function downloadDiagnostics(res, withComponents) {
+function downloadDiagnostics(res, withComponents, keyHash, keyRaw, full) {
     // The CPU rate needs a second sample 1.5 s after the first, and the TV runs its commands one after the other:
     // read together, the sample waited behind the 13 s startup listing and came back without a rate (4 of 7 reports).
     // The other reads start once the second sample is queued, so it runs right after the first.
     function later(fn) { return function () { return new Promise(function (r) { setTimeout(r, 1700); }).then(fn); }; }
     withComponents = withComponents === true;
-    // A plain download never joins one that is already reading the manifests, and the other way round.
-    if (diagnosticPending && diagnosticComponents !== withComponents) return diagnosticPending.then(function () { return downloadDiagnostics(res, withComponents); }, function () { return downloadDiagnostics(res, withComponents); });
-    diagnosticComponents = withComponents;
+    keyHash = keyHash === true; keyRaw = keyRaw === true; full = full === true;
+    // A download never joins one already running with different report options, and the other way round.
+    var sig = (withComponents ? 'c' : '') + (keyHash ? 'h' : '') + (keyRaw ? 'r' : '') + (full ? 'f' : '');
+    if (diagnosticPending && diagnosticSig !== sig) return diagnosticPending.then(function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw, full); }, function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw, full); });
+    diagnosticSig = sig;
     if (!diagnosticPending) diagnosticPending = require('./diagnostic-report.js').collect({
         platform: function () { return Object.assign({}, platform.status(), {serviceMetadata: serviceMetadataState}); },
         // The user's choices as the Settings file would save them, from Vetro's own files only (Quick settings and DNS are in their own sections).
@@ -497,6 +538,22 @@ function downloadDiagnostics(res, withComponents) {
         // "name|value", every value cut down to a number, a yes/no or a fixed word by the report (diagnostic-report.js FIRMWARE). No paths, names
         // or text of the user's: the app in front is reported as a kind (Samsung's Home, live TV, Vetro, another app).
         firmware: later(function () {
+            // Read-only look at the compositor's blur (diagnostic-report.js compositorFacts): which libraries and entry points this firmware has.
+            // Nothing is called and no window is made; whether a client may use it is a question for a probe the owner runs on purpose.
+            var compositorLines = function () {
+                var W = '/usr/lib/libecore_wl2.so.1', E = '/usr/bin/enlightenment', has1 = function (cmd) { return '$(' + cmd + ' 2>/dev/null && echo 1 || echo 0)'; };
+                var grep = function (what, file) { return has1('grep -q ' + what + ' ' + file); }, sum = function (file) { return '$(sha256sum ' + file + " 2>/dev/null | cut -d' ' -f1)"; };
+                return [
+                    'eflWl2|$(ls ' + W + '.* 2>/dev/null | head -n 1)', 'wl2Sha|' + sum(W), 'enlightenmentSha|' + sum(E),
+                    'wl2BehindBlur|' + grep('ecore_wl2_window_behind_blur_set', W), 'wl2BackgroundBlur|' + grep('ecore_wl2_window_background_blur_set', W),
+                    'elmWlWindowGet|' + grep('elm_win_wl_window_get', '/usr/lib/libelementary.so.1'),
+                    'blurClientLib|' + has1('ls /usr/lib/libwtz-blur-client.so* >/dev/null'), 'blurServerLib|' + has1('ls /usr/lib/libwtz-blur-server.so* >/dev/null'),
+                    'blurClientSha|' + sum('/usr/lib/libwtz-blur-client.so.0'),
+                    'blurProtocol|' + grep('wtz_blur_manager', E), 'blurRectangle|' + grep('E_Blur_Rectangle', E), 'blurVideoCapture|' + grep("'Blur Video Capture'", E),
+                    // How many running processes have the client library mapped: Samsung's own apps use it on the firmware that has it.
+                    'blurClients|$(grep -l libwtz-blur-client /proc/[0-9]*/maps 2>/dev/null | wc -l)'
+                ];
+            };
             var tvStateFile = path.join(__dirname, '..', 'native', 'TvState.dll').split("'").join("'\\''");
             var v = function (k) { return '$(vconftool get ' + k + ' 2>/dev/null | sed -n "s/.*value = \\(.*\\) (.*)$/\\1/p" | head -n 1)'; };
             var has = function (p) { return '$([ -e ' + p + ' ] && echo 1 || echo 0)'; };
@@ -507,7 +564,9 @@ function downloadDiagnostics(res, withComponents) {
                 'front|' + v('memory/appfw/current_fullscreen_appid'), 'homeShown|' + v('memory/avoc/home_shown'),
                 'pictureMode|$(busctl --timeout=3 call org.tizen.tv.avoc /org/tizen/tv/avoc org.tizen.tv.avoc.AvOutputControl GetPictureMode i 1 2>/dev/null)',
                 'speakerSelection|' + v('file/private/sound/feature/SpeakerSelection'),
-                "otnSupport|$(DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 /usr/bin/dotnet '" + tvStateFile + "' --otn-support 2>/dev/null)",
+                "otnSupport|$(DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 " + dotnet.command() + " '" + tvStateFile + "' --otn-support 2>/dev/null)",
+                // Loader probe from the root agent (same context that starts dock/tuner/input helper): dotnet-launcher needs an AUL appid, so record each host's exit code.
+                'loaderProbe|$(f=' + tvStateFile + '; probe(){ n=$1; shift; [ -x $1 ] || { echo $n=-2; return; }; $@ $f --otn-support >/dev/shm/vetro-loader-probe.log 2>&1 & p=$!; i=0; while kill -0 $p 2>/dev/null && [ $i -lt 3 ]; do sleep 1; i=$((i+1)); done; if kill -0 $p 2>/dev/null; then kill -9 $p 2>/dev/null; echo $n=124; else wait $p; echo $n=$?; fi; }; R=$(probe cli /usr/bin/dotnet); L=$(probe launcher /usr/bin/dotnet-launcher --standalone); S=$(probe shm /dev/shm/vetro-dotnet1720); D=$(probe loader /usr/bin/dotnet-loader); H=$(probe hydra /usr/bin/dotnet-hydra-loader); echo $R,$L,$S,$D,$H)',
                 // Samsung's universal remote (mbr-daemon) driving an optical soundbar by IR (Ghidra, Tizen 9, 2026-11-20): it takes Vol from
                 // volume-app only with the route on optical, an MBR activity whose input is optical and ext_bt_spp_spdif_status != 2. ext_volume is
                 // -1 / -2 once it has sent an IR Vol+ / Vol- since boot. The activity list leaves as base64 and the report keeps only its numbers.
@@ -525,18 +584,34 @@ function downloadDiagnostics(res, withComponents) {
                 'quicklaunch|$([ -d /usr/apps/com.samsung.tv.quicklaunch ] || [ -d /opt/usr/apps/com.samsung.tv.quicklaunch ] && echo 1 || echo 0)',
                 'hbbtvApp|$([ -d /usr/apps/org.tizen.hbbtv ] || [ -d /opt/usr/apps/org.tizen.hbbtv ] && echo 1 || echo 0)',
                 'inputHelpers|$(ps -eo args 2>/dev/null | grep -c "[S]amsungTvRemoteInputAgent.dll")',
+                'svcReport|$(grep -E "^(ROOT|SERVICE|DAEMON|AGENT)=" /opt/usr/media/vprobe/physmap-svc-report.txt 2>/dev/null | head -c 240 | tr "\n" " ")',
+                'svcProc|$(ps -eo args 2>/dev/null | grep -c "[P]hysmapSvc.dll")',
+                'agentLockAlive|$(p=$(cat /tmp/.vetro-agent.lock/pid 2>/dev/null); [ -n "$p" ] && kill -0 $p 2>/dev/null && echo 1 || echo 0)',
+                'libShm|$([ -f /dev/shm/libsystemd-shared-244.so ] && echo 1 || echo 0)',
+                // UEP refused an unsigned copy here and made the update lock read 0 units, so the report says which kind it is:
+                // a symlink to the TV's own library (0.7.7), a plain file (a copy), or nothing.
+                'libShmKind|$([ -L /dev/shm/libsystemd-shared-244.so ] && echo symlink || { [ -f /dev/shm/libsystemd-shared-244.so ] && echo file || echo none; })',
+                'busctlRc|$(LD_LIBRARY_PATH=/dev/shm busctl --system --timeout=2 status >/dev/null 2>&1; echo $?)',
+                'systemctlRc|$(LD_LIBRARY_PATH=/dev/shm systemctl --version >/dev/null 2>&1; echo $?)',
+                'dbusSock|$([ -S /run/dbus/system_bus_socket ] && echo 1 || echo 0)',
+                'kdbusSock|$([ -e /sys/fs/kdbus/0-system/bus ] && echo 1 || echo 0)',
                 'uptime|$(cut -d. -f1 /proc/uptime 2>/dev/null)',
                 // Samsung's boot gate (1 = the delayed target was reported done, 3 = its 30 s wait ran out); Quick boot's own facts follow below.
                 'bootingStatus|' + v('memory/sysman/booting_status')
-            ];
+            ].concat(compositorLines());
             var script = lines.map(function (l) { var i = l.indexOf('|'); return 'echo "' + l.slice(0, i) + '|' + l.slice(i + 1) + '"'; }).join('\n') +
                 '\n' + require('./quick-wins.js').bootFactsScript();
-            return agentExecute('echo ' + Buffer.from(script).toString('base64') + ' | base64 -d | sh', 15000).then(function (r) {
+            return agentExecute('echo ' + Buffer.from(script).toString('base64') + ' | base64 -d | sh', 25000).then(function (r) {
                 var out = {};
                 String(r && r.stdout || '').split('\n').forEach(function (l) { var i = l.indexOf('|'); if (i > 0) out[l.slice(0, i)] = l.slice(i + 1).trim(); });
                 return out;
             });
         }),
+        // A full report does not imply consent to a firmware key read.
+        firmwareKey: keyHash || keyRaw ? function () {
+            if (!platform.status().agent.connected) throw require('./exec-error.js').coded('no-root-agent', 'no root agent connected');
+            return require('./firmware-key.js').read(agentExecute, {hash: keyHash, raw: keyRaw});
+        } : null,
         factoryTest: later(function () { return factoryTest.read(); }),
         // Opt-in: the manifests of the components the catalog does not know. Without the box ticked the section says so.
         components: withComponents
@@ -544,11 +619,21 @@ function downloadDiagnostics(res, withComponents) {
             : function () { throw require('./exec-error.js').coded('not-requested', 'not requested'); },
         probe: function () { return state; },
         serviceApis: serviceApiProbe
-    }).finally(function () { diagnosticPending = null; });
+    }, undefined, {full: full, keyhash: keyHash, keyraw: keyRaw}).finally(function () { diagnosticPending = null; });
     return diagnosticPending.then(function (report) {
         if (res.destroyed || res.writableEnded) return;
-        res.setHeader('Content-Disposition', 'attachment; filename="vetro-diagnostics.json"');
         res.setHeader('Cache-Control', 'no-store');
+        if (full || keyRaw) {
+            // Sensitive variants never leave the TV in clear: the service encrypts the report to the
+            // developer's public key (report-crypto.js) and serves only the envelope. On failure nothing
+            // is served - there is no plaintext fallback.
+            var sealed;
+            try { sealed = require('./report-crypto.js').encrypt(JSON.stringify(report, null, 2) + '\n'); }
+            catch (e) { return serveJson(res, {error:'Report encryption failed; nothing was saved'}, 500); }
+            res.setHeader('Content-Disposition', 'attachment; filename="vetro-diagnostics.enc.json"');
+            return serveJson(res, sealed);
+        }
+        res.setHeader('Content-Disposition', 'attachment; filename="vetro-diagnostics.json"');
         serveJson(res, report);
     }).catch(function () { serveJson(res, {error:'Diagnostic export unavailable'}, 503); });
 }
@@ -1003,6 +1088,22 @@ function handlePairingMode(req,res) {
 function sdbAccess() {
     return platform.sdbAccess ? platform.sdbAccess() : {available:false,enabled:false,active:false,port:null};
 }
+// Restart the TV (#6). Its own route, a body that says confirm:true, and the root agent: never a shortcut through /exec. `systemctl reboot`
+// is the firmware's own way (a Q80A restarted with it in 104 s, 2026-11-20). The command runs detached after a short wait, so the answer
+// reaches the browser before the TV goes down; the dashboard then waits for the service and the root agent to come back.
+var REBOOT_COMMAND='setsid sh -c "sleep 2; sync; systemctl reboot || reboot" </dev/null >/dev/null 2>&1 &';
+function handleReboot(req,res) {
+    if(req.method!=='POST')return serveJson(res,{error:'Use POST'},405);
+    readJsonBody(req,res,function(p){
+        if(!p||p.confirm!==true)return serveJson(res,{error:'Restarting the TV needs {"confirm": true}'},400);
+        if(!platform.status().agent.connected)return serveJson(res,{error:'Restarting the TV needs the root agent, which is not connected'},503);
+        if(debloatBusy||updater&&updater.busy)return serveJson(res,{error:'Another change is in progress; wait for it to finish'},409);
+        agentExecute(REBOOT_COMMAND,8000).then(function(r){
+            if(r.exit_code||r.timed_out)return serveJson(res,{error:r.stderr||'The restart command was not accepted'},503);
+            serveJson(res,{ok:true,restarting:true,afterSeconds:2});
+        }).catch(function(e){serveJson(res,{error:e.message},503);});
+    });
+}
 function handleSdbAccess(req,res) {
     if(req.method==='GET') { try { return serveJson(res,sdbAccess()); } catch(e) { return serveJson(res,{error:e.message},503); } }
     readJsonBody(req,res,function(p){
@@ -1329,11 +1430,26 @@ function duplicatePress(event){
 var lastGesture=null;
 var pressGestures=remapGestures.detector({run:function(rules){var t=rules&&rules[0]&&rules[0].trigger;lastGesture={type:t&&t.type,at:Date.now()};queueRules(rules);},token:function(){return inputGeneration;},
     now:function(){return Date.now();},setTimer:function(fn,ms){return setTimeout(fn,ms);},clearTimer:function(t){clearTimeout(t);}});
+var receiverNoticeAt=0;
 function handlePhysicalEvent(source,event){
     if(!inputLifecycleActive||duplicatePress(event))return;
     // MQTT key events: while the interception holds the remote, its own events (every key, blocked or not) are the ones sent.
     if(source.status().policy.mode==='filter'){try{bridge.publishKey(event);}catch(e){}}
     if(pressGestures.event(event,remapStore.rules))return;
+    // Already forwarded as a physical key. Never send it again, even if the display is unavailable.
+    if(event.decision==='native'&&event.mode==='filter'&&volumeKeys.GROUPS.volume.indexOf(String(event.code))>=0){
+        // Retry feedback on a long press at most twice a second. Mute is a toggle.
+        var now=Date.now();
+        if(event.action!=='down'&&!(event.action==='repeat'&&String(event.code)!=='66'&&now-receiverNoticeAt>=500))return;
+        var state=dock.readState();
+        if((state.enabled||state.customApp)&&state.volumePill){
+            if(event.action==='down')volumeRepeat.stopVolume();
+            keyRouteOpts.route('native',null);
+            receiverNoticeAt=now;
+            if(state.receiverVolume&&state.volumeEdge!=='hidden')volumeKeys.notifyReceiver(keyRouteOpts).catch(function(){});
+        }
+        return;
+    }
     if(volumeKeys.wants(event,keyFlags())){
         volumeRepeat.event(event);
         return;
@@ -1395,12 +1511,21 @@ function saveInputPreference(preference){
 function inputTokens(){return volumeKeys.withTokens(remapStore.rules.filter(function(r){return r.enabled&&r.trigger.type==='physical';}).map(function(r){return r.trigger.value;}),keyFlags());}
 // Every selectable remote node. Several interfaces can share a name; duplicatePress keeps one press from running twice.
 // An IR receiver whose key map is empty (sdp-mcirb as rc-empty) never reports a key, so it gets no helper. A node that also moves a
-// pointer (physical-input.js blockHasPointer) is left to the TV: the helper's copy has keys only, so its pointer and scroll would stop.
+// pointer (physical-input.js blockHasPointer: EV_ABS, or EV_REL with a mouse handler) is left to the TV while a node without a pointer can be held instead: the helper's copy
+// has keys only, so its pointer and scroll would stop. On a TV whose remote nodes ALL move a pointer there is nothing to hold but them
+// (The Frame LS03B on 1720.7: its three remote nodes each report EV_REL or EV_ABS), and holding nothing at all is worse: the interception
+// starts no helper, the TV screen says "Remote not found", and the 5 s restore reads the device list forever (32 failed tries in an hour
+// in one report) without anything ever changing. Such nodes are held after all, so a remote-only node is still preferred wherever one
+// exists; the pointer of a node taken this way is what the helper's keys-only copy cannot forward.
 function emptyKeymap(d){
     try{return RC_EMPTY_RE.test(fs.readFileSync('/sys/class/input/'+d.node.split('/').pop()+'/device/device/uevent','utf8'));}
     catch(e){return false;}
 }
-function selectableRemotes(list){return (list||[]).filter(function(d){return d.selectable&&!d.pointer&&!emptyKeymap(d);});}
+function selectableRemotes(list){
+    var all=(list||[]).filter(function(d){return d.selectable&&!emptyKeymap(d);});
+    var keyOnly=all.filter(function(d){return !d.pointer;});
+    return keyOnly.length?keyOnly:all;
+}
 // The remotes the interception is to hold, from a device list just read: their nodes are remembered for restoreInput's 30 s round,
 // and when one held before is no longer listed (a Bluetooth remote that dropped), when that was seen.
 function filterRemotes(list){
@@ -1413,11 +1538,14 @@ function filterRemotes(list){
 // Connected helpers keep running, and a failed remote does not stop the others. Helpers left idle belong to remotes that are
 // gone, so they are retired with their last error.
 function fillFilter(devices,tokens,list){
+    // The bar overrides saved shortcuts on all three keys. With the bar off, shortcuts must still block them.
+    var state=dock.readState();
+    var hdmiVolume=!!(state.enabled||state.customApp)&&dockModule.Dock.receiverActive(state);
     var idle=filterHelpers().filter(function(b){return !b.status().policy.connected;});
     var started=devices.map(function(d){
         var b=idle.shift();
         if(!b){b=newHelper();extraInputs.push(b);}
-        return b.start(d.node,'filter',tokens,list).catch(function(e){return {error:e.message};});
+        return b.start(d.node,'filter',tokens,list,hdmiVolume).catch(function(e){return {error:e.message};});
     });
     idle.forEach(function(b){b.retire();});
     extraInputs=extraInputs.filter(function(b){return idle.indexOf(b)<0;});
@@ -1622,6 +1750,15 @@ function showPairingCode(attempt) {
 var server = http.createServer(function (req, res) {
     var url = (req.url || '/').split('?')[0];
     res.vetroGzip = GZIP_RE.test(String(req.headers && req.headers['accept-encoding'] || ''));
+    // The physmap TPK downloads the standard allowlisted report, authenticated with the secret in its own token file
+    // (or by the sign-in gate below, which it cannot pass). Only this one route is open this way, only for a GET,
+    // and query flags cannot enable the dashboard's full, component or raw-key options.
+    if (url === '/diagnostics/agent') {
+        if (req.method !== 'GET') return serveJson(res, {error:'Use GET to download diagnostics'}, 405);
+        var bearer = /^Bearer ([A-Za-z0-9+/=]{8,128})$/.exec(String(req.headers && req.headers.authorization || ''));
+        if (!bearer || typeof platform.agentSecret !== 'function' || !platform.agentSecret(bearer[1])) return serveJson(res, {error:'agent token required'}, 401);
+        return downloadDiagnostics(res, false);
+    }
     // A sandboxed plugin page carries no sign-in cookie; its URL holds a session token the plugin host checks.
     if (PLUGIN_SESSION_API_RE.test(url)) return plugins.handle(req, res, url, serveJson, readBody);
     if (auth.gate(req, res, url, {open: platform.status().mode === 'app-only', onPair: function () { showPairingCode(0); }})) return;
@@ -1640,7 +1777,11 @@ var server = http.createServer(function (req, res) {
     }
     if (url === '/diagnostics/download') {
         if (req.method !== 'GET') return serveJson(res, {error:'Use GET to download diagnostics'}, 405);
-        return downloadDiagnostics(res, COMPONENTS_QUERY_RE.test(req.url || ''));
+        // A flag must be a single query parameter, never text inside another value.
+        var flags = require('querystring').parse(req.url.slice(url.length + 1));
+        if (['components', 'keyhash', 'keyraw', 'full'].some(function (k) { return Array.isArray(flags[k]); }))
+            return serveJson(res, {error:'Repeated diagnostic option'}, 400);
+        return downloadDiagnostics(res, flags.components === '1', flags.keyhash === '1', flags.keyraw === '1', flags.full === '1');
     }
     // Packaged widget documents use an opaque (null) origin, or on some runtimes a non-web scheme. Allow
     // only its probe/status exchange, including the JSON POST preflight. The sign-in gate already decided
@@ -1663,6 +1804,7 @@ var server = http.createServer(function (req, res) {
         if (url === '/dns') return readJsonBody(req,res,function(p){var task=p.action==='observe'?dnsFilter.observe():p.action==='apply'?dnsFilter.apply(p.enabled,p.domains):Promise.reject(Error('Invalid filter action'));task.then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});});
         if (url === '/pairing-mode') return handlePairingMode(req,res);
         if (url === '/sdb-access') return handleSdbAccess(req,res);
+        if (url === '/reboot') return handleReboot(req,res);
         if (url === '/wins') return handleWins(req,res);
         if (url === '/performance') return readJsonBody(req,res,function(p){
             var task=Array.isArray(p.keepOpen)?perfMode.setKeepOpen(p.keepOpen):perfMode.apply(p.on);
@@ -1716,7 +1858,7 @@ var server = http.createServer(function (req, res) {
     if (url === '/startup') return Promise.all([inventory(false),monitor.startup().catch(function(e){return {error:e.message};})]).then(function(d){serveJson(res,{apps:d[0].apps,services:Array.isArray(d[1])?d[1]:[],serviceError:d[1].error||null});});
     if (url === '/telemetry') return serveJson(res, readTelemetry());
     if (url === '/leftovers') return handleLeftovers(req,res);
-    if (url === '/status') return serveJson(res, Object.assign({}, platform.status(), {app: buildInfo, rootCommands: commandStats(Date.now()), remoteBridge: bridgeTiming}));
+    if (url === '/status') return serveJson(res, Object.assign({}, platform.status(), {app: buildInfo, companion: apps.companionStatus(state), rootCommands: commandStats(Date.now()), remoteBridge: bridgeTiming}));
     if (url === '/update') return serveJson(res, updater.status());
     if (url === '/screen/controls') return screenControls().read(auth.tvApp(req) && auth.hostOk(req)).then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});
     if (url === '/screen') return screenSummary().then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});
@@ -1827,8 +1969,24 @@ function runChannelCommand(m){
  mqttLastTrigger[m.topic]=now;pendingActions++;
  actionQueue=actionQueue.then(function(){return agentExecute(cmd,10000);}).then(function(r){if(r.exit_code||r.timed_out)throw new Error(r.stderr||'channel command failed');bridge.event('trigger','Channel '+n);}).catch(function(e){bridge.event('error','Channel command: '+e.message);}).finally(function(){pendingActions--;});
 }
+// <prefix>/<identity>/backlight/set with a whole number 0-50 (#64): the TV's own Backlight setting (tv-settings.js), read first so the write
+// carries the value it replaces, and read back after it. Same limits as the channel command.
+function runBacklightCommand(m){
+ var text=m.payload.toString('utf8').trim(),item=TVSettingsItems.find(function(x){return x.id==='backlight';});
+ var n=/^\d{1,2}$/.test(text)?+text:-1;
+ if(n<item.min||n>item.max){bridge.event('error','Brightness command ignored: '+text.slice(0,40));return;}
+ var now=Date.now();if(pendingActions>=8||now-(mqttLastTrigger[m.topic]||0)<500){bridge.event('throttled','Trigger rate limited: '+m.topic);return;}
+ mqttLastTrigger[m.topic]=now;pendingActions++;
+ actionQueue=actionQueue.then(function(){return tvSettings.read();}).then(function(d){
+  var row=(d.items||[]).find(function(x){return x.id==='backlight';});
+  if(!row||!row.writable||!Number.isInteger(row.value))throw new Error('this TV does not offer the panel brightness');
+  if(row.value===n)return null;
+  return tvSettings.write({id:'backlight',value:n,expected:row.value});
+ }).then(function(){bridge.event('trigger','Panel brightness '+n);}).catch(function(e){bridge.event('error','Brightness command: '+e.message);}).finally(function(){pendingActions--;});
+}
 var bridge = new MqttBridge(readTelemetry,function(m){
  if(m.topic===bridge.channelCommandTopic()){runChannelCommand(m);return;}
+ if(m.topic===bridge.backlightCommandTopic()){runBacklightCommand(m);return;}
  var matched=remap.matches(remapStore.rules,'mqtt',m.topic,m.payload.toString('utf8'));if(!matched.length)return;
  var now=Date.now();if(pendingActions>=8||now-(mqttLastTrigger[m.topic]||0)<500){bridge.event('throttled','Trigger rate limited: '+m.topic);return;}
  mqttLastTrigger[m.topic]=now;pendingActions++;

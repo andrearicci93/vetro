@@ -13,7 +13,7 @@ class Bridge {
     stop() { this.current = {mode: 'off', connected: false}; }
     async start(device, mode, tokens) { this.current = {mode, connected: true, device, tokens}; return this.status(); }
 }
-function FakeMqtt() { this.config = null; this.event = () => {}; this.start = () => {}; this.setTopics = () => {}; this.channelCommandTopic = () => 'x';
+function FakeMqtt() { this.config = null; this.event = () => {}; this.start = () => {}; this.setTopics = () => {}; this.channelCommandTopic = () => 'x'; this.backlightCommandTopic = () => 'y';
     this.status = () => ({}); this.configure = c => { this.config = c; }; this.publishKey = e => { sent.push(e.code); }; }
 const timers = [];
 const service = load(root, {dependencies: {

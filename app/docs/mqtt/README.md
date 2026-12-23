@@ -94,6 +94,20 @@ Alexa reaches Home Assistant through the Alexa smart-home link (Home Assistant C
 
 *"Metti canale 31"* exactly is not an Alexa phrase; the two above are the ones Alexa can parse with a number.
 
+
+### Panel brightness (control)
+
+Vetro also listens on `<prefix>/<identity>/backlight/set`. Publish a whole number from 0 to 50 (the range of the TV's own *Backlight* setting), not retained:
+
+```yaml
+action: mqtt.publish
+data:
+  topic: vetro/<identity>/backlight/set
+  payload: "30"
+```
+
+Home Assistant gets a **Panel brightness** slider (`number.<tv>_panel_brightness`, 0–50) from discovery; `number.set_value` on it sends the same message. Vetro reads the current value first, writes the new one and checks it, the same as the dashboard's *Settings* page; a TV that does not offer the control ignores the message (the MQTT page's events say why). The slider does not follow changes made on the TV, because Vetro does not publish the value back.
+
 ### Remote key presses (event)
 
 **Send remote key presses** on the MQTT page publishes each press of the physical remote to `<prefix>/<identity>/key`. It is **Off** by default. **Only these keys** sends the evdev codes you list (the Remapper's **Listen** shows a key's code). **All keys** sends every key.

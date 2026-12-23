@@ -35,7 +35,7 @@ function fixture(options={}){
     }
     const fakeNet={createServer(callback){const server=new Server(callback);servers.push(server);return server;}};
     const context={module:{exports:{}},Buffer,__dirname:path.join(__dirname,'../service'),
-        require(name){return name==='net'?fakeNet:require(name);},
+        require(name){return name==='net'?fakeNet:name.indexOf('./')===0?require(path.join(__dirname,'../service',name)):require(name);},
         setTimeout(callback){const timer={callback,cleared:false};timers.push(timer);return timer;},
         clearTimeout(timer){if(timer)timer.cleared=true;}};
     vm.runInNewContext(source,context);

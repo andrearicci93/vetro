@@ -5,7 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Download the JSON file from Vetro → Diagnostics → Download report.
+        Download the standard report from Vetro → Quick settings → Developer settings → Diagnostic report.
+        Leave the full report and firmware key options off. Keep encrypted and decrypted support files private.
         Reports in a public issue are public. Review the file before attaching it.
         Do not upload raw logs, passwords, addresses, serial numbers or viewing history.
         Automated feedback is preliminary; it does not prove persistence or safe settings.
