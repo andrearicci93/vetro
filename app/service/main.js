@@ -144,10 +144,15 @@ var keyGuides=(function(){
 // Keep TV-Store's service starting with the TV (Quick settings, Experimental; tvstore-onboot.js): puts the start-at-boot flag of
 // A2STVStore.sdbservice back where the firmware dropped it, at every start of Vetro and every half hour while it is on.
 var tvStoreBoot = new (require('./tvstore-onboot.js').TvStoreOnboot)({execute: agentExecute});
-// The two switches kept outside quick-wins.js, added to what /wins and the report give out (each one is 'unknown' when it cannot be read).
+// Start Vetro again when it stops (Quick settings, Experimental; service-keeper.js): a small loop beside the service. PORT is set further down.
+var serviceKeeperObject = null;
+function serviceKeeper() { return serviceKeeperObject || (serviceKeeperObject = new (require('./service-keeper.js').ServiceKeeper)({execute: agentExecute, port: PORT})); }
+// The three switches kept outside quick-wins.js, added to what /wins and the report give out (each one is 'unknown' when it cannot be read).
 function withExtraWins(d) {
     return keyGuides.read().then(function (k) { d.wins.keyguides = k; }, function () { d.wins.keyguides = {status: 'unknown'}; }).then(function () {
         return tvStoreBoot.read().then(function (t) { d.wins.tvstoreboot = t; }, function () { d.wins.tvstoreboot = {status: 'unknown'}; });
+    }).then(function () {
+        return serviceKeeper().read().then(function (k) { d.wins.servicekeeper = k; }, function () { d.wins.servicekeeper = {status: 'unknown'}; });
     }).then(function () { return d; });
 }
 // Apps removed through Vetro stay removed (keep-removed.js; idea and mechanism by zabique, github.com/zabique/vetro).
@@ -1101,7 +1106,7 @@ function handleSdbAccess(req,res) {
 }
 function handleWins(req,res) {readJsonBody(req,res,function(p){
     if(debloatBusy)return serveJson(res,{ok:false,error:'App change already in progress'},409);debloatBusy=true;
-    Promise.resolve().then(function(){if(p.id==='keyguides'||p.id==='tvstoreboot'){if(typeof p.on!=='boolean')throw Error('Invalid state');return (p.id==='keyguides'?keyGuides:tvStoreBoot).apply(p.on);}return wins.apply(p.id,p.on);}).then(function(d){debloatBusy=false;serveJson(res,d);}).catch(function(e){debloatBusy=false;serveJson(res,{ok:false,error:e.message},409);});
+    Promise.resolve().then(function(){if(p.id==='keyguides'||p.id==='tvstoreboot'||p.id==='servicekeeper'){if(typeof p.on!=='boolean')throw Error('Invalid state');return (p.id==='keyguides'?keyGuides:p.id==='tvstoreboot'?tvStoreBoot:serviceKeeper()).apply(p.on);}return wins.apply(p.id,p.on);}).then(function(d){debloatBusy=false;serveJson(res,d);}).catch(function(e){debloatBusy=false;serveJson(res,{ok:false,error:e.message},409);});
 });}
 // Keep removed apps removed: {action:'enable'|'disable'} is the global switch, {action:'allow', packages:[...]} takes apps off the
 // list. Each answer says whether Samsung's list was brought in line; the switch is saved either way.
@@ -1123,7 +1128,7 @@ var restoreTvObject = null;
 function restoreTv() { return restoreTvObject || (restoreTvObject = new (require('./restore.js').Restore)(restoreOptions())); }
 function restoreOptions() { return {
     execute: agentExecute, inventory: inventory, invalidate: function(){invalidateInventory();},
-    wins: wins, keepRemoved: keepRemoved, hbbtv: hbbtv, dns: dnsFilter, homeOrder: homeOrder, dock: dock, tuner: tuner, performance: perfMode,
+    wins: wins, serviceKeeper: serviceKeeper(), keepRemoved: keepRemoved, hbbtv: hbbtv, dns: dnsFilter, homeOrder: homeOrder, dock: dock, tuner: tuner, performance: perfMode,
     plugins: {list: function(){return plugins.list();}, setEnabled: function(id,on){return plugins.setEnabled(id,on);}},
     input: {active: function(){return inputPreference().enabled===true||inputObservers.length>0;},
         off: function(){stopInput('quick');inputPaused=false;saveInputPreference({enabled:false});}},
@@ -2093,9 +2098,12 @@ var dnsRestoreAttempts=0;var dnsRestoreTimer=setInterval(function(){if(++dnsRest
 var lockBootAttempts=0;var lockBootTimer=setInterval(function(){if(++lockBootAttempts>BOOT_RETRIES){clearInterval(lockBootTimer);return}if(platform.status().agent.connected){clearInterval(lockBootTimer);wins.bootLock().catch(function(){})}},5000);if(lockBootTimer.unref)lockBootTimer.unref();
 // Quick wins that need a task after every boot (HbbTV's flag lives in /tmp, AmbientApp is started by the firmware
 // 15 s after boot). Runs once the adapter is connected; the choice was saved by Vetro when the win was switched on.
-var winsBootAttempts=0;var winsBootTimer=setInterval(function(){if(++winsBootAttempts>BOOT_RETRIES){clearInterval(winsBootTimer);return}if(platform.status().agent.connected&&dock.bootSettled()){clearInterval(winsBootTimer);wins.boot(hbbtv).catch(function(){});keyGuides.boot().catch(function(){});tvStoreBoot.tick()}},5000);if(winsBootTimer.unref)winsBootTimer.unref();
+var winsBootAttempts=0;var winsBootTimer=setInterval(function(){if(++winsBootAttempts>BOOT_RETRIES){clearInterval(winsBootTimer);return}if(platform.status().agent.connected&&dock.bootSettled()){clearInterval(winsBootTimer);wins.boot(hbbtv).catch(function(){});keyGuides.boot().catch(function(){});tvStoreBoot.tick();serviceKeeper().tick()}},5000);if(winsBootTimer.unref)winsBootTimer.unref();
 // TV-Store's start-at-boot flag is dropped again at every install of TV-Store: looked at again while the switch is on (a read when it is off costs nothing: no TV call).
 var tvStoreBootTimer=setInterval(function(){if(platform.status().agent.connected&&dock.bootSettled())tvStoreBoot.tick();},require('./tvstore-onboot.js').CHECK_MS);if(tvStoreBootTimer.unref)tvStoreBootTimer.unref();
+
+// The loop that starts Vetro again when it stops: put back if it is gone while its switch is on (off costs nothing: no TV call).
+var serviceKeeperTimer=setInterval(function(){if(platform.status().agent.connected&&dock.bootSettled())serviceKeeper().tick();},require('./service-keeper.js').CHECK_MS);if(serviceKeeperTimer.unref)serviceKeeperTimer.unref();
 
 // Keep removed apps removed: the source fix is written on every change; this is only the safety net, slow, and only
 // while the switch is on. It also runs once when the adapter is up, and once more to take Vetro's ids out if the

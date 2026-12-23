@@ -339,8 +339,9 @@ var projectors = {
     performance:function(d){function count(v,max){return Number.isInteger(v)&&v>=0?Math.min(v,max):null;}
         return {on:boolean(d.on),keepOpen:Array.isArray(d.keepOpen)?Math.min(d.keepOpen.length,999):null,closed:count(d.closed,99999),
             legacyParts:Array.isArray(d.legacy)?Math.min(d.legacy.length,9):null,idleMinutes:count(d.idleMinutes,999)};},
-    quickWins:function(d){var w=d.wins||{},out={};['firmware','quickboot','multiscreen','ambient','telemetry','airplay','keyguides','tvstoreboot'].forEach(function(k){out[k]=Object.assign({status:['on','off','partial','unknown'].indexOf((w[k]||{}).status)>=0?w[k].status:null},flags(w[k],['running','chosen']));});
+    quickWins:function(d){var w=d.wins||{},out={};['firmware','quickboot','multiscreen','ambient','telemetry','airplay','keyguides','tvstoreboot','servicekeeper'].forEach(function(k){out[k]=Object.assign({status:['on','off','partial','unknown'].indexOf((w[k]||{}).status)>=0?w[k].status:null},flags(w[k],['running','chosen']));});
         var f=w.firmware||{};function count(v){return Number.isInteger(v)&&v>=0&&v<=99?v:null;}
+        out.servicekeeper.starts=count((w.servicekeeper||{}).starts);
         Object.assign(out.firmware,{units:count(f.units),masked:count(f.masked),searchDays:searchDays(f.lastSearch)},flags(f,['guard','standalone','standaloneOtn','dnsBlocked']));
         // The switches that only mask services (quick-wins.js MASK_WINS, since 0.7.1): unavailable when the TV has none of their services.
         ['remotesupport','delivery','wifipresence'].forEach(function(k){var m=w[k]||{};out[k]={status:choice(m.status,['on','off','partial','unavailable','unknown']),
