@@ -217,6 +217,8 @@ namespace Tuner
             if (Flag(args, "--hold")) BannerSeconds = 3600;   // for screenshots
             // --no-motion (Reduce motion, as the dock): every transition is immediate. "motion=0" in the features file does the same, live.
             if (Flag(args, "--no-motion")) Anim.Enabled = false;
+            // The guide's times are local wall-clock seconds on this TV (Brazil's ISDB-T, #460): the service passes it from the local set.
+            _epgLocal = Flag(args, "--epg-local-time");
             Anim.Switch = () => _features.On("motion");
             OpenLog();
             if (takeover != null && _takeoverApp == null) Log("takeover: bad app id ignored");
@@ -264,7 +266,7 @@ namespace Tuner
             BuildViews(Path.Combine(AppContext.BaseDirectory, "res"));
             long mViews = _clock.ElapsedMilliseconds;
             try { _utcOffset = TimeZoneInfo.Local.GetUtcOffset(DateTimeOffset.UtcNow); } catch (Exception) { }
-            Log("utc offset " + _utcOffset);
+            Log("utc offset " + _utcOffset + (_epgLocal ? ", guide times in local time" : ""));
             if (_resident) Log("resident: window stays hidden until 'show' arrives on " + _controlPath);
             else Activate();
             Log("window up engine=" + Efl.EngineName(Efl.evas_object_evas_get(_win)));
@@ -582,10 +584,26 @@ namespace Tuner
             }
             if (!ok)
             {
-                try { ok = Tvs.ReadPresent(c.Id, out start, out duration); } catch (Exception ex) { Log("present: " + ex.Message); start = duration = 0; }
+                try { ok = ReadPresent(c.Id, out start, out duration); } catch (Exception ex) { Log("present: " + ex.Message); start = duration = 0; }
                 if (ok) try { title = GuideText.Title(Tvs.ReadPresentTexts(c.Id)); } catch (Exception ex) { Log("present text: " + ex.Message); }
             }
             Ui(() => ApplyProgram(c, ok, start, duration, title, attempt));
+        }
+
+        // The daemon's guide in true UTC (EpgClock): every read of a programme or a schedule goes through these two.
+        private static bool _epgLocal;
+        private static bool ReadPresent(ulong id, out long start, out long duration)
+        {
+            bool ok = Tvs.ReadPresent(id, out start, out duration);
+            start = EpgClock.FromDaemon(start, _epgLocal, _utcOffset);
+            return ok;
+        }
+        private static bool ReadSchedule(ulong id, long start, long seconds, bool keepDescription, out List<GuideEvent> events)
+        {
+            TimeSpan offset = _utcOffset;
+            bool ok = Tvs.ReadSchedule(id, EpgClock.ToDaemon(start, _epgLocal, offset), seconds, keepDescription, out events);
+            EpgClock.FromDaemon(events, _epgLocal, offset);
+            return ok;
         }
 
         /// <summary>
@@ -599,7 +617,7 @@ namespace Tuner
             try
             {
                 List<GuideEvent> events;
-                ok = Tvs.ReadSchedule(id, now, GuideGrid.HorizonSeconds, false, out events);
+                ok = ReadSchedule(id, now, GuideGrid.HorizonSeconds, false, out events);
                 if (ok) Store.Put(id, events, now, now + GuideGrid.HorizonSeconds);
                 if (ok && events.Count == 0) Counted(ref _scheduleEmpty, "schedule: empty reply");
             }
@@ -722,6 +740,8 @@ namespace Tuner
         }
 
         private static IntPtr _guideBuildTimer;
+        private static long _drawnStart = long.MinValue;                // the grid's window at the last draw (see DrawGuideNow)
+        private static int _drawnFirst = -1;
         private static bool _guideDrawn;                               // --perf: the first opening still fills every object for the first time
         private static long _inputAt = Environment.TickCount64;       // the last key or command
         private static readonly Efl.TaskCb OnGuideBuild = d => { _guideBuildTimer = IntPtr.Zero; try { MakeGuideWhenIdle(); } catch (Exception ex) { Log("guide build: " + ex.Message); } return 0; };
@@ -775,7 +795,10 @@ namespace Tuner
             GuideEvent fe = _grid.FocusEvent;
             string desc = "";
             if (fe != null) Details.TryGetValue(DetailKey(_grid.FocusChannel, fe), out desc);
-            _guideView.Draw(GuideScene.Build(_grid, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), _utcOffset, desc ?? "", LogosOn ? LogoOfFn : null, _guideMeasure, _guideScene));
+            // The focus glides to its new cell only when the grid did not page or scroll in time (the cells under it stand still).
+            bool still = _grid.WindowStart == _drawnStart && _grid.FirstRow == _drawnFirst;
+            _drawnStart = _grid.WindowStart; _drawnFirst = _grid.FirstRow;
+            _guideView.Draw(GuideScene.Build(_grid, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), _utcOffset, desc ?? "", LogosOn ? LogoOfFn : null, _guideMeasure, _guideScene), still);
         }
         // Made once: a method group passed as a delegate is a new object on every call.
         private static readonly Func<Channel, string> LogoOfFn = LogoOf;
@@ -828,7 +851,7 @@ namespace Tuner
                 try
                 {
                     List<GuideEvent> ev;
-                    if (Tvs.ReadSchedule(c.Id, e.Start, 6 * 3600, true, out ev))
+                    if (ReadSchedule(c.Id, e.Start, 6 * 3600, true, out ev))
                         foreach (GuideEvent x in ev) if (x.EventId == e.EventId && x.Start == e.Start) { text = x.Description; break; }
                 }
                 catch (Exception ex) { Log("detail: " + ex.Message); }

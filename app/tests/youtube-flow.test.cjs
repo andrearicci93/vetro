@@ -98,7 +98,9 @@ async function stage(opts) {
     // Switching the plugin off restores the row exactly.
     s.plugin.stop();
     await until(() => s.row() === ORIGINAL + ' --samsung-update', 4000, 'row restored on stop');
-    assert.equal((await s.status()).proxy, 'down');
+    // The proxy stops listening right after the row is back (stop() keeps it up until then), a few milliseconds later on a
+    // busy machine: read at once, it could still answer 'up'.
+    await until(async () => (await s.status()).proxy === 'down', 4000, 'proxy stopped after the row is back');
   }
 
   // B. A row left patched by a crash is healed when the button is off.

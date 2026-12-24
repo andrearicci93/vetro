@@ -79,6 +79,22 @@ namespace Launcher.Core
         /// <summary>0 = fully tucked away, 1 = fully shown.</summary>
         public float Presence { get; private set; }
 
+        // The bar's own opacity carried over from the page the user left (a page switch: Sources, All apps, back from the Control center):
+        // the new page still rises and its items still fade in from the pop, but the glass under them does not dip to half and back
+        // (it did for two frames on every switch, frame by frame in the preview, 2026-12-17). A hide fades the bar from where it is.
+        private float _floor, _hideFrom, _hideChrome;
+
+        /// <summary>The opacity of the bar's glass and rim: <see cref="Presence"/>, held up during a page switch by the page left.</summary>
+        public float ChromePresence
+        {
+            get
+            {
+                if (Phase == Phase.Hiding) return _hideFrom > 0f ? Math.Min(1f, _hideChrome * Presence / _hideFrom) : Presence;
+                if (Phase == Phase.Hidden) return 0f;
+                return Math.Max(Presence, _floor);
+            }
+        }
+
         public Controller(DockLayout layout) : this(layout, PageKind.Apps) { }
 
         public Controller(DockLayout layout, PageKind kind)
@@ -134,8 +150,9 @@ namespace Launcher.Core
             if (Instant) { Phase = Phase.Shown; Presence = 1f; _cascade = false; _enter = CascadeSeconds; SetFocus(FocusTarget); return true; }
             // From hidden the items cascade in; turning back from a half-finished hide there is nothing left to stagger, unless that hide
             // cut an entrance short: the cascade then goes on from where it stopped.
-            if (Phase == Phase.Hidden) { _cascade = true; _enter = 0; _rankScroll = Scroll; }
+            if (Phase == Phase.Hidden) { _cascade = true; _enter = 0; _rankScroll = Scroll; _floor = 0f; }
             else if (!_cascade) _enter = CascadeSeconds;
+            if (Phase == Phase.Hiding) _floor = ChromePresence;   // turning back from a hide: the bar holds where it is, the items come back
             Phase = Phase.Showing;
             return true;
         }
@@ -144,6 +161,7 @@ namespace Launcher.Core
         {
             if (Phase == Phase.Hidden || Phase == Phase.Hiding) return false;
             if (Instant) { Phase = Phase.Hidden; Presence = 0f; return true; }
+            _hideChrome = ChromePresence; _hideFrom = Presence; _floor = 0f;
             Phase = Phase.Hiding;
             return true;
         }
@@ -155,6 +173,8 @@ namespace Launcher.Core
         /// </summary>
         public void AdoptVisibility(Controller from, float pop)
         {
+            float chrome = from.ChromePresence;
+            _floor = 0f; _hideFrom = from._hideFrom; _hideChrome = from._hideChrome;
             Phase = from.Phase;
             Presence = from.Presence;
             _cascade = false; _enter = CascadeSeconds;
@@ -162,6 +182,7 @@ namespace Launcher.Core
             {
                 if (Instant) { Presence = 1f; Phase = Phase.Shown; SetFocus(FocusTarget); from.Phase = Phase.Hidden; from.Presence = 0f; return; }
                 if (Presence > pop) Presence = pop;
+                _floor = chrome;
                 Phase = Phase.Showing;
             }
             from.Phase = Phase.Hidden;
@@ -173,15 +194,18 @@ namespace Launcher.Core
         {
             Phase = Phase.Hidden;
             Presence = 0f;
+            _floor = 0f;
         }
 
         /// <summary>Comes back from another page without the cascade, starting a little tucked in (<paramref name="pop"/>, 0..1).</summary>
-        public void Rise(float pop)
+        /// <param name="chrome">The bar's opacity to start from (the opacity of what it replaces on screen, see <see cref="ChromePresence"/>).</param>
+        public void Rise(float pop, float chrome = 0f)
         {
             _cascade = false; _enter = CascadeSeconds;
             if (Instant) { Phase = Phase.Shown; Presence = 1f; return; }
             Phase = Phase.Showing;
             Presence = pop < 0f ? 0f : (pop > 1f ? 1f : pop);
+            _floor = chrome > 1f ? 1f : chrome;
         }
 
         /// <summary>Moves the focus without animating (used when a page opens on a known item).</summary>

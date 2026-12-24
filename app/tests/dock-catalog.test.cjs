@@ -291,8 +291,24 @@ console.log('PASS dock catalog skips registry rows whose package is gone');
     const named = catalog.build(catalog.parse(base.concat(pkgs, 'A|' + hex(catalog.TV_STORE) + '|false', 'O|d/webapp@x',
         'R|' + hex('x') + '|' + hex('TVStore') + '|' + hex('pkg.app2') + '|0|1').join('\n')));
     assert.ok(named.entries.every(e => e.slug !== 'tvstore') && named.allApps.every(e => e.slug !== 'tvstore'), 'the pill\'s slug is reserved');
+    // With TV-Store on the pill, Samsung's store keeps a tile in the A-Z list (Q80A 2026-12-17: it could not be found at all).
+    const STORE_TILE = 'samsung-store\tSamsung app store\tsys:com.samsung.tv.store\t\t\t\t\tapp:com.samsung.tv.store';
+    const both = base.concat(pkgs, 'A|' + hex(catalog.TV_STORE) + '|false', 'A|' + hex('com.samsung.tv.store') + '|false').join('\n');
+    const az = t => t.trim().split('\n').slice(1, -2).filter(l => !l.startsWith('#'));
+    const tvsChosen = catalog.allAppsTsv(catalog.build(catalog.parse(both)));
+    assert.deepEqual(az(tvsChosen), ['live-app\tLive App\tpkg.app1\t\t\t\t\tapp:pkg.app1', STORE_TILE, 'tv-store\tTV-Store\tA2STVStore.Store\t\t\t\t\tapp:A2STVStore.Store'], 'by name, a system launch');
+    assert.equal(pills(tvsChosen)[1], TVSTORE);
+    assert.ok(!az(catalog.allAppsTsv(catalog.build(catalog.parse(both), {appStore: 'samsung'}))).some(l => l.includes('samsung.tv.store')), 'its own pill: no tile');
+    const storeOff = both.replace('A|' + hex('com.samsung.tv.store') + '|false', 'A|' + hex('com.samsung.tv.store') + '|true');
+    assert.ok(!az(catalog.allAppsTsv(catalog.build(catalog.parse(storeOff)))).some(l => l.includes('samsung.tv.store')), 'disabled: no tile');
+    const hiddenStore = catalog.build(catalog.parse(both), {allAppsHidden: ['app:com.samsung.tv.store']});
+    assert.ok(!az(catalog.allAppsTsv(hiddenStore)).some(l => l.includes('samsung.tv.store')) && hiddenStore.allAppsHidden.some(e => e.key === 'app:com.samsung.tv.store'), 'hidden from All apps like any app');
+    assert.ok(!catalog.build(catalog.parse(both)).entries.some(e => /samsung\.tv\.store/.test(e.appId || '')), 'never a row tile');
+    // Last by name it would join the pills (the dock draws the system entries that end the list as pills): one place up then.
+    const alone = both.replace('|' + hex(catalog.TV_STORE) + '|0|1', '|' + hex(catalog.TV_STORE) + '|1|1');
+    assert.deepEqual(az(catalog.allAppsTsv(catalog.build(catalog.parse(alone)))).map(l => l.split('\t')[0]), ['samsung-store', 'live-app']);
 }
-console.log('PASS dock catalog: TV-Store takes the store pill when installed, unless Samsung\'s store is chosen');
+console.log('PASS dock catalog: TV-Store takes the store pill when installed, unless Samsung\'s store is chosen; Samsung\'s store then stays in the A-Z list');
 
 // YouTube wrapper <-> Cobalt alias (shardTargetAppId): Samsung's Home row and webappservice.db list 9Ur5IzDKqV.TizenYouTube
 // on TVs where the wrapper package is installed (#207), while the YouTube Shard claims com.samsung.tv.cobalt-yt.

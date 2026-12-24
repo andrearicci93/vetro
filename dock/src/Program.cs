@@ -546,7 +546,7 @@ namespace Launcher
         private static TaskController LeadCtl { get { return _cards.Length == 0 ? _tasksCtl : _cardCtl[0]; } }
         private static bool CardsActive { get { return LeadCtl.IsActive; } }
 
-        private static void OpenCards(float pop) { foreach (TaskController c in _cardCtl) c.Open(pop); }
+        private static void OpenCards(float pop, float chrome) { foreach (TaskController c in _cardCtl) c.Open(pop, chrome); }
         private static bool HideCards() { bool any = false; foreach (TaskController c in _cardCtl) any |= c.Hide(); return any; }
         private static void DropCards() { foreach (TaskController c in _cardCtl) c.Drop(); }
         private static bool TickCards(double dt)
@@ -622,7 +622,7 @@ namespace Launcher
                 Efl.evas_object_move(_carouselLeftCue, leftSlot + (30 - _carouselLeftW) / 2, midY - _carouselLeftH / 2);
                 Efl.evas_object_move(_carouselRightCue, rightSlot + (30 - _carouselRightW) / 2, midY - _carouselRightH / 2);
             }
-            int a = (int)Math.Round(255f * LeadCtl.Presence);
+            int a = (int)Math.Round(255f * LeadCtl.ChromePresence);   // the cues sit on the glass
             int ca = a * 70 / 100;
             int key = ca * 4 + (showLeft ? 1 : 0) + (showRight ? 2 : 0);
             if (key == _carouselCueKey) return;
@@ -995,7 +995,7 @@ namespace Launcher
         {
             ProbeBegin("control center");
             EndAppsWait(false);   // Down again before the dock came back: the window still has the cards' size
-            float pop = Math.Min(_ctl.Presence, 0.55f);
+            float pop = Math.Min(_ctl.Presence, 0.55f), chrome = _ctl.ChromePresence;
             _ctl.Vanish();
             _dock.SetVisible(false);
             MoveWindow(_taskLayout.WinX, _taskLayout.WinY, _taskLayout.WinW, _taskLayout.WinH);
@@ -1005,7 +1005,7 @@ namespace Launcher
             _cardScrollFrom = 0f;
             _cardScrollTarget = 0;
             _cardScrollT = 0;
-            OpenCards(pop);
+            OpenCards(pop, chrome);
             if (HasCard(CardKind.Tasks))
             {
                 _taskUserMoved = false;
@@ -1047,7 +1047,7 @@ namespace Launcher
         /// <summary>Back to the apps row (<paramref name="rise"/>: it comes in at once), or put away while hidden.</summary>
         private static void LeaveTasks(bool rise)
         {
-            float pop = Math.Min(LeadCtl.Presence, 0.55f);
+            float pop = Math.Min(LeadCtl.Presence, 0.55f), chrome = LeadCtl.ChromePresence;
             StopTaskTimers();
             CancelTaskOk();
             CancelAudioReread();
@@ -1060,7 +1060,7 @@ namespace Launcher
             else { WatchFlush(true); StartAnimator(); }
             if (rise)
             {
-                _ctl.Rise(pop);
+                _ctl.Rise(pop, chrome);
                 _dock.Apply(_ctl);
                 StartAnimator();
                 ResetIdle();
@@ -1823,7 +1823,9 @@ namespace Launcher
                     _anim = IntPtr.Zero;
                     return 0;
                 }
-                more = _ctl.Tick(dt);
+                // While the window waits for the frame without the cards (#433) the dock is not drawn yet: its rise waits too, or a
+                // TV slow to flush would show it already risen, popping in without its entrance (preview with a late flush, 2026-12-17).
+                more = _toApps.Holds(_ctl.Phase == Phase.Showing) || _ctl.Tick(dt);
                 _dock.Apply(_ctl);
                 if (_ctl.Phase == Phase.Hidden && _dockMapped)
                 {
@@ -1988,6 +1990,7 @@ namespace Launcher
         {
             try
             {
+                _wakeUntouched = false;
                 if (_tasksOn)
                 {
                     // OK on the Task manager is a tap (open) or a hold (close): HoldKey decides on the key's release.
@@ -2077,6 +2080,12 @@ namespace Launcher
         }
 
         private static VolumePill _pill;
+        private static ReceiverVolume _receiver;
+        private static VolumePill Pill()
+        {
+            if (_pill == null) _pill = new VolumePill(Path.Combine(AppContext.BaseDirectory, "res"), Log, _pillScreenW, _pillScreenH, _volumeEdge);
+            return _pill;
+        }
         private static VolumeEdge _volumeEdge = VolumeEdge.Left;
         // --soundbar-level (the Volume bar's Soundbar level option): a receiver on HDMI gets Vol from Vetro through the HDMI-CEC service and
         // Vetro's bar shows the level it reports, with Samsung's level-less bar switched off (see CecVolume).
@@ -2433,6 +2442,9 @@ namespace Launcher
             // The Audio card offers the external output again only once it has been seen playing; the card read it only when it opened, so
             // a TV switched to the TV speakers from Samsung's menu lost its Optical row (S95C, 2026-11-20). Vol reads it at every press.
             if (known) LastExternal(output);
+            // Capture a baseline before forwarding once. Mute and output changes release any volume-only display.
+            int direction = key == Command.VolUp ? 1 : key == Command.VolDown ? -1 : 0;
+            bool receiver = _receiver != null && _receiver.Key(known ? output : -1, direction);
             if (known && !OutputPickerModel.VetroSetsLevel(output))
             {
                 string native = key == Command.VolUp ? "XF86AudioRaiseVolume" : key == Command.VolDown ? "XF86AudioLowerVolume" : "XF86AudioMute";
@@ -2441,10 +2453,11 @@ namespace Launcher
                 BannerOn();
                 bool detached = VolumePassOn.Works;
                 int rc = Libc.system(VolumePassOn.Command(KeyTool + native));
-                Log("volume: sound on output " + output + ", key passed to Samsung" + (detached ? " in the background" : "") + " rc=" + rc);
-                // input_keyevent is only known on 2021 firmware: if it is missing or refuses, Vetro changes the TV's level itself, as before,
-                // rather than leaving Vol dead.
+                Log("volume: sound on output " + output + (detached ? ", background key launch rc=" : ", key tool rc=") + rc);
+                // A background launch does not confirm delivery. Never replay a key on success.
                 if (VolumePassOn.Passed(rc, detached)) return;
+                // The TV master cannot stand in for the receiver, even on a failed handoff.
+                if (receiver || output == ReceiverFeedback.SpeakerReceiver) { _receiver?.Stop(); return; }
             }
             int volume;
             if (!Sound.TryGetVolume(out volume)) { Log("volume: the level cannot be read"); return; }
@@ -2472,7 +2485,7 @@ namespace Launcher
         {
             if (_volumeEdge == VolumeEdge.Hidden) return;      // the level changes, no bar is drawn
             bool first = _pill == null;
-            if (_pill == null) _pill = new VolumePill(Path.Combine(AppContext.BaseDirectory, "res"), Log, _pillScreenW, _pillScreenH, _volumeEdge);
+            Pill();
             bool probe = _perf && !_pill.IsOnScreen;
             if (probe)
             {
@@ -2635,6 +2648,12 @@ namespace Launcher
                             case Command.Hide: _perfWhy = "fifo-hide"; HideDock(); break;
                             case Command.Toggle: ClosePad(); _perfWhy = "fifo-toggle"; if (DockActive) HideDock(); else { ProbeBegin("fifo toggle"); ShowDock(); ProbeHandlerDone(); } break;
                             case Command.VolUp: case Command.VolDown: case Command.VolMute: VolumeKey(c); break;
+                            // The physical key has already gone to Samsung. Do not send it again,
+                            // even if the output changed or the receiver cannot report its level.
+                            case Command.Receiver:
+                                LastExternal(ReceiverFeedback.SpeakerReceiver);
+                                _receiver?.Key(ReceiverFeedback.SpeakerReceiver, 0, forwarded: true);
+                                break;
                             case Command.Pad: TogglePad(); break;
                             case Command.Rescan: if (_inputFds.Count > 0 || _homeCode > 0 || _learn) WatchNewNodes(); break;
                             case Command.Reload: ReloadLists(); break;
@@ -2740,7 +2759,7 @@ namespace Launcher
             if (_homeLaunch != null)
             {
                 // The Home app is started without Samsung's loader (#334); the guard below still keeps Samsung's own Home away.
-                try { Log("home-launch " + _homeLaunch.AppId + " rc=" + Libc.system(HomeLaunch.Command(_homeLaunch.AppId))); }
+                try { Log("home-launch " + _homeLaunch.AppId + " rc=" + Libc.system(HomeLaunch.Command(_homeLaunch.AppId, ShardLaunch.ServicePort))); }
                 catch (Exception ex) { Log("home-launch failed: " + ex.Message); LaunchApp(_homeLaunch); }
                 ClaimHome();
                 ArmGuard();
@@ -2998,6 +3017,122 @@ namespace Launcher
             catch (Exception ex) { Log("source_type: " + ex.Message); return -1; }
         }
 
+        // ------------------------------------------------------------------ open at wake (--show-on-wake, #122; WakeShow says why)
+
+        private static WakeShow _wake;
+        private static IntPtr _wakePoll, _wakeSettle;
+        private static readonly Efl.TaskCb WakePollCb = OnWakePoll;
+        private static readonly Efl.TaskCb WakeSettleCb = OnWakeSettle;
+        private static int _inputBeforeSleep = WakeShow.Unknown;
+        private static double _wokeAt, _wakeShownAt = -1;
+        // Cleared by any key: a launcher the user is using is never closed by the watch after a wake.
+        private static bool _wakeUntouched;
+
+        private static void StartWakeWatch()
+        {
+            _wake = new WakeShow();
+            int pm;
+            if (Efl.vconf_get_int(WakeShow.PmKey, out pm) == 0) _wake.Feed(pm);
+            int src = CurrentSourceType();
+            _inputBeforeSleep = WakeShow.NoteInput(_inputBeforeSleep, src);
+            _wakePoll = Efl.ecore_timer_add(WakeShow.PollSeconds, WakePollCb, IntPtr.Zero);
+            Log("wake: watching " + WakeShow.PmKey + " (now " + _wake.Last + ", input " + src + ")");
+        }
+
+        private static string FrontApp()
+        {
+            IntPtr p = IntPtr.Zero;
+            try
+            {
+                p = Efl.vconf_get_str(WakeShow.FrontKey);
+                return p == IntPtr.Zero ? null : Marshal.PtrToStringAnsi(p);
+            }
+            catch (Exception) { return null; }
+            finally { if (p != IntPtr.Zero) Libc.free(p); }
+        }
+
+        private static bool ScreensaverOn()
+        {
+            int v;
+            try { return Efl.vconf_get_bool(WakeShow.ScreensaverKey, out v) == 0 && v != 0; } catch (Exception) { return false; }
+        }
+
+        private static byte OnWakePoll(IntPtr data)
+        {
+            try
+            {
+                int pm;
+                if (Efl.vconf_get_int(WakeShow.PmKey, out pm) != 0) return 1;
+                switch (_wake.Feed(pm))
+                {
+                    case WakeShow.Step.Slept:
+                        _inputBeforeSleep = WakeShow.NoteInput(_inputBeforeSleep, CurrentSourceType());
+                        StopWakeSettle();
+                        Log("wake: screen off (pm " + pm + "), input " + _inputBeforeSleep);
+                        break;
+                    case WakeShow.Step.Woke:
+                        _wokeAt = Efl.ecore_time_get();
+                        _wakeShownAt = -1;
+                        Log("wake: TV on (pm " + pm + ")");
+                        if (WakeCheck() && _wakeSettle == IntPtr.Zero) _wakeSettle = Efl.ecore_timer_add(WakeShow.SettlePollSeconds, WakeSettleCb, IntPtr.Zero);
+                        break;
+                }
+            }
+            catch (Exception ex) { Log("wake: " + ex.Message); }
+            return 1;
+        }
+
+        private static byte OnWakeSettle(IntPtr data)
+        {
+            bool again = false;
+            try { again = WakeCheck(); }
+            catch (Exception ex) { Log("wake: " + ex.Message); }
+            if (!again) _wakeSettle = IntPtr.Zero;
+            return again ? (byte)1 : (byte)0;
+        }
+
+        private static void StopWakeSettle()
+        {
+            if (_wakeSettle != IntPtr.Zero) { Efl.ecore_timer_del(_wakeSettle); _wakeSettle = IntPtr.Zero; }
+            _wakeShownAt = -1;
+        }
+
+        /// <summary>One look after the wake; true to look again in SettlePollSeconds.</summary>
+        private static bool WakeCheck()
+        {
+            if (!WakeShow.IsOn(_wake.Last)) return false;
+            double now = Efl.ecore_time_get();
+            string front = FrontApp();
+            int src = CurrentSourceType();
+            if (_wakeShownAt >= 0)
+            {
+                // Opened at this wake: watched for a few seconds, closed if an app or another input came in front before any key.
+                if (!_wakeUntouched || !DockActive) return false;
+                if (!WakeShow.StillFits(front, src, _inputBeforeSleep))
+                {
+                    Log("wake: " + (front ?? "?") + " / input " + src + " came in front, the launcher closes");
+                    _perfWhy = "wake-close";
+                    HideDock();
+                    return false;
+                }
+                return now - _wakeShownAt < WakeShow.WatchSeconds;
+            }
+            if (DockActive) return false;   // Home was pressed meanwhile
+            WakeShow.Verdict v = WakeShow.Decide(front, ScreensaverOn(), src, _inputBeforeSleep, now - _wokeAt);
+            if (v == WakeShow.Verdict.Wait) return true;
+            string ms = ((now - _wokeAt) * 1000).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+            if (v == WakeShow.Verdict.Skip) { Log("wake: not opened (" + (front ?? "?") + ", input " + src + ", before " + _inputBeforeSleep + ") +" + ms + " ms"); return false; }
+            Log("wake: launcher opens +" + ms + " ms (" + front + ", input " + src + ")");
+            ClosePad();
+            _perfWhy = "wake";
+            ProbeBegin("wake");
+            ShowDock();
+            ProbeHandlerDone();
+            _wakeShownAt = now;
+            _wakeUntouched = true;
+            return true;
+        }
+
         private const string KeyTool = "/usr/bin/input_keyevent ";
         private static readonly Efl.TaskCb KeyTimerCb = OnKeyTimer;
         private static AppEntry _pendingKey;
@@ -3133,7 +3268,7 @@ namespace Launcher
             // The Control center's cards too, with empty lists (they are drawn hidden: the clippers are off).
             if (_cards.Length > 0)
             {
-                OpenCards(0f);
+                OpenCards(0f, 0f);
                 for (int i = 0; i < 20; i++) { TickCards(1.0 / 60.0); ApplyCards(); }
                 DropCards();
             }
@@ -3220,6 +3355,11 @@ namespace Launcher
 
                 Efl.elm_init(0, IntPtr.Zero);
                 if (_soundbarLevel) Efl.ecore_timer_add(ReceiverWatchSeconds, ReceiverWatchCb, IntPtr.Zero);
+                // Ecore can now retry releases from a killed instance even with the bar off.
+                bool visibleBar = _volumeEdge != VolumeEdge.Hidden;
+                _receiver = ReceiverVolume.Start(new SourceControl(), Pill, Log,
+                    visibleBar && Flag(args, "--receiver-volume"), visibleBar && Flag(args, "--bluetooth-volume"),
+                    visibleBar && Flag(args, "--optical-volume"));
                 _win = Efl.elm_win_add(IntPtr.Zero, "tvlauncher", Efl.ElmWinNotification);
                 if (_win == IntPtr.Zero) { Log("elm_win_add failed"); return 2; }
 
@@ -3359,6 +3499,7 @@ namespace Launcher
                 Efl.evas_object_event_callback_add(_win, Efl.EvasCallbackKeyDown, KeyCb, IntPtr.Zero);
                 Efl.evas_object_event_callback_add(_win, Efl.EvasCallbackKeyUp, KeyUpCb, IntPtr.Zero);
                 SetupFifo();
+                if (Flag(args, "--show-on-wake") && _homeLaunch == null && _appsDock != null) StartWakeWatch();
 
                 string fpsArg = Arg(args, "--vblank-fps");
                 int fps;
@@ -3381,7 +3522,12 @@ namespace Launcher
                 if (_claimHome) PreloadEcoreKeyEvent();
                 DrainStartupInput();   // after the collection: a Home answered here goes straight to its first frame
                 Log("elm_run");
-                Efl.elm_run();
+                try { Efl.elm_run(); }
+                finally
+                {
+                    if (_receiver != null && !ReceiverVolume.Recover(new SourceControl()))
+                        Log("receiver: could not restore Samsung banners on exit");
+                }
                 Log("elm_run returned");
                 Efl.elm_shutdown();
             }

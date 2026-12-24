@@ -1,8 +1,12 @@
 # Contributing
 
+See the [repository map](docs/README.md) for component names and ownership, and
+the [release checklist](docs/RELEASING.md) before preparing a package.
+
 Keep features in `app/` and privileged integration in `rooting/`. Preserve the
 platform contract and standalone build boundary. Do not introduce device-specific
-addresses, certificates, raw logs or personal reports into commits.
+addresses, certificates, generated packages, raw logs or personal reports into
+commits.
 
 For a change, describe the concrete trigger and resulting behavior, run app and
 integration fixtures plus Python parser checks, and state exactly what was tested

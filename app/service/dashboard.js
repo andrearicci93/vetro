@@ -217,6 +217,11 @@ pre.small-mono{white-space:pre-wrap;overflow-wrap:anywhere;margin:var(--s2) 0 0}
 .chip,.tag,.state-chip,.role{display:inline-flex;align-items:center;gap:var(--s1);min-height:24px;padding:2px var(--s2);border:1px solid var(--border);border-radius:var(--pill);font-size:var(--fs-s);line-height:18px;color:var(--muted);max-width:100%;white-space:normal;overflow-wrap:anywhere;vertical-align:middle}
 .page-head h1{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3)}
 .page-head h1 .state-chip{font-weight:400}
+.root-note{border-left:3px solid var(--border);padding-left:var(--s3)}
+.root-note.ok{border-left-color:#3c9a5f}
+.root-note.need{border-left-color:#c98a00}
+.root-note h2{margin:0 0 var(--s1)}
+.root-note ol{margin:var(--s2) 0 0;padding-left:var(--s4)}
 .state-chip:before{content:"";flex-shrink:0;width:6px;height:6px;border-radius:50%;background:currentColor}
 .tag.good,.tag.running,.state-chip.on{color:var(--ok);border-color:var(--ok-line);background:var(--ok-soft)}
 .tag.warn,.tag.mixed,.state-chip.partial,.state-chip.warn,.role-tracking{color:var(--warn);border-color:var(--warn-line);background:var(--warn-soft)}
@@ -484,14 +489,15 @@ ${tunerPage.css}</style></head><body>
 <header class="topbar"><span class="brand-mini"><img src="/icon.png" alt="" width="32" height="32">vetro</span><button type="button" id="menuBtn" class="menu-btn" aria-expanded="false" aria-controls="sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Menu</button></header><div class="scrim" id="scrim"></div>
 <aside class="sidebar" id="sidebar"><div class="brand"><img src="/icon.png" alt="" width="44" height="44"><span>vetro<small id="connection" hidden></small></span></div><button type="button" id="closeMenu" class="menu-close">Close menu ×</button><nav aria-label="Main"><button data-tab="quick" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Quick settings</button><button data-tab="vetroui" aria-current="false" title="Vetro UI · Launcher, live TV, on-screen displays"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><rect x="6.5" y="11.5" width="11" height="2.5" rx="1.25"/><path d="M8 20h8M12 16v4"/></svg>Vetro UI<span class="chip nav-count">Preview</span></button><button data-tab="plugins" aria-current="false" title="Vetro Shards · Plugin system"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h9l-4 7-6-2 1-5ZM16 3h5v15l-9-7 4-8ZM3 12l6 3 8 6H3v-9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>Vetro Shards</button><button data-tab="remote" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="8" r="2"/><path d="M10 15h4M10 18h4"/></svg>Remapper</button></nav><div class="nav-label">TV</div><nav aria-label="TV"><button data-tab="apps" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Apps and processes</button><button data-tab="dashboard" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18a8.5 8.5 0 1 1 15 0"/><path d="m12 14 4-5"/><circle cx="12" cy="14" r="1.2"/></svg>Resource monitor</button><button data-tab="tvsettings" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>Settings and controls</button></nav><div class="nav-label">Connections</div><nav aria-label="Connections"><button data-tab="dns" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg>DNS blocking</button><button data-tab="mqtt" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M9.5 15.5c1.3-1.6 3.7-1.6 5 0M7.5 13c2.5-2.6 6.5-2.6 9 0"/><circle cx="12" cy="17.6" r=".8"/></svg>Home Assistant</button></nav><div class="side-low"><button type="button" data-tab="actions" class="quiet" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.8v4.7h4.7M12 7.5V12l3 2"/></svg>Session history<span id="actionsCount" class="chip nav-count" hidden></span></button><button type="button" id="aboutBtn" class="about-btn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.01"/></svg>About Vetro</button></div><footer><span id="appVersion"></span></footer></aside>
 <main class="main"><div class="page"><header class="page-head"><div><h1 id="pageHeading" tabindex="-1"><span id="pageTitle">Quick settings</span><span id="pageTag" class="state-chip" hidden>Experimental · some parts may not work on your TV</span></h1><p id="pageSubtitle">Privacy, background services and maintenance.</p><details id="shardNotice" class="shard-notice" data-plugin-warning hidden><summary>Full notice</summary><p id="shardNoticeText"></p></details></div><div class="actions"><span id="shardLinks" class="shard-links" hidden><a href="https://github.com/andrearicci93/vetro-plugins" target="_blank" rel="noopener noreferrer">Repository ↗</a><a href="https://github.com/andrearicci93/vetro/blob/main/app/docs/plugins.md" target="_blank" rel="noopener noreferrer">Guide ↗</a></span><span id="sampleStatus" class="live" hidden>Live updates off</span><button id="liveToggle" hidden>Start live · 2 min</button></div></header>
+<section id="rootNote" class="panel root-note" aria-live="polite" hidden><h2 id="rootNoteTitle"></h2><p id="rootNoteText"></p><div id="rootNoteSteps"></div></section>
 <div id="debloatModes" class="segmented" role="group" aria-label="Apps and processes views" hidden><button data-mode="apps" aria-pressed="true">Apps</button><button data-mode="processes" aria-pressed="false">Processes</button><button data-mode="startup" aria-pressed="false">Startup</button></div>
 <section id="quick"><div id="factoryTestBanner" class="inline-confirm" role="status" hidden></div><div id="quickTabs" class="tabs" role="tablist" aria-label="Quick settings"><button type="button" role="tab" id="qtab-general" data-quick-tab="general" aria-controls="quickPanel-general" aria-selected="true" tabindex="0">General</button><button type="button" role="tab" id="qtab-privacy" data-quick-tab="privacy" aria-controls="quickPanel-privacy" aria-selected="false" tabindex="-1">Privacy and ads</button><button type="button" role="tab" id="qtab-voice" data-quick-tab="voice" aria-controls="quickPanel-voice" aria-selected="false" tabindex="-1">Voice</button><button type="button" role="tab" id="qtab-memory" data-quick-tab="memory" aria-controls="quickPanel-memory" aria-selected="false" tabindex="-1">Disable</button><button type="button" role="tab" id="qtab-uninstall" data-quick-tab="uninstall" aria-controls="quickPanel-uninstall" aria-selected="false" tabindex="-1">Uninstall</button><button type="button" role="tab" id="qtab-experimental" data-quick-tab="experimental" aria-controls="quickPanel-experimental" aria-selected="false" tabindex="-1">Experimental</button><button type="button" role="tab" id="qtab-developer" data-quick-tab="developer" aria-controls="quickPanel-developer" aria-selected="false" tabindex="-1">Developer settings</button></div>
-<div id="quickPanel-general" class="stack" role="tabpanel" aria-labelledby="qtab-general"><div class="panel"><h2 class="section-title">${sectionIcon('update')}Vetro updates</h2><p id="updateVersion" class="notice">Reading…</p><p class="notice">Vetro installs signed updates from GitHub and restores the previous version if startup fails. For Samsung firmware, see Essential settings.</p><p class="notice">If the new version is not there 2 minutes after <em>Updating…</em>, restart the whole TV: hold the remote's power button until it restarts, or unplug it for 30 seconds. Standby is not enough.</p><div class="row"><button id="checkUpdate" disabled>Check for update</button><button id="applyUpdate" class="primary" hidden>Update</button><button id="rollbackUpdate" hidden>Go back to the previous version</button></div><p id="updateStatus" class="notice" role="status" aria-live="polite"></p></div><section class="quick-group" aria-labelledby="quickStorageTitle"><h2 class="section-title" id="quickStorageTitle">${sectionIcon('storage')}Storage</h2><div id="quickStorage"><p class="section-note">Reading the TV…</p></div></section><p class="section-note general-wide">Find Extra performance mode and Quick boot in <button type="button" class="link-button" data-quick-goto="experimental">Experimental</button>.</p><section class="quick-group general-wide" aria-labelledby="quickControlTitle"><h2 class="section-title" id="quickControlTitle">${sectionIcon('firmware')}Essential settings</h2><p class="section-note">Manage Samsung firmware, automatic app delivery and developer access to the TV.</p><div id="quickControl"><p class="section-note">Reading the TV…</p></div><div id="quickSdb"></div></section><section class="quick-group general-wide" aria-labelledby="quickBackupTitle"><h2 class="section-title" id="quickBackupTitle">${sectionIcon('storage')}Settings file</h2><div id="quickBackup"></div></section><div class="zone-split general-wide"><p><strong>Recovery</strong> · put back what Vetro changed, or remove Vetro.</p></div><section class="quick-group general-wide" aria-labelledby="quickRestoreTitle"><h2 class="section-title" id="quickRestoreTitle">${sectionIcon('restore')}Restore the TV</h2><div id="quickRestore"></div></section><section class="quick-group general-wide" aria-labelledby="quickRemoveTitle"><h2 class="section-title" id="quickRemoveTitle">${sectionIcon('remove')}Remove Vetro</h2><div id="quickRemove"></div></section></div>
+<div id="quickPanel-general" class="stack" role="tabpanel" aria-labelledby="qtab-general"><div class="panel"><h2 class="section-title">${sectionIcon('update')}Vetro updates</h2><p id="updateVersion" class="notice">Reading…</p><p class="notice">Vetro installs signed updates from GitHub and restores the previous version if startup fails. For Samsung firmware, see Essential settings.</p><p class="notice">Vetro waits up to four minutes for the new version to confirm startup. Keep the TV on while it checks.</p><div class="row"><button id="checkUpdate" disabled>Check for update</button><button id="applyUpdate" class="primary" hidden>Update</button><button id="rollbackUpdate" hidden>Go back to the previous version</button></div><p id="updateStatus" class="notice" role="status" aria-live="polite"></p></div><section class="quick-group" aria-labelledby="quickStorageTitle"><h2 class="section-title" id="quickStorageTitle">${sectionIcon('storage')}Storage</h2><div id="quickStorage"><p class="section-note">Reading the TV…</p></div></section><p class="section-note general-wide">Find Extra performance mode and Quick boot in <button type="button" class="link-button" data-quick-goto="experimental">Experimental</button>.</p><section class="quick-group general-wide" aria-labelledby="quickControlTitle"><h2 class="section-title" id="quickControlTitle">${sectionIcon('firmware')}Essential settings</h2><p class="section-note">Manage Samsung firmware, automatic app delivery and developer access to the TV.</p><div id="quickControl"><p class="section-note">Reading the TV…</p></div><div id="quickSdb"></div><div id="quickReboot"></div></section><section class="quick-group general-wide" aria-labelledby="quickBackupTitle"><h2 class="section-title" id="quickBackupTitle">${sectionIcon('storage')}Settings file</h2><div id="quickBackup"></div></section><div class="zone-split general-wide"><p><strong>Recovery</strong> · put back what Vetro changed, or remove Vetro.</p></div><section class="quick-group general-wide" aria-labelledby="quickRestoreTitle"><h2 class="section-title" id="quickRestoreTitle">${sectionIcon('restore')}Restore the TV</h2><div id="quickRestore"></div></section><section class="quick-group general-wide" aria-labelledby="quickRemoveTitle"><h2 class="section-title" id="quickRemoveTitle">${sectionIcon('remove')}Remove Vetro</h2><div id="quickRemove"></div></section></div>
 <div id="quickPanel-privacy" class="stack" role="tabpanel" aria-labelledby="qtab-privacy" hidden><section class="quick-group" aria-labelledby="quickTrackingTitle"><h2 class="section-title" id="quickTrackingTitle">${sectionIcon('privacy')}Advertising and tracking</h2><div id="quickTracking"></div></section></div>
 <div id="quickPanel-voice" class="stack" role="tabpanel" aria-labelledby="qtab-voice" hidden><section class="quick-group" aria-labelledby="quickVoiceTitle"><h2 class="section-title" id="quickVoiceTitle">${sectionIcon('voice')}Voice assistants</h2><p class="quick-callout">Disabling one also turns off the remote’s microphone button and voice control.</p><div id="quickVoice"></div></section></div>
 <div id="quickPanel-memory" class="stack" role="tabpanel" aria-labelledby="qtab-memory" hidden><section class="quick-group" aria-labelledby="quickMemoryTitle"><h2 class="section-title" id="quickMemoryTitle">${sectionIcon('disable')}Disable what you don’t use</h2><p class="section-note">Each switch stops something that starts by itself.</p><div id="quickMemory"><p class="section-note">Reading the TV…</p></div></section><section id="quickAppsGroup" class="quick-group" aria-labelledby="quickAppsTitle" hidden><h2 class="section-title" id="quickAppsTitle">${sectionIcon('disable')}Apps you don’t use</h2><p class="section-note">A disabled app cannot start, from its tile or its button on the remote.</p>${quickPair('memory')}<div id="quickApps"></div></section></div>
 <div id="quickPanel-uninstall" class="stack" role="tabpanel" aria-labelledby="qtab-uninstall" hidden><section class="quick-group" aria-labelledby="quickUninstallTitle"><h2 class="section-title" id="quickUninstallTitle">${sectionIcon('remove')}Uninstall apps that came with the TV</h2><p class="section-note">Deletes the app and frees its space. To get it back, install it again from Samsung’s Apps, where it is offered.</p>${quickPair('uninstall')}<div id="quickUninstall"><p class="section-note">Reading the TV…</p></div></section><section class="quick-group" aria-labelledby="quickKeepTitle"><h2 class="section-title" id="quickKeepTitle">${sectionIcon('disable')}Removed apps</h2><div id="quickKeep"><p class="section-note">Reading the TV…</p></div></section></div>
-<div id="quickPanel-experimental" class="stack" role="tabpanel" aria-labelledby="qtab-experimental" hidden><section class="quick-group" aria-labelledby="quickExperimentalTitle"><h2 class="section-title" id="quickExperimentalTitle">${sectionIcon('experimental')}Experimental</h2><p class="section-note">New settings, and settings that may not work on every TV. Each one turns off here.</p><div id="quickExperimental"><p class="section-note">Reading the TV…</p></div></section></div><div id="quickPanel-developer" class="stack" role="tabpanel" aria-labelledby="qtab-developer" hidden><section class="quick-group" aria-labelledby="quickPairingTitle"><h2 class="section-title" id="quickPairingTitle">${sectionIcon('access')}Pairing</h2><div id="quickPairing"></div></section><section class="quick-group" aria-labelledby="quickNoticeTitle"><h2 class="section-title" id="quickNoticeTitle">${sectionIcon('update')}Update notices</h2><p class="notice">This browser checks GitHub for Vetro and Shard updates on opening and every six hours. You install updates manually.</p><label class="switch"><input type="checkbox" role="switch" id="autoUpdateCheck"><span>Look for updates when this page opens</span></label><p id="autoUpdateNote" class="notice" role="status" aria-live="polite"></p></section><section class="quick-group" aria-labelledby="quickDiagTitle"><h2 class="section-title" id="quickDiagTitle">${sectionIcon('update')}Diagnostic report</h2><div class="diag-body"><p class="notice">A JSON file with the TV model, firmware, packages, startup flags, processes and resource use.</p><p class="notice">No passwords, network addresses, device ids, MQTT messages, raw logs or viewing history. App names are in it: review it before sharing.</p><label class="switch"><input type="checkbox" role="switch" id="diagComponents"><span>Include unrecognised components</span></label><p class="notice">Adds their description, permissions and startup details, without paths, addresses or file contents. Up to a minute on a slow TV.</p><div class="row"><button id="downloadDiagnostics" class="primary">Download report</button></div><p id="diagnosticStatus" class="notice" role="status" aria-live="polite">Nothing is uploaded.</p></div></section></div></section>
+<div id="quickPanel-experimental" class="stack" role="tabpanel" aria-labelledby="qtab-experimental" hidden><section class="quick-group" aria-labelledby="quickExperimentalTitle"><h2 class="section-title" id="quickExperimentalTitle">${sectionIcon('experimental')}Experimental</h2><p class="section-note">New settings, and settings that may not work on every TV. Each one turns off here.</p><div id="quickExperimental"><p class="section-note">Reading the TV…</p></div></section></div><div id="quickPanel-developer" class="stack" role="tabpanel" aria-labelledby="qtab-developer" hidden><section class="quick-group" aria-labelledby="quickPairingTitle"><h2 class="section-title" id="quickPairingTitle">${sectionIcon('access')}Pairing</h2><div id="quickPairing"></div></section><section class="quick-group" aria-labelledby="quickNoticeTitle"><h2 class="section-title" id="quickNoticeTitle">${sectionIcon('update')}Update notices</h2><p class="notice">This browser checks GitHub for Vetro and Shard updates on opening and every six hours. You install updates manually.</p><label class="switch"><input type="checkbox" role="switch" id="autoUpdateCheck"><span>Look for updates when this page opens</span></label><p id="autoUpdateNote" class="notice" role="status" aria-live="polite"></p></section><section class="quick-group" aria-labelledby="quickDiagTitle"><h2 class="section-title" id="quickDiagTitle">${sectionIcon('update')}Diagnostic report</h2><div class="diag-body"><p class="notice">The standard report lists the TV model, firmware, apps, startup flags and resource use. It skips the firmware key read and filters personal details. Review it before sharing.</p><label class="switch"><input type="checkbox" role="switch" id="diagComponents"><span>Include unrecognised components</span></label><p class="notice">Adds their description, permissions and startup details, without paths, addresses or file contents. Up to a minute on a slow TV.</p><p class="notice">For private support only. These three options reset after each download attempt.</p><label class="switch"><input type="checkbox" role="switch" autocomplete="off" id="diagKeyHash"><span>Include firmware key hash</span></label><p class="notice">Reads the firmware key to add a fingerprint that can link reports. The fingerprint is visible in the standard JSON file.</p><label class="switch"><input type="checkbox" role="switch" autocomplete="off" id="diagKeyRaw"><span>Include the raw firmware key</span></label><p class="notice">Adds sensitive key data to a file encrypted on the TV for the developer. Keep this file private.</p><label class="switch"><input type="checkbox" role="switch" autocomplete="off" id="diagFull"><span>Full report</span></label><p class="notice">May include raw logs, serial numbers and network addresses. Typed keys stay masked. The TV encrypts this file for the developer. Firmware key data requires a separate selection above.</p><div class="row"><button id="downloadDiagnostics" class="primary">Download report</button></div><p id="diagnosticStatus" class="notice" role="status" aria-live="polite">Nothing is uploaded.</p></div></section></div></section>
 <section id="dashboard" hidden><div class="metric-grid">
 <div class="metric"><div class="label">CPU</div><div id="cpuValue" class="value">—</div><small id="cpuMeta">Start live updates to sample the TV</small></div>
 <div class="metric"><div class="label">Available RAM</div><div id="ramValue" class="value">—</div><small id="ramMeta">—</small></div>
@@ -536,6 +542,7 @@ function say(s){$('feedback').textContent=s;$('feedback').hidden=false;clearTime
 // The slowest honest answer is a package install or a quick win, a minute or so.
 var API_TIMEOUT_MS=120000;
 function api(url,body){var ac=typeof AbortController==='function'?new AbortController():null,timer=ac?setTimeout(function(){ac.abort()},API_TIMEOUT_MS):null,opts=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};if(ac)opts.signal=ac.signal;
+ if(url==='/update')opts.cache='no-store';
  function done(){if(timer)clearTimeout(timer)}
  return fetch(url,opts).then(function(r){return r.json().then(function(d){if(!r.ok||d.ok===false){var e=Error(d.error||'Action failed');e.data=d;throw e}return d})}).then(function(d){done();return d},function(e){done();if(e&&e.name==='AbortError')throw Error('The TV did not answer in time');throw e})}
 function bytes(n){return n==null?'Unavailable':n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(1)+' MB'}
@@ -683,10 +690,87 @@ var polling=false,inputListening=false,inputPreferenceState=null,listenSince=0;f
 function k(key){api('/control',{key:key}).catch(function(e){say(e.message)})}
 // The sidebar says something only when something is wrong: nothing while root is connected or on an app-only install.
 // blocked: the TV's firmware refuses the way Vetro gets root (1722.x, 1740.x), so "Root not connected" would suggest it may still come.
-function setConnection(on,rootExpected,blocked){var c=$('connection');c.textContent=on||rootExpected===false?'':blocked?'Root not supported on this firmware':rootExpected?'Root not connected':'Service not reachable';c.hidden=!c.textContent}
-var statusRead=api('/status').then(function(d){if(d.app&&d.app.version)$('appVersion').textContent='Vetro '+d.app.version;setConnection(!!(d.agent&&d.agent.connected),d.mode!=='app-only',d.unsupported===true&&!!(d.rooting&&d.rooting.failure&&d.rooting.failure.code==='vddebugTaskRefused'));
+// blocked is 'unsupported' when the firmware has no route at all, 'failed' when a route was tried and lost.
+function setConnection(on,rootExpected,blocked){var c=$('connection');c.textContent=on||rootExpected===false?'':blocked==='unsupported'?'Root not supported on this firmware':blocked==='failed'?'Root failed on this TV':rootExpected?'Root not connected':'Service not reachable';c.hidden=!c.textContent}
+// Whether this TV needs the companion TPK at all, and what to do about it: the chip says only that root is off, which leaves
+// the one question the reports keep asking (does this firmware need the package?) to a guess. The prose is set as text, so a
+// firmware string cannot become markup; the steps are fixed HTML that never holds a TV value.
+function renderRootNote(d){
+ var note=$('rootNote'),title=$('rootNoteTitle'),body=$('rootNoteText'),steps=$('rootNoteSteps');
+ if(!note||!title||!body||!steps)return;
+ var connected=!!(d&&d.agent&&d.agent.connected),root=(d&&d.rooting)||{},det=(d&&d.rootBackendDetection)||{},companion=(d&&d.companion)||{};
+ var installed=companion.installed===true?true:companion.installed===false?false:null;
+ var backend=root.backend||null,code=root.failure&&root.failure.code?String(root.failure.code):null,declined=det.declined||null,tizen=det.platformVersion?String(det.platformVersion):null;
+ function show(cls,heading,text,list){
+  note.className='panel root-note '+cls;title.textContent=heading;body.textContent=text;
+  steps.innerHTML=list&&list.length?'<ol>'+list.map(function(x){return '<li>'+x+'</li>'}).join('')+'</ol>':'';note.hidden=false;
+ }
+ var open=['Open <strong>Vetro Root Companion</strong> on the TV and leave it open: its screen says what happened, and it serves one file with everything in it.',
+  'Only if its screen says COLD REBOOT REQUIRED: unplug the TV from the wall for 10 seconds. A normal restart is not enough.',
+  'Open Vetro and wait a minute. If this card is still yellow, send the report: About, then Add your TV.'];
+ var install=['Open Apps2Samsung, search for <strong>Vetro Root Companion</strong> and download and install it from the catalog. Apps2Samsung handles the certificate, signing and installation.'].concat(open);
+ var installOrOpen=['If it is not installed, open Apps2Samsung, search for <strong>Vetro Root Companion</strong> and download and install it from the catalog. If it is already installed, skip this step. Apps2Samsung handles the certificate, signing and installation.'].concat(open);
+ var failure=['Open <strong>Vetro Root Companion</strong> on the TV and read the line under NEXT: it names the step that stopped.',
+  'Download the file from that same screen, while it is open: it is called <code>bundle.zip</code>, and the <code>[!!]</code> line carries the reason.',
+  'Send it to Vetro: About, then Add your TV (or the Discord link there). The file also carries the firmware, the mapping attempts and the firmware key.'];
+ var routeSteps=['Turn Developer Mode on (Apps &gt; 12345) and set Host PC IP to the address of this dashboard.','Open Vetro and wait for Root: connected.','If it stays off, download the diagnostics and send them: About, then Add your TV. The Platform section names the stage that failed.'];
+ var companionName=companion.label?String(companion.label):(companion.variant==='restore'?'Vetro Root Companion Restore':'Vetro Root Companion');
+ var seen=companion.stale?'The last TV inventory saw '+companionName+' installed':companionName+' is installed';
+ var noReinstall=companion.stale?'If it is still installed, do not install it again.':'Do not install it again.';
+ if(d&&d.mode==='app-only'){note.hidden=true;return}
+ if(backend==='physmap'){
+  if(connected&&companion.variant==='restore')return show('ok','Root: connected; Restore is not the install Companion','Root is connected. '+(companion.stale?'The last app inventory identified':'The TV app inventory identifies')+' '+companionName+', not the install Companion. No further install is needed while root is connected.');
+  if(connected&&installed===true)return show('ok','Root: active through the companion TPK','The companion route has a connected uid 0 agent. This TV needs no further install.');
+  if(connected)return show('ok','Root: active through the companion route','The companion route has a connected uid 0 agent. The package variant is not confirmed; no further install is needed while root is connected.');
+  if(installed===true){
+   if(code)return show('need',companion.stale?'Root: Companion root is not connected':'Root: Companion is installed, but root is not connected',seen+'. '+noReinstall+' Last failure: '+code+'. Its own screen says which step stopped; the report is what we need.',failure);
+   return show('need',companion.stale?'Root: waiting for Vetro Root Companion':'Root: Companion is installed, waiting for it',seen+', but its agent is not connected yet. '+noReinstall+' Open it and follow NEXT; a cold reboot is needed only when that screen explicitly asks for it.',open);
+  }
+  if(code)return show('need','Root: the companion route did not connect',
+   'Vetro selected Vetro Root Companion, but '+(companion.variant==='restore'?'the TV app inventory identifies '+companionName+', not the install Companion':'the current package inventory has not confirmed it is installed')+'. If you already installed the install Companion, open it and read NEXT; otherwise use Apps2Samsung. Last failure: '+code+'.',
+   ['If it is not installed, open Apps2Samsung, search for <strong>Vetro Root Companion</strong> and download and install it from the catalog. If it is already installed, skip this step.'].concat(failure));
+  if(installed===false)return show('need','Root: this TV needs Vetro Root Companion',
+   'This firmware has no SDB route, so root comes from Vetro Root Companion'+(tizen?' (Tizen '+tizen+')':'')+'. '+(companion.variant==='restore'?'The TV app inventory identifies '+companionName+', not the install Companion.':'The current package inventory does not show it.')+' The service can only wait for it.',install);
+  return show('need','Root: this TV needs Vetro Root Companion',
+   'This firmware has no SDB route, so root comes from Vetro Root Companion'+(tizen?' (Tizen '+tizen+')':'')+'. '+(companion.variant==='restore'?'The last app inventory identified '+companionName+', not the install Companion. If the install Companion is absent, install it from Apps2Samsung; do not use Restore for root.':'If it is already installed, open it; otherwise install it from Apps2Samsung.')+' The service is waiting for its agent.',installOrOpen);
+ }
+ if(backend==='vddebugmenu'||backend==='sdb-archive'){
+  var debug=backend==='vddebugmenu',route=debug?'debug menu':'SDB';
+  if(installed===true){
+   // This route never reads the companion package: root comes from SDB or the debug menu, and the package changes nothing
+   // here. So an install of it is not a step to take and not evidence to read: the card ignores it and says to remove it,
+   // which is the instruction it was missing. The removal is the TV's own: the package is not removed from inside Vetro.
+   // The steps name the app in prose only, so no TV value reaches the fixed markup.
+   var removeSteps=['On the TV, open <strong>Apps</strong>, go to the settings icon of the Apps screen, select the Companion app and choose <strong>Delete</strong>. Menu names vary by model and year.',
+    'If that menu does not offer Delete, use <strong>Apps2Samsung</strong>: its desktop and Android apps list the installed apps and can remove them from there.',
+    'Open Vetro again. The Companion plays no part in this route, so root works the same with it gone.'],
+    removal=companion.stale?'If it is still on the TV, it can be removed':'It can be removed';
+   if(connected)return show('ok','Root: connected; Companion is not needed','Root is connected through the '+route+' route, which does not use Vetro Root Companion. '+seen+'. '+removal+' from the TV’s Apps screen, and root stays as it is.');
+   return show('need','Root: Companion is not needed on the '+route+' route',
+    (companion.stale?'The last TV inventory saw '+companionName+' installed':'The app inventory shows '+companionName+' installed')+', but this TV does not need it: root on this TV comes from the '+route+' route, which ignores the package.'+(code?' Last failure: '+code+'.':'')+(companion.stale?' If it is still on the TV, remove it with the steps below, then fix the route.':' Remove it with the steps below, then fix the route.'),
+    removeSteps.concat(routeSteps));
+  }
+  if(connected)return show('ok','Root: active through the '+route,debug?'No TPK on this firmware: the debug menu started the agent.':'No TPK on this firmware: the agent was started over SDB.');
+  var why=debug?(declined==='platform-unknown'?'The Tizen version could not be read, and Vetro does not try that menu on a guess.'
+   :declined==='platform-outside-window'?'The Tizen version is outside 6 to 9, the range where that menu exists.'
+   :declined==='not-archive'?'The debug menu is not the fallback of the backend in use.'
+   :declined==='already-tried'?'The debug menu was tried once already in this session.':'This firmware uses the debug-menu route, so there is no package to install.')
+   :'This firmware uses the SDB route, so there is no package to install.';
+  return show('need','Root: no TPK on this firmware, '+route+' is used here',why+(code?' Last failure: '+code+'.':''),routeSteps);
+ }
+ if(installed===true){
+  if(connected)return show('ok','Root: connected; no Companion install needed','Root is connected. '+seen+'. No further install is needed; the route used for this connection is not identified.');
+  return show('need',companion.stale?'Root: route unknown; Companion was previously seen':'Root: route unknown; Companion is already installed',seen+'. Vetro cannot yet identify the root route. '+(companion.stale?'If it is still installed, do not reinstall Companion while it checks.':'Do not reinstall Companion while it checks.')+' Download the diagnostics and send them: About, then Add your TV.',['Open Vetro and wait for the root route to be identified.','Download the diagnostics and send them: About, then Add your TV.']);
+ }
+ note.hidden=true;
+}
+// The status read and the slow refresh of this note share one path, so the card cannot disagree with the chip.
+function applyStatus(d){setConnection(!!(d&&d.agent&&d.agent.connected),!!d&&d.mode!=='app-only',!!d&&(d.rooting&&d.rooting.failure&&d.rooting.failure.code?(String(d.rooting.failure.code)==='platformUnsupported'?'unsupported':(String(d.rooting.phase||'')==='retrying'?null:'failed')):null));if(d&&d.app&&d.app.version)$('appVersion').textContent='Vetro '+d.app.version;renderRootNote(d)}
+var statusRead=api('/status').then(function(d){applyStatus(d);
  // Whether the root agent is up: the Quick settings wins need it (without it /wins answers 503), and the firmware card then says what still works.
  quickData.root=!!(d.agent&&d.agent.connected);if(!quickData.root)renderQuick()}).catch(function(){setConnection(false)});
+// Keep reading while the card is visible: a green card can become yellow when an agent disconnects.
+setInterval(function(){var n=$('rootNote');if(document.hidden||!n||n.hidden)return;api('/status').then(applyStatus).catch(function(){})},20000);
 
 var categories={user:'User apps',media:'Media',ads:'Advertising / viewing recognition',privacy:'Privacy',voice:'Voice assistants',connectivity:'Connectivity',hotel:'Hotel / retail',system:'System',protected:'Protected',other:'Other'};
 var origins={installed:'Installed',preinstalled:'Preinstalled',system:'System',unknown:'Unknown'};
@@ -833,7 +917,55 @@ $('roleFilters').onclick=function(e){var b=e.target.closest('[data-role]');if(!b
 function switchPanel(name){if(name==='dock'||name==='tuner'||name==='osd'){var sub=name==='dock'?'launcher':name;switchPanel('vetroui');return showUiTab(sub)}var previousFocus=document.activeElement;if(currentPanel==='remote'&&name!=='remote'&&inputListening&&!uiOperationBusy.rules)$('observe').onclick();if(currentPanel==='plugins'&&name!=='plugins'&&pluginView)showPluginTab(null);currentPanel=name;document.querySelectorAll('[data-tab]').forEach(function(b){b.setAttribute('aria-current',b.dataset.tab===(['apps','processes','startup'].indexOf(name)>=0?'apps':name)?'page':'false')});Object.keys(titles).forEach(function(k){$(k).hidden=k!==name});var debloatPanel=['apps','processes','startup'].indexOf(name)>=0;$('debloatModes').hidden=!debloatPanel;document.querySelectorAll('[data-mode]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.mode===name?'true':'false')});$('pageTitle').textContent=debloatPanel?'Apps and processes':titles[name][0];$('pageSubtitle').textContent=titles[name][1];$('pageTag').hidden=name!=='vetroui';$('shardLinks').hidden=name!=='plugins';$('shardNotice').hidden=name!=='plugins'||!!pluginView;$('liveToggle').hidden=name!=='dashboard'&&name!=='processes'&&name!=='apps';$('sampleStatus').hidden=name!=='dashboard'&&name!=='processes'&&name!=='apps';if(name==='processes')renderProcesses();if(name==='startup')loadStartup();if(name==='dns')loadDns();if(name==='remote'){pollInput();loadRules();loadInputChoices();}if(name==='quick')loadQuick();if(name==='vetroui')loadVetroUi();if(name==='plugins')loadPlugins().then(function(){if(!registryChecked){registryChecked=true;loadRegistry()}});if(name==='tvsettings')loadTVSettings();if(name==='mqtt'){loadMqtt();loadRules();loadInputChoices();$('mqttTarget').innerHTML=$('targetApp').innerHTML;}if(name==='dashboard'||name==='processes'||name==='apps')pollMonitor();if(name==='apps'&&appsState.state!=='error')render();if(name==='plugins'&&pluginView){var pp=pluginPages().filter(function(q){return q.id===pluginView})[0];if(pp)$('pageSubtitle').textContent=pp.name+' · Shard (plugin)'}if(previousFocus&&previousFocus.closest('section[hidden]'))$('pageHeading').focus()
  if(!debloatPanel){releaseRows($('appGrid'));releaseRows($('processRows'))}
 }
-$('downloadDiagnostics').onclick=function(){var button=this;button.disabled=true;var more=$('diagComponents').checked;$('diagnosticStatus').textContent=more?'Collecting report and component details (up to a minute)…':'Collecting report data (up to 20 seconds)…';fetch('/diagnostics/download'+(more?'?components=1':''),{cache:'no-store',credentials:'same-origin'}).then(function(r){if(!r.ok)throw Error('Download failed. Try again when the TV is connected.');return r.json();}).then(function(d){if(d.format!=='vetro-diagnostics'||d.schemaVersion!==1||!d.sections)throw Error('Unexpected diagnostic response.');var content=JSON.stringify(d,null,2)+'\\n',url=URL.createObjectURL(new Blob([content],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='vetro-diagnostics.json';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},60000);var names=Object.keys(d.sections).filter(function(k){return d.sections[k].reason!=='not-requested'}),ok=names.filter(function(k){return d.sections[k].status==='ok'}).length;$('diagnosticStatus').textContent='Report ready: '+ok+' / '+names.length+' sections.'+(ok<names.length?' Missing sections are marked in the file.':'')+' Nothing was uploaded.';}).catch(function(e){$('diagnosticStatus').textContent=e.message;}).finally(function(){button.disabled=false;});};
+$('downloadDiagnostics').onclick=function(){
+ var button=this;
+ if(button.disabled)return;
+ button.disabled=true;
+ var kh=$('diagKeyHash').checked,kr=$('diagKeyRaw').checked,kf=$('diagFull').checked,more=$('diagComponents').checked,q=[];
+ var sensitive=kr||kf,status=$('diagnosticStatus');
+ if(more)q.push('components=1');
+ if(kh)q.push('keyhash=1');
+ if(kr)q.push('keyraw=1');
+ if(kf)q.push('full=1');
+ status.textContent='Collecting report data (up to two minutes)…';
+ function save(data,name){
+  var url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\\n'],{type:'application/json'})),a=document.createElement('a');
+  a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(url)},60000);
+ }
+ // Check the base64 structure and byte counts without decoding a second copy of the report.
+ // Only the offline reader can authenticate it.
+ function bytes(s){
+  if(typeof s!=='string'||!s.length||s.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(s))return 0;
+  return s.length/4*3-(s.slice(-2)==='=='?2:s.slice(-1)==='='?1:0);
+ }
+ function unexpected(){throw Error('Unexpected diagnostic response. No file was saved.')}
+ fetch('/diagnostics/download'+(q.length?'?'+q.join('&'):''),{cache:'no-store',credentials:'same-origin'}).then(function(r){
+  if(!r.ok)throw Error('Download failed. No file was saved.');
+  return r.json();
+ }).then(function(d){
+  if(!d||typeof d!=='object')unexpected();
+  if(sensitive){
+   var size=bytes(d.data);
+   if(d.v!==2||typeof d.alg!=='string'||!/^RSA-OAEP-(SHA1|SHA256)\\+AES-256-CBC\\+HMAC-SHA256$/.test(d.alg)||
+      bytes(d.k)!==512||bytes(d.iv)!==16||bytes(d.mac)!==32||!size||size%16)unexpected();
+   save({v:2,alg:d.alg,k:d.k,iv:d.iv,data:d.data,mac:d.mac},'vetro-diagnostics.enc.json');
+   status.textContent='Report ready, encrypted for the developer only. Nothing was uploaded.';
+   return;
+  }
+  if(d.v!==undefined||d.format!=='vetro-diagnostics'||d.schemaVersion!==1||!d.sections||
+     typeof d.sections!=='object'||Array.isArray(d.sections)||(d.privacy&&d.privacy.policy!=='allowlist-v1'))unexpected();
+  var section=d.sections.firmwareKey,key=section&&section.data;
+  if(key&&(!kh||key.hex!==undefined||key.keyHex!==undefined||key.keyHexMd5!==undefined))unexpected();
+  var names=Object.keys(d.sections).filter(function(k){return d.sections[k].reason!=='not-requested'});
+  var ok=names.filter(function(k){return d.sections[k].status==='ok'}).length;
+  save(d,'vetro-diagnostics.json');
+  status.textContent='Report ready: '+ok+' / '+names.length+' sections.'+(ok<names.length?' Missing sections are marked in the file.':'')+' Nothing was uploaded.';
+ }).catch(function(){status.textContent='Download failed. No file was saved.'}).finally(function(){
+  $('diagKeyHash').checked=false;$('diagKeyRaw').checked=false;$('diagFull').checked=false;
+  button.disabled=false;
+ });
+};
 function compactNavigation(){return typeof matchMedia==='function'?matchMedia('(max-width:620px), (max-width:1000px) and (max-height:500px) and (pointer:coarse)').matches:innerWidth<=620}
 function navOpen(){return document.body.classList.contains('nav-open')}
 function setNav(open){
@@ -1228,12 +1360,13 @@ function keepItem(){
   var src=k.last&&k.last.source&&k.last.source.error;
   state=k.enabled?chip('On · '+n+' app'+(n===1?'':'s')+' on the list','on'):chip(n?'Off · '+n+' app'+(n===1?'':'s')+' saved, not kept off':'Off');
   if(k.enabled&&src)state+=chip('Samsung’s list could not be updated · '+src,'partial');
-  if(k.history&&k.history.length)state+=chip('Samsung installed an app again · Vetro removed it again','partial');
+  var back=k.history&&k.history.length?k.history[k.history.length-1]:null;
+  if(back&&Array.isArray(back.allowed)&&back.allowed.length)state+=chip(back.allowed.join(', ')+' installed again · left installed, off the list');
   control=switchMarkup('data-keep-switch',k.enabled,quickBusy||winsBusy||keepBusy,title);
   extra=n?'<details><summary>'+n+' app'+(n===1?'':'s')+' on the list</summary><ul class="member-list">'+k.packages.map(function(id){return '<li><span class="small-mono">'+esc(id)+'</span><button data-keep-allow="'+esc(id)+'"'+(keepBusy?' disabled':'')+'>Allow again</button></li>'}).join('')+'</ul></details>':'';
  }
- return quickItem('keep-removed',title,'Apps you uninstall here or in Apps and processes stay off the TV. Select Allow again before installing one again.',state,control,
-  extra+'<details><summary>What this changes</summary><p>'+esc('Vetro adds listed apps to Samsung’s removal list and removes any it finds reinstalled every 10 minutes. Select Allow again before reinstalling. Only apps removed after you turn the switch on are added. Turning it off removes Vetro’s entries from Samsung’s list.')+'</p></details>');
+ return quickItem('keep-removed',title,'Apps you uninstall here or in Apps and processes stay off the TV. Install one again yourself and Vetro takes it off the list.',state,control,
+  extra+'<details><summary>What this changes</summary><p>'+esc('Vetro adds listed apps to Samsung’s removal list, so Samsung does not put them back. Every 10 minutes it looks for listed apps that are installed again: those were installed by you, so they stay and leave the list. Only apps removed after you turn the switch on are added. Turning it off removes Vetro’s entries from Samsung’s list.')+'</p></details>');
 }
 var keepBusy=false;
 function setKeep(action,packages){
@@ -1345,11 +1478,36 @@ function setSdbAccess(on){
   return api('/sdb-access',{enabled:on}).then(function(d){sdbData=d;if(d.enabled!==on||d.active!==on)throw Error('SDB access was not confirmed');var message=on?'SDB LAN access enabled.':'SDB LAN access off; network clients disconnected.';mark(message,'Checked on the TV');return {resultLabel:'Checked on the TV',message:message};});
  }).finally(function(){sdbBusy=false;return loadSdbAccess();});
 }
+var rebootState=null,rebootConfirm=false,rebootBusy=false;
+function renderReboot(){
+ var st=rebootState,busy=rebootBusy;
+ var state=!st?chip('Ready'):st.phase==='wait'?chip('Restarting…','warn'):st.phase==='back'?chip('Back · root agent connected'):st.phase==='noroot'?chip('Back · root agent not connected yet','partial'):chip(st.message,'partial');
+ var confirm=rebootConfirm?'<div class="inline-confirm" role="group" aria-label="Confirm restarting the TV"><p><strong>Restart the TV?</strong> It goes off for about two minutes. Anything you started by hand stops, and a Shard or an app that is not set to start with the TV does not come back by itself.</p><div class="row"><button data-reboot-cancel>Cancel</button><button class="primary" data-reboot-confirm>Restart the TV</button></div></div>':'';
+ paint($('quickReboot'),'<div class="quick-item"><div><h3>Restart the TV</h3><p>A software restart through the root agent, useful to test what happens at start-up. The page waits for Vetro and the root agent to come back.</p><div class="quick-state">'+state+'</div></div><button data-reboot-ask'+(busy?' disabled':'')+'>Restart</button></div>'+confirm);
+}
+function waitForReboot(tries,wasDown){
+ fetch('/status',{cache:'no-store',credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){
+  if(!wasDown){if(tries>20){rebootState={phase:'fail',message:'The TV did not seem to restart. Check it, then try again.'};rebootBusy=false;renderReboot();return}throw Error('still up')}
+  if(d&&d.agent&&d.agent.connected){rebootState={phase:'back'};rebootBusy=false;renderReboot();return}
+  if(tries>80){rebootState={phase:'noroot'};rebootBusy=false;renderReboot();return}
+  throw Error('no root yet');
+ }).catch(function(e){
+  var down=wasDown||e.message!=='still up'&&e.message!=='no root yet';
+  if(tries>120){rebootState={phase:'fail',message:'Vetro has not answered for a long time. Check the TV.'};rebootBusy=false;renderReboot();return}
+  setTimeout(function(){waitForReboot((tries||0)+1,down)},3000);
+ });
+}
+function restartTv(){
+ if(rebootBusy)return;rebootBusy=true;rebootConfirm=false;rebootState={phase:'wait'};renderReboot();
+ return runUiOperation('reboot','Restart the TV','TV',null,function(mark){
+  return api('/reboot',{confirm:true}).then(function(d){if(d.ok!==true)throw Error('The restart was not accepted');mark('Restart sent; waiting for the TV to come back.','Sent');setTimeout(function(){waitForReboot(0,false)},4000);return {resultLabel:'Sent',message:'Restart sent; waiting for the TV to come back.'};});
+ }).then(function(ok){if(ok===false){rebootBusy=false;rebootState={phase:'fail',message:'The restart was not accepted. The operations list says why.'};renderReboot();}});
+}
 // Quick settings reads only what the tab on screen shows (each read runs commands on the TV), and not again within 30 s
 // of a good answer. Refresh buttons and the switches read again at once; force (after Restore) forgets every answer.
 var QUICK_FRESH_MS=30000,quickReadAt={},quickReading={};
-var QUICK_TAB_READS={general:['leftovers','wins','sdb'],privacy:['wins','dns'],voice:[],memory:['hbbtv','wins'],uninstall:['uninstall','keep'],experimental:['wins','perf'],developer:['pairing']};
-var QUICK_READERS={factory:loadFactoryTest,leftovers:loadLeftovers,wins:loadWins,dns:loadQuickDns,hbbtv:loadQuickHbbtv,uninstall:loadUninstall,keep:loadKeep,pairing:loadPairingMode,sdb:loadSdbAccess,perf:loadPerf};
+var QUICK_TAB_READS={general:['leftovers','wins','sdb','reboot'],privacy:['wins','dns'],voice:[],memory:['hbbtv','wins'],uninstall:['uninstall','keep'],experimental:['wins','perf'],developer:['pairing']};
+var QUICK_READERS={factory:loadFactoryTest,leftovers:loadLeftovers,wins:loadWins,dns:loadQuickDns,hbbtv:loadQuickHbbtv,uninstall:loadUninstall,keep:loadKeep,pairing:loadPairingMode,sdb:loadSdbAccess,reboot:renderReboot,perf:loadPerf};
 function quickRead(k){
  if(quickReading[k]||quickReadAt[k]&&Date.now()-quickReadAt[k]<QUICK_FRESH_MS)return;
  quickReading[k]=true;Promise.resolve(QUICK_READERS[k]()).catch(function(){}).then(function(){quickReading[k]=false});
@@ -1452,6 +1610,9 @@ $('quick').onclick=function(e){
  if(e.target.dataset&&e.target.dataset.pairingCode!=null){var pc=$('pairingCode');return confirmPairingOn(pc?pc.value:'');}
  if(e.target.dataset&&e.target.dataset.sdbRefresh!=null)return loadSdbAccess();
  if(e.target.dataset&&e.target.dataset.sdbCancel!=null){sdbConfirm=false;renderSdbAccess();return}
+ if(e.target.dataset&&e.target.dataset.rebootAsk!=null){rebootConfirm=true;renderReboot();return}
+ if(e.target.dataset&&e.target.dataset.rebootCancel!=null){rebootConfirm=false;renderReboot();return}
+ if(e.target.dataset&&e.target.dataset.rebootConfirm!=null)return restartTv();
  if(e.target.dataset&&e.target.dataset.sdbConfirm!=null)return setSdbAccess(true);var b=e.target.closest?e.target.closest('button'):null;if(!b)return;var ds=b.dataset;
  if(ds.quickCancel!=null){var id=quickConfirm;quickConfirm=null;renderQuick();var s=document.querySelector('[data-quick-toggle="'+id+'"]');if(s)s.focus();return}
  if(ds.quickConfirm!=null)return applyQuick(ds.quickConfirm,true);
@@ -1806,6 +1967,8 @@ function showDockTab(id){
 function customName(id){var a=(inventory||[]).filter(function(x){return x.appId===id})[0];return a&&a.name?a.name:id}
 // Launcher > Settings. What Home opens is one choice of three; picking another shows what it does and asks before it changes.
 var homePick=null;
+// The custom launcher's app may use Vetro's API only when the owner says so: it then has Vetro's rights, root included.
+function customApiItem(d,dis){var name=esc(customName(d.customApp));return optItem('custom-api','Let '+customName(d.customApp)+' control Vetro',name+' can change any Vetro setting and run commands as root on the TV. Turn this on only for an app you trust.','data-custom-api',!!d.customApi,dis,d.customApi&&!d.customApiActive?chip('Not applied on the TV yet','partial'):!d.customApi&&d.customApiActive?chip('Still allowed on the TV; Vetro takes it back at the next check','partial'):'')}
 function homeMode(d){var m=uiLauncherMode(d);return m==='vetro'||m==='custom'?m:'samsung'}
 function renderSettings(){
  var box=$('dockSettings'),d=dockData;if(!box||!d)return;
@@ -1821,7 +1984,7 @@ function renderSettings(){
  var detail='';
  if(pick===cur){
   detail=cur==='vetro'?'<p>The Vetro launcher, with the same apps and icons as Samsung Home. Change its row in the Row tab.</p>'
-   :cur==='custom'?picker+(chosen&&chosen!==d.customApp?'<div class="quick-actions"><button data-custom-change'+(dis?' disabled':'')+'>Use '+esc(customName(chosen))+'</button></div>':'')+'<p class="section-note">Samsung Home stays installed and enabled.</p>'
+   :cur==='custom'?picker+(chosen&&chosen!==d.customApp?'<div class="quick-actions"><button data-custom-change'+(dis?' disabled':'')+'>Use '+esc(customName(chosen))+'</button></div>':'')+'<p class="section-note">Samsung Home stays installed and enabled.</p>'+customApiItem(d,dis)
    :'<p>Samsung’s own Home.</p>';
  }else if(pick==='vetro'){
   detail=cur==='custom'?launcherSwitchConfirmMarkup('vetro'):'<div class="inline-confirm" role="group" aria-label="Confirm launcher"><p><strong>Turn on the Vetro launcher?</strong> The Home key opens it instead of Samsung’s Home, and Vetro closes Samsung’s Home each time you press it. If the launcher stops, the Home key goes back to Samsung’s Home by itself. Samsung’s <em>Autorun Smart Hub</em> is off while the launcher is on, so the TV does not power on into Samsung’s Home.</p>'+launcherConflictNote('vetro')+'<div class="row"><button data-dock-cancel>Cancel</button><button class="primary" data-dock-confirm>Turn on launcher</button></div></div>';
@@ -1831,6 +1994,7 @@ function renderSettings(){
   detail='<div class="inline-confirm" role="group" aria-label="Confirm Samsung Home"><p><strong>Go back to Samsung Home?</strong> Home opens Samsung’s Home again. Your row, tiles and settings are kept for later.</p><div class="row"><button data-home-cancel>Cancel</button><button class="primary" data-home-samsung>Use Samsung Home</button></div></div>';
  }
  var problem=d.error?'<p class="quick-callout">'+esc(d.error)+'</p>':d.probeError?'<p class="quick-callout">The launcher state could not be read: '+esc(d.probeError)+'</p>':'';
+ if(cur!=='custom'&&d.customApiActive)problem+='<p class="quick-callout">An earlier launcher app can still control Vetro. Vetro takes this back at its next check, once root is connected.</p>';
  var home='<section class="quick-group" aria-labelledby="setHomeTitle"><h2 class="section-title" id="setHomeTitle">${sectionIcon('home')}Home button</h2><div class="quick-item" data-quick-item="launcher"><div><p>Home opens '+now+'.</p>'+(state?'<div class="quick-state">'+state+'</div>':'')+seg+detail+problem+'</div></div></section>';
  var sources='<section class="quick-group" aria-labelledby="setSourcesTitle"><h2 class="section-title" id="setSourcesTitle">${sectionIcon('tv')}Sources</h2>'+
   optItem('sources-page','Sources page','Up on the row opens the TV’s inputs. Inputs on the row stay there when it is off.','data-dock-sources-page',d.sourcesPage!==false,dis)+
@@ -1839,6 +2003,7 @@ function renderSettings(){
   optItem('hideTvSource','Hide TV','For a TV without an antenna. The tuner and remapped keys still use it; with no other input, TV stays.','data-dock-source-option="hideTvSource"',!!d.hideTvSource,dis)+'</section>';
  var idleOn=d.closeIdleHome!==false,noTube=inventory.length>0&&!tizenTubeInstalled(d);
  var behaviour='<section class="quick-group" aria-labelledby="setBehaviourTitle"><h2 class="section-title" id="setBehaviourTitle">${sectionIcon('sliders')}Vetro launcher</h2>'+
+  optItem('show-on-wake','Open at wake','The launcher opens when the TV wakes from standby, over Live TV or the input you were on. A device that switches the TV to another input keeps it.','data-dock-wake',d.showOnWake!==false,dis)+
   optItem('close-idle-home','Close idle Samsung Home','Samsung Home closes 25 s after the TV wakes from standby, or after 10 minutes unused. It opens again when you choose it, a little slower the first time.','data-dock-idle-home',idleOn,dis,(d.idleHomeClears?chip('Closed '+d.idleHomeClears+(d.idleHomeClears===1?' time':' times')+' since Vetro started'):'')+(idleOn&&d.idleHomeStopped?chip('Paused: the TV opens it again by itself; turn this off and on to try again','partial'):''))+
   (noTube&&!d.fixTizenTube?'<div class="quick-item" data-quick-item="fix-tizentube"><div><h3>Fix TizenTube</h3><p>Uses YouTube’s icon for TizenTube and closes Samsung’s YouTube first.</p><div class="quick-state">'+chip('TizenTube is not installed on this TV','partial')+'</div></div></div>'
     :optItem('fix-tizentube','Fix TizenTube','Uses YouTube’s icon for TizenTube and closes Samsung’s YouTube first.','data-dock-fix',!!d.fixTizenTube,dis,noTube?chip('TizenTube is not installed on this TV','partial'):d.enabled&&!dockHasTizenTube(d)?chip('TizenTube is not in Samsung’s Home row','partial'):''))+'</section>';
@@ -1846,7 +2011,7 @@ function renderSettings(){
  var log=d.log?'<details><summary>Launcher log</summary><pre class="small-mono">'+esc(d.log)+'</pre></details>':'';
  var trouble='<section class="quick-group" aria-labelledby="setTroubleTitle"><h2 class="section-title" id="setTroubleTitle">${sectionIcon('tools')}Troubleshooting</h2><div class="quick-item" data-quick-item="launcher-tools"><div><p>Refresh status reads the launcher’s state again.'+(d.enabled?' Rebuild app list reads Samsung’s Home row again and restarts the launcher.':'')+'</p>'+apps+'<div class="quick-actions"><button data-dock-reload>Refresh status</button>'+(d.enabled?'<button data-dock-rebuild'+(dis?' disabled':'')+'>Rebuild app list</button>':'')+'</div>'+log+'</div></div></section>';
  var samsung='<section class="quick-group" aria-labelledby="customHomeTitle"><h2 class="section-title" id="customHomeTitle">${sectionIcon('disable')}Samsung Home</h2><p class="section-note">To change launchers, use Home button above. Leave Samsung Home enabled.</p>'+quickGroups.filter(function(g){return g.section==='home'}).map(function(g){return groupItem(g)}).join('')+'</section>';
- replaceControls(box,'<div class="stack"><p class="ui-lead">Choose what Home opens and which inputs appear in the launcher.</p>'+home+sources+behaviour+'<div class="zone-split"><p><strong>Troubleshooting and advanced settings</strong></p></div>'+trouble+samsung+'</div>',['data-home-choice','data-dock-confirm','data-custom-confirm','data-launcher-switch-confirm','data-home-samsung','data-home-custom-go','data-custom-app','data-dock-sources-page','data-dock-source-option','data-dock-idle-home','data-dock-fix','data-dock-reload','data-dock-rebuild']);
+ replaceControls(box,'<div class="stack"><p class="ui-lead">Choose what Home opens and which inputs appear in the launcher.</p>'+home+sources+behaviour+'<div class="zone-split"><p><strong>Troubleshooting and advanced settings</strong></p></div>'+trouble+samsung+'</div>',['data-home-choice','data-dock-confirm','data-custom-confirm','data-launcher-switch-confirm','data-home-samsung','data-home-custom-go','data-custom-app','data-dock-sources-page','data-dock-source-option','data-dock-wake','data-dock-idle-home','data-dock-fix','data-dock-reload','data-dock-rebuild']);
 }
 // Launcher > Row: custom tiles of the user's own (dock.js saveTile), names and pictures, and the row's order, all from one panel.
 var tileEdit=null,tileAsk=null,tileBusy=false,tileNote=null,tileIconRev=0,lookEdit=null;
@@ -1908,7 +2073,7 @@ function addPanelMarkup(d,keys,info,dis,lock){
   var tileItem=function(t){var k='tile:'+t.id,inRow=keys.indexOf(k)>=0,e=info[k];return '<div class="ap-item" data-name="'+esc(t.label.toLowerCase())+'">'+rowIcon(e)+'<span class="ap-name">'+esc(t.label)+'<small>'+(inRow?'On the row · ':'')+t.actions.map(function(a){return esc(tileActionText(a))}).join(' · ')+'</small></span><span class="quick-actions">'+(inRow?'':'<button data-row-add="'+esc(k)+'" aria-label="Add '+esc(t.label)+'"'+(full?' disabled':lock)+'>Add</button>')+'<button data-tile-edit="'+esc(t.id)+'" aria-label="Edit '+esc(t.label)+'"'+dis+'>Edit</button><button data-tile-delete="'+esc(t.id)+'" aria-label="Delete '+esc(t.label)+'"'+dis+'>Delete</button></span></div>'+(tileAsk===t.id?tileDeleteAsk(t):'')};
   var tl2=Array.isArray(d.tiles)?d.tiles:[];
   body='<p class="section-note">A custom tile runs up to '+(d.maxTileActions||5)+' actions: switch to an HDMI input, open an app, send an MQTT message to Home Assistant.</p><div class="quick-actions"><button data-tile-new'+(dis||tl.length>=max?' disabled':'')+'>New custom tile</button></div>'+(tl2.length?'<div class="ap-list">'+tl2.map(tileItem).join('')+'</div>':'')}
- else{var list=(Array.isArray(d.allApps)?d.allApps:[]).concat(Array.isArray(d.allAppsHidden)?d.allAppsHidden:[]).filter(function(e){return e.key&&!/^tile:/.test(e.key)}).sort(byName);
+ else{var list=(Array.isArray(d.allApps)?d.allApps:[]).concat(Array.isArray(d.allAppsHidden)?d.allAppsHidden:[]).filter(function(e){return e.key&&!/^tile:/.test(e.key)&&!e.system}).sort(byName);   // a system launch (Samsung's store beside TV-Store) has no place on the row
   body='<input type="search" class="ap-search" data-filter-list="add" value="'+esc(addQuery)+'" placeholder="Search apps" aria-label="Search apps">'+(list.length?'<div class="ap-list">'+list.map(item).join('')+'</div>':'<p class="section-note">The TV’s apps are listed here once the Vetro launcher has run.</p>')}
  var seg='<div class="segmented" role="group" aria-label="What to add">'+[['apps','Apps'],['inputs','Inputs'],['tiles','Custom tiles']].map(function(s){return '<button type="button" data-row-add-kind="'+s[0]+'" aria-pressed="'+(rowAdd===s[0])+'">'+s[1]+'</button>'}).join('')+'</div>';
  return '<section class="panel tp" aria-labelledby="addTileTitle"><div class="tp-head"><div><h3 id="addTileTitle">Add tile</h3><p class="section-note">New tiles go at the end of the row.</p></div><button data-row-add-close>Close</button></div>'+seg+body+'</section>';
@@ -1969,7 +2134,7 @@ function renderApps(d){
  var seg='<div class="segmented" role="group" aria-label="Which apps"><button type="button" data-apps-filter="all" aria-pressed="'+(appsFilter!=='hidden')+'">All</button><button type="button" data-apps-filter="hidden" aria-pressed="'+(appsFilter==='hidden')+'"'+(hidden.length||appsFilter==='hidden'?'':' disabled')+'>Hidden ('+hidden.length+')</button></div>';
  var body=shown.length||hidden.length?'<div class="row ap-tools"><input type="search" class="ap-search" data-filter-list="apps" value="'+esc(appsQuery)+'" placeholder="Search" aria-label="Search apps">'+seg+'</div>'+(list?'<div class="ap-list">'+list+'</div>':'<p class="section-note">No app is hidden.</p>'):'<p class="notice">The TV’s apps are listed here once the Vetro launcher has run.</p>';
  var tvs=tvStoreInstalled(d),storeOn=tvs&&d.appStore!=='samsung';
- var storeText='The store button in All apps opens TV-Store by <a href="https://apps2samsung.com/" target="_blank" rel="noopener noreferrer">Apps2Samsung</a>; Samsung’s store opens if TV-Store fails.';
+ var storeText='The store button in All apps opens TV-Store by <a href="https://apps2samsung.com/" target="_blank" rel="noopener noreferrer">Apps2Samsung</a>; Samsung’s store then has a tile of its own in All apps, and opens if TV-Store fails.';
  var store=tvs?optItem('app-store','TV-Store for the store button',storeText,'data-dock-store',storeOn,lock):'<div class="quick-item" data-quick-item="app-store"><div><h3>TV-Store for the store button</h3><p>'+storeText+'</p><div class="quick-state">'+chip('TV-Store is not installed','partial')+'</div></div></div>';
  var changed=replaceControls(box,'<div class="stack"><section class="quick-group row-edit" aria-labelledby="allAppsTitle"><h2 class="section-title" id="allAppsTitle">${sectionIcon('grid')}All apps</h2><div class="quick-item" data-quick-item="allapps"><div><p>Hiding an app here leaves it on the row. To disable or uninstall it, go to Quick settings.</p>'+body+'</div></div></section><section class="quick-group" aria-labelledby="storeTitle"><h2 class="section-title" id="storeTitle">${sectionIcon('bag')}Store button</h2>'+store+'</section></div>',['data-app-visible','data-apps-filter','data-dock-store']);
  if(changed)bindTileIcons(box);
@@ -2177,8 +2342,8 @@ function setDock(action,label,extra){
  if(dockBusy)return;dockBusy=true;customConfirm=false;renderDock();renderUi();   // the Overview's and the displays' switches lock too
  return runUiOperation('dock',label,'Launcher',null,function(mark){return api('/dock',Object.assign({action:action},extra||{})).then(function(d){
   dockSeq++;dockData=d;launcherEnabled=launcherOn(d);dockError=null;if(action==='cards'){cardsDraft=null;cardsPick=null}if(action==='row')rowDraft=null;if(/^(enable|disable)(Custom)?$/.test(action))homePick=null;
-  var lookName={nameLabels:'Name of the selected tile',sourcesPage:'Sources page',controlCenterHint:'“Control center” under the bar',soundbarLevel:'Soundbar level'}[action];
-  var message=action==='row'?'Row saved on the TV.':action==='allAppsHidden'?'All apps saved on the TV.':action==='clock'?'Clock '+(d.clock==='12'||d.clock==='24'?d.clock+'-hour':'off')+(d.enabled?'; the launcher was restarted.':'; it applies when the launcher is on.'):lookName?lookName+' '+(d[action]!==false&&d[action]!==undefined?'on':'off')+(d.enabled?'; the launcher was restarted.':'; it applies when the launcher is on.'):action==='appStore'?'All apps now opens '+(d.appStore==='samsung'?'Samsung’s store':'TV-Store')+(d.enabled?'; the launcher was restarted.':'.'):action==='enableCustom'?'Custom launcher on'+(d.running?' and running':'')+'. Press Home on the remote to open it.':action==='disableCustom'?'Custom launcher off. Home opens Samsung Home.':action==='enable'?'Launcher on'+(d.running?' and running':'')+'. Press Home on the remote to open it.':action==='disable'?'Launcher off. Home opens Samsung Home.':action==='showHomeSources'||action==='useSourceImages'?'Source preference saved; '+(d.enabled?'the launcher was restarted.':'the preview was updated.'):action==='fixTizenTube'?'Fix TizenTube '+(d.fixTizenTube?'on':'off')+(d.enabled?'; the launcher was restarted with the new list.':'; it applies when the launcher is on.'):action==='noMotion'?'Reduce motion '+(d.noMotion?'on':'off')+(d.enabled?'; the launcher was restarted.':'; it applies when the launcher is on.'):action==='closeIdleHome'?'Close idle Samsung Home '+(d.closeIdleHome!==false?'on':'off')+(d.enabled?'.':'; it applies when the launcher is on.'):action==='resetRow'?'Samsung’s row is back'+(d.enabled?'; the launcher was restarted.':'.'):action==='cards'?'Control center: '+(dockCards(d).length?dockCards(d).map(function(c){return cardInfo(c,d).name}).join(', '):'off')+(d.enabled?'; the launcher was restarted.':d.mode==='custom'?'; it shows in the Vetro launcher only.':'; it applies when the launcher is on.'):action==='volumePill'?'Volume bar '+(d.volumePill?'on.':'off: Samsung’s bar is back.'):action==='numberPad'?'Number pad '+(d.numberPad?'on.':'off: Samsung’s pad is back.'):action==='volumeEdge'?(d.volumeEdge==='hidden'?'The volume bar is hidden: Vol changes the level without a bar':'The volume bar moves to the '+(d.volumeEdge||'left')+' edge')+(d.enabled?'; the launcher was restarted.':'.'):'App list rebuilt and the launcher restarted.';
+  var lookName={nameLabels:'Name of the selected tile',showOnWake:'Open at wake',sourcesPage:'Sources page',controlCenterHint:'“Control center” under the bar'}[action];
+  var message=action==='row'?'Row saved on the TV.':action==='allAppsHidden'?'All apps saved on the TV.':action==='clock'?'Clock '+(d.clock==='12'||d.clock==='24'?d.clock+'-hour':'off')+(d.enabled?'; the launcher was restarted.':'; it applies when the launcher is on.'):lookName?lookName+' '+(d[action]!==false&&d[action]!==undefined?'on':'off')+(d.enabled?'; the launcher was restarted.':'; it applies when the launcher is on.'):action==='appStore'?'All apps now opens '+(d.appStore==='samsung'?'Samsung’s store':'TV-Store')+(d.enabled?'; the launcher was restarted.':'.'):action==='enableCustom'?'Custom launcher on'+(d.running?' and running':'')+'. Press Home on the remote to open it.':action==='disableCustom'?'Custom launcher off. Home opens Samsung Home.':action==='enable'?'Launcher on'+(d.running?' and running':'')+'. Press Home on the remote to open it.':action==='disable'?'Launcher off. Home opens Samsung Home.':action==='showHomeSources'||action==='useSourceImages'?'Source preference saved; '+(d.enabled?'the launcher was restarted.':'the preview was updated.'):action==='fixTizenTube'?'Fix TizenTube '+(d.fixTizenTube?'on':'off')+(d.enabled?'; the launcher was restarted with the new list.':'; it applies when the launcher is on.'):action==='noMotion'?'Reduce motion '+(d.noMotion?'on':'off')+(d.enabled?'; the launcher was restarted.':'; it applies when the launcher is on.'):action==='closeIdleHome'?'Close idle Samsung Home '+(d.closeIdleHome!==false?'on':'off')+(d.enabled?'.':'; it applies when the launcher is on.'):action==='resetRow'?'Samsung’s row is back'+(d.enabled?'; the launcher was restarted.':'.'):action==='cards'?'Control center: '+(dockCards(d).length?dockCards(d).map(function(c){return cardInfo(c,d).name}).join(', '):'off')+(d.enabled?'; the launcher was restarted.':d.mode==='custom'?'; it shows in the Vetro launcher only.':'; it applies when the launcher is on.'):action==='customApi'?customName(d.customApp)+(d.customApi?(d.customApiActive?' can control Vetro.':' is allowed; the TV has not applied it yet.'):' no longer controls Vetro.'):action==='receiverVolume'?'Receiver volume '+(d.receiverVolume?'on':'off')+(d.receiverVolume&&d.soundbarLevelActive?'; Soundbar level is used instead while it is on.':d.receiverVolume&&!d.receiverVolumeActive?'; it applies once the Volume bar is on and not hidden.':d.enabled||d.mode==='custom'?'; the launcher was restarted.':'.'):action==='bluetoothVolume'?'Bluetooth volume '+(d.bluetoothVolume?'on':'off')+(d.bluetoothVolume&&!d.bluetoothVolumeActive?'. Turn on the Volume bar and choose a visible edge.':'.'):action==='opticalVolume'?'Optical volume '+(d.opticalVolume?'on':'off')+(d.opticalVolume&&!d.opticalVolumeActive?'. Turn on the Volume bar and choose a visible edge.':'.'):action==='soundbarLevel'?'Soundbar level '+(d.soundbarLevel?'on':'off')+(d.soundbarLevel&&!d.soundbarLevelActive?'; it applies once the Volume bar is on.':d.enabled||d.mode==='custom'?'; the launcher was restarted.':'.'):action==='volumePill'?'Volume bar '+(d.volumePill?'on.':'off: Samsung’s bar is back.'):action==='numberPad'?'Number pad '+(d.numberPad?'on.':'off: Samsung’s pad is back.'):action==='volumeEdge'?(d.volumeEdge==='hidden'?'The volume bar is hidden: Vol changes the level without a bar':'The volume bar moves to the '+(d.volumeEdge||'left')+' edge')+(d.enabled?'; the launcher was restarted.':'.'):'App list rebuilt and the launcher restarted.';
   mark(message,'Checked on the TV');return {state:'success',resultLabel:'Checked on the TV',message:message};
  })}).then(function(ok){if(!ok)return loadDock()}).finally(function(){dockBusy=false;renderDock();renderQuick();renderUi();if(action==='enableCustom'||action==='disableCustom')loadApps(true);if(action==='row'||action==='allAppsHidden')loadDock()});
 }
@@ -2288,12 +2453,14 @@ function uiRow(id,title,text,state,control,tab,sub){
 // Volume bar does there: one muted sentence, a permanent caveat. A receiver on HDMI and the optical outputs get Vol back from Samsung
 // (OutputPickerModel.VetroSetsLevel): an optical soundbar follows Samsung's universal remote or Q-Symphony, not the TV's level (S95C,
 // S90D, S90F, 2026-11-20).
-var AUDIO_OUTPUT_NAMES={1:'the optical output',5:'Bluetooth headphones or a speaker',6:'two Bluetooth devices',2:'a receiver or soundbar on HDMI',3:'Sound Share',4:'a Wi-Fi speaker',8:'the TV and a receiver on HDMI',9:'the TV and the optical output',10:'the TV and a Wi-Fi speaker',11:'the optical output (centre mode)',12:'a receiver on HDMI (centre mode)',13:'headphones',14:'the line out',15:'a USB headset',16:'the TV and a Wi-Fi speaker',17:'the TV and a receiver on HDMI',18:'the TV and the optical output',19:'Auracast'};
+var AUDIO_OUTPUT_NAMES={1:'the optical output',5:'Bluetooth headphones or a speaker',6:'dual Bluetooth audio',2:'a receiver or soundbar on HDMI',3:'Sound Share',4:'a Wi-Fi speaker',8:'the TV and a receiver on HDMI',9:'the TV and the optical output',10:'the TV and a Wi-Fi speaker',11:'the optical output (centre mode)',12:'a receiver on HDMI (centre mode)',13:'headphones',14:'the line out',15:'a USB headset',16:'the TV and a Wi-Fi speaker',17:'the TV and a receiver on HDMI',18:'the TV and the optical output',19:'Auracast'};
 function audioOutputNote(d){
  var a=d&&d.audioOutput,sel=a&&a.selection,name=AUDIO_OUTPUT_NAMES[sel];if(!name)return null;
  var rest=' The number pad, the launcher and the Control center work as usual.';
- if([2,8,12,17].indexOf(sel)>=0)return {text:d.soundbarLevel?'Sound goes to '+name+'. Soundbar level is on: Vol and Mute go to it over HDMI-CEC, and Vetro’s bar shows the level it reports.'+rest:'Sound goes to '+name+'. Vol and Mute pass to it through Samsung, so Samsung’s bar shows, without a level, and Vetro’s bar stays away. Turn on Soundbar level to see its level in Vetro’s bar.'+rest};
+ if([2,8,12,17].indexOf(sel)>=0)return {text:d.soundbarLevelActive?'Sound goes to '+name+'. Soundbar level is on: Vol and Mute go to it over HDMI-CEC, and Vetro’s bar shows the level it reports.'+rest:sel===2&&d.receiverVolumeActive?'Sound goes to '+name+'. Vol and Mute still pass to it through Samsung. Receiver volume is on (experimental). Vetro shows the current level only if the receiver confirms it. Samsung’s bar may appear first.'+rest:'Sound goes to '+name+'. Vol and Mute pass to it through Samsung, so Samsung’s bar shows, on some TVs without a level, and Vetro’s bar stays away. Soundbar level shows the level in Vetro’s bar.'+rest};
+ if(sel===5&&d.bluetoothVolumeActive)return {text:'Sound goes to '+name+'. Vol still passes to Samsung. Bluetooth volume is on (experimental). Vetro shows the level when it changes. Mute stays with Samsung, and Samsung’s bar may appear first.'+rest};
  if(sel===5||sel===6)return {text:'Sound goes to '+name+'. Vol and Mute pass to Samsung, which sets the level of the Bluetooth device, so Samsung’s bar shows and Vetro’s bar stays away.'+rest};
+ if(sel===1&&d.opticalVolumeActive)return {text:'Sound goes to '+name+'. Vol and Mute still pass to Samsung. Optical volume is on (experimental). Vetro shows the level the TV reports, or only + or − when it detects a command. Samsung’s bar may appear first.'+rest};
  if([1,9,11,18].indexOf(sel)>=0)return {text:(sel===9||sel===18?'Sound plays on '+name:'Sound goes to '+name)+'. Vol and Mute pass to Samsung, which drives the soundbar (by infrared or Q-Symphony), so Samsung’s bar shows and Vetro’s bar stays away.'+rest};
  return {text:'Sound goes to '+name+'. Vetro’s bar changes the TV’s own level; whether '+name+' follows it has not been tried. If Vol stops working, turn the Volume bar off.'};
 }
@@ -2370,8 +2537,8 @@ function osdConflictMarkup(name){
  return '<div class="inline-confirm" role="group" aria-label="Confirm shortcut conflict"><p><strong>'+(c.length===1?'One of your shortcuts uses':c.length+' of your shortcuts use')+' the same key.</strong> '+c.map(function(x){return 'Key '+esc(x.label)+' ('+esc(x.code)+') opens '+esc(ruleName(x.rule))}).join('; ')+'. While the '+part+' is on, Vetro UI’s keys come first and '+(c.length===1?'this shortcut does':'these shortcuts do')+' not run. '+(c.length===1?'It stays saved and works':'They stay saved and work')+' again when you turn the '+part+' off.</p><div class="row"><button data-osd-cancel>Cancel</button><button class="primary" data-osd-confirm="'+name+'">Turn on anyway</button></div></div>';
 }
 function osdToggle(name,on,confirmed){
- var label=(on?'Turn on the ':'Turn off the ')+(name==='volumePill'?'volume bar':'number pad');
- if(on&&!confirmed&&uiConflicts(uiRules||[],uiKeysOf(name==='volumePill'?'volume':'pad')).length){osdAsk=name;renderUi();if(uiTab!=='osd')showUiTab('osd');var q=document.querySelector('[data-osd-confirm]');if(q)q.focus();return}
+ var label=(on?'Turn on the ':'Turn off the ')+(name==='volumePill'?'volume bar':name==='receiverVolume'?'receiver volume':name==='bluetoothVolume'?'Bluetooth volume':name==='opticalVolume'?'optical volume':'number pad');
+ if(name!=='receiverVolume'&&name!=='bluetoothVolume'&&name!=='opticalVolume'&&on&&!confirmed&&uiConflicts(uiRules||[],uiKeysOf(name==='volumePill'?'volume':'pad')).length){osdAsk=name;renderUi();if(uiTab!=='osd')showUiTab('osd');var q=document.querySelector('[data-osd-confirm]');if(q)q.focus();return}
  osdAsk=null;
  return Promise.resolve(setDock(name,label,{on:!!on})).then(loadUiInput);
 }
@@ -2386,15 +2553,21 @@ function renderOsd(){
   '<div class="quick-callout"><p>The remote interception is off'+(anyOn?', so Vol and 123 still go to Samsung':'')+'. It turns on when you switch one of these on'+(uiInterception&&uiInterception.problem?'; last try: '+esc(uiInterception.problem):'')+'.</p><div class="quick-actions"><button data-ui-remote>Open the Remapper</button></div></div>';
  var needs='<section class="quick-group" aria-labelledby="osdNeedsTitle"><h2 class="section-title" id="osdNeedsTitle">${sectionIcon('access')}What they need</h2>'+host+inter+'</section>';
  var edge=d.volumeEdge||'left';
- var vol='<div class="quick-item" data-quick-item="volume-pill"><div><h3>Volume bar</h3><p>Vol and Mute show Vetro’s bar instead of Samsung’s. With a soundbar on optical or Bluetooth headphones, Vol goes to Samsung and its bar shows. A receiver or soundbar on HDMI does the same unless Soundbar level is on.</p><div class="quick-state">'+chip(d.volumePill?'On':'Off',d.volumePill?'on':'')+(d.volumePill?uiNeedNotes('volume'):'')+'</div><label class="quick-edge">Position <select data-osd-edge aria-label="Volume bar position"'+(dockBusy||!d.installed?' disabled':'')+'>'+['left','right','top','bottom','hidden'].map(function(e){return '<option value="'+e+'"'+(edge===e?' selected':'')+'>'+e.charAt(0).toUpperCase()+e.slice(1)+'</option>'}).join('')+'</select></label>'+audioOutputMarkup(d)+'</div>'+switchMarkup('data-osd="volumePill"',!!d.volumePill,dockBusy||!d.installed,'Volume bar')+osdConflictMarkup('volumePill')+'</div>';
- var sb='<div class="quick-item quick-sub" data-quick-item="soundbar-level"><div><h3>Soundbar level</h3><p>For a receiver or soundbar on HDMI ARC or eARC. Vol and Mute go to it over HDMI-CEC, and Vetro’s bar shows the level it reports, where Samsung’s bar shows none. The level settles a moment after the key. If this TV’s firmware cannot report it, Vol goes to Samsung as before.</p><div class="quick-state">'+chip(d.soundbarLevel?'On':'Off',d.soundbarLevel?'on':'')+(d.soundbarLevel&&!d.volumePill?chip('Needs the Volume bar','partial'):'')+'</div></div>'+switchMarkup('data-osd-soundbar',!!d.soundbarLevel,dockBusy||!d.installed,'Soundbar level')+'</div>';
+ var vol='<div class="quick-item" data-quick-item="volume-pill"><div><h3>Volume bar</h3><p>Vol and Mute show Vetro’s bar instead of Samsung’s. Samsung handles Vol and Mute for HDMI receivers (unless Soundbar level is on), optical soundbars and Bluetooth headphones.</p><div class="quick-state">'+chip(d.volumePill?'On':'Off',d.volumePill?'on':'')+(d.volumePill?uiNeedNotes('volume'):'')+'</div><label class="quick-edge">Position <select data-osd-edge aria-label="Volume bar position"'+(dockBusy||!d.installed?' disabled':'')+'>'+['left','right','top','bottom','hidden'].map(function(e){return '<option value="'+e+'"'+(edge===e?' selected':'')+'>'+e.charAt(0).toUpperCase()+e.slice(1)+'</option>'}).join('')+'</select></label>'+audioOutputMarkup(d)+'</div>'+switchMarkup('data-osd="volumePill"',!!d.volumePill,dockBusy||!d.installed,'Volume bar')+osdConflictMarkup('volumePill')+'</div>';
+ var rv=d.receiverVolume===true,rvLive=d.receiverVolumeActive===true;
+ var recv='<div class="quick-item" data-quick-item="receiver-volume"><div><h3>Receiver volume <span class="state-chip partial">Experimental</span></h3><p>Show the level of an HDMI ARC or eARC receiver when you press Vol or Mute on the TV remote. Samsung still handles the keys. This switch does not enable Anynet+ (HDMI-CEC). Vetro needs a confirmed level and mute state, so Samsung’s bar may appear first or stay on its own. Use the receiver alone with Voice Guide off.</p><div class="quick-state">'+chip(rv?'On':'Off',rv?'on':'')+(rv&&!rvLive?chip(d.soundbarLevelActive?'Soundbar level is used instead':'Waits for the Volume bar','partial'):'')+'</div>'+(rv&&!rvLive&&!d.soundbarLevelActive?'<p class="notice">It starts working once the Volume bar is on and its position is not Hidden.</p>':'')+'</div>'+switchMarkup('data-osd="receiverVolume"',rv,dockBusy||!d.installed,'Receiver volume')+'</div>';
+ var bv=d.bluetoothVolume===true,bvLive=d.bluetoothVolumeActive===true;
+ var bt='<div class="quick-item" data-quick-item="bluetooth-volume"><div><h3>Bluetooth volume <span class="state-chip partial">Experimental</span></h3><p>Press Vol on the TV remote to see the level reported for one Bluetooth speaker or pair of headphones. Requires absolute volume and Voice Guide off. Samsung still handles Vol and Mute. Samsung’s bar may appear first or stay on screen.</p><div class="quick-state">'+chip(bv?'On':'Off',bv?'on':'')+(bv&&!bvLive?chip('Waits for the Volume bar','partial'):'')+'</div>'+(bv&&!bvLive?'<p class="notice">It starts working once the Volume bar is on and its position is not Hidden.</p>':'')+'</div>'+switchMarkup('data-osd="bluetoothVolume"',bv,dockBusy||!d.installed,'Bluetooth volume')+'</div>';
+ var ov=d.opticalVolume===true,ovLive=d.opticalVolumeActive===true;
+ var opt='<div class="quick-item" data-quick-item="optical-volume"><div><h3>Optical volume <span class="state-chip partial">Experimental</span></h3><p>Use Vol + or Vol − with Optical as the only output and Voice Guide off. With compatible OneControl soundbars, Vetro can show the TV’s reported level. For infrared commands it detects, Vetro shows only + or −. Samsung handles the keys and mute. Its bar may appear first or remain when data is missing.</p><div class="quick-state">'+chip(ov?'On':'Off',ov?'on':'')+(ov&&!ovLive?chip('Waits for the Volume bar','partial'):'')+'</div>'+(ov&&!ovLive?'<p class="notice">It starts working once the Volume bar is on and its position is not Hidden.</p>':'')+'</div>'+switchMarkup('data-osd="opticalVolume"',ov,dockBusy||!d.installed,'Optical volume')+'</div>';
+ var sb='<div class="quick-item quick-sub" data-quick-item="soundbar-level"><div><h3>Soundbar level</h3><p>For a receiver or soundbar on HDMI ARC or eARC. Vol and Mute go to it over HDMI-CEC, and Vetro’s bar shows the level it reports, where Samsung’s bar shows none. The level settles a moment after the key. If this TV’s firmware cannot report it, Vol goes to Samsung as before. While this is on, Receiver volume is not used.</p><div class="quick-state">'+chip(d.soundbarLevel?'On':'Off',d.soundbarLevel?'on':'')+(d.soundbarLevel&&!d.volumePill?chip('Needs the Volume bar','partial'):'')+'</div></div>'+switchMarkup('data-osd-soundbar',!!d.soundbarLevel,dockBusy||!d.installed,'Soundbar level')+'</div>';
  var pad='<div class="quick-item" data-quick-item="number-pad"><div><h3>Number pad</h3><p>123 opens Vetro’s pad instead of Samsung’s.</p><div class="quick-state">'+chip(d.numberPad?'On':'Off',d.numberPad?'on':'')+(d.numberPad?uiNeedNotes('pad'):'')+'</div></div>'+switchMarkup('data-osd="numberPad"',!!d.numberPad,dockBusy||!d.installed,'Number pad')+osdConflictMarkup('numberPad')+'</div>';
  // The preview beside the switches, as on the other tabs; drawn again only when the bar moves to another edge.
- if(osdShowKey===edge&&box.firstChild&&$('osdParts')){paint($('osdParts'),vol+sb+pad);paint($('osdNeeds'),needs);return}
+ if(osdShowKey===edge&&box.firstChild&&$('osdParts')){paint($('osdParts'),vol+sb+recv+bt+opt+pad);paint($('osdNeeds'),needs);return}
  osdShowKey=edge;
  var slides=[{title:'Volume bar',keys:remoteKey('rocker-vol-up','Vol +')+remoteKey('rocker-vol-down','Vol −')+remoteKey('rocker-vol-press','Mute: press VOL'),text:edgeText(edge),svg:osdVolumePreview(edge,35)},
   {title:'Number pad',keys:remoteKey('color-123','123'),text:'',svg:osdPadPreview()}];
- box.innerHTML='<div class="dock-layout ui-osd"><div class="dock-left panel"><h3>Preview</h3>'+showreel('osd',slides,'The on-screen displays')+'</div><div class="quick-group" id="osdParts">'+vol+sb+pad+'</div><div id="osdNeeds">'+needs+'</div></div>';
+ box.innerHTML='<div class="dock-layout ui-osd"><div class="dock-left panel"><h3>Preview</h3>'+showreel('osd',slides,'The on-screen displays')+'</div><div class="quick-group" id="osdParts">'+vol+sb+recv+bt+opt+pad+'</div><div id="osdNeeds">'+needs+'</div></div>';
 }
 var pluginData=null,pluginError=null,pluginBusy=false;
 var pluginView=null;
@@ -2556,6 +2729,8 @@ $('dock').onchange=function(e){var x=e.target;if(!x.dataset)return;
  if(x.dataset.dockSourcesPage!=null)return setDock('sourcesPage',x.checked?'Turn on the Sources page':'Turn off the Sources page',{on:!!x.checked});
  if(x.dataset.dockNames!=null)return setDock('nameLabels',x.checked?'Show the name of the selected tile':'Hide the name of the selected tile',{on:!!x.checked});
  if(x.dataset.dockStill!=null)return setDock('noMotion',x.checked?'Turn on Reduce motion':'Turn off Reduce motion',{on:!!x.checked});
+ if(x.dataset.dockWake!=null)return setDock('showOnWake',x.checked?'Turn on Open at wake':'Turn off Open at wake',{on:!!x.checked});
+ if(x.dataset.customApi!=null)return setDock('customApi',(x.checked?'Let ':'Stop ')+customName(dockData&&dockData.customApp)+(x.checked?' control Vetro':' controlling Vetro'),{on:!!x.checked});
  if(x.dataset.dockIdleHome!=null)return setDock('closeIdleHome',x.checked?'Turn on Close idle Samsung Home':'Turn off Close idle Samsung Home',{on:!!x.checked});
  if(x.dataset.dockSourceOption!=null)return setDock(x.dataset.dockSourceOption,(x.checked?'Turn on ':'Turn off ')+({useSourceImages:'Samsung’s pictures for HDMI tiles',connectedSourcesOnly:'Only connected inputs',hideTvSource:'Hide TV'}[x.dataset.dockSourceOption]),{on:!!x.checked});
 };
@@ -2832,10 +3007,26 @@ function uiChange(e){var x=e.target;if(!x.dataset)return;
 }
 $('uiOverview').onclick=uiClick;$('uiOverview').onchange=uiChange;$('osd').onclick=uiClick;$('osd').onchange=uiChange;
 if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('resize',function(){clearTimeout(fitTimer);fitTimer=setTimeout(function(){if(currentPanel==='vetroui'&&uiTab==='launcher')fitPreview()},120)});
-var updateState=null,updateIndex=null,updateBusy=false,updateArmed=false;
-function updateText(m){var el=$('updateStatus');if(el)el.textContent=m}
-function updateButtons(){var s=updateState||{};$('checkUpdate').disabled=updateBusy||!s.configured;$('rollbackUpdate').hidden=!s.canRollBack;$('rollbackUpdate').disabled=updateBusy;$('applyUpdate').disabled=updateBusy}
-function loadUpdate(){return api('/update').then(function(s){updateState=s;$('updateVersion').textContent='Installed: Vetro '+s.version+(s.configured?'':' · updates are installed with Apps2Samsung');if(s.last&&s.last.state==='rolled-back')updateText('The last update did not start, so Vetro went back to '+s.last.to+'.');updateButtons()}).catch(function(e){$('updateVersion').textContent='Update information unavailable.';updateText(e.message+'. Reload this page to try again.')})}
+var updateState=null,updateIndex=null,updateBusy=false,updateArmed=false,updateWatch=null;
+function updateText(m){var el=$('updateStatus');if(el&&el.textContent!==m)el.textContent=m}
+function updateButtons(){
+ var s=updateState||{};
+ $('checkUpdate').disabled=updateBusy||!s.configured;
+ $('rollbackUpdate').hidden=!s.canRollBack;
+ $('rollbackUpdate').disabled=updateBusy&&!updateWatch;
+ $('applyUpdate').disabled=updateBusy;
+}
+function showUpdateVersion(s){
+ updateState=s;
+ $('updateVersion').textContent=(s.pending?'Running: Vetro ':'Installed: Vetro ')+s.version+(s.configured?'':' · updates are installed with Apps2Samsung');
+ updateButtons();
+}
+function rollbackText(version){return 'Vetro went back to '+version+'.'}
+function loadUpdate(){return api('/update').then(function(s){
+ if(s.pending)return waitForVersion(s.pending.to,0,s);
+ showUpdateVersion(s);
+ if(s.last&&s.last.state==='rolled-back'&&s.last.to===s.version)updateText(rollbackText(s.version));
+}).catch(function(e){$('updateVersion').textContent='Update information unavailable.';updateText(e.message+'. Reload this page to try again.')})}
 function updateFetch(url,kind){return fetch(url,{cache:'no-store'}).then(function(r){if(!r.ok)throw Error(r.status===404&&kind==='update list'?'No update has been published yet.':'GitHub answered '+r.status+' for the '+kind);return kind==='update list'?r.json():r.text()})}
 var updateAvail=null,AUTO_KEY='vetro.autoUpdateCheck',AUTO_EVERY=6*3600000;
 function showUpdateIndex(ix,quiet){if(!ix||!SHA256_RE.test(ix.sha256||'')||!UPDATE_FILE_RE.test(ix.file||''))throw Error('Unexpected update list');updateIndex=ix;updateAvail=null;updateArmed=false;$('applyUpdate').hidden=true;if(!verNewer(ix.version,updateState.version)){if(!quiet)updateText('Vetro '+updateState.version+' is the latest version.');return}if(ix.shell>updateState.shell){updateAvail='reinstall';updateText('Vetro '+ix.version+' changes the package itself. Install it again with Apps2Samsung.');return}updateAvail='apply';updateText('Vetro '+ix.version+' is available.');$('applyUpdate').textContent='Update to '+ix.version;$('applyUpdate').hidden=false}
@@ -2846,9 +3037,53 @@ function autoNotices(){if(!autoCheckOn())return;if(updateState&&updateState.conf
 $('autoUpdateCheck').checked=autoCheckOn();
 $('autoUpdateCheck').onchange=function(){var on=this.checked,note=$('autoUpdateNote');try{localStorage.setItem(AUTO_KEY,on?'1':'0')}catch(e){this.checked=false;note.textContent='This browser does not allow saving the setting.';return}note.textContent=on?'On for this browser. Looking now…':'Off. Check for update contacts GitHub.';if(on)autoNotices()};
 $('checkUpdate').onclick=function(){updateBusy=true;updateArmed=false;$('applyUpdate').hidden=true;updateButtons();updateText('Asking GitHub…');updateFetch(updateState.source+'update-index.json','update list').then(function(ix){showUpdateIndex(ix,false);noticeDots()}).catch(function(e){updateText('Could not check: '+e.message)}).finally(function(){updateBusy=false;updateButtons()})};
-function waitForVersion(v,tries){fetch('/status',{cache:'no-store',credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){if(d&&d.app&&d.app.version===v){updateText('Updated to Vetro '+v+'.');setTimeout(function(){location.reload()},1500);return}throw Error('old')}).catch(function(){if(tries>100){updateBusy=false;updateButtons();updateText('Vetro did not come back with the new version yet. If it does not, it puts the old one back by itself: reload this page in a minute.');return}setTimeout(function(){waitForVersion(v,(tries||0)+1)},3000)})}
+// A running service can still be rolled back. Only the updater records confirmation.
+function waitForVersion(v,tries,initial){
+ // Leave a minute after the four-minute watchdog for the previous service to return.
+ var watch={deadline:Date.now()+300000};
+ updateWatch=watch;
+ updateBusy=true;
+ updateButtons();
+ function stop(message){
+  updateWatch=null;updateBusy=false;updateButtons();updateText(message);
+ }
+ function retry(){
+  if(updateWatch!==watch)return;
+  if(++tries>100||Date.now()>=watch.deadline){stop('Vetro could not confirm the update. Reload this page to check which version is running.');return}
+  setTimeout(poll,3000);
+ }
+ function read(s){
+  if(updateWatch!==watch)return;
+  if(!s||!s.version){retry();return}
+  showUpdateVersion(s);
+  var last=s.last;
+  if(!s.pending&&last&&last.to===s.version){
+   if(last.state==='updated'&&s.version===v){
+    updateWatch=null;updateButtons();updateText('Updated to Vetro '+v+'.');
+    setTimeout(function(){location.reload()},1500);return;
+   }
+   if(last.state==='rolled-back'&&last.from===v){stop(rollbackText(s.version));return}
+  }
+  if(s.pendingExpired){stop('Vetro could not confirm the update. Check the running version before trying again.');return}
+  if(s.pending||s.version===v)updateText('Waiting for confirmation of Vetro '+v+'…');
+  retry();
+ }
+ function poll(){if(updateWatch===watch)api('/update').then(read,retry)}
+ if(initial)read(initial);else poll();
+}
 $('applyUpdate').onclick=function(){var ix=updateIndex;if(!ix||updateAvail!=='apply')return;if(!updateArmed){updateArmed=true;this.textContent='Confirm: update to '+ix.version+' and restart Vetro';return}updateArmed=false;updateBusy=true;$('applyUpdate').hidden=true;updateButtons();updateText('Downloading the update…');updateFetch(updateState.source+ix.file,'update').then(function(text){updateText('Sending it to the TV…');return fetch('/update/apply',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'text/plain','x-vetro-sha256':ix.sha256},body:text})}).then(function(r){return r.json().then(function(d){if(!r.ok||!d.ok)throw Error(d.error||'The TV refused the update');return d})}).then(function(){updateText('Updating… Vetro restarts in a few seconds.');waitForVersion(ix.version,0)}).catch(function(e){updateBusy=false;updateButtons();updateText('Update failed: '+e.message)})};
-$('rollbackUpdate').onclick=function(){updateBusy=true;updateButtons();updateText('Putting the previous version back…');api('/update/rollback',{}).then(function(d){updateText('Restarting with Vetro '+d.to+'…');setTimeout(function(){location.reload()},15000)}).catch(function(e){updateBusy=false;updateButtons();updateText(e.message)})};
+$('rollbackUpdate').onclick=function(){
+ // Ignore late poll responses once a manual restore takes over.
+ var interrupted=updateWatch&&updateState.pending;
+ updateWatch=null;updateBusy=true;updateButtons();updateText('Putting the previous version back…');
+ api('/update/rollback',{}).then(function(d){
+  updateText('Restarting with Vetro '+d.to+'…');setTimeout(function(){location.reload()},15000);
+ }).catch(function(e){
+  updateBusy=false;updateButtons();
+  if(interrupted){waitForVersion(interrupted.to,0,updateState);say(e.message)}
+  else updateText(e.message);
+ });
+};
 // The live countdown is not drawn while the page is hidden; it is right again as soon as the page shows.
 document.addEventListener('visibilitychange',function(){if(!document.hidden)liveStatus()});
 // The shortcut list is read when the Remapper or Home Assistant opens (both read it again there), not at start.

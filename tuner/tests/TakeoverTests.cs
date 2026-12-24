@@ -75,6 +75,22 @@ internal static partial class Tests
         again.Poll(2, true); again.Poll(4, false);
         Check(again.Poll(4, true) == Takeover.Step.None && again.Poll(4, true) == Takeover.Step.None, "away: a new show by hand after the tuner was hidden starts from scratch");
 
+        // #454: at power on the poll shows the tuner over live TV and a launcher (APL) comes in front before the next poll. The TV app was
+        // up when it was shown, so the tuner leaves the screen like any other app change, and does not keep reading the remote under the launcher.
+        var apl = new Takeover();
+        Check(apl.Poll(2, false, true, FrontApp.Kind.Tv) == Takeover.Step.Show, "power on: live TV shows the tuner");
+        Check(apl.Poll(4, true, true, FrontApp.Kind.Unknown) == Takeover.Step.None && apl.Poll(4, true, true, FrontApp.Kind.Unknown) == Takeover.Step.Hide,
+            "power on: a launcher in front before the next poll hides the tuner after two polls (#454)");
+        var boot2 = new Takeover();
+        boot2.Poll(2, false, true, FrontApp.Kind.Tv);
+        Check(boot2.Poll(4, true, true, FrontApp.Kind.Other) == Takeover.Step.None && boot2.Poll(4, true, true, FrontApp.Kind.Other) == Takeover.Step.Hide,
+            "power on: the same with the window manager naming the other app");
+        var notApplied = new Takeover();
+        notApplied.Poll(2, false, true, FrontApp.Kind.Tv);                       // Show answered but not applied (a launcher window was open)
+        notApplied.Poll(4, false);
+        Check(notApplied.Poll(4, true) == Takeover.Step.None && notApplied.Poll(4, true) == Takeover.Step.None && notApplied.Poll(4, true) == Takeover.Step.None,
+            "power on: a Show that was not applied does not make a later show by hand count as live TV");
+
         // Version folders of Samsung's client.
         var names = ClientFolders.NewestFirst(new[] { "1.1.12", "1.0.3", "1.10.0", "latest", "", "a/b", "2.0" });
         Check(string.Join(",", names) == "2.0,1.10.0,1.1.12,1.0.3", "client folders: newest first, numeric not alphabetic, junk ignored: " + string.Join(",", names));

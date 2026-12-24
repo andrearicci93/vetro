@@ -6,7 +6,7 @@
 // Configuration is read from a JSON file the service polls, so the broker can
 // be changed at runtime via the /mqtt endpoint without rebuilding the
 // widget. Shape:
-//   { "enabled": true, "host": "192.168.1.50", "port": 1883,
+//   { "enabled": true, "host": "192.0.2.50", "port": 1883,
 //     "username": null, "password": null, "topicPrefix": "vetro" }
 
 var fs = require('fs');
@@ -201,6 +201,13 @@ MqttBridge.prototype._discover = function () {
         icon:'mdi:television-guide',min:1,max:9999,step:1,mode:'box',retain:false,optimistic:true,
         availability_topic:client.availabilityTopic,payload_available:'online',payload_not_available:'offline'}),{retain:true});client.discoveryTopics.push(tuneTopic);
 
+    // The panel brightness (#64): a slider in Home Assistant (0-50, the range of the TV's own Backlight setting) that sends the value to
+    // <prefix>/<identity>/backlight/set. Optimistic like the channel: the TV's answer is not published back, Home Assistant keeps what it sent.
+    var backlightTopic='homeassistant/number/'+client.identity+'/backlight-set/config';
+    client.publish(backlightTopic,JSON.stringify({name:'Panel brightness',command_topic:prefix+'/backlight/set',unique_id:client.identity+'_backlight-set',device:device,
+        icon:'mdi:brightness-6',min:0,max:50,step:1,mode:'slider',retain:false,optimistic:true,entity_category:'config',
+        availability_topic:client.availabilityTopic,payload_available:'online',payload_not_available:'offline'}),{retain:true});client.discoveryTopics.push(backlightTopic);
+
     this.discovered = true;
 };
 
@@ -308,6 +315,11 @@ MqttBridge.prototype.channelCommandTopic = function () {
     return this.config && this.identity ? (this.config.topicPrefix || 'vetro') + '/' + this.identity + '/channel/set' : null;
 };
 
+// Where a client sends the panel brightness: <prefix>/<identity>/backlight/set, the payload is a whole number from 0 to 50.
+MqttBridge.prototype.backlightCommandTopic = function () {
+    return this.config && this.identity ? (this.config.topicPrefix || 'vetro') + '/' + this.identity + '/backlight/set' : null;
+};
+
 MqttBridge.prototype._connect = function () {
     var self = this;
     this.stopClient();
@@ -334,6 +346,7 @@ MqttBridge.prototype._connect = function () {
         self.subscriptions=self.topics.map(function(t){client.subscribe(t);return {topic:t,status:'pending'};});
         // The channel command is always listened to (one extra subscription), whatever the rules are.
         var cmd=self.channelCommandTopic();if(cmd&&self.topics.indexOf(cmd)<0){client.subscribe(cmd);self.subscriptions.push({topic:cmd,status:'pending'});}
+        var light=self.backlightCommandTopic();if(light&&self.topics.indexOf(light)<0){client.subscribe(light);self.subscriptions.push({topic:light,status:'pending'});}
         self.discovered = false;self.lastPresence = null;self.lastChannel = null;self.lastPlaybackAttrs = null;self.tvStateSent = {};self.publish(self.availabilityTopic,'online',{retain:true});
         self._publishTelemetry();
         self._discover();
@@ -381,7 +394,7 @@ MqttBridge.prototype.event=function(type,message){this.events.push({ts:Date.now(
 MqttBridge.prototype.status=function(){return {identity:this.identity,identityPersistent:!!(this.config&&this.config.clientId)||this.legacyIdentity.persistent,availabilityTopic:this.availabilityTopic,state:this.state,connected:this.connected,lastError:this.lastError,connectedAt:this.connectedAt,retryAt:this.retryAt,lastMessageAt:this.lastMessageAt,lastPublishAt:this.lastPublishAt,sent:this.sent,received:this.received,subscriptions:this.subscriptions.slice(),events:this.events.slice(),
   keyEvents:{mode:this.config&&this.config.keyEvents?this.config.keyEvents.mode:'off',keys:this.config&&this.config.keyEvents&&Array.isArray(this.config.keyEvents.keys)?this.config.keyEvents.keys.length:0},playback:!!this.playbackSeen,programme:!!this.programmeSeen};};
 MqttBridge.prototype.configure=function(cfg){this.config=cfg;this._connect();};
-MqttBridge.prototype.setTopics=function(topics){var next=[],seen={};(topics||[]).forEach(function(t){if(t&&!seen[t]){seen[t]=true;next.push(t);}});next.sort();if(JSON.stringify(next)===JSON.stringify(this.topics))return;var prev=this.topics||[];this.topics=next;if(this.connected&&this.client){var client=this.client,self=this;prev.forEach(function(t){if(!seen[t]&&typeof client.unsubscribe==='function')client.unsubscribe(t);});var cmdTopic=this.channelCommandTopic();this.subscriptions=this.subscriptions.filter(function(s){return !!seen[s.topic]||s.topic===cmdTopic;});next.forEach(function(t){if(prev.indexOf(t)<0){self.subscriptions.push({topic:t,status:'pending'});client.subscribe(t);}});return;}if(this.running&&this.config)this._connect();};
+MqttBridge.prototype.setTopics=function(topics){var next=[],seen={};(topics||[]).forEach(function(t){if(t&&!seen[t]){seen[t]=true;next.push(t);}});next.sort();if(JSON.stringify(next)===JSON.stringify(this.topics))return;var prev=this.topics||[];this.topics=next;if(this.connected&&this.client){var client=this.client,self=this;prev.forEach(function(t){if(!seen[t]&&typeof client.unsubscribe==='function')client.unsubscribe(t);});var cmdTopic=this.channelCommandTopic(),lightTopic=this.backlightCommandTopic();this.subscriptions=this.subscriptions.filter(function(s){return !!seen[s.topic]||s.topic===cmdTopic||s.topic===lightTopic;});next.forEach(function(t){if(prev.indexOf(t)<0){self.subscriptions.push({topic:t,status:'pending'});client.subscribe(t);}});return;}if(this.running&&this.config)this._connect();};
 // One remote key press (physical-input.js event) to <prefix>/<identity>/key, when the settings allow that key. Down only: holding a
 // key sends one message, not its repeats. QoS 0, not retained: a press is an event, not a state. Silent while disconnected.
 MqttBridge.prototype.publishKey=function(event){

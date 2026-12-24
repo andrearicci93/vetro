@@ -35,7 +35,7 @@ Choose the screens you want under **Vetro UI** in the dashboard. Turn any one of
 - **Launcher.** A fast launcher on the Home key. It starts from Samsung's Home row, and then the row is yours: hold OK on a tile to move it or take it out. **All apps** lists the apps of Samsung's Apps screen, plus Samsung TV Plus and Live TV, and the Sources page (Up) can add a TV or HDMI input to the row. After the first Home press, Samsung's Home no longer flashes before the launcher (tried on a Q80A with simulated presses). **Samsung Home** is one press away, and nothing is removed. Prefer another app on Home? **Custom launcher** opens an app you installed instead.
 - **Control center.** Down on the apps row opens up to three cards side by side: **Task manager** (running apps by memory; hold OK to close one), **Audio output** (TV speakers, optical, a receiver or a Bluetooth device, and a row that turns the screen off while the sound plays on), **Picture mode** and **Sleep timer**. A Shard can add a card of its own, for example for Home Assistant.
 - **Live TV.** Vetro TV Tuner draws its own Banner, Channel list, Channel pad, Info, TV guide and Audio toast over the picture, in place of Samsung's. Samsung's tuner is never removed or changed. Tried on a Q80A with an antenna (DVB-T); cable and satellite are untested. [Guide](app/docs/TUNER.md).
-- **Volume bar and number pad.** Vetro's own volume bar (on any edge of the screen, or hidden) and number pad. They need the remote interception, which Vetro turns on by itself when it finds one remote; with an optical soundbar, a receiver on HDMI or Bluetooth audio, Vol goes to Samsung, which shows its own bar.
+- **Volume bar and number pad.** Vetro's own volume bar (on any edge of the screen, or hidden) and number pad. They need the remote interception, which Vetro turns on by itself when it finds one remote; Samsung handles the keys for optical, HDMI and Bluetooth audio. The optional **Receiver volume** setting can show a compatible HDMI ARC or eARC soundbar’s level in Vetro’s bar.
 
 **It frees memory.** With the launcher on, Vetro closes Samsung's Home once the TV has settled after a boot (you can still open it). In one measurement on a Q80A, available RAM went up by about 24% (533 MB to 662 MB); other TVs will differ. Method and numbers in the [performance evidence](app/docs/PERFORMANCE.md). [Vetro UI guide](app/docs/VETRO-UI.md).
 
@@ -109,6 +109,8 @@ Vetro needs root for the launcher, privacy switches and remapper. You can instal
 
 Whichever way you choose, finish with the same two steps: **open Vetro once** on the TV, then set **Host PC IP** to `127.0.0.1` in Developer Mode and restart the TV. Then open the dashboard from a phone or computer on the same network, at the address the Vetro app shows on the TV (port 8099 by default). [Full guide for all three ways →](app/docs/INSTALLATION.md)
 
+If the dashboard says that your TV needs **Vetro Root Companion**, open **Apps2Samsung**, search for **Vetro Root Companion** and download and install it from the catalog. Then open the companion on the TV and follow its **NEXT** instructions; unplug the TV only when its screen says **COLD REBOOT REQUIRED**. If the dashboard instead says the Companion is **not needed** on your TV, remove it the way you installed it: on the TV's own Apps screen, or with **Apps2Samsung**. Root on those routes does not use the package.
+
 **Already on Vetro 0.7.0?** With root connected, open *Quick settings → General → Software update*, press **Check for update**, then **Update**. Your settings stay. On a Tizen 6.5 or later TV, 0.7.0 still restarts its old service, so restart the whole TV within 3 minutes once it says *Updating…* (hold the remote's power button until it restarts, or unplug it for 30 seconds; standby is not enough), or install with Apps2Samsung instead. If you are on **0.5.0 or earlier**, install the current version with Apps2Samsung or follow the installation guide. [Supported update paths](app/docs/UPDATING.md#which-versions-can-update)
 
 The Tizen 6–9 root path comes from [Chris Ritsen's Samsung TV root research](https://github.com/chris-ritsen/samsung-tv-root) and works through TV-local SDB, so no computer needs to stay connected. The Tizen 10 `vddebugmenu` backend follows the public minimal reproducer and test protocol from [geckods/samsung-tizen-root](https://github.com/geckods/samsung-tizen-root), discussed in [#221](https://github.com/andrearicci93/vetro/issues/221). Startup time varies by TV; wait for the status shown in the Vetro app. This is experimental software: privileged changes can disrupt TV features, so read what a switch does before turning it on.
@@ -119,9 +121,11 @@ The Tizen 6–9 root path comes from [Chris Ritsen's Samsung TV root research](h
 
 The fastest way to get a problem fixed is a diagnostic report from your TV:
 
-1. Open the dashboard: **Quick settings → Developer settings → Diagnostic report → Download report**.
-2. Read the file. It has no passwords, network addresses, device ids, MQTT messages, raw logs or viewing history, but it does list app names.
-3. Open a [log report issue](https://github.com/andrearicci93/vetro/issues/new?template=log_report.yml) with your exact TV model and firmware, what you did and what happened, and attach the report.
+1. In **Quick settings → Developer settings → Diagnostic report**, leave the firmware key and full report options off and select **Download report**.
+2. Review `vetro-diagnostics.json` before sharing. The standard report filters personal fields and skips the firmware key read. It still lists installed software and can identify your setup.
+3. Attach only the reviewed standard report to a [log report issue](https://github.com/andrearicci93/vetro/issues/new?template=log_report.yml) with your exact TV model and firmware, what you did and what happened.
+
+For private support, a full report can include raw logs, serial numbers and network addresses. Firmware key data needs separate consent, even for full reports. A hash alone is visible in the JSON file. Full reports and reports with raw key data are encrypted on the TV for the developer. Keep those downloads private. [What each option includes](app/docs/DIAGNOSTIC-EXPORT.md).
 
 For Vetro UI, say which part (launcher, Control center, Live TV, volume bar, number pad) and which keys you pressed. Reports from TVs where everything works help too: they go into the compatibility table below.
 
@@ -131,14 +135,14 @@ Vetro is developed on a **Samsung Q80A**. The table also draws on community repo
 
 **Tizen 10 root support starts in Vetro 0.7.1.** The four positive reports below came from test builds on firmware variants ending in **2103.1**. They confirm that root connected on those sets. Feature coverage varies by model, and field reports for the final 0.7.1 build are still pending. [Tizen 10 validation summary](CHANGELOG.md#tizen-10) A later firmware, **2104.0**, reached `uid=0` on an S95H with the same one-shot sequence (root path only, see the table).
 
-**2022 TVs on firmware 1722.x and monitors on 1740.x: no root.** Owners reported losing root or being unable to connect on these versions. The archive route fails there, and the debug menu Vetro falls back to now refuses the command (it answers "Invalid Task Name (contains forbidden characters)"). From 0.7.6 Vetro recognises that answer and stops trying until the next restart: the diagnostic report says `vddebugTaskRefused`, the TV page and the dashboard say root is not supported on this firmware, and the app-only features keep working. [Firmware reports](https://github.com/andrearicci93/vetro/issues/223) · [1722.1 report](https://github.com/andrearicci93/vetro/issues/319) · [QN90B on 0.7.3](https://github.com/andrearicci93/vetro/issues/389) · [1740 reports](https://github.com/andrearicci93/vetro/issues/397) · [QN85B on 0.7.4](https://github.com/andrearicci93/vetro/issues/411)
+**2022 TVs on firmware 1722.x and monitors on 1740.x: check the exact firmware.** The older archive and debug-menu routes can fail there. On firmware families with a companion variant, Vetro 0.7.7 can ask for **Vetro Root Companion**, which you search for and download from **Apps2Samsung**; on unsupported families the app-only features keep working. Root on NikeL 1722.1/1740.1 is not demonstrated yet. [Firmware reports](https://github.com/andrearicci93/vetro/issues/223) · [1722.1 report](https://github.com/andrearicci93/vetro/issues/319) · [QN90B on 0.7.3](https://github.com/andrearicci93/vetro/issues/389) · [1740 reports](https://github.com/andrearicci93/vetro/issues/397) · [QN85B on 0.7.4](https://github.com/andrearicci93/vetro/issues/411)
 
 | Tizen (typical year) | Dashboard, app list, diagnostics | Root features (launcher, privacy switches, remapper) | Reports |
 | --- | --- | --- | --- |
 | **10** (2025–2026) | Reported working on some models | Root connected in test builds on the QE65S85F, Q70F, U8000F and QN900F on 2103.1. See the model reports for earlier failures. | QE65S85F, Q70F, U8000F, QN900F, QN74F, M70H, M73H, U8000H, QN80F |
 | **9** (2024–2025 and some older TVs after updates) | Reported working | Reported working on some TVs. Some TVs have service connection or root issues ([#122](https://github.com/andrearicci93/vetro/issues/122), [#99](https://github.com/andrearicci93/vetro/issues/99)). | S90C, S90D, S90F, S95F, Q7F, GU75CU7179, DUE77, DU6900, DU7700, CU8070 |
 | **7 and 8** (2023–2024) | Reported working | Reported working | S90C, S95C, Q65D, QN90D, DU7000, DU7179, DU8100 |
-| **6.5** (2022) | Reported working | Reported working on 1720.7. Not available on 1722.x and 1740.x: the firmware refuses both routes (Vetro stops trying from 0.7.6). | Q60B, Q67B, Q70B, QN85B, QN90B, QN95B, S95B, BU8002, BU8075, The Frame, Odyssey OLED G8 |
+| **6.5** (2022) | Reported working | Reported working on 1720.7. On firmware families with a companion variant, root can come from Vetro Root Companion; NikeL 1722.1/1740.1 is not demonstrated. Other firmwares keep their existing routes. | Q60B, Q67B, Q70B, QN85B, QN90B, QN95B, S95B, BU8002, BU8075, The Frame, Odyssey OLED G8 |
 | **6** (2021) | Reported working | Reported working; one TV needs the Host PC IP step to be confirmed ([#134](https://github.com/andrearicci93/vetro/issues/134)) | Q80A, Q70A, Q60A, QN85A, QN95A, AU7000, AU7170, AU7172 |
 | **5.5** (2020) | Reported working | Not available | TU7090, T4300 |
 | **5.0** (2019) | Not with the stock package | One Q80R works with a personal port ([#35](https://github.com/andrearicci93/vetro/issues/35)) | Q80R |
@@ -224,6 +228,8 @@ npm test
 npm start
 ```
 
+`npm test` runs the suites side by side, each in its own process; `VETRO_TEST_JOBS=1 npm test` runs them one at a time.
+
 Open `http://127.0.0.1:8099/`. Local mode serves the UI with device operations unavailable; it does not simulate a connected TV. The separate [integration builder](rooting/README.md) adds the TV adapter and runtime payloads to the app package. If the app reports that the TV platform adapter is unavailable, you installed the app-only package: see [troubleshooting](app/docs/INSTALLATION.md#if-the-dashboard-says-the-root-agent-is-not-connected) (section "If the dashboard says the root agent is not connected" in `app/docs/INSTALLATION.md`).
 
 From the repository root, run the remaining checks:
@@ -233,11 +239,12 @@ node rooting/tests/run.cjs
 dotnet run -c Release --project dock/tests
 python3 .github/scripts/test_parse_log.py
 python3 .github/scripts/audit_release.py
+python3 companion/verify.py --sources-only
 ```
 
-The launcher (`dock/`) and the tuner (`tuner/`) are .NET programs that run on the TV's own runtime; `sh dock/build.sh` rebuilds the launcher into `app/native/dock/`.
+The launcher (`dock/`) and the tuner (`tuner/`) are .NET programs that run on the TV's own runtime; `sh dock/build.sh` rebuilds the launcher into `app/native/dock/`. The companion (`companion/`) is the .NET TPK for firmware that refuses the archive root: `cd companion && python3 package.py` builds both variants into `companion/dist/`, and its 286 checks are described in [companion/README.md](companion/README.md).
 
-[App & platform contract](app/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+[Repository map](docs/README.md) · [Release checklist](docs/RELEASING.md) · [App & platform contract](app/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## Contributors
 

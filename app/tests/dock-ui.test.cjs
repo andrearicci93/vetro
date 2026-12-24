@@ -152,6 +152,9 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.match(sandbox.lpMarkup({entries: [source], useSourceImages: false}, ''), /slug=in-hdmi1&images=0/);
     assert.match(sandbox.lpMarkup({entries: [source], useSourceImages: true}, ''), /slug=in-hdmi1&images=1/, 'source artwork choice invalidates the preview image cache');
     await el('dock').onchange({target: {dataset: {dockSourcesPage: ''}, checked: false}}); await tick();
+    await el('dock').onchange({target: {dataset: {dockWake: ''}, checked: false}}); await tick();
+    assert.deepEqual(calls.filter(c => c.body).pop().body, {action: 'showOnWake', on: false});
+    await el('dock').onchange({target: {dataset: {dockSourcesPage: ''}, checked: false}}); await tick();
     assert.deepEqual(calls.filter(c => c.body).pop().body, {action: 'sourcesPage', on: false});
 
     // Row > The bar: the selected tile's name, the clock and Reduce motion, with the strip above following them.

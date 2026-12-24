@@ -214,11 +214,25 @@ namespace Launcher.Core
 
         public int Slide { get { return Controller.Instant ? 0 : (int)Math.Round((1f - Controller.Ease(Presence)) * DockLayout.SlideDistance); } }
 
-        /// <summary>Opens the page; it starts a little tucked in (<paramref name="pop"/>, 0..1), as the inputs page does.</summary>
-        public void Open(float pop)
+        private float _floor, _hideFrom, _hideChrome;
+
+        /// <summary>The opacity of the cards' glass and rim: <see cref="Presence"/>, held up by the bar they replace (<see cref="Controller.ChromePresence"/>).</summary>
+        public float ChromePresence
+        {
+            get
+            {
+                if (Phase == Phase.Hiding) return _hideFrom > 0f ? Math.Min(1f, _hideChrome * Presence / _hideFrom) : Presence;
+                if (Phase == Phase.Hidden) return 0f;
+                return Math.Max(Presence, _floor);
+            }
+        }
+
+        /// <summary>Opens the page; it starts a little tucked in (<paramref name="pop"/>, 0..1), as the inputs page does, its glass at <paramref name="chrome"/> (the bar's).</summary>
+        public void Open(float pop, float chrome = 0f)
         {
             Phase = Phase.Showing;
             Presence = pop < 0 ? 0 : (pop > 1 ? 1 : pop);
+            _floor = chrome > 1f ? 1f : chrome;
             Selected = 0; SelPos = 0; Scroll = 0; _from = 0; _runT = 0;
             // Reduce motion (--no-motion): no entrance, the page is there at once.
             if (Controller.Instant) { Phase = Phase.Shown; Presence = 1f; }
@@ -228,12 +242,13 @@ namespace Launcher.Core
         {
             if (Phase == Phase.Hidden || Phase == Phase.Hiding) return false;
             if (Controller.Instant) { Phase = Phase.Hidden; Presence = 0f; return true; }
+            _hideChrome = ChromePresence; _hideFrom = Presence; _floor = 0f;
             Phase = Phase.Hiding;
             return true;
         }
 
         /// <summary>Gone at once (when the user leaves for the apps row, which takes over the visibility).</summary>
-        public void Drop() { Phase = Phase.Hidden; Presence = 0f; }
+        public void Drop() { Phase = Phase.Hidden; Presence = 0f; _floor = 0f; }
 
         /// <summary>The list changed: keep the selection on the same row number, inside the new length.</summary>
         public void SetCount(int count)

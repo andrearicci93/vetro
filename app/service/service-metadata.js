@@ -5,7 +5,7 @@
 // none of a short list of Samsung metadata keys: it logs "does not have valid service metadata" and exits. Boot and auto-restart go
 // through that launcher, so without the key Vetro's service does not start with the TV, and after the TV ends it (it does so after
 // 10 minutes without the app's screen, with or without the key) it stays down until the app is opened. With the key the launcher accepts
-// the package and the service comes back by itself within seconds. Static analysis of the firmware (wiki 2026-11-28-wrt-service-lifecycle-1245)
+// the package and the service comes back by itself within seconds. Static analysis of the firmware (wrt-service lifecycle review, 2026-11-28)
 // and a test build by the reporter of #344 on an S85H; not tried on a TV by us.
 //
 // Putting the key in config.xml would need a new install (the update would have to raise `shell`), so a TV on an older Vetro could not

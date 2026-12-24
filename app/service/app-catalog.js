@@ -116,7 +116,7 @@ function describe(row) {
     var role = AREA_ROLE[area];
     if (VETRO_ID_RE.test(pkg) || pkg === 'com.samsung.tv.coba.adagent') role = 'keep';
     // An app the user installed from a store is not a system service, even when no name rule knows it
-    // (the wiki list of three other TVs had 35 of them filed under "System services / Keep").
+    // (35 were classified as "System services / Keep" in the three-TV compatibility review).
     if (area === 'system' && row.origin === 'installed' && !SYSTEM_ID_RE.test(pkg)) { area = 'media'; role = AREA_ROLE.media; }
     if (area === 'media' && row.origin === 'installed') role = 'optional';
     var purpose = PURPOSE[row.appId] || PURPOSE[pkg] || (fact && fact.description) || null;

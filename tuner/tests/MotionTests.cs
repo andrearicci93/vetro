@@ -7,10 +7,21 @@ internal static partial class Tests
 
     private static void MotionChecks()
     {
-        // the curves are straight stretches through the mock-up's points (EASE, IN)
-        Check(Near(Motion.At(Motion.Ease, 0), 0) && Near(Motion.At(Motion.Ease, 1 / 3.0), 0.6) && Near(Motion.At(Motion.Ease, 2 / 3.0), 0.9) && Near(Motion.At(Motion.Ease, 1), 1), "ease: 0, .6 at a third, .9 at two thirds, 1");
-        Check(Near(Motion.At(Motion.Ease, 1 / 6.0), 0.3) && Near(Motion.At(Motion.Ease, 0.5), 0.75) && Near(Motion.At(Motion.Ease, 5 / 6.0), 0.95), "ease: linear between the points");
-        Check(Near(Motion.At(Motion.In, 0.5), 0.25) && Near(Motion.At(Motion.In, 0.25), 0.125) && Near(Motion.At(Motion.In, 0.75), 0.625), "in: slow start (.25 at half time), then linear to 1");
+        // the curves are the mock-up's quadratics in Motion.Steps straight stretches: on them at every point, close to them in between
+        Check(Near(Motion.At(Motion.Ease, 0), 0) && Near(Motion.At(Motion.Ease, 0.5), 0.75) && Near(Motion.At(Motion.Ease, 1), 1), "ease: 0, three quarters at half time, 1");
+        Check(Math.Abs(Motion.At(Motion.Ease, 1 / 3.0) - 0.6) < 0.05 && Math.Abs(Motion.At(Motion.Ease, 2 / 3.0) - 0.9) < 0.02, "ease: near the mock-up's .6 at a third and .9 at two thirds");
+        Check(Near(Motion.At(Motion.In, 0.5), 0.25) && Near(Motion.At(Motion.In, 0.25), 0.0625) && Near(Motion.At(Motion.In, 0.75), 0.5625), "in: t squared (.25 at half time)");
+        double worst = 0, jump = 0;
+        foreach (double[][] c in new[] { Motion.Ease, Motion.In })
+            for (int i = 1; i < 300; i++)
+            {
+                double t = i / 300.0, h = 1 / 300.0, q = c == Motion.Ease ? 1 - (1 - t) * (1 - t) : t * t;
+                worst = Math.Max(worst, Math.Abs(Motion.At(c, t) - q));
+                double v0 = (Motion.At(c, t) - Motion.At(c, t - h)) / h, v1 = (Motion.At(c, t + h) - Motion.At(c, t)) / h;
+                jump = Math.Max(jump, Math.Abs(v1 - v0));
+            }
+        Check(worst < 0.002, "the stretches stay within .002 of the curve");
+        Check(jump < 0.2, "no step in speed bigger than a fifth of the move per second (the three-stretch EASE jumped by 0.9, then 0.6)");
         Check(Near(Motion.At(Motion.Linear, 0.4), 0.4), "linear is the identity");
         Check(Motion.At(Motion.Ease, -1) == 0 && Motion.At(Motion.Ease, 2) == 1, "before the start 0, after the end 1");
         bool monotone = true; double last = -1;

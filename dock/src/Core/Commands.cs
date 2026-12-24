@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Launcher.Core
 {
-    internal enum Command { Show, Hide, Toggle, VolUp, VolDown, VolMute, Pad, Rescan, Reload }
+    internal enum Command { Show, Hide, Toggle, VolUp, VolDown, VolMute, Receiver, Pad, Rescan, Reload }
 
     /// <summary>
     /// Newline-delimited command stream read from the control FIFO ("show", "hide", "toggle", and the volume keys
@@ -48,6 +48,8 @@ namespace Launcher.Core
                 case "volup": into.Add(Command.VolUp); break;
                 case "voldown": into.Add(Command.VolDown); break;
                 case "volmute": into.Add(Command.VolMute); break;
+                // Observation only. Samsung already received this physical key.
+                case "receiver": into.Add(Command.Receiver); break;
                 case "pad": into.Add(Command.Pad); break;
                 case "rescan": into.Add(Command.Rescan); break;
                 case "reload": into.Add(Command.Reload); break;

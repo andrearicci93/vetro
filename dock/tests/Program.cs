@@ -68,6 +68,12 @@ namespace Launcher.Tests
         private static int Main()
         {
             SourceSwitchTests.Run();
+            T.Run("receiver volume and mute snapshots", ReceiverFeedbackTests.Run);
+            ReceiverSessionTests.Run();
+            BluetoothOutputTests.Run();
+            BluetoothSessionTests.Run();
+            OpticalOutputTests.Run();
+            OpticalSessionTests.Run();
             UsbSourcesTests.Run();
             ProcFileTests.Run();
             T.Run("catalog parses well-formed lines", () =>
@@ -710,6 +716,8 @@ namespace Launcher.Tests
                 var bytes = Encoding.ASCII.GetBytes("volup\nVOLDOWN\n volmute \nvolume\n");
                 var r = b.Feed(bytes, bytes.Length);
                 T.Eq(r.Count, 3, "three volume commands, the unknown word is dropped");
+                var notice = Encoding.ASCII.GetBytes("receiver\n");
+                T.Eq(b.Feed(notice, notice.Length)[0], Command.Receiver, "notification distinct from volume keys");
                 T.Eq(r[0], Command.VolUp, "up"); T.Eq(r[1], Command.VolDown, "down"); T.Eq(r[2], Command.VolMute, "mute");
             });
 
@@ -816,6 +824,33 @@ namespace Launcher.Tests
                 T.Eq(VolumeModel.FillHeight(1, false, 280), 3, "a low level is a low fill"); T.Eq(VolumeModel.FillHeight(10, false, 280), 28, "ten percent");
                 T.Eq(VolumeModel.FillHeight(50, false, 280), 140, "half");
                 for (int v = 2; v <= 100; v++) T.True(VolumeModel.FillHeight(v, false, 280) > VolumeModel.FillHeight(v - 1, false, 280), "every step moves the top edge at " + v); T.Eq(VolumeModel.FillHeight(100, false, 280), 280, "full");
+            });
+
+            T.Run("Bluetooth volume: one opt-in owner, no automatic second route", () =>
+            {
+                var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+                while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "src", "Program.cs"))) dir = dir.Parent;
+                T.True(dir != null, "the launcher's source is next to the tests");
+                string launcher = dir == null ? "" : System.IO.File.ReadAllText(System.IO.Path.Combine(dir.FullName, "src", "Program.cs"));
+                Func<string, string> body = head =>
+                {
+                    int a = launcher.IndexOf(head, StringComparison.Ordinal);
+                    int b = a < 0 ? -1 : launcher.IndexOf("\n        private static ", a + head.Length, StringComparison.Ordinal);
+                    return a < 0 || b < 0 ? "" : launcher.Substring(a, b - a);
+                };
+                string volume = body("private static void VolumeKey(Command key)");
+                int mainAt = launcher.IndexOf("private static int Main(string[] args)", StringComparison.Ordinal);
+                string main = mainAt < 0 ? "" : launcher.Substring(mainAt);
+                T.True(volume.Contains("bool receiver = _receiver != null && _receiver.Key("), "the opt-in receiver session sees the key");
+                T.True(main.Contains("visibleBar && Flag(args, \"--bluetooth-volume\")"), "the session starts only with its switch and a visible bar");
+                int passed = volume.IndexOf("if (VolumePassOn.Passed(rc, detached)) return;", StringComparison.Ordinal);
+                int masterPill = volume.IndexOf("ShowPill(volume", StringComparison.Ordinal);
+                T.True(passed >= 0 && masterPill > passed, "a successful external handoff returns before the TV-master pill");
+                int hdmi = volume.IndexOf("receiver || output == ReceiverFeedback.SpeakerReceiver", StringComparison.Ordinal);
+                T.True(hdmi > passed && hdmi < masterPill, "a failed HDMI handoff leaves the TV master alone even without the display");
+                T.True(!launcher.Contains("BluetoothVolume") && !launcher.Contains("BannerHold") && !launcher.Contains("KeepSamsungBarAway") &&
+                    !launcher.Contains("ShowBluetoothLevel") && !launcher.Contains("/tmp/vetro-volume-banner.held"),
+                    "the automatic banner holder and predicted pill cannot run beside the opt-in session");
             });
 
             T.Run("commands: partial lines wait, case and spaces tolerated", () =>
@@ -1255,7 +1290,7 @@ namespace Launcher.Tests
                 var run = new KeyToolRun();
                 T.True(!run.Works, "not known to work before the first call");
                 T.Eq(run.Command(line), line, "the first call is waited for: its exit code decides the fallback");
-                T.True(!run.Passed(127, false), "the tool missing (127): not passed, Vetro sets the level itself");
+                T.True(!run.Passed(127, false), "tool missing (127)");
                 T.Eq(run.Command(line), line, "still waited for after a failure");
                 T.True(!run.Passed(1, false), "the tool refusing: not passed");
                 T.True(!run.Works, "a missing or refusing tool never goes to the background");
@@ -1264,8 +1299,8 @@ namespace Launcher.Tests
                 T.True(run.Works, "known to work from now on");
                 T.Eq(run.Command(line), line + " >/dev/null 2>&1 &", "the next press is started in the background (nothing waited for)");
                 T.Eq(run.Command(line), line + KeyToolRun.Detach, "the suffix ListWatch uses");
-                T.True(run.Passed(0, true), "a background start that worked: passed");
-                T.True(!run.Passed(-1, true), "the shell could not even start: not passed, the level is set by Vetro");
+                T.True(run.Passed(0, true), "launch accepted, receiver delivery unknown");
+                T.True(!run.Passed(-1, true), "shell launch failed");
                 T.True(run.Works, "a failed background start does not undo what the tool proved");
                 var other = new KeyToolRun();
                 other.Passed(0, true);
@@ -2431,6 +2466,49 @@ namespace Launcher.Tests
                 T.Eq(ShardCard.Parse("status\tok\nrow\ta\tA\u0007b\t\t0\n").Rows[0].Label, "A b", "control characters read as spaces");
             });
 
+            T.Run("open at wake: standby then on is a wake, Picture Off back on is not", () =>
+            {
+                var w = new WakeShow();
+                T.Eq(w.Feed(1), WakeShow.Step.None, "first reading only sets the state");
+                T.Eq(w.Feed(3), WakeShow.Step.Slept, "Picture Off: screen off, the input is noted");
+                T.Eq(w.Feed(1), WakeShow.Step.None, "Picture Off back on is not a wake");
+                T.Eq(w.Feed(4), WakeShow.Step.Slept, "standby");
+                T.Eq(w.Feed(0), WakeShow.Step.None, "unreadable keeps the state");
+                T.Eq(w.Last, 4, "still standby");
+                T.Eq(w.Feed(1), WakeShow.Step.Woke, "standby to on");
+                T.Eq(w.Feed(1), WakeShow.Step.None, "once");
+                T.Eq(w.Feed(3), WakeShow.Step.Slept, "off through Picture Off");
+                T.Eq(w.Feed(4), WakeShow.Step.None, "then standby");
+                T.Eq(w.Feed(5), WakeShow.Step.None, "then sleep");
+                T.Eq(w.Feed(2), WakeShow.Step.Woke, "dimmed counts as on");
+                var fresh = new WakeShow();
+                T.Eq(fresh.Feed(4), WakeShow.Step.None, "started in standby");
+                T.Eq(fresh.Feed(1), WakeShow.Step.Woke, "the first wake after it counts");
+            });
+            T.Run("open at wake: where it opens, and when it closes again", () =>
+            {
+                const string tv = WakeShow.LiveTv;
+                int u = WakeShow.Unknown;
+                T.Eq(WakeShow.NoteInput(u, 15), 15, "an input is noted");
+                T.Eq(WakeShow.NoteInput(15, -1), 15, "an app in front keeps the input noted before");
+                T.Eq(WakeShow.Decide(tv, false, 0, 0, 0.1), WakeShow.Verdict.Show, "Live TV at once");
+                T.Eq(WakeShow.Decide(tv, false, 15, 15, 0.1), WakeShow.Verdict.Show, "the same HDMI as before (an empty input too)");
+                T.Eq(WakeShow.Decide(tv, false, 14, 15, 0.1), WakeShow.Verdict.Skip, "another HDMI: a CEC device switched it");
+                T.Eq(WakeShow.Decide(tv, false, 0, 15, 0.1), WakeShow.Verdict.Show, "back on the TV source");
+                T.Eq(WakeShow.Decide(tv, false, 14, u, 0.1), WakeShow.Verdict.Skip, "nothing noted (an app was in front): an input is left alone");
+                T.Eq(WakeShow.Decide(tv, false, 0, u, 0.1), WakeShow.Verdict.Show, "nothing noted: Live TV opens it");
+                T.Eq(WakeShow.Decide("com.samsung.tv.cobalt-yt", false, -1, 0, 0.5), WakeShow.Verdict.Wait, "an app in front: wait");
+                T.Eq(WakeShow.Decide("com.samsung.tv.cobalt-yt", false, -1, 0, WakeShow.SettleSeconds), WakeShow.Verdict.Skip, "and leave it to the app");
+                T.Eq(WakeShow.Decide(null, false, 0, 0, 0.5), WakeShow.Verdict.Wait, "unreadable: wait");
+                T.Eq(WakeShow.Decide(tv, true, 0, 0, 0.5), WakeShow.Verdict.Wait, "screensaver or Ambient: wait");
+                T.Eq(WakeShow.Decide(tv, true, 0, 0, WakeShow.SettleSeconds + 1), WakeShow.Verdict.Skip, "then give up");
+                T.True(WakeShow.StillFits(tv, 0, 0), "Live TV keeps it");
+                T.True(WakeShow.StillFits(null, 0, 0), "unreadable keeps it");
+                T.True(WakeShow.StillFits(tv, 15, 15), "the input it opened over keeps it");
+                T.True(!WakeShow.StillFits("com.samsung.tv.cobalt-yt", -1, 0), "a cast app coming up closes it");
+                T.True(!WakeShow.StillFits(tv, 13, 0), "a CEC device switching the input closes it");
+                T.True(!WakeShow.StillFits(tv, 13, u), "and so does any input when none was noted");
+            });
             T.Run("design: one material for the panels", () =>
             {
                 T.True(Design.PanelRadius <= Design.SheetSlice && Design.PanelRadius + Design.ShellBorderW <= Design.RimSlice, "border scales of at most 1: corners are never drawn from a stretched picture");

@@ -9,10 +9,11 @@
 //   makes anyway (POST /dock, /wins, /quick ...), one at a time, so every check, lock, read-back and record of those routes
 //   still applies. A step that needs root is listed as blocked while the root agent is not connected; nothing waits.
 // - Loading switches off what the file has off; it never switches a Quick settings group back on.
+var volumeArgs = require('./dock.js').Dock.volumeArgs;
 var FORMAT = 'vetro-settings', SCHEMA = 1, MAX_BYTES = 256 * 1024;
 var WIN_IDS = ['firmware', 'quickboot', 'multiscreen', 'ambient', 'telemetry', 'airplay', 'remotesupport', 'delivery', 'wifipresence'];
 // Launcher switches, in the order they are applied (before the launcher itself is switched on, which then starts with them).
-var DOCK_SWITCHES = ['fixTizenTube', 'closeIdleHome', 'volumePill', 'soundbarLevel', 'numberPad', 'noMotion', 'nameLabels', 'sourcesPage', 'controlCenterHint', 'useSourceImages', 'connectedSourcesOnly', 'hideTvSource'];
+var DOCK_SWITCHES = ['fixTizenTube', 'closeIdleHome', 'volumePill', 'receiverVolume', 'bluetoothVolume', 'opticalVolume', 'soundbarLevel', 'numberPad', 'noMotion', 'nameLabels', 'showOnWake', 'sourcesPage', 'controlCenterHint', 'useSourceImages', 'connectedSourcesOnly', 'hideTvSource'];
 var DOCK_ROOT = {useSourceImages: true, connectedSourcesOnly: true, hideTvSource: true};     // these read the TV's sources even with the launcher off
 var EDGES = ['left', 'right', 'top', 'bottom', 'hidden'], STORES = ['tvstore', 'samsung'], CLOCKS = ['off', '12', '24'];
 var ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/, CARD_RE = /^(?:tasks|audio|picture|sleep|shard:[A-Za-z0-9._-]{1,64})$/;
@@ -22,8 +23,8 @@ var LABELS = {launcher: 'Launcher', tuner: 'Vetro TV Tuner', remapper: 'Remapper
 var WIN_LABELS = {firmware: 'Block firmware and software updates', quickboot: 'Quick boot', multiscreen: 'Disable Multi View autostart', ambient: 'Stop Ambient',
     telemetry: 'Stop viewing-data collection', airplay: 'Disable AirPlay', remotesupport: 'Disable Samsung remote support', delivery: 'Disable background app delivery',
     wifipresence: 'Disable Wi-Fi presence'};
-var DOCK_LABELS = {fixTizenTube: 'Fix TizenTube', closeIdleHome: 'Close idle Samsung Home', volumePill: 'Volume bar', soundbarLevel: 'Soundbar level', numberPad: 'Number pad',
-    noMotion: 'Reduce motion', nameLabels: 'Name of the selected tile', sourcesPage: 'Sources page', controlCenterHint: '“Control center” under the bar', useSourceImages: 'Samsung’s pictures for HDMI tiles', connectedSourcesOnly: 'Only connected inputs', hideTvSource: 'Hide TV'};
+var DOCK_LABELS = {fixTizenTube: 'Fix TizenTube', closeIdleHome: 'Close idle Samsung Home', volumePill: 'Volume bar', receiverVolume: 'Receiver volume (experimental)', bluetoothVolume: 'Bluetooth volume (experimental)', opticalVolume: 'Optical volume (experimental)', soundbarLevel: 'Soundbar level', numberPad: 'Number pad',
+    noMotion: 'Reduce motion', nameLabels: 'Name of the selected tile', showOnWake: 'Open at wake', sourcesPage: 'Sources page', controlCenterHint: '“Control center” under the bar', useSourceImages: 'Samsung’s pictures for HDMI tiles', connectedSourcesOnly: 'Only connected inputs', hideTvSource: 'Hide TV'};
 var MQTT_FIELDS = ['enabled', 'host', 'port', 'tls', 'ca', 'username', 'topicPrefix', 'deviceName', 'keyEvents'];
 // Groups loading never switches off: Samsung Home has its own warning (the TV may not start without it).
 var QUICK_NEVER = ['samsung-home'];
@@ -43,8 +44,8 @@ function build(src) {
     var s = {}, notRead = {};
     var d = src.dock;
     if (d) s.launcher = {mode: d.customApp ? 'custom' : d.enabled ? 'vetro' : 'off', customApp: d.customApp || null,
-        fixTizenTube: bool(d.fixTizenTube), closeIdleHome: d.closeIdleHome !== false, volumePill: bool(d.volumePill), soundbarLevel: bool(d.soundbarLevel), numberPad: bool(d.numberPad),
-        noMotion: bool(d.noMotion), nameLabels: bool(d.nameLabels), sourcesPage: d.sourcesPage !== false, controlCenterHint: d.controlCenterHint !== false, useSourceImages: d.useSourceImages !== false, connectedSourcesOnly: bool(d.connectedSourcesOnly), hideTvSource: bool(d.hideTvSource),
+        fixTizenTube: bool(d.fixTizenTube), closeIdleHome: d.closeIdleHome !== false, volumePill: bool(d.volumePill), receiverVolume: bool(d.receiverVolume), bluetoothVolume: bool(d.bluetoothVolume), opticalVolume: bool(d.opticalVolume), soundbarLevel: bool(d.soundbarLevel), numberPad: bool(d.numberPad),
+        noMotion: bool(d.noMotion), nameLabels: bool(d.nameLabels), showOnWake: d.showOnWake !== false, sourcesPage: d.sourcesPage !== false, controlCenterHint: d.controlCenterHint !== false, useSourceImages: d.useSourceImages !== false, connectedSourcesOnly: bool(d.connectedSourcesOnly), hideTvSource: bool(d.hideTvSource),
         volumeEdge: EDGES.indexOf(d.volumeEdge) >= 0 ? d.volumeEdge : 'left', appStore: d.appStore === 'samsung' ? 'samsung' : 'tvstore', clock: CLOCKS.indexOf(d.clock) >= 0 ? d.clock : 'off',
         cards: ids(d.cards, CARD_RE, 4)};
     else notRead.launcher = 'unreadable';
@@ -158,11 +159,29 @@ function plan(want, cur) {
     section('remapper', function (f, now) { if (!same(f.rules, now.rules)) step('remapper', f.rules.length + ' Remapper rule' + (f.rules.length === 1 ? '' : 's'), '/remap', {rules: f.rules}, false); });
     section('launcher', function (f, now) {
         var running = now.mode !== 'off';
+        // Use the dock's launch arguments after each planned change. A blocked
+        // change never runs, so later switches must still see the previous state.
+        var planned = now, appliedVolumeEdge = cur.appliedVolumeEdge;
         DOCK_SWITCHES.forEach(function (k) {
             if (f[k] === undefined || f[k] === now[k]) return;
-            step('launcher', DOCK_LABELS[k] + (f[k] ? ' on' : ' off'), '/dock', {action: k, on: f[k]}, DOCK_ROOT[k] || (running && (k === 'noMotion' || k === 'nameLabels' || k === 'sourcesPage' || k === 'controlCenterHint' || k === 'soundbarLevel')));
+            var after = Object.assign({}, planned);
+            after[k] = f[k];
+            var argsChanged = volumeArgs(planned) !== volumeArgs(after);
+            var edgeRestart = now.mode === 'custom' && after.volumePill === true && appliedVolumeEdge !== planned.volumeEdge &&
+                (k === 'volumePill' || argsChanged);
+            var restarts = running && (argsChanged || edgeRestart || k === 'noMotion' || k === 'nameLabels' ||
+                k === 'showOnWake' || k === 'sourcesPage' || k === 'controlCenterHint');
+            var needsRoot = DOCK_ROOT[k] || restarts;
+            step('launcher', DOCK_LABELS[k] + (f[k] ? ' on' : ' off'), '/dock', {action: k, on: f[k]}, needsRoot);
+            if (!needsRoot || cur.root) {
+                planned = after;
+                if (restarts) appliedVolumeEdge = planned.volumeEdge;
+            }
         });
-        if (f.volumeEdge && f.volumeEdge !== now.volumeEdge) step('launcher', 'Volume bar position: ' + f.volumeEdge, '/dock', {action: 'volumeEdge', edge: f.volumeEdge}, running);
+        if (f.volumeEdge && f.volumeEdge !== now.volumeEdge) {
+            var restart = now.mode === 'vetro' || (now.mode === 'custom' && planned.volumePill === true);
+            step('launcher', 'Volume bar position: ' + f.volumeEdge, '/dock', {action: 'volumeEdge', edge: f.volumeEdge}, restart);
+        }
         if (f.clock && f.clock !== now.clock) step('launcher', 'Clock: ' + (f.clock === 'off' ? 'off' : f.clock + '-hour'), '/dock', {action: 'clock', clock: f.clock}, running);
         if (f.appStore && f.appStore !== now.appStore) step('launcher', 'Store in All apps: ' + (f.appStore === 'samsung' ? 'Samsung' : 'TV-Store'), '/dock', {action: 'appStore', store: f.appStore}, false);
         if (f.cards && !same(f.cards, now.cards)) {

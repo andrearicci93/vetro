@@ -30,6 +30,8 @@ var SDB_ACCESS_FILE = '/opt/usr/home/owner/share/vetro-sdb-access.json';
 var debloatCommands = require('./debloat-commands.js');
 var STAGE = '/home/owner/share/tmp/sdk_tools';
 var VDDEBUG_AGENT_PORT = 26202;
+var PHYSMAP_AGENT_FILE = '/opt/usr/home/owner/share/vetro-physmap-agent.json';
+var PHYSMAP_FIRMWARE = /^T-[A-Z0-9]{2,12}(?:-\d{4})?-(\d{1,5})\.\d{1,3}$/;
 var PROBE_FILE = '/opt/usr/home/owner/share/vetro-probe.json';
 
 function platformMajor(value) {
@@ -42,6 +44,42 @@ function backendForPlatformVersion(value) {
     if (major === 10) return 'vddebugmenu';
     if (major !== null) return 'sdb-archive';
     return null;
+}
+
+// Firmware patches 1722.x (T-KSU2EBUABC-1722.0, T-PTMUABC/T-PTMDEUC-1722.1) and
+// PontusM 1740.x (T-PTMLWWC-1740.0, T-PTMWWC-1740.1, Tizen 6.5): the SDB archive route and
+// the vddebugmenu route are both closed, so root comes from the companion dotnet TPK
+// (appid org.vetro.physmap): it patches its own credentials and connects back to this
+// service as the root agent on 127.0.0.1:26202 (same protocol as the archive/vddebug agent).
+// NikeL 1722/1740/0090 and X22UD 1722 now also use the TPK dynamic probe.
+// /etc/prd_info.ini is world-readable text and names the patch version.
+function firmwareVersion() {
+    try {
+        var text = fs.readFileSync('/etc/prd_info.ini', 'utf8');
+        var m = /^Version=([^;\r\n]+)/m.exec(String(text || ''));
+        return m ? m[1].trim() : null;
+    } catch (e) { return null; }
+}
+
+function backendForFirmware(fw) {
+    var text = String(fw || '');
+    if (/^T-NKL[A-Z0-9]*-0090(?:[.-]|$)/i.test(text)) return 'physmap';
+    var m = PHYSMAP_FIRMWARE.exec(text);
+    if (!m) return null;
+    var patch = Number(m[1]);
+    if (patch === 1722 && /^T-(?:KSU2E[A-Z0-9]*|PTM[A-Z0-9]*|X22UD[A-Z0-9]*|NKL[A-Z0-9]*)-1722\./i.test(text)) return 'physmap';
+    if (patch === 1740 && /^T-(?:PTMLWWC|PTMWWC|NKL[A-Z0-9]*)-1740\./i.test(text)) return 'physmap';
+    if (patch === 90 && /^T-NKL[A-Z0-9]*-0090\./i.test(text)) return 'physmap';
+    return null;
+}
+
+// The widget posts the firmware (webapis.productinfo.getFirmware, index.html) into the stored probe: a fallback for
+// when the service may not read /etc/prd_info.ini under its SMACK label.
+function storedFirmware() {
+    try {
+        var report = JSON.parse(fs.readFileSync(PROBE_FILE, 'utf8'));
+        return (report && report.settings && report.settings.firmware) || null;
+    } catch (e) { return null; }
 }
 
 // The runtime bundle the agent is built for, chosen by the OS generation and
@@ -93,6 +131,17 @@ function detectRootBackend() {
     if (process.env.VETRO_ROOT_BACKEND === 'sdb-archive') {
         return {backend: 'sdb-archive', source: 'environment', platformVersion: null};
     }
+    if (process.env.VETRO_ROOT_BACKEND === 'physmap') {
+        return {backend: 'physmap', source: 'environment', platformVersion: null};
+    }
+    var fw = firmwareVersion();
+    if (backendForFirmware(fw)) {
+        return {backend: 'physmap', source: 'firmware', platformVersion: fw};
+    }
+    var sfw = storedFirmware();
+    if (backendForFirmware(sfw)) {
+        return {backend: 'physmap', source: 'stored-probe-firmware', platformVersion: sfw};
+    }
     var version = storedPlatformVersion();
     var backend = backendForPlatformVersion(version);
     if (backend) return {backend: backend, source: 'stored-probe', platformVersion: version};
@@ -133,7 +182,6 @@ function bootstrapLog(event, detail) {
 function bootstrapStep(step, status, detail) {
     state.bootstrap = { step: step, status: status, detail: detail === undefined ? null : String(detail).slice(0, 1600), at: Date.now() };
     bootstrapLog('step-' + step, status + (detail === undefined ? '' : ': ' + detail));
-    persist();
 }
 
 function selfIdentity() {
@@ -192,6 +240,17 @@ function prepareHostBootstrap(agentPort) {
     fs.symlinkSync(agentDir, VDDEBUG_SHORT_LINK);
 }
 
+// The physmap TPK (root, CAP_MAC_OVERRIDE after its own cred patch) reads this file and connects to the listener.
+// Written atomically with mode 0600; rewritten on every service start because the HMAC secret is per service life.
+function writePhysmapAgentFile(port) {
+    var dir = path.dirname(PHYSMAP_AGENT_FILE);
+    try { fs.mkdirSync(dir, 493); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    var tmp = PHYSMAP_AGENT_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({port: port, secret: secretB64, secret_hex: secret.toString('hex')}) + '\n', {mode: 384});
+    fs.renameSync(tmp, PHYSMAP_AGENT_FILE);
+    try { fs.chmodSync(PHYSMAP_AGENT_FILE, 384); } catch (e) {}
+}
+
 // Start the agent with detached standard streams so the archive launcher
 // returns and releases SDB command processing. setsid() in the agent alone
 // does not release the waiting tar/archive parents. Paths are baked in once.
@@ -226,6 +285,17 @@ function removeTree(p) {
         fs.rmdirSync(p);
     } else fs.unlinkSync(p);
 }
+function cleanGates(tmpDir) {
+    var dir = tmpDir || '/tmp';
+    var removed = 0, remaining = 0;
+    try {
+        fs.readdirSync(dir).forEach(function (n) {
+            if (!/^s-[0-9a-f]{16}$/.test(n)) return;
+            try { fs.rmdirSync(dir + '/' + n); removed++; } catch (e) { remaining++; }
+        });
+    } catch (e) {}
+    return { removed: removed, remaining: remaining };
+}
 function cleanStage(keep) {
     var removed = [];
     var onDemand = STAGE + '/on-demand';
@@ -250,32 +320,33 @@ function cleanStage(keep) {
             if (m && !spared[m[1]]) { try { fs.unlinkSync(onDemand + '/' + n); } catch (e) {} }
         });
     } catch (e) {}
+    // Sweep stale SDB gate directories only during stage cleanup (never inside buildInjection).
+    cleanGates('/tmp');
     return removed;
 }
 
-function prepare(agentPort, runtime) {
+function prepare(agentPort, runtime, vdOnly) {
+    var skipArchive = !!vdOnly;
     // crypto.generateKeyPairSync and KeyObject.export need Node 10.12+. Tizen 4
     // and 5.5 run Node 4.4, where the adapter must not touch the file system or
     // keep retrying: report it once and leave the rest of the service running.
-    if (typeof crypto.generateKeyPairSync !== 'function') {
+    if (!skipArchive && typeof crypto.generateKeyPairSync !== 'function') {
         var unsupported = new Error('root agent needs Node 10.12+ (this runtime has ' + process.version + ')');
         unsupported.code = 'platformUnsupported';
         throw unsupported;
     }
 
     var staging = ensureDir(STAGE + '/' + pkg);
-    var onDemand = ensureDir(STAGE + '/on-demand');
-
-    var keys = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-    var publicPem = keys.publicKey.export({ type: 'spki', format: 'pem' });
-    var privatePem = keys.privateKey.export({ type: 'pkcs8', format: 'pem' });
+    var onDemand = skipArchive ? null : ensureDir(STAGE + '/on-demand');
 
     var bundle = path.join(__dirname, '..', 'payload');
     if (runtime === '6.0') bundle = path.join(bundle, 'net6');
-    var names = [
-        'SamsungTvArchiveRoot.dll', 'SamsungTvArchiveRoot.runtimeconfig.json', 'SamsungTvArchiveRoot.deps.json',
-        'SamsungTvRootAgent.dll', 'SamsungTvRootAgent.runtimeconfig.json', 'SamsungTvRootAgent.deps.json'
-    ];
+    var names = skipArchive
+        ? ['SamsungTvRootAgent.dll', 'SamsungTvRootAgent.runtimeconfig.json', 'SamsungTvRootAgent.deps.json']
+        : [
+            'SamsungTvArchiveRoot.dll', 'SamsungTvArchiveRoot.runtimeconfig.json', 'SamsungTvArchiveRoot.deps.json',
+            'SamsungTvRootAgent.dll', 'SamsungTvRootAgent.runtimeconfig.json', 'SamsungTvRootAgent.deps.json'
+        ];
     names.forEach(function (n) {
         var data = fs.readFileSync(path.join(bundle, n));
         if (/\.runtimeconfig\.json$/.test(n)) {
@@ -286,22 +357,27 @@ function prepare(agentPort, runtime) {
         fs.writeFileSync(path.join(staging, n), data);
     });
 
-    fs.writeFileSync(path.join(staging, 'public.pem'), publicPem);
-    fs.writeFileSync(path.join(staging, 'passwd'), 'owner:x:0:0:owner:/home/owner:/bin/sh\n');
+    if (!skipArchive) {
+        var keys = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+        var publicPem = keys.publicKey.export({ type: 'spki', format: 'pem' });
+        var privatePem = keys.privateKey.export({ type: 'pkcs8', format: 'pem' });
+        fs.writeFileSync(path.join(staging, 'public.pem'), publicPem);
+        fs.writeFileSync(path.join(staging, 'passwd'), 'owner:x:0:0:owner:/home/owner:/bin/sh\n');
 
-    var launch = buildLaunchScript(agentPort);
-    var tarBuf = tarGz([{ name: 'launch.sh', data: launch, mode: 448 /* 0o700 */, mtime: 0 }]);
-    var signature = crypto.sign('RSA-SHA256', tarBuf, privatePem);
+        var launch = buildLaunchScript(agentPort);
+        var tarBuf = tarGz([{ name: 'launch.sh', data: launch, mode: 448 /* 0o700 */, mtime: 0 }]);
+        var signature = crypto.sign('RSA-SHA256', tarBuf, privatePem);
 
-    fs.writeFileSync(path.join(onDemand, pkg + '.tar.gz'), tarBuf);
-    fs.writeFileSync(path.join(onDemand, pkg + '.tar.gz.signature'), signature);
+        fs.writeFileSync(path.join(onDemand, pkg + '.tar.gz'), tarBuf);
+        fs.writeFileSync(path.join(onDemand, pkg + '.tar.gz.signature'), signature);
+    }
 
     // Housekeeping only: a failure here must never fail the preparation.
     var removed = 0;
     try { removed = cleanStage(pkg).length; } catch (e) {}
     state.preparedRuntime = runtime;
     state.prepared = true;
-    state.staging = { pkg: pkg, dir: staging, onDemand: path.join(onDemand, pkg + '.tar.gz'), removedOld: removed };
+    state.staging = { pkg: pkg, dir: staging, onDemand: onDemand ? path.join(onDemand, pkg + '.tar.gz') : null, removedOld: removed };
 }
 
 // --- root agent lifecycle -------------------------------------------------
@@ -316,6 +392,7 @@ var vdProfileNext = null;      // use this profile for the next vddebugmenu atte
 var vdGenericTried = false;    // the fallback already tried the one-shot profile after the paced one
 var relaunchTimer = null;
 var callbackTimer = null;
+var cachedPreflight = null; // per-boot SDB preflight cache; invalidated on archive launch failure or stop()
 var launchGen = 0;        // invalidates stale retry timers
 var launchFailures = 0;   // consecutive failed launches since the agent last connected: drives the retry delay
 
@@ -517,7 +594,7 @@ function startAgent(resetFallback) {
     bootstrapLog('service-start', 'backend=' + ROOT_BACKEND + ' agentPort=' + VDDEBUG_AGENT_PORT);
     bootstrapStep('service', 'started', 'pid=' + process.pid + ' node=' + process.version);
     var server = new RootAgentServer({
-        port: ROOT_BACKEND === 'vddebugmenu' ? VDDEBUG_AGENT_PORT : 0,
+        port: (ROOT_BACKEND === 'vddebugmenu' || ROOT_BACKEND === 'physmap') ? VDDEBUG_AGENT_PORT : 0,
         secret: secret,
         onConnect: function (conn) {
             if (agentServer !== server || !state.running) { conn._socket.destroy(); return; }
@@ -553,6 +630,11 @@ function startAgent(resetFallback) {
             persist();
             // The agent has detached; release any remaining launch connection.
             if (launchClient) { try { sdb.close(launchClient); } catch (e) {} launchClient = null; }
+            // Sweep stale /tmp/s-* gate dirs only after agentConnected (never inside buildInjection).
+            var gates = cleanGates('/tmp');
+            if (gates.remaining > 0 && typeof conn.execute === 'function') {
+                conn.execute('rmdir /tmp/s-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f] 2>/dev/null; true', 5000).catch(function () {});
+            }
             notifyAgent(true);
         },
         onClose: function () {
@@ -578,7 +660,7 @@ function startAgent(resetFallback) {
             if (launchClient) { try { sdb.close(launchClient); } catch (e) {} launchClient = null; }
             persist();
             notifyAgent(false);
-            scheduleRelaunch();
+            if (ROOT_BACKEND !== 'physmap') scheduleRelaunch();
         }
     });
     agentServer = server;
@@ -592,6 +674,20 @@ function startAgent(resetFallback) {
             if (!startHr) startHr = process.hrtime();
             state.agentPort = port;
             bootstrapStep('agent-listener', 'listening', '127.0.0.1:' + port);
+            if (ROOT_BACKEND === 'physmap') {
+                // No SDB, no local launch: the companion TPK (started by the boot hook or opened by the owner) connects.
+                try {
+                    writePhysmapAgentFile(port);
+                    bootstrapStep('physmap-agent', 'waiting', '127.0.0.1:' + port + ' token=' + PHYSMAP_AGENT_FILE);
+                    rootPhase('agent-callback');
+                } catch (e) {
+                    state.prepareError = String(e.message || e);
+                    bootstrapStep('physmap-agent', 'failed', state.prepareError);
+                    rootFailure('preparation', 'prepare-failed');
+                    rootPhase('unsupported');
+                }
+                return;
+            }
             if (ROOT_BACKEND === 'vddebugmenu') {
                 // The TV cannot reach its own network SDB endpoint on this
                 // firmware. Prepare the agent locally and let the trusted
@@ -603,8 +699,8 @@ function startAgent(resetFallback) {
                     // runs on Tizen 10.
                     var vdRuntime = payloadRuntimeForPlatform(state.rootBackendDetection.platformVersion) || '6.0';
                     bootstrapStep('preparation', 'started', 'runtime=' + vdRuntime + ' backend=vddebugmenu stage=' + STAGE + '/' + pkg);
-                    prepare(port, vdRuntime);
-                    bootstrapStep('preparation', 'ok', JSON.stringify({runtime: state.preparedRuntime, staging: state.staging, files: ['SamsungTvRootAgent.dll', 'SamsungTvRootAgent.runtimeconfig.json', 'public.pem', 'passwd']}));
+                    prepare(port, vdRuntime, true);
+                    bootstrapStep('preparation', 'ok', JSON.stringify({runtime: state.preparedRuntime, staging: state.staging, files: ['SamsungTvRootAgent.dll', 'SamsungTvRootAgent.runtimeconfig.json', 'SamsungTvRootAgent.deps.json']}));
                     prepareHostBootstrap(port);
                     bootstrapStep('host-bootstrap', 'ready', 'launcher=/tmp/vetro/l.sh token=staging/root-agent.token symlink=' + VDDEBUG_SHORT_LINK);
                     bootstrapStep('local-sdb', 'starting', 'attempting TV-local SDB at 127.0.0.1:26101');
@@ -615,6 +711,7 @@ function startAgent(resetFallback) {
                     bootstrapStep('preparation', 'failed', state.prepareError);
                     rootFailure('preparation', e.code || 'prepare-failed');
                     rootPhase('unsupported');
+                    persist();
                 }
                 return;
             }
@@ -625,7 +722,7 @@ function startAgent(resetFallback) {
 }
 
 function setRootBackend(backend, platformVersion, source) {
-    if (backend !== 'vddebugmenu' && backend !== 'sdb-archive') return false;
+    if (backend !== 'vddebugmenu' && backend !== 'sdb-archive' && backend !== 'physmap') return false;
     if (ROOT_BACKEND === backend) return false;
     ROOT_BACKEND = backend;
     state.rootBackendDetection = {backend: backend, source: source || 'widget-platform-capability', platformVersion: platformVersion || null};
@@ -639,6 +736,8 @@ function setRootBackend(backend, platformVersion, source) {
 }
 
 function setRootBackendFromPlatformVersion(value) {
+    // 1722 firmware pins the physmap backend; the Tizen major (6.5) must not move it back to the closed SDB route.
+    if (ROOT_BACKEND === 'physmap') return false;
     var backend = backendForPlatformVersion(value);
     // A fallback to vddebugmenu already happened on this TV; a late probe must
     // not move it back to the archive path that just failed.
@@ -649,15 +748,46 @@ function setRootBackendFromPlatformVersion(value) {
 // Switch to vddebugmenu once when the archive route is blocked on Tizen 6-9.
 // reason is the bootstrap step: 'preflight' (the 1722 backport) or
 // 'archive-gate' (the sdbd .NET dev gate).
+// Why the handover did not happen, as one fixed word on the detection: a report from a TV where the
+// debug menu was never tried then says which condition failed (no readable platform version, a firmware
+// outside the window, a different backend) instead of leaving the next reader to guess. setRootBackend
+// builds a fresh detection object, so a switch drops the word.
+function fallbackDeclined(word) {
+    if (state.rootBackendDetection.declined !== word) state.rootBackendDetection.declined = word;
+}
+
 function tryVddebugFallback(reason, detail) {
-    if (backendFallback || ROOT_BACKEND !== 'sdb-archive') return false;
+    if (backendFallback) { fallbackDeclined('already-tried'); return false; }
+    if (ROOT_BACKEND !== 'sdb-archive') { fallbackDeclined('not-archive'); return false; }
     var platform = state.rootBackendDetection.platformVersion || storedPlatformVersion() || releasePlatformVersion();
     var major = platformMajor(platform);
-    if (major === null || major < 6 || major > 9) return false;
+    if (major === null) { fallbackDeclined('platform-unknown'); return false; }
+    if (major < 6 || major > 9) { fallbackDeclined('platform-outside-window'); return false; }
     backendFallback = true;
     bootstrapStep(reason, 'fallback', detail + '; trying vddebugmenu on Tizen ' + platform);
     setRootBackend('vddebugmenu', platform, reason === 'preflight' ? 'archive-fallback' : 'archive-gate');
     return true;
+}
+
+// The last step of the chain: the TV is not in the firmware table, the SDB archive failed and the debug menu refused or never
+// connected. The companion TPK is then the only route left, so the service switches to it and waits for its agent; the
+// dashboard says the package is missing. Once per service life, and nothing more is tried after it.
+var physmapTried = false;
+function tryPhysmapFallback(reason, detail) {
+    if (physmapTried || ROOT_BACKEND === 'physmap') return false;
+    // An operator who pinned the backend with VETRO_ROOT_BACKEND keeps it, refusals included: the chain is for the TVs
+    // where nobody chose.
+    if (state.rootBackendDetection.source === 'environment') { fallbackDeclined('chosen'); return false; }
+    physmapTried = true;
+    bootstrapStep(reason, 'fallback', detail + '; trying the companion TPK');
+    setRootBackend('physmap', state.rootBackendDetection.platformVersion || null, 'vddebug-fallback');
+    return true;
+}
+// The debug menu has two shapes (paced on 6-9, one-shot on 10). Only when the one-shot profile is the one that failed, and
+// only on the archive fallback, is the menu out of options: an explicitly chosen backend keeps its own retries.
+function menuGaveUp() {
+    return ROOT_BACKEND === 'vddebugmenu' && state.vdProfile === 'generic'
+        && /^archive-/.test(state.rootBackendDetection.source || '');
 }
 
 // Firmware 1722.x / 1740.x (#223 #319 #389 #397 #411): the debug menu refuses the task name (vddebugmenu.js TASK_REFUSED), so
@@ -665,6 +795,7 @@ function tryVddebugFallback(reason, detail) {
 // chose it. The same line gets the same answer every time: Vetro stops trying until the service starts again (the next boot),
 // reports the fixed code and lets go of the TV's single SDB connection. Nothing is saved: a later start costs one attempt.
 function refuseRoute() {
+    if (tryPhysmapFallback('vddebug-menu', 'the debug menu refuses the task name')) return;
     state.unsupported = true;
     rootFailure('launch-command', 'vddebugTaskRefused');
     rootPhase('unsupported');
@@ -672,10 +803,11 @@ function refuseRoute() {
     if (relaunchTimer) { clearTimeout(relaunchTimer); relaunchTimer = null; }
     if (launchClient) { try { sdb.close(launchClient); } catch (e) {} launchClient = null; }
     bootstrapStep('vddebugmenu', 'refused', 'the debug menu refuses the task name on this firmware; not tried again until the service restarts');
+    persist();
 }
 
 function scheduleRelaunch() {
-    if (!state.running || state.unsupported || relaunchTimer) return;
+    if (!state.running || state.unsupported || relaunchTimer || ROOT_BACKEND === 'physmap') return;
     rootPhase('retrying');
     relaunchTimer = setTimeout(function () {
         relaunchTimer = null;
@@ -684,6 +816,7 @@ function scheduleRelaunch() {
 }
 
 function relaunch() {
+    if (ROOT_BACKEND === 'physmap') return;
     if (launching || agentConnected || !agentServer || !state.running || state.unsupported) return;
     launching = true;
     clearCallbackTimer();
@@ -726,7 +859,13 @@ function relaunch() {
             bootstrapStep('preflight', 'bypassed', 'local SDB handshake ok; using the vddebugmenu backend');
             return { runtime: state.preparedRuntime || '6.0', source: 'verified-vddebugmenu-local-sdb', skipped: true };
         }
-        return checkTarget({run: createPreflightRunner(client, buildInjection)});
+        if (cachedPreflight) {
+            return Object.assign({}, cachedPreflight, { source: 'cached' });
+        }
+        return checkTarget({run: createPreflightRunner(client, buildInjection)}).then(function (result) {
+            if (state.running && gen === launchGen) cachedPreflight = result;
+            return result;
+        });
     }).then(function (assessment) {
         if (!state.running || gen !== launchGen || agentConnected) return;
         lap('preflightMs');
@@ -736,7 +875,7 @@ function relaunch() {
         rootPhase('preparing');
         if (!state.prepared || state.preparedRuntime !== assessment.runtime) {
             state.prepared = false;
-            try { prepare(state.agentPort, assessment.runtime); } catch (e) {
+            try { prepare(state.agentPort, assessment.runtime, ROOT_BACKEND === 'vddebugmenu'); } catch (e) {
                 state.prepareError = String(e.message || e);
                 e.code = 'prepare-failed';
                 throw e;
@@ -780,12 +919,15 @@ function relaunch() {
             // cannot start a second attempt while a 60s dispatch is still in flight.
             var callbackExpired = false;
             function retryAfterTimeout() {
+                if (ROOT_BACKEND === 'sdb-archive') cachedPreflight = null;
                 if (ROOT_BACKEND === 'vddebugmenu' && state.vdProfile === 'paced' && !vdGenericTried
                     && /^archive-/.test(state.rootBackendDetection.source || '') && !entry.err) {
                     vdGenericTried = true;
                     vdProfileNext = 'generic';
                     bootstrapLog('vddebug-profile', 'paced did not connect; next attempt uses generic');
                 }
+                // The one-shot profile did not connect either: on this TV the menu route is over, and the chain ends on the TPK.
+                if (menuGaveUp() && tryPhysmapFallback('vddebug-menu', 'the one-shot menu profile did not connect')) return;
                 // Keep a more specific error from this launch when available.
                 if (!entry.err) rootFailure('agent-callback', 'agent-timeout');
                 launchFailures++;
@@ -809,6 +951,7 @@ function relaunch() {
             // connection closed (which ends the stream) and the lock released.
             dispatchGuard = setTimeout(function () {
                 if (dispatchSettled || gen !== launchGen) return;
+                if (ROOT_BACKEND === 'sdb-archive') cachedPreflight = null;
                 entry.err = entry.err || 'launch command did not settle';
                 bootstrapLog('launch-error', entry.err);
                 if (launchClient) { try { sdb.close(launchClient); } catch (e) {} launchClient = null; }
@@ -838,18 +981,20 @@ function relaunch() {
                 }
                 return sdb.exec(client, 'shell:0 appinstall tpk ' + injection, { timeout: 60000 });
             }).then(function (out) {
-                entry.output = out;
+                entry.output = out === undefined || out === null ? '' : String(out).slice(0, 512);
                 bootstrapLog(ROOT_BACKEND === 'vddebugmenu' ? 'vddebugmenu-return' : 'archive-return', out);
                 if (gen === launchGen) { lap('dispatchMs'); times.dispatchHr = times.hr; }
                 if (state.running && gen === launchGen && !agentConnected
-                    && ROOT_BACKEND === 'sdb-archive' && archiveGateRefused(out)
-                    && tryVddebugFallback('archive-gate', 'the TV refuses .NET appinstall')) {
-                    return;
+                    && ROOT_BACKEND === 'sdb-archive' && archiveGateRefused(out)) {
+                    cachedPreflight = null;
+                    if (tryVddebugFallback('archive-gate', 'the TV refuses .NET appinstall')) return;
                 }
                 if (state.running && gen === launchGen && !agentConnected) rootPhase('agent-callback');
             }).catch(function (e) {
+                if (ROOT_BACKEND === 'sdb-archive') cachedPreflight = null;
                 entry.err = String(e.message || e);
                 bootstrapLog('launch-error', entry.err);
+                if (gen === launchGen && launchClient) { try { sdb.close(launchClient); } catch (ignored) {} launchClient = null; }
                 if (e.code === 'vddebugTaskRefused' && state.running && gen === launchGen && !agentConnected) {
                     callbackExpired = false;
                     refuseRoute();
@@ -865,6 +1010,8 @@ function relaunch() {
                     vdProfileNext = 'generic';
                     bootstrapLog('vddebug-profile', 'paced failed (' + (e.code || 'error') + '); next attempt uses generic');
                 }
+                // The one-shot profile failed too and both earlier routes are closed: switch to the companion package.
+                if (menuGaveUp() && tryPhysmapFallback('vddebug-menu', 'the one-shot menu profile failed (' + (e.code || 'error') + ')')) return;
                 if (state.running && gen === launchGen && !agentConnected) {
                     rootFailure('launch-command', transportCode(e));
                     rootPhase('agent-callback');
@@ -957,6 +1104,7 @@ function stop() {
     state.sdbTunnel = { listening: false };
     launching = false;
     launchFailures = 0;
+    cachedPreflight = null;
     vdGenericTried = false;
     vdProfileNext = null;
     state.vdProfile = null;
@@ -989,9 +1137,19 @@ function setApplicationsEnabled(appIds, enabled) {
         return agentExecute(command, 60000);
     } catch (error) { return Promise.reject(error); }
 }
+// The physmap TPK holds this secret in its token file and uses it to fetch the diagnostic report from the service: that TV
+// may have no developer console, so the dashboard's sign-in gate is not a route there. Constant time, and never echoed.
+function matchesAgentSecret(expected, value) {
+    if (typeof expected !== 'string' || typeof value !== 'string') return false;
+    var a = Buffer.from(value, 'utf8'), b = Buffer.from(expected, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function agentSecret(value) { return matchesAgentSecret(secretB64, value); }
 module.exports = {start: startAgent, stop: stop, status: status, execute: agentExecute, onAgent: onAgent, retryNow: retryNow,
+    agentSecret: agentSecret, matchesAgentSecret: matchesAgentSecret,
     sdbAccess: sdbAccess, setSdbAccess: setSdbAccess, install: install, setApplicationsEnabled: setApplicationsEnabled,
     setRootBackend: setRootBackend, setRootBackendFromPlatformVersion: setRootBackendFromPlatformVersion,
     backendForPlatformVersion: backendForPlatformVersion, payloadRuntimeForPlatform: payloadRuntimeForPlatform,
+    firmwareVersion: firmwareVersion, storedFirmware: storedFirmware, backendForFirmware: backendForFirmware,
     archiveGateRefused: archiveGateRefused,
     parseReleasePlatformVersion: parseReleasePlatformVersion, releasePlatformVersion: releasePlatformVersion};

@@ -2,8 +2,8 @@
 // Credit: the mechanism and this test come from zabique (https://github.com/zabique/vetro, branch fork/extras); the
 // global switch, learn() and the Vetro-package rule are new here.
 // Apps the user removed stay removed. At the source: their store ids go into webappservice's list of recommended
-// apps the user uninstalled (WASConfigTable RESERVED_19), which its app sync skips. Backstop: check() uninstalls
-// any that comes back anyway and logs it.
+// apps the user uninstalled (WASConfigTable RESERVED_19), which its app sync skips. An app on the list that is installed
+// again was installed by the user: check() takes it off the list and logs it, and never uninstalls anything.
 const assert = require('assert').strict;
 const fs = require('fs'), os = require('os'), path = require('path');
 const M = require('../service/keep-removed.js');
@@ -63,7 +63,7 @@ const app = (id, removable = true, system = false) => ({ id, removable, system }
     // Empty list: nothing runs at all.
     let t = tv({});
     let k = new KeepRemoved(t.execute, { path: fresh() }); k.setEnabled(true);
-    assert.deepEqual((await k.check()).removed, []);
+    assert.deepEqual((await k.check()).allowed, []);
     assert.equal(t.cmds.length, 0);
 
     // The source fix: the listed apps' store ids join Samsung's own entry, once; the TV has nothing to undo.
@@ -73,7 +73,7 @@ const app = (id, removable = true, system = false) => ({ id, removable, system }
     k.change('set', ['MCmYXNxgcu', 'org.tizen.primevideo']);
     let r = await k.check();
     assert.equal(t.reserved, '3201712015358,3201901017640,3201910019365');
-    assert.deepEqual([r.source.changed, r.removed, k.history()], [true, [], []]);
+    assert.deepEqual([r.source.changed, r.allowed, k.history()], [true, [], []]);
     r = await k.check();
     assert.deepEqual([r.source.changed, t.writes], [false, 1], 'no write while it is right');
 
@@ -93,54 +93,67 @@ const app = (id, removable = true, system = false) => ({ id, removable, system }
     r = await k.check();
     assert.equal(t.writes, 3, 'nothing left of ours: no more writes');
 
-    // Backstop: Prime Video and Apple TV came back anyway; both are uninstalled, logged, the Home row pruned.
-    let pruned = [];
-    t = tv({ rows: { 'org.tizen.primevideo': '3201910019365', 'com.samsung.tv.aria-video': '3201807016597' },
-        installed: [app('org.tizen.primevideo'), app('com.samsung.tv.aria-video'), app('org.tizen.netflix-app')] });
-    k = new KeepRemoved(t.execute, { path: fresh(), now: () => 1234, onRemoved: async x => { pruned = pruned.concat(x); } }); k.setEnabled(true);
-    k.change('set', ['org.tizen.primevideo', 'com.samsung.tv.aria-video', 'MCmYXNxgcu']);
+    // Installed again (Xbox from Samsung's store, 2026-12-17): the user wants it. It leaves the list, its store id leaves
+    // RESERVED_19 (Samsung's own entry stays), nothing is uninstalled, and the history says so.
+    t = tv({ rows: { GHI3a0zMSx: '3202203026799', MCmYXNxgcu: '3201901017640' }, reserved: '3201712015358' });
+    k = new KeepRemoved(t.execute, { path: fresh(), now: () => 1234 }); k.setEnabled(true);
+    k.change('set', ['GHI3a0zMSx', 'MCmYXNxgcu']);
+    await k.check();
+    assert.equal(t.reserved, '3201712015358,3202203026799,3201901017640');
+    t.installed = [app('GHI3a0zMSx'), app('org.tizen.netflix-app')];
     r = await k.check();
-    assert.deepEqual(r.removed, ['org.tizen.primevideo', 'com.samsung.tv.aria-video']);
-    assert.deepEqual(pruned, r.removed);
-    assert.deepEqual(k.history(), [{ at: 1234, removed: r.removed }], 'kept across restarts');
-    assert.ok(t.installed.some(x => x.id === 'org.tizen.netflix-app'), 'unlisted apps are never touched');
-    assert.ok(!t.cmds.includes('pkgcmd -u -n MCmYXNxgcu'), 'an app that is not back is not uninstalled again');
+    assert.deepEqual(r.allowed, ['GHI3a0zMSx']);
+    assert.deepEqual(k.list(), ['MCmYXNxgcu']);
+    assert.equal(t.reserved, '3201712015358,3201901017640', 'its id leaves Samsung\'s skip list in the same run');
+    assert.deepEqual(k.history(), [{ at: 1234, allowed: ['GHI3a0zMSx'] }], 'kept across restarts');
+    assert.ok(!t.cmds.some(c => c.startsWith('pkgcmd')), 'nothing is ever uninstalled');
+    assert.ok(t.installed.some(x => x.id === 'GHI3a0zMSx'), 'the app the user installed stays');
+    r = await k.check();
+    assert.deepEqual([r.allowed, k.history().length], [[], 1], 'logged once');
 
-    // A system or non-removable package is reported, never uninstalled; a failed uninstall is reported.
-    t = tv({ installed: [app('lib-core', false, true), app('Stuck00001')] });
+    // A system or non-removable package that shows up again is let stay the same way.
+    t = tv({ installed: [app('lib-core', false, true)] });
     k = new KeepRemoved(t.execute, { path: fresh() }); k.setEnabled(true);
     k.change('set', ['lib-core', 'Stuck00001']);
     r = await k.check();
-    assert.deepEqual(r.removed, []);
-    assert.deepEqual(r.skipped.map(s => s.packageId + ':' + s.reason), ['lib-core:not removable', 'Stuck00001:error -1']);
-    assert.ok(!t.cmds.includes('pkgcmd -u -n lib-core'));
+    assert.deepEqual([r.allowed, k.list()], [['lib-core'], ['Stuck00001']]);
     assert.throws(() => k.change('wipe', []), /Unknown action/);
 
-    // Registry unreadable: the source step reports it and writes nothing; the backstop still runs.
+    // Package list unreadable: nothing leaves the list.
+    t = tv({ rows: { MCmYXNxgcu: '3201901017640' } });
+    const noPkg = async cmd => (Buffer.from(cmd.split(' ')[1] || '', 'base64').toString().includes('package_info') ? { exit_code: 1, stdout: '', stderr: 'db locked' } : t.execute(cmd));
+    k = new KeepRemoved(noPkg, { path: fresh() }); k.setEnabled(true);
+    k.change('set', ['MCmYXNxgcu']);
+    r = await k.check();
+    assert.deepEqual([r.allowed, r.error, k.list(), t.reserved], [[], 'db locked', ['MCmYXNxgcu'], '3201901017640']);
+
+    // Registry unreadable: the source step reports it and writes nothing; a reinstalled app still leaves the list.
     t = tv({ installed: [app('org.tizen.primevideo')] });
     const broken = async cmd => (Buffer.from(cmd.split(' ')[1] || '', 'base64').toString().includes('WASConfigTable') ? { exit_code: 1, stdout: '' } : t.execute(cmd));
     k = new KeepRemoved(broken, { path: fresh() }); k.setEnabled(true);
-    k.change('set', ['org.tizen.primevideo']);
+    k.change('set', ['org.tizen.primevideo', 'MCmYXNxgcu']);
     r = await k.check();
     assert.equal(r.source.error, 'Samsung app registry unavailable');
-    assert.deepEqual([r.removed, t.writes], [['org.tizen.primevideo'], 0]);
+    assert.deepEqual([r.allowed, t.writes, k.list()], [['org.tizen.primevideo'], 0, ['MCmYXNxgcu']]);
 
-    // The switch is global: off, the list is kept but RESERVED_19 gets only Samsung's entries and nothing is uninstalled.
+    // The switch is global: off, the list is kept but RESERVED_19 gets only Samsung's entries and nothing is touched.
     t = tv({ rows: { MCmYXNxgcu: '3201901017640' }, reserved: '3201712015358', installed: [app('MCmYXNxgcu')] });
     k = new KeepRemoved(t.execute, { path: fresh() });
     assert.equal(k.enabled(), true, 'on by default');
     k.setEnabled(false);
     k.change('set', ['MCmYXNxgcu']);
     r = await k.check();
-    assert.deepEqual([t.reserved, r.removed, t.writes], ['3201712015358', [], 0], 'switched off: nothing happens');
+    assert.deepEqual([t.reserved, r.allowed, t.writes, k.list()], ['3201712015358', [], 0, ['MCmYXNxgcu']], 'switched off: nothing happens');
+    t.installed = [];
     k.setEnabled(true);
     r = await k.check();
-    assert.deepEqual([t.reserved, r.removed], ['3201712015358,3201901017640', ['MCmYXNxgcu']]);
+    assert.deepEqual([t.reserved, r.allowed], ['3201712015358,3201901017640', []]);
     k.setEnabled(false);
     t.installed = [app('MCmYXNxgcu')];
     r = await k.check();
     assert.equal(t.reserved, '3201712015358', 'off: Vetro ids leave, Samsung entry stays');
-    assert.deepEqual([r.removed, k.list(), t.installed.length], [[], ['MCmYXNxgcu'], 1], 'off: list kept, no backstop');
+    assert.deepEqual([r.allowed, k.list()], [[], ['MCmYXNxgcu']], 'off: list kept, nothing checked');
+    t.installed = [];
     k.setEnabled(true);
     await k.check();
     assert.equal(t.reserved, '3201712015358,3201901017640', 'back on: the remembered store id is used');
@@ -224,5 +237,5 @@ const app = (id, removable = true, system = false) => ({ id, removable, system }
     r = await k.check();
     assert.equal(diskWrites, 1, 'subsequent check after owned cleared skips disk write');
 
-    console.log('PASS keep-removed: store ids recorded in RESERVED_19 (Samsung entries kept), backstop uninstalls and logs, unlisted/system/Vetro never touched');
+    console.log('PASS keep-removed: store ids recorded in RESERVED_19 (Samsung entries kept), an app installed again leaves the list and is never uninstalled, Vetro never listed');
 })().catch(e => { console.error(e); process.exit(1); });

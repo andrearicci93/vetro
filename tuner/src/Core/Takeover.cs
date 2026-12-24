@@ -48,6 +48,7 @@ namespace Tuner.Core
         private bool _held;          // the tuner was sent away while the TV app was up: leave it away until the app has been gone
         private int _unreadable;     // consecutive failed readings
         private bool _seenUp;        // the TV app has been up while the tuner was on screen (so the tuner is there because of it)
+        private bool _showAsked;     // the last poll answered Show: the TV app was up then, so the tuner it put on screen is there because of it
         private int _away;          // consecutive polls with the tuner on screen and the TV app not up
         private int _tvHasKeys;      // consecutive polls with the tuner on screen and Samsung's app holding the keys
         private int _otherHasKeys;   // consecutive polls with the TV app up and another app holding the keys
@@ -83,7 +84,14 @@ namespace Tuner.Core
                 _unreadable = 0;
                 up = IsUp(status) && tvInput;
             }
-            if (!tunerShown) { _seenUp = false; _away = 0; _tvHasKeys = 0; }
+            if (!tunerShown) { _seenUp = false; _away = 0; _tvHasKeys = 0; _showAsked = false; }
+            else if (_showAsked)
+            {
+                // Shown by the previous poll with the TV app up. Another app can come in front before this poll (at power on Samsung's live TV
+                // and a launcher that opens itself start together, #454): the TV app has been up under the tuner all the same, so leaving it
+                // hides the tuner, as it would one poll later.
+                _seenUp = true; _showAsked = false;
+            }
             if (_reclaimWait > 0) _reclaimWait--;
             if (!up)
             {
@@ -122,7 +130,9 @@ namespace Tuner.Core
                 return Step.None;
             }
             _otherHasKeys = 0;
-            return _held ? Step.None : Step.Show;
+            if (_held) return Step.None;
+            _showAsked = true;
+            return Step.Show;
         }
 
         /// <summary>The tuner was hidden (by a key, the control pipe or an app change). It stays hidden while the TV app stays up.</summary>

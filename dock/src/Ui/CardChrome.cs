@@ -279,7 +279,7 @@ namespace Launcher.Ui
         protected int ApplyChrome(TaskController c, int n, bool focused, out bool retint, bool capsule = true)
         {
             int slide = c.Slide;
-            int a = (int)Math.Round(255f * c.Presence);
+            int a = (int)Math.Round(255f * c.Presence), ga = (int)Math.Round(255f * c.ChromePresence);   // the texts, the glass
             int rows = _layout.Rows(n);
 
             if (!_clipPlaced)
@@ -323,13 +323,13 @@ namespace Launcher.Ui
                 }
             }
 
-            int key = a * 4 + (focused ? 1 : 0) + (n == 0 ? 2 : 0);
+            int key = (a * 256 + ga) * 4 + (focused ? 1 : 0) + (n == 0 ? 2 : 0);
             retint = key != _chromeKey;
             if (retint)
             {
                 _chromeKey = key;
-                TintRgb(_rim, (int)Math.Round(a * Design.ShellBorderAlpha), Design.ShellBorderColor);
-                TintRgb(_bg, (int)Math.Round(a * Design.VolumeAlpha), Design.ShellColor);
+                TintRgb(_rim, (int)Math.Round(ga * Design.ShellBorderAlpha), Design.ShellBorderColor);
+                TintRgb(_bg, (int)Math.Round(ga * Design.VolumeAlpha), Design.ShellColor);
                 TintText(_title, a);
                 TintText(_sub, a * 6 / 10);
                 // The hint is the focused card's: on the others it steps back.

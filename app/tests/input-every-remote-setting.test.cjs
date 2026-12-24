@@ -22,7 +22,7 @@ class Bridge {
     retire() { this.stop(); }
     async start(device, mode, tokens) { const d = list.find(x => x.node === device); this.current = {mode, connected: true, device: d && d.name, node: device, tokens}; return this.status(); }
 }
-function FakeMqtt() { this.config = null; this.event = () => {}; this.start = () => {}; this.setTopics = () => {}; this.channelCommandTopic = () => 'x';
+function FakeMqtt() { this.config = null; this.event = () => {}; this.start = () => {}; this.setTopics = () => {}; this.channelCommandTopic = () => 'x'; this.backlightCommandTopic = () => 'y';
     this.status = () => ({}); this.configure = c => { this.config = c; }; this.publishKey = () => {}; }
 function boot(input) {
     disk = JSON.stringify(Object.assign({rules: RULES}, input === undefined ? {} : {input}));

@@ -43,8 +43,7 @@ Leggi in questo ordine:
    (la versione più recente, con i loghi), e `preview/run/cmp-tuner.png`, `cmp-tuner-info.png`, `cmp-tuner-guide.png`. Il preview vivo è descritto in `preview/README.md`
    (non serve avviarlo; se vuoi un'immagine di una tua pagina usa `preview/shot.sh <url> <out.png>`, Chrome headless, o lo strumento di preview che hai).
 5. **Icone e immagini dei tasti** (assets nostri, si possono usare e copiare accanto al tuo file): `design/assets/tuner/` (`key_*.png`, `ring.png`, `solid.png`, `shadow.png`,
-   `dock_bg.png`) e `design/assets/dock/` (icone input `in-*.png`, `livetv.png`, ecc.), `design/assets/samsung/` (barra canale Samsung). Font TV: `SamsungOneUI` è nello
-   storage della TV (dump in `dump/rootfs`; cerca `SamsungOneUI*` con `find`); se lo usi copialo accanto al tuo file, altrimenti il fallback di `--vetro-tv-font` va bene.
+   `dock_bg.png`) e `design/assets/dock/` (icone input `in-*.png`, `livetv.png`, ecc.), `design/assets/samsung/` (barra canale Samsung). Font TV: usa il fallback di `--vetro-tv-font`; non copiare font da dump o dispositivi.
 
 ## Dati di esempio (usa questi, non inventare un'altra lista)
 - **Canali e programmi di esempio**: i 16 canali del preview, in `preview/host/tuner/TvsClient.Sim.cs` (nomi: Rai 1, Rai Sport HD, La 5 HD, Iris HD, Giallo, Canale Italia 83,
@@ -71,7 +70,7 @@ Tutto nella TUA cartella (indicata in fondo), niente fuori:
 
 ## Cose da NON fare
 - Non modificare nulla fuori dalla tua cartella (né `design/*.html`, né `tuner/`, né `preview/`, né `dock/`, né `app/`): sola lettura per tutto il resto. Niente git (nessun commit, nessun add).
-- Non copiare contenuti dalla cartella `wiki/` (è privata). Non toccare la TV né fare richieste di rete se non per caricare i loghi dall'URL pubblico nel browser.
+- Non copiare contenuti da cartelle locali fuori dal repository. Non toccare la TV né fare richieste di rete se non per caricare i loghi dall'URL pubblico nel browser.
 - Niente librerie da CDN indispensabili: la pagina deve aprirsi offline (tranne i loghi, che hanno il fallback).
 - Non aggiungere funzioni: se hai dubbi se una cosa esista già, controlla il codice in `tuner/src`.
 

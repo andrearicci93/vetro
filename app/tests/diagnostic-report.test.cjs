@@ -38,8 +38,8 @@ const probeStore=require('../service/probe');
   privacy:()=>({...poison,adId:{psid:secret},agreements:[secret],doNotTrack:1}),
   serviceApis:()=>({tizenObject:false,application:false,secret}),
   hbbtv:()=>{throw Error(secret);},
-  launcher:()=>({...poison,installed:true,enabled:true,running:true,samsungHome:false,busy:false,fixTizenTube:true,noMotion:false,nameLabels:true,sourcesPage:false,controlCenterHint:true,autorunSwitchedOff:true,customHomeDisabled:false,mode:'vetro',clock:'12',customApp:'com.example.'+secret,volumePill:true,numberPad:false,cards:['tasks',secret],appStore:secret,failures:2,hasError:true,log:secret,idleHomeClears:3,idleHomeReturns:2,idleHomeStopped:true,inputSwitch:{via:'key-then-launcher',ok:true,ms:2330,at:Date.now()-5000,label:secret,sourceIcon:'/opt/'+secret},
-   keyLog:['10:00:00.001 command VolDown','10:00:00.002 volume: the level cannot be read','10:00:01.000 command Pad','10:00:01.100 pad: elm_win_add failed','10:00:02.000 pad: sending 12-1 rc=0',
+  launcher:()=>({...poison,installed:true,enabled:true,running:true,samsungHome:false,busy:false,fixTizenTube:true,noMotion:false,nameLabels:true,showOnWake:true,sourcesPage:false,controlCenterHint:true,autorunSwitchedOff:true,customHomeDisabled:false,customApi:true,customApiActive:false,mode:'vetro',clock:'12',customApp:'com.example.'+secret,volumePill:true,receiverVolume:true,bluetoothVolume:true,opticalVolume:true,numberPad:false,cards:['tasks',secret],appStore:secret,failures:2,hasError:true,log:secret,idleHomeClears:3,idleHomeReturns:2,idleHomeStopped:true,inputSwitch:{via:'key-then-launcher',ok:true,ms:2330,at:Date.now()-5000,label:secret,sourceIcon:'/opt/'+secret},
+   keyLog:['10:00:00.001 command Receiver','10:00:00.001 volume: receiver unavailable: level or mute unsupported','10:00:00.001 command VolDown','10:00:00.002 volume: receiver read not confirmed','10:00:00.002 volume: the level cannot be read','10:00:01.000 command Pad','10:00:01.100 pad: elm_win_add failed','10:00:02.000 pad: sending 12-1 rc=0',
      '10:00:03.000 outputs: speaker selection 1, 1 rows, read in 4 ms','10:00:04.000 outputs: connect AA:BB:CC:DD:EE:FF ok','10:00:05.000 pad: /home/'+secret,'10:00:06.000 fifo: System.IO.IOException: broken','10:00:07.000 command '+secret].join('\n'),
    apps:{count:11,skipped:[{item:secret,reason:secret}]},entries:[{slug:'tizentube',label:secret,appId:'xvvl3S1TT1.TizenTubeStandalone'},{slug:'x',label:secret,appId:secret}],inputs:[{label:secret,key:'source:13'},{label:secret,key:'source:41'},{label:secret,key:secret}]}),
   tuner:()=>({...poison,installed:true,enabled:true,running:false,supported:false,busy:false,samsungTunerFound:true,failures:1,hasError:true,log:secret,error:null,
@@ -66,7 +66,7 @@ const probeStore=require('../service/probe');
  assert.equal(d.sections.startup.data.services[0].bootState,'disabled');
  assert.equal(d.sections.serviceApis.data.tizenObject,false);
  assert.equal(d.sections.hbbtv.status,'unavailable');
- assert.deepEqual(d.sections.launcher.data,{entryCount:2,inputCount:3,inputTypes:[13,41],monitorInputLayout:true,appCount:11,rowFrom:null,homeStores:null,skippedCount:1,failures:2,hasError:true,tizenTubeTile:true,installed:true,enabled:true,running:true,samsungHome:false,busy:false,fixTizenTube:true,noMotion:false,nameLabels:true,sourcesPage:false,controlCenterHint:true,autorunSwitchedOff:true,customHomeDisabled:false,mode:'vetro',clock:'12',customApp:true,volumeBar:true,soundbarLevel:null,numberPad:false,cardCount:2,tileCount:null,tileNames:null,tilePictures:null,lastTilePressFailed:null,homePictureClears:null,homePictureAgoSeconds:null,idleHomeClears:3,idleHomeReturns:2,idleHomeStopped:true,appStore:null,events:['command VolDown','volume: the level cannot be read','command Pad','pad: elm_win_add failed','pad: sending 12-1 rc=0','outputs: speaker selection 1, 1 rows, read in 4 ms','fifo: System.IO.IOException: broken'],bootTimeline:null,openings:[],inputSwitch:{via:'key-then-launcher',ok:true,ms:2330,ageSeconds:5}},'launcher: states and counts only, and the key lines of its log in fixed shapes (no device addresses, no paths) (the custom app id is reduced to a yes/no)');
+ assert.deepEqual(d.sections.launcher.data,{entryCount:2,inputCount:3,inputTypes:[13,41],monitorInputLayout:true,appCount:11,rowFrom:null,homeStores:null,skippedCount:1,failures:2,hasError:true,tizenTubeTile:true,installed:true,enabled:true,running:true,samsungHome:false,busy:false,fixTizenTube:true,noMotion:false,nameLabels:true,showOnWake:true,sourcesPage:false,controlCenterHint:true,autorunSwitchedOff:true,customHomeDisabled:false,customApi:true,customApiActive:false,mode:'vetro',clock:'12',customApp:true,volumeBar:true,receiverVolume:true,bluetoothVolume:true,opticalVolume:true,soundbarLevel:null,numberPad:false,cardCount:2,tileCount:null,tileNames:null,tilePictures:null,lastTilePressFailed:null,homePictureClears:null,homePictureAgoSeconds:null,idleHomeClears:3,idleHomeReturns:2,idleHomeStopped:true,appStore:null,events:['command Receiver','volume: receiver unavailable: level or mute unsupported','command VolDown','volume: receiver read not confirmed','volume: the level cannot be read','command Pad','pad: elm_win_add failed','pad: sent rc=0','outputs: speaker selection 1, 1 rows, read in 4 ms','fifo: System.IO.IOException: broken'],bootTimeline:null,openings:[],inputSwitch:{via:'key-then-launcher',ok:true,ms:2330,ageSeconds:5},host:null,hostFacts:null},'launcher: states and counts only, and the key lines of its log in fixed shapes (no device addresses, no paths) (the custom app id is reduced to a yes/no)');
  { // Custom tiles and the names and pictures of tiles (#290): counts only.
   const t=report.projectors.launcher({tiles:[{id:'plex',label:'Plex',actions:[{type:'mqtt',topic:'home/plex'}]}],looks:{'app:x.y':{name:'Films',picture:'0123456789ab'},'source:13':{name:'PS5'}},lastTilePress:{id:'plex',at:1,error:'boom'}});
   assert.equal(t.tileCount,1);assert.equal(t.tileNames,2);assert.equal(t.tilePictures,1);assert.equal(t.lastTilePressFailed,true);
@@ -79,7 +79,7 @@ const probeStore=require('../service/probe');
  assert.equal(report.projectors.launcher({apps:{rowFrom:'/opt/usr/home/secret'}}).rowFrom,null,'an unknown value is dropped');
  assert.equal(report.projectors.launcher({}).homeStores,null);
 }
- assert.deepEqual(d.sections.tuner.data,{failures:1,hasError:true,installed:true,enabled:true,running:false,supported:false,busy:false,samsungTunerFound:true,prerequisites:{dotnet:false,client:true,tvs:true,viewer:true},clientVersions:['1.1.12','2.0'],clientFiles:['1.3.15/Tizen.TV.Broadcast.TVService.dll','1.3.15/.ready'],clientElsewhere:['/usr/apps/org.tizen.tv-viewer/bin/Tizen.TV.Broadcast.TVService.dll'],events:[],threads:[]},'tuner: flags, which prerequisite is missing and the client version folders (numbers only); no log, no error text');
+ assert.deepEqual(d.sections.tuner.data,{failures:1,hasError:true,installed:true,enabled:true,running:false,supported:false,busy:false,samsungTunerFound:true,prerequisites:{dotnet:false,launcher:null,client:true,tvs:true,viewer:true},clientVersions:['1.1.12','2.0'],clientFiles:['1.3.15/Tizen.TV.Broadcast.TVService.dll','1.3.15/.ready'],clientElsewhere:['/usr/apps/org.tizen.tv-viewer/bin/Tizen.TV.Broadcast.TVService.dll'],events:[],threads:[]},'tuner: flags, which prerequisite is missing and the client version folders (numbers only); no log, no error text');
  assert.deepEqual(d.sections.input.data,{doubleRules:2,holdRules:1,lastGesture:{type:'single',ageSeconds:12},enabled:true,auto:true,connected:false,savedPresent:false,savedNodePresent:null,volumeKeys:true,padKey:true,problem:false,sameNameCount:3,keyedSameNameCount:null,selectableCount:2,heldNodes:1,heldBus:'virtual',unheldKeyNodes:2,unheldBluetoothNodes:1,unheldPointerNodes:0,failure:'helper-did-not-connect',helperError:'IOException: EVIOCGRAB <node> failed with errno 16',prevHelperError:null,remoconSubtype:null,remoconNode:null,remoconPhys:null,remoconPhysErrno:null,remoconCopy:null,loop:null,history:[],recentKeys:[{code:390,key:'KEY_AUX',scan:'0x000C00E9',held:false,woke:false},{code:140,key:null,scan:null,held:true,woke:false},{code:28,key:'KEY_ENTER',scan:null,held:false,woke:true},{code:null,key:null,scan:null,typed:true,held:false,woke:false},{code:null,key:null,scan:null,typed:true,held:false,woke:false}],screenOffRules:2,screenOff:{result:'ok',ageSeconds:5},screenGuardRules:1,screenGuard:{result:'notMet',ageSeconds:7},volumeRoute:{route:'agent',errno:'EACCES',ageSeconds:0}},'input: yes/no and counts, never the remote name or node');
  { // Which kind of remote the interception holds and how many others report keys: a fixed bus word and counts, never a name.
   const i=report.projectors.input({heldBus:'Smart Control 2016',unheldKeyNodes:'3; rm -rf',unheldBluetoothNodes:150});
@@ -114,18 +114,63 @@ const probeStore=require('../service/probe');
  assert.equal(timeout.sections.mqtt.status,'unavailable');
  // Exercise the browser download handler, including the actual JSON file content.
  const html=require('../service/dashboard')(),script=html.match(/<script>([\s\S]*)<\/script>/)[1];new vm.Script(script);
- const match=script.match(/\$\('downloadDiagnostics'\)\.onclick=([\s\S]*?);\n/);assert(match);
- let saved,clicks=0,status={};const button={disabled:false};
- const context={fetch:async()=>({ok:true,json:async()=>d}),$:id=>id==='diagnosticStatus'?status:button,Blob:class{constructor(parts){saved=parts.join('');}},URL:{createObjectURL:()=> 'blob:local',revokeObjectURL:()=>{}},document:{createElement:()=>({click:()=>clicks++,remove:()=>{}}),body:{appendChild:()=>{}}},setTimeout:()=>{},Error,JSON,Object};
- const fn=vm.runInNewContext('('+match[1]+')',context);fn.call(button);await new Promise(r=>setImmediate(r));
- assert.equal(clicks,1);assert.equal(JSON.parse(saved).schemaVersion,1);assert.equal(button.disabled,false);assert(status.textContent.includes('Nothing was uploaded'));
- // The opt-in section left out is not a missing section
- context.fetch=async()=>({ok:true,json:async()=>({format:'vetro-diagnostics',schemaVersion:1,sections:{platform:{status:'ok'},device:{status:'ok'},components:{status:'unavailable',reason:'not-requested'}}})});fn.call(button);await new Promise(r=>setImmediate(r));
+ const match=script.match(/\$\('downloadDiagnostics'\)\.onclick=([\s\S]*?);\s*function compactNavigation/);assert(match);
+ const switches=['diagKeyHash','diagKeyRaw','diagFull'];
+ const boxes={diagnosticStatus:{},diagComponents:{checked:false}};
+ for(const id of switches)boxes[id]={checked:false};
+ const button={disabled:false}, downloads=[];
+ let saved,url,response;
+ const context={
+  fetch:async path=>{url=path;return response;},
+  $:id=>boxes[id]||button,
+  Blob:class{constructor(parts){saved=parts.join('');}},
+  URL:{createObjectURL:()=> 'blob:local',revokeObjectURL:()=>{}},
+  document:{createElement:()=>({click(){downloads.push({name:this.download,data:JSON.parse(saved)});},remove(){}}),body:{appendChild(){}}},
+  setTimeout:()=>{},Error,JSON,Object
+ };
+ const fn=vm.runInNewContext('('+match[1]+')',context);
+ async function download(payload,selected=[],name='vetro-diagnostics.json'){
+  for(const id of selected)boxes[id].checked=true;
+  const before=downloads.length;
+  response={ok:!!payload,headers:{get:()=>'attachment; filename="'+name+'"'},json:async()=>payload};
+  fn.call(button);
+  await new Promise(r=>setImmediate(r));
+  assert.equal(button.disabled,false);
+  for(const id of switches)assert.equal(boxes[id].checked,false,'one export only: '+id);
+  return downloads.length-before;
+ }
+ const status=boxes.diagnosticStatus;
+ assert.equal(await download(d),1);
+ assert.equal(downloads[0].name,'vetro-diagnostics.json');
+ assert.equal(downloads[0].data.schemaVersion,1);
+ assert(status.textContent.includes('Nothing was uploaded'));
+ const simple={format:'vetro-diagnostics',schemaVersion:1,sections:{platform:{status:'ok'},device:{status:'ok'},components:{status:'unavailable',reason:'not-requested'}}};
+ assert.equal(await download(simple,['diagKeyHash']),1);
+ assert(url.includes('keyhash=1'));
  assert(status.textContent.includes('2 / 2 sections'),status.textContent);assert(!status.textContent.includes('Missing'));
- context.fetch=async()=>({ok:true,json:async()=>({format:'vetro-diagnostics',schemaVersion:1,sections:{platform:{status:'ok'},hbbtv:{status:'unavailable',reason:'command-failed'},components:{status:'unavailable',reason:'not-requested'}}})});fn.call(button);await new Promise(r=>setImmediate(r));
- assert(status.textContent.includes('1 / 2 sections')&&status.textContent.includes('Missing'),status.textContent);
- context.fetch=async()=>({ok:false});fn.call(button);await new Promise(r=>setImmediate(r));assert.equal(button.disabled,false);assert(status.textContent.includes('Download failed'));assert.equal(clicks,3,'a failed download saves no file');
- console.log('PASS diagnostic export: sensitive-field exclusion, technical fields, partial failure, timeout and browser JSON download');
+ assert.equal(await download({...simple,sections:{...simple.sections,hbbtv:{status:'unavailable',reason:'command-failed'}}}),1);
+ assert(status.textContent.includes('2 / 3 sections')&&status.textContent.includes('Missing'),status.textContent);
+ assert.equal(await download(null,switches),0);
+ assert(status.textContent.includes('Download failed'));
+ assert.equal(await download(simple,['diagFull']),0,'never save unexpected plaintext for full');
+ const encryptedName='vetro-diagnostics.enc.json';
+ assert.equal(await download(simple,['diagKeyRaw'],encryptedName),0,'an encrypted filename is insufficient');
+ const envelope=require('../service/report-crypto.js').encrypt('synthetic report');
+ assert.equal(await download(envelope),0,'an ordinary report must not silently switch to a private download');
+ assert.equal(await download({...simple,privacy:{policy:'full-unredacted'}}),0,'reject plaintext marked as full');
+ assert.equal(await download({...simple,sections:{firmwareKey:{status:'ok',data:{hex:'private'}}}}),0,'no raw key in ordinary JSON');
+ for(const bad of [{v:2,alg:envelope.alg},{...envelope,v:1},{...envelope,alg:'unknown'},{...envelope,data:''},{...envelope,mac:'???'},{...envelope,iv:null},{...envelope,k:42},{...envelope,k:'AAAA'},{...envelope,iv:'AA=='},{...envelope,mac:'AAAA'},{...envelope,data:'AA=='},{...envelope,data:'abc'}]){
+   assert.equal(await download(bad,['diagFull'],encryptedName),0,'reject malformed envelope');
+ }
+ for(const id of ['diagFull','diagKeyRaw']){
+   assert.equal(await download({...envelope,extra:'private'},[id],'unexpected.json'),1,status.textContent);
+   const item=downloads[downloads.length-1];
+   assert.equal(item.name,encryptedName);
+   assert.deepStrictEqual(item.data,envelope);
+ }
+ assert.equal(await download(simple),1);
+ assert.equal(url,'/diagnostics/download','a new download defaults to the standard report');
+ console.log('PASS diagnostic export: sensitive-field exclusion, technical fields, partial failure, timeout, browser download and encrypted-envelope naming');
 })().catch(e=>{console.error(e);process.exit(1);});
 
 // The root commands' parts split on "---" lines, empty parts kept in place (the helper's remocon lines came back null when the
@@ -180,3 +225,65 @@ const probeStore=require('../service/probe');
     assert.equal(report.searchDays(null, now), null);
     assert.equal(report.projectors.quickWins({wins: {firmware: {status: 'on', lastSearch: '2000-01-01'}}}).firmware.searchDays >= 9000, true);
 }
+
+// Firmware consent and key-event privacy use synthetic readers only.
+(async () => {
+    const crypto = require('crypto');
+    const hex416 = 'ab'.repeat(416);
+    const sha = crypto.createHash('sha256').update(Buffer.from(hex416, 'hex')).digest('hex');
+    const keyHex = '11'.repeat(32), keyHexMd5 = '22'.repeat(16);
+    const shaMd5 = crypto.createHash('sha256').update(Buffer.from(keyHexMd5, 'hex')).digest('hex');
+    const full = {bytes: 416, source: 'swu-ta', format: 'formatted-ascii', sha256: sha, sha256Md5: shaMd5, hex: hex416, keyHex: keyHex, keyHexMd5: keyHexMd5};
+    assert.deepStrictEqual(report.projectors.firmwareKey(full, {keyhash: true, keyraw: true}), full);
+    assert.deepStrictEqual(report.projectors.firmwareKey(full), {bytes: 416, source: 'swu-ta', format: 'formatted-ascii'}, 'without the toggles only the length and format are kept, even if the reader leaked material');
+    assert.deepStrictEqual(report.projectors.firmwareKey(full, {keyhash: true}), {bytes: 416, source: 'swu-ta', format: 'formatted-ascii', sha256: sha, sha256Md5: shaMd5}, 'keyhash carries the fingerprints only, never the keys');
+    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 416, sha256: sha}, {keyhash: true}), {bytes: 416, source: null, format: null, sha256: sha});
+    assert.deepStrictEqual(report.projectors.firmwareKey({bytes: 'x', format: 'bogus', sha256: 'ZZ', sha256Md5: 'ZZ', hex: '0g', keyHex: 'zz', keyHexMd5: '0g'}, {keyhash: true, keyraw: true}), {bytes: null, source: null, format: null}, 'bad shapes never pass');
+    let reads = 0;
+    const readers = {
+        firmwareKey: () => { reads++; return {...full, unrelated: 'extra-private'}; },
+        input: () => ({recentKeys: [2, 11, 12, 16, 30, 44, 71, 82, 512, 521].map(code => ({
+            code, key: 'KEY_1', scan_code_hex: '0x00070020', extra: 'extra-private', decision: 'blocked'
+        }))}),
+        launcher: () => ({log: 'extra-private', keyLog: 'pad: sending 8765 rc=0\npad: reopened before "8765" was sent; dropped\npad: ready'}),
+        tuner: () => ({log: 'extra-private', tunerLog: '+45ms tvplus: key 512 came first, nothing tuned\n+46ms takeover: key 30 with app'})
+    };
+    for (const opts of [undefined, {full: true}, {keyraw: 'false', keyhash: 1}]) {
+        const d = await report.collect(readers, 50, opts);
+        assert.deepStrictEqual(d.sections.firmwareKey, {status: 'unavailable', reason: 'not-requested'});
+        assert.equal(d.privacy.warnings, undefined);
+        assert.equal(d.sections.input.data.recentKeys.length, 10);
+        for (const event of d.sections.input.data.recentKeys)
+            assert.deepStrictEqual(event, {code:null, key:null, scan:null, typed:true, held:true, woke:false});
+        assert.deepStrictEqual(d.sections.launcher.data.events, ['pad: sent rc=0', 'pad: ready']);
+        assert.deepStrictEqual(d.sections.tuner.data.events.map(e => e.line), ['tvplus: key typed came first, nothing tuned','takeover: key typed with app']);
+        assert(!/KEY_1|0x00070020|8765|extra-private/.test(JSON.stringify(d)));
+    }
+    assert.equal(reads, 0, 'no key read without a separate opt-in');
+    const onlyHash = await report.collect(readers, 50, {full:true, keyhash:true});
+    assert.deepStrictEqual(onlyHash.sections.firmwareKey.data, report.projectors.firmwareKey(full, {keyhash:true}));
+    assert.equal(onlyHash.privacy.warnings, undefined);
+    assert.equal(reads, 1);
+    const hashed = await report.collect({firmwareKey: () => ({bytes: 416, sha256: sha})}, 50, {keyhash: true});
+    assert.deepStrictEqual(hashed.sections.firmwareKey.data, {bytes: 416, source: null, format: null, sha256: sha});
+    assert.equal(hashed.privacy.warnings, undefined, 'the hash alone adds no warning');
+    const raw = await report.collect({firmwareKey: () => ({bytes: 416, source: 'swu-ta', sha256: sha, hex: hex416})}, 50, {keyraw: true});
+    assert.equal(raw.sections.firmwareKey.data.hex, hex416);
+    assert.equal(raw.privacy.warnings.length, 1);
+    assert.ok(raw.privacy.warnings[0].indexOf('firmwareKey') >= 0);
+    const derivedOnly = await report.collect({firmwareKey: () => ({bytes: 416, format: 'formatted-ascii', keyHex: keyHex, keyHexMd5: keyHexMd5})}, 50, {keyraw: true});
+    assert.equal(derivedOnly.sections.firmwareKey.data.keyHex, keyHex);
+    assert.equal(derivedOnly.sections.firmwareKey.data.keyHexMd5, keyHexMd5);
+    assert.equal(derivedOnly.privacy.warnings.length, 1, 'the derived keys alone also add the privacy warning');
+    const refused = await report.collect({firmwareKey: () => { throw require('../service/exec-error.js').coded('ta-refused', 'x'); }}, 50, {keyhash: true});
+    assert.deepStrictEqual([refused.sections.firmwareKey.status, refused.sections.firmwareKey.reason], ['unavailable', 'ta-refused']);
+    // full=1: raw reader data, policy full-unredacted; default stays allowlisted
+    const poison = 'RAW@SENTINEL';
+    const f = await report.collect({device: () => ({model: poison, secret: poison})}, 50, {full: true});
+    assert.equal(f.privacy.policy, 'full-unredacted');
+    assert.equal(f.sections.device.data.model, poison, 'full mode keeps the raw data');
+    const r = await report.collect({device: () => ({model: poison, secret: poison})}, 50);
+    assert.equal(r.privacy.policy, 'allowlist-v1');
+    assert.equal(r.sections.device.data.model, null, 'default export stays allowlisted');
+    console.log('PASS firmwareKey section: format, gated fingerprints/raw/derived keys, privacy warning, ta-refused, full mode');
+})().catch(e => { console.error(e); process.exit(1); });

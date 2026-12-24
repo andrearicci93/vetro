@@ -3,8 +3,8 @@
 // Apps removed through Vetro stay removed: one global switch in Quick settings.
 //
 // Idea, mechanism and first implementation by zabique (https://github.com/zabique/vetro, branch fork/extras, MIT),
-// who found and tested it on a QN85A. This version adds the global switch, the store id read before an uninstall and
-// a slower backstop, and was checked against the Q80A firmware files only (see the notes below).
+// who found and tested it on a QN85A. This version adds the global switch and the store id read before an uninstall,
+// and lets an app the user installs again stay (see below).
 //
 // At the source: webappservice keeps the store ids of recommended apps the user uninstalled through Samsung's own
 // UI in WASConfigTable RESERVED_19 (comma list, written by its uninstaller CTWebAppInstaller::t_UninstallPost ->
@@ -13,16 +13,18 @@
 // lands there, so the sync puts the "preinstall" app back. sync() records the listed packages' store ids as Samsung's
 // uninstaller would, and later takes off only ids Vetro added itself. Switching off takes them all off again.
 //
-// Backstop: check() uninstalls a listed package that is installed anyway and logs it in the history (empty while the
-// source fix holds). Only removable, non-system packages are touched, never Vetro itself. This also removes an app
-// the user installs again on purpose, so "Allow again" comes first. The state lives outside the app, so it survives a
-// Vetro reinstall.
+// Reinstalled on purpose: an app on the list that is installed again was put back by the user (the source fix makes
+// Samsung's sync skip it), so check() takes it off the list and logs it in the history (`allowed`), and the next sync
+// takes its store id out of RESERVED_19 again. Vetro 0.7.6 and older uninstalled it instead (a "backstop" every 10 minutes), and with it the app the
+// user had just installed from Samsung's store: on the Q80A (2026-12-17) Xbox went 5 minutes after it was installed and
+// opened, and Samsung's store kept its registry row, so the app was in no list at all. On that TV Samsung's sync put a
+// store app back only once it was off the list (the YouTube wrapper, at the first boot after Allow again, 2026-11-26).
+// Never Vetro itself. The state lives outside the app, so it survives a Vetro reinstall.
 //
 // On by default. Until an app is removed the list is empty and nothing touches Samsung's database.
 //
-// Not tested on a running Q80A: the schema and the config rows were read from the firmware dump (rollback-journal
-// mode, so there are no -wal/-shm files for the chown to miss), the write into Samsung's live database has not been
-// tried there.
+// The schema and the config rows were read from the Q80A firmware dump (rollback-journal mode, so there are no -wal/-shm
+// files for the chown to miss); on the Q80A itself RESERVED_19 was read and rewritten by sync() (2026-12-17).
 
 var fs = require('fs');
 
@@ -112,11 +114,10 @@ function KeepRemoved(execute, opts) {
     opts = opts || {};
     this.execute = execute;
     this.path = opts.path || STORE;
-    this.onRemoved = opts.onRemoved || function () { return Promise.resolve(); };
     this.now = opts.now || function () { return Date.now(); };
     this.busy = null;
     this.rerun = null;
-    this.last = { at: 0, removed: [], skipped: [], error: null, source: null };
+    this.last = { at: 0, allowed: [], error: null, source: null };
 }
 
 KeepRemoved.prototype.read = function () {
@@ -142,7 +143,8 @@ KeepRemoved.prototype.write = function (s) {
 KeepRemoved.prototype.enabled = function () { return this.read().enabled; };
 KeepRemoved.prototype.list = function () { return this.read().packages; };
 
-// Every reinstall the backstop had to undo, kept across restarts: stays empty while the source fix holds.
+// Every listed app found installed again (and let stay), kept across restarts. Entries of Vetro 0.7.6 and older say
+// `removed`: that version uninstalled the app instead.
 KeepRemoved.prototype.history = function () { return this.read().history; };
 
 // What the restore plan needs: whether the switch is on and how many ids in Samsung's list are Vetro's.
@@ -221,7 +223,28 @@ KeepRemoved.prototype.sync = function () {
     });
 };
 
-// Source fix, then the backstop (only while the switch is on). Resolves {removed, skipped, error, source}.
+// Listed apps that are installed again were installed by the user: they leave the list (and their entry in Samsung's
+// skip list with the sync that follows). Resolves the packages let stay; an unreadable package list changes nothing.
+KeepRemoved.prototype.release = function () {
+    var self = this, s = this.read(), list = s.enabled ? s.packages : [];
+    if (!list.length) return Promise.resolve({ allowed: [], error: null });
+    return this.execute(wrap(installedScript(list)), 15000).then(function (r) {
+        if (r.exit_code || r.timed_out) throw Error(r.stderr || 'Package list unavailable');
+        var back = parseInstalled(r.stdout).map(function (p) { return p.packageId; });
+        if (!back.length) return { allowed: [], error: null };
+        // The list as it is now: the user may have changed it while the TV was being read.
+        var cur = self.read();
+        var allowed = back.filter(function (p) { return cur.packages.indexOf(p) >= 0; });
+        if (!allowed.length) return { allowed: [], error: null };
+        cur.packages = cur.packages.filter(function (p) { return allowed.indexOf(p) < 0; });
+        cur.history.push({ at: self.now(), allowed: allowed });
+        self.write(cur);
+        return { allowed: allowed, error: null };
+    }).catch(function (e) { return { allowed: [], error: e.message }; });
+};
+
+// Reinstalled apps leave the list first, then Samsung's skip list is brought in line with what is left.
+// Resolves {allowed, error, source}.
 KeepRemoved.prototype.check = function () {
     var self = this;
     // A run in flight read the switch before a change that came after it: wait for it, then run once more with the
@@ -230,36 +253,19 @@ KeepRemoved.prototype.check = function () {
         if (!this.rerun) this.rerun = this.busy.catch(function () {}).then(function () { self.rerun = null; return self.check(); });
         return this.rerun;
     }
-    this.busy = this.sync().then(function (src) { return { ids: src.ids, changed: src.changed, error: null }; },
-        function (e) { return { ids: null, changed: false, error: e.message }; }).then(function (source) {
-        var list = self.read().enabled ? self.list() : [];
-        if (!list.length) return { at: self.now(), removed: [], skipped: [], error: null, source: source };
-        return self.execute(wrap(installedScript(list)), 15000).then(function (r) {
-            if (r.exit_code || r.timed_out) throw Error(r.stderr || 'Package list unavailable');
-            var found = parseInstalled(r.stdout), removed = [], skipped = [];
-            return found.reduce(function (p, pkg) {
-                return p.then(function () {
-                    if (!pkg.removable || pkg.system) { skipped.push({ packageId: pkg.packageId, reason: 'not removable' }); return; }
-                    return self.execute('pkgcmd -u -n ' + pkg.packageId, 60000).then(function (u) {
-                        if (u.exit_code === 0) removed.push(pkg.packageId);
-                        else skipped.push({ packageId: pkg.packageId, reason: (u.stderr || u.stdout || 'uninstall failed').trim().split('\n').pop() });
-                    });
-                });
-            }, Promise.resolve()).then(function () {
-                if (removed.length) {
-                    var s = self.read();
-                    s.history.push({ at: self.now(), removed: removed });
-                    self.write(s);
-                }
-                return (removed.length ? self.onRemoved(removed).catch(function () {}) : Promise.resolve()).then(function () {
-                    return { at: self.now(), removed: removed, skipped: skipped, error: null, source: source };
-                });
-            });
-        }).catch(function (e) { return { at: self.now(), removed: [], skipped: [], error: e.message, source: source }; });
+    this.busy = this.release().then(function (rel) {
+        return self.sync().then(function (src) { return { ids: src.ids, changed: src.changed, error: null }; },
+            function (e) { return { ids: null, changed: false, error: e.message }; }).then(function (source) {
+            return { at: self.now(), allowed: rel.allowed, error: rel.error, source: source };
+        });
     }).then(function (res) {
         self.busy = null;
         self.last = res;
         return res;
+    }, function (e) {
+        self.busy = null;
+        self.last = { at: self.now(), allowed: [], error: e.message, source: null };
+        return self.last;
     });
     return this.busy;
 };

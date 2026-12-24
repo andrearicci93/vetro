@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest package="org.vetro.physmap" version="2.12.32" api-version="3.0" xmlns="http://tizen.org/ns/packages">
+  <profile name="tv" />
+  <ui-application appid="org.vetro.physmap" exec="VetroPhysmapProbe.dll" multiple="false" nodisplay="false" taskmanage="true" splash-screen-display="false" type="dotnet" launch_mode="single">
+    <icon>icon.png</icon>
+    <label>Vetro Root Companion</label>
+    <privileges>
+      <privilege>http://tizen.org/privilege/internet</privilege>
+      <privilege>http://tizen.org/privilege/mediastorage</privilege>
+      <privilege>http://tizen.org/privilege/filesystem.write</privilege>
+    </privileges>
+  </ui-application>
+
+  <service-application appid="org.vetro.physmap.svc" exec="PhysmapSvc.dll" multiple="false" nodisplay="true" taskmanage="false" type="dotnet" on-boot="true" auto-restart="true">
+    <icon>icon.png</icon>
+    <label>Vetro Root Companion agent</label>
+    <privileges>
+      <privilege>http://tizen.org/privilege/internet</privilege>
+      <privilege>http://tizen.org/privilege/mediastorage</privilege>
+      <privilege>http://tizen.org/privilege/filesystem.write</privilege>
+    </privileges>
+  </service-application>
+</manifest>

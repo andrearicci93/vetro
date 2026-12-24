@@ -6,6 +6,9 @@
 *.js text eol=lf
 *.png binary
 *.dll binary
+*.elf binary
+*.so binary
+*.tpk binary
 app/diagnostics/** export-ignore
 rooting/on-boot-probe/** export-ignore
 rooting/on-boot-probe/package.json -export-ignore

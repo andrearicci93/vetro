@@ -41,7 +41,7 @@ A coding agent is an AI assistant that can run commands in a terminal on your co
 - **What you still do yourself:** everything on the TV with the remote (Developer Mode, Host PC IP, restarts), the Samsung account sign-in in the browser, and certificate passwords. **Type passwords yourself, in the terminal or the sign-in page. Never paste them into the chat with the agent.**
 - **What to ask**, for example:
 
-  > Install Vetro (https://github.com/andrearicci93/vetro) on my Samsung TV at 192.168.1.100. Follow app/docs/INSTALLATION.md. Use Apps2Samsung's command line (apps2samsung-cli) if you can, otherwise the manual way. Explain each step before running it, stop whenever I have to do something on the TV, and never ask me to paste a password into the chat.
+  > Install Vetro (https://github.com/andrearicci93/vetro) on my Samsung TV at 192.0.2.100. Follow app/docs/INSTALLATION.md. Use Apps2Samsung's command line (apps2samsung-cli) if you can, otherwise the manual way. Explain each step before running it, stop whenever I have to do something on the TV, and never ask me to paste a password into the chat.
 
 - Check what the agent does: it runs commands on your computer.
 - Then do the **[last steps](#last-steps-all-three-ways)**, if the agent has not already walked you through them.
@@ -78,13 +78,13 @@ There are two different addresses to keep separate:
 
 | Address | Meaning | Where to use it |
 | --- | --- | --- |
-| `TV_IP`, for example `192.168.1.100` | TV's LAN address | SDB connection and browser dashboard |
+| `TV_IP`, for example `192.0.2.100` | TV's LAN address | SDB connection and browser dashboard |
 | `127.0.0.1` | Loopback of the machine using it | TV's autonomous integration talks to its own SDB service; a PC using this address talks to itself |
 
 During installation, **Host PC IP** is the computer's LAN address. Once Vetro is installed you change it to `127.0.0.1` (in the [last steps](#last-steps-all-three-ways)): that is what lets the TV start its own root helper. Do not change the TV's custom DNS to accomplish this.
 
 ```sh
-export TV_IP=192.168.1.100  # replace with your TV address
+export TV_IP=192.0.2.100  # replace with your TV address
 sdb connect "$TV_IP:26101"
 sdb devices
 ```

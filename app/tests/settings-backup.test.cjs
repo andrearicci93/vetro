@@ -20,10 +20,11 @@ const src = {appVersion: '0.7.1', now: '2026-11-23T10:00:00.000Z', root: true, d
 // 1. What goes into the file
 const file = b.build(src), text = JSON.stringify(file);
 assert.equal(file.format, 'vetro-settings'); assert.equal(file.schemaVersion, 1); assert.deepEqual(file.notRead, {});
-['autorunWas', 'customHomeDisabled', 'secret.row', 'autoupdatePrevious', 'ledger.app', 'firmwareBoot', 'owned', 'hunter2', 'password"', 'clientId', 'vetro-abc', 'resolvers', '192.0.2.1', 'buildPid', 'lastCards']
+['autorunWas', 'customHomeDisabled', 'secret.row', 'autoupdatePrevious', 'ledger.app', 'firmwareBoot', 'owned', 'hunter2', 'password"', 'clientId', 'vetro-abc', 'resolvers', '192.0.2.1', 'buildPid', 'lastCards', 'appliedVolumeEdge']
     .forEach(s => assert.ok(!text.includes(s), 'not in the file: ' + s));
 assert.equal(file.sections.mqtt.hadPassword, true, 'only whether a password has to be typed again');
 assert.deepEqual(file.sections.launcher.cards, ['tasks', 'shard:clock']); assert.equal(file.sections.launcher.mode, 'vetro');
+assert.equal(file.sections.launcher.showOnWake, true, 'Open at wake is a choice in the file');
 assert.deepEqual(file.sections.essentials, {wins: {firmware: true, quickboot: false, multiscreen: false, ambient: true, telemetry: false, airplay: false, remotesupport: false, delivery: false, wifipresence: false}, keyGuides: true, hbbtvOff: true});
 assert.deepEqual(file.sections.shards.list.map(p => p.id), ['clock'], 'bundled Shards are part of Vetro, not of the file');
 // A shortcut for an input of the Odyssey OLED G8 (#314) is an ordinary Remapper rule: it is saved, read again, and the service accepts it.
@@ -50,9 +51,21 @@ assert.deepEqual(odd.dropped.sort(), ['launcher', 'tuner']); assert.ok(!('future
 
 // 3. The same TV: nothing to change
 const curOf = (s, extra) => Object.assign({sections: b.build(s).sections, root: s.root, shards: {clock: {enabled: true}},
-    quick: {alexa: 'off', tvplus: 'off', 'samsung-home': 'on', gone: 'unavailable'}, quickLabels: {alexa: 'Alexa', tvplus: 'Samsung TV Plus'}, hbbtvValue: 0}, extra);
+    quick: {alexa: 'off', tvplus: 'off', 'samsung-home': 'on', gone: 'unavailable'}, quickLabels: {alexa: 'Alexa', tvplus: 'Samsung TV Plus'}, hbbtvValue: 0,
+    appliedVolumeEdge: s.dock && s.dock.appliedVolumeEdge}, extra);
 const same = b.plan(b.parse(text), curOf(src));
 assert.equal(same.steps.length, 0); assert.equal(same.blocked.length + same.skipped.length, 0); assert.equal(same.same.length, b.SECTIONS.length);
+{
+    const wakeFile = JSON.parse(text); wakeFile.sections.launcher.showOnWake = false;
+    const wakePlan = b.plan(b.parse(wakeFile), curOf(src));
+    const wakeStep = wakePlan.steps.find(s => s.body && s.body.action === 'showOnWake');
+    assert.ok(wakeStep && wakeStep.label === 'Open at wake off' && wakeStep.root === true, 'Open at wake off plans the running-launcher restart');
+    const wakeBlocked = b.plan(b.parse(wakeFile), curOf(Object.assign({}, src, {root: false})));
+    assert.ok(!wakeBlocked.steps.some(s => s.body && s.body.action === 'showOnWake') && wakeBlocked.blocked.some(s => s.label === 'Open at wake off'),
+        'without root the wake change is blocked');
+    const withoutWake = JSON.parse(text); delete withoutWake.sections.launcher.showOnWake;
+    assert.ok(!b.plan(b.parse(withoutWake), curOf(src)).steps.some(s => s.body && s.body.action === 'showOnWake'), 'an older file without the key leaves it unchanged');
+}
 
 // 4. A fresh TV (defaults, Shard not installed yet), with root
 const fresh = {appVersion: '0.7.1', root: true, dock: {enabled: false, closeIdleHome: true, volumeEdge: 'left', appStore: 'tvstore', cards: []}, tuner: {enabled: false}, rules: [],
@@ -88,6 +101,140 @@ const swap = b.plan(b.parse(toCustom), curOf(src)).steps.filter(s => s.path === 
 assert.deepEqual(swap, ['disable', 'enableCustom']);
 const backToVetro = b.plan(b.parse(text), curOf(Object.assign({}, src, {dock: Object.assign({}, dock, {customApp: 'org.example.home'})}))).steps.filter(s => s.path === '/dock' && /able/.test(s.body.action)).map(s => s.body.action);
 assert.deepEqual(backToVetro, ['disableCustom', 'enable']);
+
+// Receiver volume (experimental): saved as a switch that is off unless it was on, read back, applied after the bar and before the launcher starts;
+// a file from an older Vetro has no such key and never turns it on.
+{
+    assert.equal(file.sections.launcher.receiverVolume, false, 'off in the file unless it was on');
+    const onSrc = Object.assign({}, src, {dock: Object.assign({}, dock, {receiverVolume: true})});
+    const onFile = b.parse(JSON.stringify(b.build(onSrc)));
+    assert.equal(onFile.sections.launcher.receiverVolume, true);
+    assert.equal(b.plan(onFile, curOf(onSrc)).steps.length, 0, 'the same TV: nothing to change');
+    const turnOn = b.plan(onFile, curOf(src)).steps.find(s => s.body && s.body.action === 'receiverVolume');
+    assert.deepEqual([turnOn.path, turnOn.body, turnOn.label], ['/dock', {action: 'receiverVolume', on: true}, 'Receiver volume (experimental) on']);
+    const withOldFile = JSON.parse(text); delete withOldFile.sections.launcher.receiverVolume;
+    assert.ok(!b.plan(b.parse(withOldFile), curOf(onSrc)).steps.some(s => s.body && s.body.action === 'receiverVolume'), 'a file without the key leaves the TV as it is');
+    const bad = JSON.parse(text); bad.sections.launcher.receiverVolume = 'yes';
+    assert.ok(!b.parse(bad).sections.launcher, 'a value that is not a boolean drops the launcher section');
+}
+
+// Bluetooth volume (experimental): the same, and independent of the receiver switch.
+{
+    assert.equal(file.sections.launcher.bluetoothVolume, false, 'off in the file unless it was on');
+    const onSrc = Object.assign({}, src, {dock: Object.assign({}, dock, {bluetoothVolume: true})});
+    const onFile = b.parse(JSON.stringify(b.build(onSrc)));
+    assert.equal(onFile.sections.launcher.bluetoothVolume, true); assert.equal(onFile.sections.launcher.receiverVolume, false, 'the receiver switch stays off');
+    assert.equal(b.plan(onFile, curOf(onSrc)).steps.length, 0, 'the same TV: nothing to change');
+    const turnOn = b.plan(onFile, curOf(src)).steps.find(s => s.body && s.body.action === 'bluetoothVolume');
+    assert.deepEqual([turnOn.path, turnOn.body, turnOn.label], ['/dock', {action: 'bluetoothVolume', on: true}, 'Bluetooth volume (experimental) on']);
+    assert.ok(!b.plan(onFile, curOf(src)).steps.some(s => s.body && s.body.action === 'receiverVolume'), 'one switch does not move the other');
+    const bothSrc = Object.assign({}, src, {dock: Object.assign({}, dock, {receiverVolume: true, bluetoothVolume: true})});
+    const both = b.plan(b.parse(JSON.stringify(b.build(bothSrc))), curOf(src)).steps.filter(s => s.body && /Volume$/.test(s.body.action)).map(s => s.body.action + ':' + s.body.on);
+    assert.deepEqual(both, ['receiverVolume:true', 'bluetoothVolume:true'], 'both are applied, receiver first');
+    assert.equal(b.plan(b.parse(JSON.stringify(b.build(bothSrc))), curOf(bothSrc)).steps.length, 0);
+    const withOldFile = JSON.parse(text); delete withOldFile.sections.launcher.bluetoothVolume;
+    assert.ok(!b.plan(b.parse(withOldFile), curOf(onSrc)).steps.some(s => s.body && s.body.action === 'bluetoothVolume'), 'a file without the key leaves the TV as it is');
+    const bad = JSON.parse(text); bad.sections.launcher.bluetoothVolume = 'yes';
+    assert.ok(!b.parse(bad).sections.launcher, 'a value that is not a boolean drops the launcher section');
+}
+
+// Optical volume (experimental): the same, independent of the other two.
+{
+    assert.equal(file.sections.launcher.opticalVolume, false, 'off in the file unless it was on');
+    const onSrc = Object.assign({}, src, {dock: Object.assign({}, dock, {opticalVolume: true})});
+    const onFile = b.parse(JSON.stringify(b.build(onSrc)));
+    assert.deepEqual([onFile.sections.launcher.opticalVolume, onFile.sections.launcher.receiverVolume, onFile.sections.launcher.bluetoothVolume], [true, false, false], 'the other switches stay off');
+    assert.equal(b.plan(onFile, curOf(onSrc)).steps.length, 0, 'the same TV: nothing to change');
+    const steps = b.plan(onFile, curOf(src)).steps;
+    const turnOn = steps.find(s => s.body && s.body.action === 'opticalVolume');
+    assert.deepEqual([turnOn.path, turnOn.body, turnOn.label], ['/dock', {action: 'opticalVolume', on: true}, 'Optical volume (experimental) on']);
+    assert.ok(!steps.some(s => s.body && (s.body.action === 'receiverVolume' || s.body.action === 'bluetoothVolume')), 'one switch does not move the others');
+    const allSrc = Object.assign({}, src, {dock: Object.assign({}, dock, {receiverVolume: true, bluetoothVolume: true, opticalVolume: true})});
+    const all = b.plan(b.parse(JSON.stringify(b.build(allSrc))), curOf(src)).steps.filter(s => s.body && /Volume$/.test(s.body.action)).map(s => s.body.action + ':' + s.body.on);
+    assert.deepEqual(all, ['receiverVolume:true', 'bluetoothVolume:true', 'opticalVolume:true'], 'all three are applied, optical last');
+    assert.equal(b.plan(b.parse(JSON.stringify(b.build(allSrc))), curOf(allSrc)).steps.length, 0);
+    const withOldFile = JSON.parse(text); delete withOldFile.sections.launcher.opticalVolume;
+    assert.ok(!b.plan(b.parse(withOldFile), curOf(onSrc)).steps.some(s => s.body && s.body.action === 'opticalVolume'), 'a file without the key leaves the TV as it is');
+    const bad = JSON.parse(text); bad.sections.launcher.opticalVolume = 'yes';
+    assert.ok(!b.parse(bad).sections.launcher, 'a value that is not a boolean drops the launcher section');
+}
+
+// The volume bar and its opt-ins restart a running launcher only when a start argument appears or goes (dock.changeKeys): an
+// argument exists only while the bar is on and its edge is not hidden, and the steps run one at a time, so plan() judges each
+// switch against the state the steps before it leave behind. Root is imposed exactly then, for the Vetro and the custom launcher.
+{
+    const volDock = over => Object.assign({enabled: true, customApp: null, volumePill: true, volumeEdge: 'left', appliedVolumeEdge: 'left', receiverVolume: false, bluetoothVolume: false, opticalVolume: false}, over);
+    const volPlan = (fileOver, curOver, noRoot) => {
+        const fileSrc = Object.assign({}, src, {dock: Object.assign({}, dock, volDock(fileOver))});
+        const curSrc = Object.assign({}, src, {dock: Object.assign({}, dock, volDock(curOver))}, noRoot ? {root: false} : {});
+        return b.plan(b.parse(JSON.stringify(b.build(fileSrc))), curOf(curSrc));
+    };
+    const volStep = (p, action) => p.steps.find(s => s.body && s.body.action === action);
+    const volSteps = p => p.steps.filter(s => s.body && (s.body.action === 'volumePill' || s.body.action === 'volumeEdge' || /Volume$/.test(s.body.action))).map(s => [s.body.action, s.root]);
+    const CUSTOM = {enabled: false, customApp: 'org.example.home'};
+
+    // The bar going off while an opt-in is on drops its argument: the running launcher is restarted, so the step needs root.
+    let p = volPlan({volumePill: false, receiverVolume: true}, {receiverVolume: true});
+    assert.ok(volStep(p, 'volumePill').root === true, 'the bar off drops --receiver-volume: the restart needs root');
+    assert.ok(!volStep(p, 'receiverVolume'), 'the opt-in itself is unchanged');
+    p = volPlan({volumePill: false, receiverVolume: true}, {receiverVolume: true}, true);
+    assert.ok(!volStep(p, 'volumePill') && p.blocked.some(x => x.label === 'Volume bar off' && /Needs root/.test(x.reason)), 'without root the step is blocked, not queued');
+
+    // The bar going off with no opt-in on changes no argument: no restart, so no root, and it loads without root.
+    p = volPlan({volumePill: false}, {});
+    assert.ok(volStep(p, 'volumePill').root === false, 'no argument changes: the bar switch needs no root');
+    p = volPlan({volumePill: false}, {}, true);
+    assert.ok(volStep(p, 'volumePill') && p.steps.every(s => !s.root) && !p.blocked.some(x => x.label === 'Volume bar off'), 'it loads without root');
+
+    // An opt-in turned on while the bar is off adds no argument: no root, even with the launcher running.
+    p = volPlan({volumePill: false, receiverVolume: true}, {volumePill: false});
+    assert.ok(volStep(p, 'receiverVolume').root === false, 'the bar is off: no argument, no restart');
+    p = volPlan({volumePill: false, receiverVolume: true}, {volumePill: false}, true);
+    assert.ok(volStep(p, 'receiverVolume') && p.steps.every(s => !s.root), 'it loads without root');
+    // The same with the edge hidden and the opt-in already saved on this TV.
+    p = volPlan({volumeEdge: 'hidden', receiverVolume: false}, {volumeEdge: 'hidden', receiverVolume: true});
+    assert.ok(volStep(p, 'receiverVolume').root === false, 'the edge is hidden: no argument, no restart');
+    // With the bar on and a visible edge the argument appears: the restart needs root, as before.
+    p = volPlan({receiverVolume: true}, {});
+    assert.ok(volStep(p, 'receiverVolume').root === true, 'the argument appears: the restart needs root');
+    p = volPlan({bluetoothVolume: true, opticalVolume: true}, {});
+    assert.deepEqual(volSteps(p), [['bluetoothVolume', true], ['opticalVolume', true]], 'Bluetooth and optical follow the same rule, in order');
+
+    // Switches changed together are judged in the order the steps run, not each against the TV as it was.
+    p = volPlan({volumePill: false, receiverVolume: true}, {});
+    assert.deepEqual(volSteps(p), [['volumePill', false], ['receiverVolume', false]], 'the bar off first leaves no argument for the opt-in to add: neither restarts');
+    p = volPlan({volumePill: true, receiverVolume: true}, {volumePill: false});
+    assert.deepEqual(volSteps(p), [['volumePill', false], ['receiverVolume', true]], 'the bar on alone adds nothing; the opt-in then adds the argument and restarts');
+
+    // A blocked bar change leaves the actual state in force for the rest of the import.
+    p = volPlan({volumePill: false, bluetoothVolume: true}, {receiverVolume: true}, true);
+    assert.deepEqual(volSteps(p), [], 'bar still on, so both opt-in changes need root');
+    assert.equal(p.blocked.filter(s => s.section === 'launcher').length, 3);
+    p = volPlan({opticalVolume: true}, {volumePill: false, receiverVolume: true}, true);
+    assert.deepEqual(volSteps(p), [['receiverVolume', false], ['opticalVolume', false]], 'bar still off, so neither switch restarts');
+
+    // The custom launcher runs the same dock: changeKeys restarts it on the same condition, and setVolumeEdge only while the bar is on.
+    p = volPlan(Object.assign({receiverVolume: false}, CUSTOM), Object.assign({receiverVolume: true}, CUSTOM));
+    assert.ok(volStep(p, 'receiverVolume').root === true, 'custom launcher, bar on: dropping the argument restarts it');
+    p = volPlan(Object.assign({volumePill: false, receiverVolume: true}, CUSTOM), Object.assign({volumePill: false}, CUSTOM));
+    assert.ok(volStep(p, 'receiverVolume').root === false, 'custom launcher, bar off: no argument, no restart');
+    p = volPlan(Object.assign({volumePill: false, volumeEdge: 'right'}, CUSTOM), Object.assign({volumePill: false, volumeEdge: 'left'}, CUSTOM));
+    assert.ok(volStep(p, 'volumeEdge').root === false, 'custom launcher, bar off: an edge change restarts nothing');
+    p = volPlan(Object.assign({volumePill: true, volumeEdge: 'right'}, CUSTOM), Object.assign({volumePill: false, volumeEdge: 'right', appliedVolumeEdge: 'left'}, CUSTOM));
+    assert.ok(volStep(p, 'volumePill').root === true, 'custom launcher: turning the bar on applies an edge left pending while it was off');
+    p = volPlan(Object.assign({volumePill: true, volumeEdge: 'right'}, CUSTOM), Object.assign({volumePill: false, volumeEdge: 'right', appliedVolumeEdge: 'left'}, CUSTOM), true);
+    assert.ok(!volStep(p, 'volumePill') && p.blocked.some(x => x.label === 'Volume bar on'), 'without root the pending-edge restart is blocked');
+    p = volPlan(Object.assign({volumePill: true, volumeEdge: 'right'}, CUSTOM), Object.assign({volumePill: false, volumeEdge: 'right', appliedVolumeEdge: 'right'}, CUSTOM));
+    assert.ok(volStep(p, 'volumePill').root === false, 'custom launcher: an already current edge needs no restart');
+    p = volPlan(Object.assign({volumePill: true, volumeEdge: 'hidden'}, CUSTOM), Object.assign({volumePill: true, volumeEdge: 'left'}, CUSTOM));
+    assert.ok(volStep(p, 'volumeEdge').root === true, 'custom launcher, bar on: moving the edge restarts it');
+    p = volPlan(Object.assign({volumePill: true, volumeEdge: 'hidden'}, CUSTOM), Object.assign({volumePill: true, volumeEdge: 'left'}, CUSTOM), true);
+    assert.ok(!volStep(p, 'volumeEdge') && p.blocked.some(x => x.label === 'Volume bar position: hidden'), 'without root the edge move is blocked');
+    p = volPlan(Object.assign({volumePill: true, volumeEdge: 'right'}, CUSTOM), Object.assign({volumePill: false, volumeEdge: 'left'}, CUSTOM));
+    assert.deepEqual(volSteps(p), [['volumePill', false], ['volumeEdge', true]], 'the bar comes on first, so the edge move behind it restarts the custom launcher');
+    p = volPlan({volumePill: false, volumeEdge: 'hidden'}, {volumePill: false, volumeEdge: 'left'});
+    assert.ok(volStep(p, 'volumeEdge').root === true, 'the Vetro launcher restarts for any edge, even with the bar off');
+}
 
 // 5. Without root: what needs it is blocked, the rest still loads
 const q = b.plan(b.parse(text), Object.assign(curOf(Object.assign({}, fresh, {root: false, quickOff: undefined, dns: undefined, multiscreen: undefined})), {root: false, hbbtvValue: null}));

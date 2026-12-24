@@ -5,7 +5,7 @@ const assert = require('assert').strict, vm = require('vm');
 const html = require('../service/dashboard.js')();
 
 const SHA = 'a'.repeat(64);
-function run(stored) {
+function run(stored, initialUpdate) {
     const nodes = {}, tabs = {}, calls = [], intervals = [], storage = Object.assign({}, stored);
     const el = id => nodes[id] || (nodes[id] = {value: '', checked: false, disabled: false, hidden: true, textContent: '', innerHTML: '', className: '', dataset: {},
         focus() {}, setAttribute() {}, removeAttribute() {}, addEventListener() {}, classList: {add() {}, remove() {}, toggle() {}, contains: () => false}, style: {}, querySelector: () => null, querySelectorAll: () => []});
@@ -16,6 +16,7 @@ function run(stored) {
         'https://updates.test/update-index.json': {version: '0.5.1', shell: 1, sha256: SHA, file: 'vetro-update-0.5.1.json'},
         'https://plugins.test/index.json': {format: 'vetro-plugin-index', plugins: [{id: 'hello', name: 'Hello', url: 'hello.vplugin', version: '1.1.0', sha256: SHA}]}
     };
+    Object.assign(responses['/update'], initialUpdate);
     const sandbox = {
         document: {getElementById: el, querySelectorAll: () => [], querySelector: s => { const m = /data-tab="(\w+)"/.exec(s); return m ? tab(m[1]) : el('q:' + s); },
             createElement: () => ({setAttribute() {}, remove() {}}), body: {classList: {contains: () => false, add() {}, remove() {}}}, hidden: false, addEventListener() {}},
@@ -34,7 +35,7 @@ function run(stored) {
     };
     sandbox.window = sandbox;
     vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], sandbox);
-    return {sandbox, nodes, tabs, calls, intervals, storage};
+    return {sandbox, nodes, tabs, calls, intervals, storage, responses};
 }
 const tick = (n = 8) => new Promise(r => { let i = 0; (function next() { if (++i > n) r(); else setImmediate(next); })(); });
 const asked = (calls, url) => calls.filter(c => c === url).length;
@@ -107,5 +108,96 @@ const asked = (calls, url) => calls.filter(c => c === url).length;
     assert.equal(t.calls.length, before, 'Update does nothing when no installable version is on offer');
     assert.equal(typeof t.sandbox.waitForVersion, 'function', 'the restart watcher exists');
     console.log('PASS a stale Update button is removed and cannot send an incompatible package');
+    // #484: the service can report the new version before it confirms the update.
+    const pending = {from: '0.5.0', to: '0.5.1', at: Date.now()};
+    const updating = {version: pending.to, pending, canRollBack: true};
+    const updated = {state: 'updated', from: pending.from, to: pending.to};
+    const rolledBack = {state: 'rolled-back', from: pending.to, to: pending.from};
+    function clock(t) {
+        const timers = [];
+        t.sandbox.setTimeout = (fn, ms) => { timers.push({fn, ms}); return timers.length; };
+        return timers;
+    }
+    t = run({});
+    await tick();
+    const timers = clock(t);
+    t.responses['/status'] = {app: {version: pending.to}, agent: {connected: false}};
+    Object.assign(t.responses['/update'], updating);
+    t.sandbox.waitForVersion(pending.to, 0);
+    await tick();
+    assert.doesNotMatch(t.nodes.updateStatus.textContent, /Updated to/);
+    assert.match(t.nodes.updateStatus.textContent, /waiting for confirmation/i);
+    assert.equal(t.nodes.checkUpdate.disabled, true);
+    assert.equal(t.nodes.rollbackUpdate.disabled, false);
+    assert.equal(timers[0].ms, 3000, 'keep checking instead of reloading');
+    Object.assign(t.responses['/update'], {pending: null, last: updated});
+    timers.shift().fn();
+    await tick();
+    assert.match(t.nodes.updateStatus.textContent, /Updated to Vetro 0\.5\.1/);
+    assert.deepEqual(timers.map(timer => timer.ms), [1500], 'one reload after confirmation');
+
+    t = run({'vetro.autoUpdateCheck': '1'}, updating);
+    const resumed = clock(t);
+    await tick();
+    assert.match(t.nodes.updateStatus.textContent, /waiting for confirmation/i, 'reload resumes the pending update');
+    assert.doesNotMatch(t.nodes.updateVersion.textContent, /Installed/);
+    assert.equal(t.nodes.applyUpdate.hidden, true);
+    Object.assign(t.responses['/update'], {version: pending.from, pending: null, last: rolledBack});
+    resumed.find(timer => timer.ms === 3000).fn();
+    await tick();
+    assert.match(t.nodes.updateStatus.textContent, /back to (?:Vetro )?0\.5\.0/i);
+    assert.doesNotMatch(t.nodes.updateStatus.textContent, /did not start|failed|Updated to/);
+    assert.equal(t.nodes.checkUpdate.disabled, false);
+
+    // A restart can briefly interrupt the connection. A late reply must not race Go back.
+    t = run({});
+    await tick();
+    const restart = clock(t);
+    const requests = [];
+    let complete;
+    t.sandbox.fetch = async (url, opts) => {
+        if (url === '/update/rollback') return {ok: true, json: async () => ({ok: true, to: pending.from})};
+        assert.equal(url, '/update');
+        requests.push(opts.cache);
+        if (requests.length === 1) throw Error('restarting');
+        return {ok: true, json: () => new Promise(resolve => { complete = resolve; })};
+    };
+    Object.assign(t.responses['/update'], updating);
+    t.sandbox.waitForVersion(pending.to, 0, t.responses['/update']);
+    restart.shift().fn();
+    await tick();
+    restart.shift().fn();
+    await tick();
+    assert.deepEqual(requests, ['no-store', 'no-store']);
+    t.nodes.rollbackUpdate.onclick();
+    await tick();
+    complete({...updating, pending: null, last: updated});
+    await tick();
+    assert.match(t.nodes.updateStatus.textContent, /Restarting with Vetro 0\.5\.0/);
+    assert.deepEqual(restart.map(timer => timer.ms), [15000], 'only the manual rollback can reload the page');
+
+    t = run({}, {last: rolledBack});
+    await tick();
+    assert.match(t.nodes.updateStatus.textContent, /went back to 0\.5\.0/);
+    assert.doesNotMatch(t.nodes.updateStatus.textContent, /did not start/);
+
+    t = run({}, {...updating, pendingExpired: true});
+    const expired = clock(t);
+    await tick();
+    assert.match(t.nodes.updateStatus.textContent, /could not confirm/i);
+    assert.equal(t.nodes.checkUpdate.disabled, false);
+    assert.equal(expired.some(timer => timer.ms === 3000), false);
+    for (const last of [null, {...updated, to: '0.4.9'}]) {
+        t = run({});
+        await tick();
+        const retry = clock(t);
+        Object.assign(t.responses['/update'], {version: pending.to, last});
+        t.sandbox.waitForVersion(pending.to, 101);
+        await tick();
+        assert.match(t.nodes.updateStatus.textContent, /could not confirm/i);
+        assert.equal(t.nodes.checkUpdate.disabled, false);
+        assert.equal(retry.length, 0, 'bounded wait with no matching confirmation');
+    }
+    console.log('PASS dashboard waits for a matching update result and handles rollback, reload and stale records');
     process.exit(0);
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

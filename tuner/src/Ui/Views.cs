@@ -182,12 +182,25 @@ namespace Tuner.Ui
         }
 
         public bool Visible { get { return _s.Visible; } }
-        public void Hide() { _s.Hide(); }
+        public void Hide() { _s.Hide(); Anim.Cancel(FocusRun); _top = -1; }
+
+        /// <summary>How long the capsule takes to reach the next row when the rows stand still (the Control center cards' 140 ms).</summary>
+        public const double MoveSeconds = 0.14;
+        private const string FocusRun = "list:focus";
+        private int _top = -1, _rows, _inkRow = -1, _focusY;
+
+        /// <summary>The row the capsule at <paramref name="y"/> is over (the one whose texts take the slate ink).</summary>
+        public static int RowUnder(int y) { return (int)Math.Round((y - (Y + Pad + 2)) / (double)RowH); }
 
         /// <param name="logo">The logo file of a channel (null for none); <paramref name="room"/> keeps a column for it in every row.</param>
         public void Draw(ChannelList list, int selected, Func<Channel, string> logo = null, bool room = false)
         {
             int top = Math.Max(0, Math.Min(selected - Rows / 2, list.Count - Rows));
+            // The rows stand still (the list is at its top or its end): the capsule glides to the new row; when they scroll it stays where it is.
+            bool glide = _s.Visible && top == _top && Anim.On;
+            int targetY = Y + Pad + (selected - top) * RowH + 2;
+            _top = top;
+            _rows = Math.Min(Rows, list.Count - top);
             for (int r = 0; r < Rows; r++)
             {
                 int idx = top + r;
@@ -195,11 +208,7 @@ namespace Tuner.Ui
                 Efl.evas_object_show(_num[r]); Efl.evas_object_show(_name[r]);
                 Channel c = list[idx];
                 int y = Y + Pad + r * RowH;
-                bool sel = idx == selected;
-                if (sel) { _focus.SetRect(X + 16, y + 2, W - 32, RowH - 4); _focus.SetRadius((RowH - 4) / 2); _focus.SetTint(Theme.Ice, Theme.FocusAlpha); }
                 Texts.Set(_num[r], c.Major.ToString());
-                if (sel) Theme.TintText(_num[r], Theme.Slate, 255); else Theme.TintText(_num[r], 0xFFFFFF, Theme.TextMuted);
-                if (sel) Theme.TintText(_name[r], Theme.Slate, 255); else Theme.TintText(_name[r], 0xFFFFFF, Theme.TextMain);
                 int nameX = room ? X + 172 : X + 150;
                 Surface.SetFitted(_name[r], c.Name, X + W - 40 - nameX);
                 int ty = Theme.TopForCentre(y, RowH, 32);                         // capitals centred in the row (Evas metrics, not a measured offset)
@@ -208,7 +217,31 @@ namespace Tuner.Ui
                 string file = logo == null ? null : logo(c);
                 if (file != null) _logo[r].Show(file, X + 114, y + (RowH - LogoSize) / 2, LogoSize); else _logo[r].Hide();
             }
+            _focus.SetRadius((RowH - 4) / 2); _focus.SetTint(Theme.Ice, Theme.FocusAlpha);
+            _inkRow = -1;
+            if (glide && targetY != _focusY)
+            {
+                int fromY = _focusY;
+                Anim.Run(FocusRun, MoveSeconds, 0, Motion.Ease, p => FocusAt(Motion.Lerp(fromY, targetY, p)));
+            }
+            else { Anim.Cancel(FocusRun); FocusAt(targetY); }
             _s.Show();
+        }
+
+        /// <summary>The capsule at <paramref name="y"/>; the row under it gets the slate ink, the others their white (only when that row changes).</summary>
+        private void FocusAt(int y)
+        {
+            _focusY = y;
+            _focus.SetRect(X + 16, y, W - 32, RowH - 4);
+            int under = RowUnder(y);
+            if (under == _inkRow) return;
+            _inkRow = under;
+            for (int r = 0; r < _rows; r++)
+            {
+                bool sel = r == under;
+                if (sel) { Theme.TintText(_num[r], Theme.Slate, 255); Theme.TintText(_name[r], Theme.Slate, 255); }
+                else { Theme.TintText(_num[r], 0xFFFFFF, Theme.TextMuted); Theme.TintText(_name[r], 0xFFFFFF, Theme.TextMain); }
+            }
         }
     }
 

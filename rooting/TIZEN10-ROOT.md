@@ -126,7 +126,7 @@ node app/tests/run.cjs        # 167 suites
   by those tests.
 - What still needs a TV: a real `uid 0` on a firmware you are about to support, the timing (3 s / 21 s on two
   retail boards) and that the menu ids/password are unchanged (94/7/1, `20089999`). The static source for those
-  is the PTMH 01204 dump; the wiki holds the full trace.
+  is the PTMH 01204 dump.
 - Field evidence: the one-shot sequence of this backend also reached `uid 0` on an S95H (`TQ65S95HFTXXC`) on
   `T-RSMFDEUC-0100-2104.0`, sent from a host with SDB 4.2.36 (root path only, the Vetro app was not installed).
 - Earlier field evidence: four Tizen 10 sets reached `uid 0` with this backend (Q70F `25_RSL_QTV_T10`,
