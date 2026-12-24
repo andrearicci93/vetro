@@ -9,7 +9,9 @@ const cs = fs.readFileSync(helper + '.cs', 'utf8');
 const dll = fs.readFileSync(helper + '.dll');
 assert.match(cs, /bool hdmiVolume = filter && Environment.GetEnvironmentVariable\("VETRO_HDMI_VOLUME"\) == "1";/);
 assert.match(cs, /if \(!enabled \|\| code < 66 \|\| code > 68\) return false;/);
-assert.ok(cs.includes('VconfGetInt("file/private/sound/feature/SpeakerSelection", out output) == 0 && output == 2'));
+assert.ok(cs.includes('VconfGetInt("file/private/sound/feature/SpeakerSelection", out output) == 0 && output == 2 && !LauncherDrivesReceiver()'));
+// The launcher's mark holds its process id; a mark of a launcher that is gone does not count.
+assert.match(cs, /int\.TryParse\(File\.ReadAllText\("\/run\/vetro-receiver-direct"\)\.Trim\(\), out pid\) && pid > 0 && Directory\.Exists\("\/proc\/" \+ pid\)/);
 assert.match(cs, /if \(value == 1\)\s*\{[^{}]*block = first && !PassHdmiVolume\(code, hdmiVolume\);\s*pressedBlocked\[code\] = block;\s*\}\s*else if \(pressedBlocked.TryGetValue\(code, out original\)\)\s*\{\s*block = original;/);
 const forward = cs.indexOf('forwarder.Forward(buffer)');
 assert.ok(forward >= 0 && forward < cs.indexOf('wake ? "wake" : block ? "blocked" : "native"'));

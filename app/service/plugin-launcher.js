@@ -152,7 +152,6 @@ function definition(dock, options) {
                 if (p.action === 'bluetoothVolume') return dock.setBluetoothVolume(p.on);
                 if (p.action === 'opticalVolume') return dock.setOpticalVolume(p.on);
                 if (p.action === 'volumeEdge') return dock.setVolumeEdge(p.edge);
-                if (p.action === 'soundbarLevel') return dock.setSoundbarLevel(p.on);
                 if (p.action === 'numberPad') return dock.setNumberPad(p.on);
                 if (p.action === 'cards') return dock.setCards(p.cards);
                 if (p.action === 'resetRow') return dock.resetRow();

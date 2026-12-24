@@ -15,7 +15,7 @@ namespace Launcher.Native
         private const string Service = "hdmicec-service";
         private readonly Action<string> _log;
         private readonly ProcFile _proc = new ProcFile();
-        private int _pid;
+        private int _pid, _badPid;   // _badPid: a run of the service whose binary was refused, not read again
         private uint _volumeAt, _muteAt;
         private string _refused;
 
@@ -33,7 +33,7 @@ namespace Launcher.Native
             level = 0; muted = false;
             int pid = FindPid();
             if (pid <= 0) { Refuse("the HDMI-CEC service is not running"); return false; }
-            if (pid != _pid && !Resolve(pid)) return false;
+            if (pid == _badPid || (pid != _pid && !Resolve(pid))) return false;
             byte[] v = ReadMemory(pid, _volumeAt, 4), m = ReadMemory(pid, _muteAt, 1);
             if (v == null || m == null) { Forget("its memory cannot be read"); return false; }
             int value = BitConverter.ToInt32(v, 0);
@@ -62,9 +62,9 @@ namespace Launcher.Native
             try { image = File.ReadAllBytes("/proc/" + pid + "/exe"); }
             catch (Exception ex) { Refuse("its binary cannot be read (" + ex.Message + ")"); return false; }
             uint vol, mute; string why;
-            if (!CecStateLayout.Resolve(image, out vol, out mute, out why)) { Refuse(why); return false; }
+            if (!CecStateLayout.Resolve(image, out vol, out mute, out why)) { _badPid = pid; Refuse(why); return false; }
             _pid = pid; _volumeAt = vol; _muteAt = mute; _refused = null;
-            _log("soundbar: level read from " + Service + " pid " + pid + " at 0x" + vol.ToString("x") + ", mute at 0x" + mute.ToString("x"));
+            _log("receiver: level read from " + Service + " pid " + pid + " at 0x" + vol.ToString("x") + ", mute at 0x" + mute.ToString("x"));
             return true;
         }
 
@@ -74,12 +74,13 @@ namespace Launcher.Native
         {
             if (why == _refused) return;
             _refused = why;
-            _log("soundbar: the receiver's level cannot be read: " + why + "; Vol goes to Samsung");
+            _log("receiver: the receiver's level cannot be read: " + why + "; Vol goes to Samsung");
         }
 
         private int FindPid()
         {
-            if (_pid > 0 && _proc.ReadText("/proc/" + _pid + "/comm").Trim() == Service) return _pid;
+            foreach (int known in new[] { _pid, _badPid })
+                if (known > 0 && _proc.ReadText("/proc/" + known + "/comm").Trim() == Service) return known;
             try
             {
                 foreach (string dir in Directory.GetDirectories("/proc"))
