@@ -56,6 +56,15 @@ function dockOrder(l) {
         l = layout({csfs: FILE('legacy'), home: FILE('newhome')}); made.push(l.root);
         assert.ok(dockOrder(l).includes('d/webapp@legacy') && !dockOrder(l).includes('d/webapp@newhome'));
 
+        // an empty or cut first copy does not hide a good second one; with no whole copy the first is still used
+        for (const first of ['', '1\ns/livetv@RF\nd/web']) {
+            l = layout({csfs: first}); made.push(l.root);
+            fs.writeFileSync(path.join(l.dirs.csfs, '.appLayerCache.2'), FILE('second'));
+            assert.ok(dockOrder(l).includes('d/webapp@second'), 'the whole copy is read');
+            fs.writeFileSync(path.join(l.dirs.csfs, '.appLayerCache.2'), '');
+            assert.deepEqual(dockOrder(l), first ? ['s/livetv@RF'] : [], 'no whole copy: what the first one holds');
+        }
+
         // neither: the same error as before, and nothing is created
         l = layout({}); made.push(l.root);
         assert.deepEqual(dockOrder(l), []);

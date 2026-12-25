@@ -108,6 +108,7 @@ namespace Launcher.Native
         [DllImport(Evas)] public static extern void evas_object_text_style_set(IntPtr txt, int style);
         [DllImport(Evas)] public static extern void evas_object_text_shadow_color_set(IntPtr txt, int r, int g, int b, int a);
         /// <summary>0..1: where a text cut by its width gets the "..." (1 = at the end); -1 turns it off.</summary>
+        // 0.0 keeps the start of a text that does not fit and ends it in "…"; 1.0 keeps the end (seen on the Q80A, 2026-12-04).
         [DllImport(Evas)] public static extern void evas_object_text_ellipsis_set(IntPtr txt, double ellipsis);
         /// <summary>EVAS_TEXT_STYLE_SOFT_SHADOW: the ninth value of the enum (PLAIN, SHADOW, OUTLINE, SOFT_OUTLINE, GLOW, OUTLINE_SHADOW, FAR_SHADOW, OUTLINE_SOFT_SHADOW, SOFT_SHADOW).</summary>
         public const int EvasTextStyleSoftShadow = 8;

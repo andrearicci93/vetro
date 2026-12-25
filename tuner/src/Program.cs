@@ -464,7 +464,7 @@ namespace Tuner
                 Channel cur = _firstRead;
                 Log("tvs: " + status + (cur != null ? " -> " + cur.Major + " " + cur.Name : ""));
                 if (TvsClient.LoadedFrom != null) Log("tvs: client " + TvsClient.LoadedFrom);
-                if (cur != null) Ui(() => { _shown = cur; PublishChannel(cur); if (_active && !QuietStart()) ShowBanner(cur); RequestProgram(); });
+                if (cur != null) Ui(() => { SetShown(cur); if (_active && !QuietStart()) ShowBanner(cur); RequestProgram(); });
                 Interlocked.Exchange(ref _listReading, 1);
                 LoadChannels(true);
                 foreach (Action a in Work.GetConsumingEnumerable()) a();

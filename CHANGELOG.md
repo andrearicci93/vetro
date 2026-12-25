@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- **Remapper: Detect automatically.** When listening on every remote could not start, saved shortcuts and Vetro's volume bar
+  stayed paused until the next request, or for five minutes. They now come back on their own.
+- **Launcher list.** An empty or cut copy of Samsung's Home row no longer hides the good second copy.
+- **Launcher that does not start.** On a TV that refuses unsigned programs the error now says so. The explanation announced
+  in 0.7.7 never appeared: only the raw numbers did.
+- **Import settings.** A Shard that installs but does not start is one failed change; the changes after it are still made.
+- **Quick settings.** Stop viewing-data collection, Quick boot, Samsung remote support, background app delivery and Wi-Fi
+  presence confirmed their change with a message about Ambient.
+- **Tuner.** The channel that is on when the tuner starts is remembered: Live TV goes back to it after Samsung TV Plus,
+  instead of to the first channel of the list. Not tried on a TV.
+- **Launcher cards.** Long names in Running apps, Audio output and the other cards keep their start and end in "…". Not
+  tried on a TV for these cards.
+
 ## 0.7.9 — 2026-12-23
 
 ### Highlights

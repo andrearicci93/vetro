@@ -59,7 +59,7 @@ namespace Launcher.Ui
             for (int i = 0; i < _state.Rows.Count; i++)
             {
                 if (i >= _rows.Count) _rows.Add(new Row { Text = RowText(FontBold, 27), Check = RowIcon("out_check", Glyph) });
-                Efl.evas_object_text_ellipsis_set(_rows[i].Text, 1.0);
+                Efl.evas_object_text_ellipsis_set(_rows[i].Text, 0.0);
                 Efl.evas_object_text_text_set(_rows[i].Text, _state.Rows[i].Label);
                 _rows[i].TextH = Efl.evas_object_text_vert_advance_get(_rows[i].Text);
                 _rows[i].Key = -1;

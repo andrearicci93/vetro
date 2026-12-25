@@ -134,9 +134,9 @@ namespace Launcher.Ui
             _titleW = Efl.evas_object_text_horiz_advance_get(_title);
             _titleAsc = Ascent(_title);
             _sub = Text(Font, 22);
-            Efl.evas_object_text_ellipsis_set(_sub, 1.0);   // without it the width set below does not cut the line (see ApplyChrome)
+            Efl.evas_object_text_ellipsis_set(_sub, 0.0);   // without it the width set below does not cut the line (see ApplyChrome)
             _empty = Text(Font, 26);
-            Efl.evas_object_text_ellipsis_set(_empty, 1.0);   // a long reason (a Shard card's note, up to 80 characters) ends in "…" inside the card
+            Efl.evas_object_text_ellipsis_set(_empty, 0.0);   // a long reason (a Shard card's note, up to 80 characters) ends in "…" inside the card
             Efl.evas_object_clip_set(_empty, _listClip);
             MeasureSub();     // no text yet: an empty line's height
             MeasureEmpty();

@@ -204,7 +204,11 @@ function script() {
         'if [ -s "$B/.appLayerCache.1" ] || [ -s "$B/.appLayerCache.2" ]; then F=csfs; elif [ -s "$M/.appLayerCache.1" ] || [ -s "$M/.appLayerCache.2" ]; then B=$M; F=media; fi',
         'echo "F|$F"',
         homeStoresScript(),
-        '{ cat "$B/.appLayerCache.1" 2>/dev/null || cat "$B/.appLayerCache.2" 2>/dev/null; } | sed "s/^/O|/"',
+        // The first copy that is whole (it ends in its terminator, see home-order.js), else the first with anything in it: an empty
+        // or cut .1 must not hide a good .2.
+        'O=; for f in "$B/.appLayerCache.1" "$B/.appLayerCache.2"; do [ -s "$f" ] && [ -r "$f" ] || continue',
+        '  [ -n "$O" ] || O=$f; if tail -n 2 "$f" | grep -q "^EOFC *OBA"; then O=$f; break; fi; done',
+        'if [ -n "$O" ]; then sed "s/^/O|/" "$O"; fi',
         // Both Homes may keep a source list: on newer firmware the one in csfs/data can be an old copy without the names the user gave
         // the inputs (#297), so each is sent with its modification time and the newer one wins, key by key.
         'for B in ' + [ORDER_DIR, ORDER_DIR_NEW_HOME].join(' ') + '; do',

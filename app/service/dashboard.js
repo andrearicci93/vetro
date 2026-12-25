@@ -1556,6 +1556,7 @@ function winMessage(id,on,d){
  if(id==='tvstoreboot')return on?'TV-Store\u2019s service starts with the TV from the next restart'+(d.wrote?': the flag was off and is on now.':': the flag was on already.'):'Keep TV-Store running with the TV is off'+(d.wrote?': the flag is back the way the firmware had it.':'.');
  if(id==='airplay')return 'AirPlay '+(on?'disabled: the receiver stays off after a restart.':'back on: the receiver has restarted.');
  if(id==='multiscreen')return 'Multi View autostart '+(on?'disabled: Multi View is stopped':'back on')+' (read back). '+(on?'Multi View still opens on demand.':'It loads again at the next restart.');
+ if(id!=='ambient')return winCopy[id].title+' is '+(on?'on.':'off.');
  return 'Ambient autostart '+(on?'disabled: the app is stopped and will be stopped after each restart':'back on: Ambient has started')+'.';
 }
 function setWin(id,on){
@@ -1809,7 +1810,7 @@ function runBackup(){
  backupView.confirm=false;backupView.busy=true;backupView.result=[];renderBackup();
  return runUiOperation('backup','Import settings file','TV',null,function(mark){
   return p.steps.reduce(function(chain,s){return chain.then(function(){
-   return api(s.path,s.body).then(function(d){if(d&&d.plugin&&d.plugin.state==='failed')throw Error('It could not start: '+d.plugin.lastError);backupView.result.push({label:s.label,ok:true,message:'Done.'})},function(e){backupView.result.push({label:s.label,ok:false,message:e.message})}).then(renderBackup);
+   return api(s.path,s.body).then(function(d){if(d&&d.plugin&&d.plugin.state==='failed')throw Error('It could not start: '+d.plugin.lastError);backupView.result.push({label:s.label,ok:true,message:'Done.'})}).catch(function(e){backupView.result.push({label:s.label,ok:false,message:e.message})}).then(renderBackup);
   })},Promise.resolve()).then(function(){
    var bad=backupView.result.filter(function(s){return !s.ok}).length,done=backupView.result.length-bad;
    var message=done+' change'+(done===1?'':'s')+' made'+(bad?', '+bad+' failed':'')+'.';

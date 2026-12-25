@@ -1670,7 +1670,10 @@ function handleInput(req,res){
                 inputObservers=candidates.map(function(){return new PhysicalInput(agentExecute,function(){});});
                 return Promise.all(candidates.map(function(d,i){return inputObservers[i].start(d.node,'observe',[]).catch(function(e){return {error:e.message};});}));
             }).then(function(){if(observerGeneration!==inputGeneration)throw superseded();var s=inputSnapshot();if(!s.policy.connected)throw new Error(s.error||'input helpers unavailable');serveJson(res,{ok:true,status:s});})
-            .catch(function(e){if(inputLifecycleActive&&observerGeneration!==inputGeneration)e=superseded();else stopInput('request');serveJson(res,{ok:false,error:e.message},e.superseded?409:503);});
+            .catch(function(e){if(inputLifecycleActive&&observerGeneration!==inputGeneration)e=superseded();else stopInput('request');
+                // As for a single remote below: a listen that failed must not leave the saved interception paused.
+                if(!e.superseded){inputNote('failed',e.message);inputPaused=false;}
+                serveJson(res,{ok:false,error:e.message},e.superseded?409:503);});
         }
         if(p.device==='auto')return serveJson(res,{error:'select the detected node before listening'},400);
         stopInput('request');var requestGeneration=inputGeneration;

@@ -753,7 +753,7 @@ Dock.prototype.waitRunning = function (previousLine) {
                     throw new Error('The dock did not start. Last log lines: ' + lines.slice(last + 1).slice(-2).join(' | '));
                 }
                 return self.hostFacts().then(function (facts) {
-                    var verdict = self.hostVerdict(facts);
+                    var verdict = facts ? self.hostVerdict(self.hostFactsLast) : '';
                     throw new Error('The dock did not start. It wrote no log. Host: ' + dotnet.status() + (facts ? '; ' + facts : '') + (verdict ? ' — ' + verdict : ''));
                 });
             });

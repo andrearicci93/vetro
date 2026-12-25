@@ -130,7 +130,7 @@ namespace Launcher.Ui
 
             r.Name = RowText(FontBold, 27);
             Efl.evas_object_text_text_set(r.Name, a.Label);
-            Efl.evas_object_text_ellipsis_set(r.Name, 1.0);   // a long name ends in "..." before the CPU column
+            Efl.evas_object_text_ellipsis_set(r.Name, 0.0);   // a long name ends in "..." before the CPU column
             r.Cpu = RowText(Font, 24);
             r.Mem = RowText(Font, 24);
             return r;
