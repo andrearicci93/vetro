@@ -15,7 +15,8 @@ const REST = ORIGINAL.replace('--base_url=https://www.youtube.com/tv ', '');
 const BODY = 'console.log("userscript")';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, ms, what) { const t = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t > ms) throw new Error('timed out: ' + what); await sleep(50); } }
-function freePort() { return new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); }); }
+const givenPorts = new Set();                                // two scenarios at once never get the same port
+function freePort() { return new Promise(r => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => { if (givenPorts.has(p)) return r(freePort()); givenPorts.add(p); r(p); }); }); }); }
 
 async function stage(opts) {
   opts = opts || {};
@@ -71,7 +72,26 @@ async function stage(opts) {
   return { gate, root, D, C, db, port, plugin, row, setRow, cfg, call, status, seedScript, ctx, cobalt, patched: () => row().includes('--proxy=127.0.0.1:' + port + ',direct://') };
 }
 
+// H. A patch that is still running when the plugin is switched off must not land after the restore.
+// It spends its time waiting, so it runs beside the other scenarios.
+async function stopDuringPatch() {
+  const s = await stage({ config: { tile: true } });
+  s.seedScript(); s.plugin.start();
+  await until(() => s.patched(), 8000, 'patched');
+  s.setRow(ORIGINAL);                                       // Samsung rewrites it; the next check starts a patch
+  s.gate.ms = 700;
+  await until(() => s.gate.started > 0, 4000, 'a patch started');
+  s.plugin.stop();
+  s.gate.ms = 0;
+  await sleep(3500);
+  assert.equal(s.row(), ORIGINAL, 'the row ends original, not patched: ' + s.row());
+  assert.equal((await s.status()).proxy, 'down');
+}
+
 (async () => {
+  const besides = stopDuringPatch();
+  besides.catch(() => {});                                   // reported by the await at the end
+
   // A. First use: switching the button on does everything (certificate, content copy, script, proxy) and patches the row.
   {
     const s = await stage();
@@ -195,21 +215,6 @@ async function stage(opts) {
     assert.equal((await s.call('open', 'DELETE')).code, 404);
     s.plugin.stop();
   }
-  // H. A patch that is still running when the plugin is switched off must not land after the restore.
-  {
-    const s = await stage({ config: { tile: true } });
-    s.seedScript(); s.plugin.start();
-    await until(() => s.patched(), 8000, 'patched');
-    s.setRow(ORIGINAL);                                       // Samsung rewrites it; the next check starts a patch
-    s.gate.ms = 700;
-    await until(() => s.gate.started > 0, 4000, 'a patch started');
-    s.plugin.stop();
-    s.gate.ms = 0;
-    await sleep(3500);
-    assert.equal(s.row(), ORIGINAL, 'the row ends original, not patched: ' + s.row());
-    assert.equal((await s.status()).proxy, 'down');
-  }
-
   // I. Samsung adds a flag after ours, or the value takes a form we will not edit while our flags are in it.
   {
     const s = await stage();
@@ -247,6 +252,7 @@ async function stage(opts) {
     assert.ok(fs.statSync(path.join(s.D, 'cache')).isDirectory(), 'the script cache folder exists');
     s.plugin.stop();
   }
+  await besides;
   console.log('youtube flow: ok');
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
