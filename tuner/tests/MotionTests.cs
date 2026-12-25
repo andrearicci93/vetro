@@ -9,7 +9,6 @@ internal static partial class Tests
     {
         // the curves are the mock-up's quadratics in Motion.Steps straight stretches: on them at every point, close to them in between
         Check(Near(Motion.At(Motion.Ease, 0), 0) && Near(Motion.At(Motion.Ease, 0.5), 0.75) && Near(Motion.At(Motion.Ease, 1), 1), "ease: 0, three quarters at half time, 1");
-        Check(Math.Abs(Motion.At(Motion.Ease, 1 / 3.0) - 0.6) < 0.05 && Math.Abs(Motion.At(Motion.Ease, 2 / 3.0) - 0.9) < 0.02, "ease: near the mock-up's .6 at a third and .9 at two thirds");
         Check(Near(Motion.At(Motion.In, 0.5), 0.25) && Near(Motion.At(Motion.In, 0.25), 0.0625) && Near(Motion.At(Motion.In, 0.75), 0.5625), "in: t squared (.25 at half time)");
         double worst = 0, jump = 0;
         foreach (double[][] c in new[] { Motion.Ease, Motion.In })

@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught an extra column in the launcher's row file (November 2026).
 // Sources in the user's row: every input of the Sources page carries its row key, every input can be resolved in the row (hold OK on
 // Sources adds it), whatever showHomeSources says, and the whole path from the launcher's POST to the three lists works. Synthetic data.
 const assert = require('assert').strict;

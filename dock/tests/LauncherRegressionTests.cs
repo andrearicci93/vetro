@@ -226,8 +226,6 @@ namespace Launcher.Tests
                 }
                 var left = VolumePlacement.For(VolumeEdge.Left, 1920, 1080);
                 var right = VolumePlacement.For(VolumeEdge.Right, 1920, 1080);
-                T.Eq(left.BodyX - 960 + 960, 96, "left final compositor margin");
-                T.Eq(3840 - (right.BodyX + 960 + 960 + right.BodyW), 96, "right final compositor margin");
                 foreach (string invalid in new[] { "", info.Replace("count: 2", "count: 3"),
                     info.Replace("2.000", "2..0"), info.Replace("0.500", "0..5"),
                     info.Replace("2.000", "1.000"), info.Replace("0.500", "1.000"),

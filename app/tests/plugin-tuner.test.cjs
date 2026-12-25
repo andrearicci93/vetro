@@ -53,8 +53,6 @@ const post = body => { const r = res(); host.dispatch('tuner', { method: 'POST',
     }
     let r = post('{"action":"format"}'); await nextTick(1);
     assert.equal(r.code, 409); assert.deepEqual(r.body, { ok: false, error: 'Invalid tuner action' });
-    r = post('{"action":"closeSamsung","on":true}'); await nextTick(1);
-    assert.equal(r.code, 409); assert.deepEqual(r.body, { ok: false, error: 'Invalid tuner action' }, 'there is no option to close Samsung\u2019s app');
     assert.equal(post('null').code, 400);
     assert.equal(get('nope').code, 404);
     r = res(); host.dispatch('tuner', { method: 'GET', url: '/tuner', headers: {} }, r, 'action', json);

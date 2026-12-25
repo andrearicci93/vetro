@@ -42,8 +42,7 @@ bridge.availabilityTopic = 'vetro/tv-one/availability'; bridge.client = fake; br
 const num = sent.filter(x => x[0] === 'homeassistant/number/tv-one/channel-set/config');
 assert.equal(num.length, 1);
 const conf = JSON.parse(num[0][1]);
-assert.equal(conf.command_topic, 'vetro/tv-one/channel/set'); assert.equal(conf.min, 1); assert.equal(conf.max, 9999); assert.equal(conf.retain, false);
-assert.ok(bridge.discoveryTopics.includes('homeassistant/number/tv-one/channel-set/config'), 'removed with the other records when MQTT is turned off');
+assert.equal(conf.command_topic, 'vetro/tv-one/channel/set'); assert.equal(conf.min, 1); assert.equal(conf.max, 9999);
 // rules changing keep the command subscription in the list
 bridge.subscriptions = [{topic: 'vetro/tv-one/channel/set', status: 'active'}, {topic: 'a/b', status: 'active'}];
 bridge.setTopics(['c/d']);

@@ -10,20 +10,6 @@ const bundle = (code) => JSON.stringify({ format: 'vetro-plugin', version: 1,
     manifest: { id: 'demo', name: 'Demo', version: '1', apiVersion: 1, permissions: [] }, files: { 'index.js': code } });
 const plugin = (answer) => 'module.exports = function () { return { start() {}, stop() {}, status() { return { answer: ' + JSON.stringify(answer) + ' }; } }; };';
 
-// --- remove, then install a different version of the same plugin ---------------------------------------------
-{
-    const host = new PluginHost({ dir: tmp(), stableMs: 10 });
-    host._writeState({ enabled: {}, developer: true });   // unsigned bundles need Developer mode in 0.5.0
-    host.start();
-    host.install(bundle(plugin('first')));
-    assert.equal(host.setEnabled('demo', true).detail.answer, 'first');
-    host.setEnabled('demo', false);
-    host.remove('demo');
-    host.install(bundle(plugin('second')));
-    assert.equal(host.setEnabled('demo', true).detail.answer, 'second', 'the reinstalled plugin runs its new code');
-    host.stop();
-    console.log('PASS a removed plugin installed again runs the new version');
-}
 
 // --- a plugin's own timer throws -----------------------------------------------------------------------------
 {

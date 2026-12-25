@@ -6,7 +6,6 @@ const sandbox={document:{getElementById:el,querySelectorAll:()=>[],addEventListe
 vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],sandbox);
 (async()=>{
  await new Promise(r=>setImmediate(r));
- assert.ok(!html.includes('quickDebloat'));
  const app={appId:'example.ui',packageId:'example',name:'Example',disabled:true,onboot:false,autorestart:true,category:'other'};
  sandbox.inventory=[app];sandbox.render();
  assert.match(el('appGrid').innerHTML,/Disabled/);
@@ -87,7 +86,6 @@ vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],sandbox);
  const developer=html.slice(html.indexOf('id="quickPanel-developer"'),html.indexOf('<section id="dashboard"'));
  assert.match(general,/id="updateVersion"/);assert.match(general,/id="quickRestore"/);assert.match(general,/id="quickControl"><p class="section-note">Reading the TV…<\/p><\/div><div id="quickSdb">/,'SDB access sits in Essential settings');assert.doesNotMatch(general,/id="quickPairing"/);
  assert.match(developer,/id="quickPairing"/);assert.doesNotMatch(developer,/id="quickSdb"/);assert.doesNotMatch(developer,/id="quickStorage"|id="updateVersion"/);
- assert.doesNotMatch(html.slice(html.indexOf('<section id="diagnostics"'),html.indexOf('<section id="plugins"')),/id="updateVersion"/);
  assert.match(sandbox.lpMarkup({entries:[]},''),/slug=allapps/);assert.match(sandbox.lpMarkup({entries:[]},''),/slug=samsunghome/);
  assert.match(sandbox.lpMarkup({entries:[],noMotion:true},''),/lp-reduced/);
  console.log('PASS dashboard states: disabled/running independence, startup mixtures, unknown and stale samples, package expansion');

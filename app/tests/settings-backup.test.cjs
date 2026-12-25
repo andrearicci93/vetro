@@ -82,7 +82,7 @@ assert.equal(file.sections.launcher.sourcesPage, true, 'and the Sources page, on
 assert.equal(file.sections.launcher.clock, '24', 'and the clock above the bar');
 assert.deepEqual(p.steps.find(s => s.label === 'Clock: 24-hour').body, {action: 'clock', clock: '24'}, 'loading sets the clock');
 assert.equal(b.build(Object.assign({}, src, {dock: Object.assign({}, dock, {clock: 'sundial'})})).sections.launcher.clock, 'off', 'an unknown clock is saved as off');
-{ const bad = JSON.parse(text); bad.sections.launcher.clock = '13'; assert.ok(!b.parse(bad).launcher, 'a file with an unknown clock drops the launcher section'); }
+{ const bad = JSON.parse(text); bad.sections.launcher.clock = '13'; assert.ok(!b.parse(bad).sections.launcher, 'a file with an unknown clock drops the launcher section'); }
 assert.ok(at('Turn on Vetro TV Tuner') > at('Turn on the Vetro launcher'));
 assert.deepEqual(p.steps.filter(s => s.section === 'quickSettings').map(s => [s.body.id, s.confirm]), [['alexa', true], ['tvplus', true]], 'partial groups are switched off again, each needs the confirmation');
 assert.ok(!p.steps.some(s => s.path === '/quick' && s.body.off !== true), 'loading never switches a group back on');

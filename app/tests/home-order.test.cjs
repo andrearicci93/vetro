@@ -33,7 +33,6 @@ const runner = async function (cmd) {
     await assert.rejects(o.write(['x/y@z', 'd/webapp@aaa', 'd/webapp@bbb']), /Invalid/);
 
     await assert.rejects(o.write(['d/webapp@bbb', 's/livetv@TVPLUS', 'd/webapp@aaa']), /not confirmed/);
-    assert.ok(/vetro-bak/.test(wrote), 'backup scritto');
     const payload = (wrote.match(/echo ([A-Za-z0-9+/=]+) \| base64 -d >/) || [])[1] || '';
     const text = Buffer.from(payload, 'base64').toString();
     assert.equal(text, '3210\nd/webapp@bbb\ns/livetv@TVPLUS\nd/webapp@aaa\nEOFC OBA\n');

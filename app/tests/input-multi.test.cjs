@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught a remote not intercepted again after it returned (November-December 2026).
 const assert=require('assert').strict, path=require('path'), EventEmitter=require('events');
 const load=require('./service-harness.cjs'), root=path.resolve(__dirname,'..');
 const devices=[

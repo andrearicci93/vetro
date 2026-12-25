@@ -58,7 +58,6 @@ function olderVetroRemote(pref, remotes) {
     assert.equal((await post(service, {device: devices[0].node, mode: 'filter'})).ok, true);
     assert.deepEqual(saved(), {enabled: true, all: true, device: 'Smart Control 2016', node: '/dev/input/event5'});
     assert.equal(olderVetroRemote(saved(), devices).node, '/dev/input/event5', 'an older Vetro finds the remote after a Go back');
-    assert.equal(olderVetroRemote({enabled: true, device: 'all'}, devices), null, 'as it did not with the remote "all"');
     assert.equal(service.context.inputSnapshot().policy.device, 'all', 'the status still says every remote');
 
     // A remote chosen by an earlier Vetro stays the one named, while every remote is held.

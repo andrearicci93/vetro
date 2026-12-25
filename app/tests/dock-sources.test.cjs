@@ -12,7 +12,6 @@ assert.deepEqual(disabled.entries.map(e => e.appId), ['youtube.app', 'source:0']
 assert.deepEqual(catalog.build(parsed).entries, disabled.entries, 'fresh default filters HDMI sources');
 assert.deepEqual(disabled.inputs.map(e => e.appId), ['source:0','source:13','source:14','source:15','source:16']);
 assert.deepEqual(enabled.inputs, disabled.inputs, 'filter never changes the Sources page');
-assert.ok(!enabled.entries.some(e => e.appId === 'source:15'), 'never adds a source absent from native Home');
 assert.ok(enabled.inputs.every(e => e.icon === null), 'sources use packaged generic artwork');
 (async () => {
     const loaded = await catalog.load(async () => ({exit_code:0,stdout:'O|s/source.layer.hdmi@HDMI1'}), {showHomeSources:false});

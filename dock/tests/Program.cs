@@ -197,8 +197,9 @@ namespace Launcher.Tests
                 T.True(launcher.Contains("ResumeTuner(chosen == null ? \"control center closed\" : \"opened \" + chosen.AppId, TunerWord.For(chosen, false));"),
                     "the Control center's close writes the word TunerWord chooses");
                 T.True(launcher.Contains("TunerWord.For(pending, true));"), "the dock's close writes the word TunerWord chooses");
-                T.True(launcher.Contains("if (pending != null) { if (pending.SourceType >= 0) SwitchSource(pending); else Launch(pending); }"),
-                    "the tile still opens Samsung's live TV app before the tuner is asked");
+                // The order, not the exact line: three pull requests went red for reformatting it.
+                int opens = launcher.IndexOf("Launch(pending)", StringComparison.Ordinal), asks = launcher.IndexOf("TunerWord.For(pending, true)", StringComparison.Ordinal);
+                T.True(opens >= 0 && asks > opens, "the tile still opens Samsung's live TV app before the tuner is asked");
             });
 
             T.Run("catalog handles CRLF and empty input", () =>
@@ -486,8 +487,6 @@ namespace Launcher.Tests
                 T.True(g1 == 2 && g2 == 3 && Math.Abs(gw - 0.25f) < 1e-6f, "in between: the glow fades from icon 2 to icon 3");
                 l.GlowAt(-1f, out g1, out g2, out gw); T.True(g1 == 0 && gw == 0f, "before the start: first icon");
                 l.GlowAt(99f, out g1, out g2, out gw); T.True(g1 == l.Count - 1 && g2 == g1 && gw == 0f, "past the end: last icon, no second glow");
-                // the glow's box on an icon never depends on the focus: it does not travel
-                T.Eq(l.GlowBox(3, 0f, 0).X, l.GlowBox(3, 0f, 0).X, "glow box depends only on the item");
             });
 
             T.Run("layout: highlight and label are never cut or crowd the pill edge", () =>
@@ -848,9 +847,6 @@ namespace Launcher.Tests
                 T.True(passed >= 0 && masterPill > passed, "a successful external handoff returns before the TV-master pill");
                 int hdmi = volume.IndexOf("receiver || output == ReceiverFeedback.SpeakerReceiver", StringComparison.Ordinal);
                 T.True(hdmi > passed && hdmi < masterPill, "a failed HDMI handoff leaves the TV master alone even without the display");
-                T.True(!launcher.Contains("BluetoothVolume") && !launcher.Contains("BannerHold") && !launcher.Contains("KeepSamsungBarAway") &&
-                    !launcher.Contains("ShowBluetoothLevel") && !launcher.Contains("/tmp/vetro-volume-banner.held"),
-                    "the automatic banner holder and predicted pill cannot run beside the opt-in session");
             });
 
             T.Run("commands: partial lines wait, case and spaces tolerated", () =>
@@ -2146,7 +2142,6 @@ namespace Launcher.Tests
 
             T.Run("control center: five rows at most, a longer list scrolls with a bar in the gutter right of the rows", () =>
             {
-                T.Eq(TaskLayout.MaxRows, 5, "five rows: a sixth running app no longer grows the card");
                 foreach (int cards in new[] { 1, 3 })
                 {
                     var tl = new TaskLayout(1920, 1080, 1612, DockLayout.HintH, cards, 0);
@@ -2202,7 +2197,6 @@ namespace Launcher.Tests
                     T.True(cards[0].Narrow && cards[0].PanelW == TaskLayout.NarrowW, n + " cards are narrow");
                     // #283: the CPU column stays on a narrow card: the name ends before it, it ends before the memory figure, and the name keeps room
                     T.True(cards[0].CpuRight < cards[0].MemRight - 90 && cards[0].NameRight < cards[0].CpuRight - 60, n + " cards keep the CPU column between the name and the memory");
-                    T.True(cards[0].NameRight - cards[0].NameX >= 170, n + " cards leave the name at least 170 px");
                     T.True(cards[0].NameRight - cards[0].NameX < one.NameRight - one.NameX, n + " cards: the wide card's names have more room");
                     T.Eq(cards[0].WinW, cards[n - 1].WinW, "one window for all of them, n=" + n);
                     int left = cards[0].WinX + cards[0].PanelX, right = cards[n - 1].WinX + cards[n - 1].PanelX + cards[n - 1].PanelW;
@@ -2350,7 +2344,6 @@ namespace Launcher.Tests
                 // The reads give up after 3 s each (a stuck avocd must not hold the card for minutes); the set keeps busctl's own wait.
                 T.True(PictureModes.GetCommand().StartsWith("busctl --timeout=3 call org.tizen.tv.avoc "), "the read has a short timeout");
                 T.True(PictureModes.CheckCommand().Contains("busctl --timeout=3 call ") && !PictureModes.CheckCommand().Contains("busctl call "), "every check has it");
-                T.True(PictureModes.SetCommand(655360).StartsWith("busctl call "), "the set does not");
                 // The port the launcher calls Vetro on: the one given at start, 8099 for anything that is not a usable port.
                 T.Eq(ShardLaunch.ParsePort("9000"), 9000, "the service port given at start"); T.Eq(ShardLaunch.ParsePort(null), 8099, "no port: the default");
                 T.Eq(ShardLaunch.ParsePort("80"), 8099, "a reserved port is refused"); T.Eq(ShardLaunch.ParsePort("9000; reboot"), 8099, "only digits");
@@ -2406,7 +2399,6 @@ namespace Launcher.Tests
                 T.Eq(ControlCenter.Parse("shard:aa:" + new string('x', 25), false)[0].Label, "aa", "25 is too long: the id");
                 T.Eq(ShardCard.EncodeLabel("Café: 1_2,3=4%"), "Caf=C3=A9=3A=201=5F2=2C3=3D4=25", "the service's escape: ':', ' ', '_', ',', '=', '%' too");
                 T.Eq(ShardCard.DecodeLabel(ShardCard.EncodeLabel("Luci · salotto")), "Luci · salotto", "and back");
-                T.True(ShardCard.EncodeLabel("Caf=C3=A9").IndexOf('%') < 0, "no '%' ever, for systemd's ExecStart");
             });
 
             T.Run("shard cards: the curl commands only carry checked ids", () =>

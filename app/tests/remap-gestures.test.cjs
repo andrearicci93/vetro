@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught a late timer that made the double press window longer (December 2026).
 // Double press and Hold on a Remapper shortcut: what the rules may say, how they are kept on disk and in the Settings file, and the
 // press detector with a clock the test drives. The service side (main.js) is in remap-gestures-service.test.cjs.
 const assert = require('assert').strict;
