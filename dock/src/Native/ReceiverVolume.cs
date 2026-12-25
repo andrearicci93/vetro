@@ -81,6 +81,13 @@ namespace Launcher.Native
             catch (Exception) { return ReceiverFeedback.DisplayBlock.Unknown; }
         }
 
+        /// <summary>Voice Guide is on, or cannot be told: Samsung keeps the keys and its bar.</summary>
+        public static bool VoiceGuide()
+        {
+            try { return Efl.elm_config_access_get() != 0; }
+            catch (Exception) { return true; }
+        }
+
         private static ReceiverFeedback.LocalRead HdmiLocal()
         {
             var block = DisplayBlock();

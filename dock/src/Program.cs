@@ -302,6 +302,8 @@ namespace Launcher
                 }
                 if (_dockMapped) OverlayFlag.Mark(OverlayFlag.DockPath, false, null);
                 if (_pad != null && _pad.IsOnScreen) OverlayFlag.Mark(OverlayFlag.PadPath, false, null);
+                SetDirect(false);
+                if (_bannerOff) BannerOn();
             }
             catch (Exception) { }
         }
@@ -2086,6 +2088,34 @@ namespace Launcher
             return _pill;
         }
         private static VolumeEdge _volumeEdge = VolumeEdge.Left;
+        // --receiver-volume (the Receiver volume option) has two ways to work. Where the level a receiver on HDMI reports can be read (see
+        // CecVolume), the launcher drives it: Vol goes to the HDMI-CEC service, Samsung's level-less bar is off and Vetro's bar shows the
+        // level. Everywhere else Samsung keeps the keys and ReceiverVolume shows a level only when the TV's own settings confirm it.
+        private static bool _receiverVolume;
+        private static CecVolume _cec;
+        // The launcher drives the receiver now. The mark (this process's id) tells the remote's helper to hold Vol back for it; without the
+        // mark, or once this process is gone, the helper passes Vol to Samsung (SamsungTvRemoteInputAgent.PassHdmiVolume).
+        private static bool _direct;
+        private const string DirectMark = "/run/vetro-receiver-direct";
+        private static readonly SoundbarLevel SoundbarSteps = new SoundbarLevel();
+        // Samsung's volume banner is off on Vetro's request (tvlauncher.volumebanner marks it, so a launcher killed with it off puts it back).
+        private static bool _bannerOff;
+        private static double _bannerAskedAt = -1;
+        private static string _bannerMarkPath;
+        // Presses to the receiver (one out at a time), the level drawn, and the poll that reads the receiver's reports.
+        private static readonly CecPresses SoundbarPresses = new CecPresses();
+        private static int _sbShown = -1, _sbPolls;
+        private static bool _sbMutedBefore, _sbMuteKey;
+        private static IntPtr _sbTimer;
+        private static readonly Efl.TaskCb SoundbarPollCb = OnSoundbarPoll;
+        private const double SoundbarPollSeconds = 0.05, BannerAgainSeconds = 5;
+        private const int SoundbarPollsMax = 40;   // 2 s for a Mute report; Vol presses time out on their own (CecPresses.Timeout)
+        // The receiver's level watched between Vetro's own presses (see ReceiverWatch): another remote changed it.
+        private static readonly ReceiverWatch ReceiverSeen = new ReceiverWatch();
+        private static readonly Efl.TaskCb ReceiverWatchCb = OnReceiverWatch;
+        private const double ReceiverWatchSeconds = 0.2, ReceiverOutputSeconds = 3, ReceiverRetrySeconds = 15;
+        private static bool _watchOn, _watchSaid;
+        private static double _watchOutputAt = double.MinValue, _watchRetryAt = double.MinValue;
         private static int _pillScreenW = DefaultScreenW, _pillScreenH = DefaultScreenH;
 
         private const string MuteKey = "memory/org.tizen.tv-viewer/mute_status";
@@ -2418,12 +2448,15 @@ namespace Launcher
             // The Audio card offers the external output again only once it has been seen playing; the card read it only when it opened, so
             // a TV switched to the TV speakers from Samsung's menu lost its Optical row (S95C, 2026-11-20). Vol reads it at every press.
             if (known) LastExternal(output);
+            string native = key == Command.VolUp ? "XF86AudioRaiseVolume" : key == Command.VolDown ? "XF86AudioLowerVolume" : "XF86AudioMute";
+            if (known && _receiverVolume && OutputPickerModel.ReceiverOnHdmi(output) && SoundbarKey(key, native)) return;
             // Capture a baseline before forwarding once. Mute and output changes release any volume-only display.
             int direction = key == Command.VolUp ? 1 : key == Command.VolDown ? -1 : 0;
             bool receiver = _receiver != null && _receiver.Key(known ? output : -1, direction);
             if (known && !OutputPickerModel.VetroSetsLevel(output))
             {
-                string native = key == Command.VolUp ? "XF86AudioRaiseVolume" : key == Command.VolDown ? "XF86AudioLowerVolume" : "XF86AudioMute";
+                // Samsung's bar is what shows the level here (Bluetooth, optical, or a receiver whose level cannot be read): it must not stay off.
+                BannerOn();
                 bool detached = VolumePassOn.Works;
                 int rc = Libc.system(VolumePassOn.Command(KeyTool + native));
                 Log("volume: sound on output " + output + (detached ? ", background key launch rc=" : ", key tool rc=") + rc);
@@ -2470,6 +2503,169 @@ namespace Launcher
             if (probe) _pillProbe.HandlerDone(Efl.ecore_time_get());
         }
 
+        /// <summary>
+        /// Vol for a receiver on HDMI with the Receiver volume option: Samsung's bar off, the key to the HDMI-CEC service, Vetro's bar at once
+        /// with the level the receiver will most likely report, then with the level it does report. False (nothing sent) when the level
+        /// cannot be read on this TV: the caller passes the key to Samsung as before.
+        /// </summary>
+        private static bool SoundbarKey(Command key, string native)
+        {
+            int level; bool muted;
+            if (!TryReadReceiver(out level, out muted)) return false;
+            _receiver?.Stop();   // a Bluetooth or optical display still up lets go of Samsung's bar first
+            BannerOff();
+            double now = Efl.ecore_time_get();
+            int direction = key == Command.VolUp ? 1 : key == Command.VolDown ? -1 : 0;
+            if (direction == 0)
+            {
+                // Mute: sent at once; the bar shows the state it toggles to, then the one reported.
+                if (CecVolume.SendKey(native) != 0) { Log("receiver: the key could not be sent"); return false; }
+                SoundbarPresses.Reset();
+                _sbMuteKey = true; _sbMutedBefore = muted; _sbPolls = 0; _sbShown = level;
+                Log("receiver: " + native + " sent, level " + level + (muted ? " muted" : "") + ", drawing " + level);
+                ShowPill(level, !muted, 0);
+            }
+            else
+            {
+                _sbMuteKey = false;
+                CecPresses.Step step = SoundbarPresses.Press(direction, level, now);
+                if (step == CecPresses.Step.Done) return true;   // two presses already wait: this one is let go, the bar stays as drawn
+                if (step == CecPresses.Step.Send && CecVolume.SendKey(native) != 0) { Log("receiver: the key could not be sent"); SoundbarPresses.Reset(); return false; }
+                // The next level counts on from the one drawn while presses are on their way.
+                int from = _sbShown >= 0 && _sbTimer != IntPtr.Zero ? _sbShown : level;
+                _sbShown = SoundbarSteps.Predict(from, direction);
+                Log("receiver: " + native + (step == CecPresses.Step.Send ? " sent" : " waits") + ", level " + level + (muted ? " muted" : "") + ", drawing " + _sbShown);
+                ShowPill(_sbShown, false, 0);   // Vol unmutes the receiver
+            }
+            if (_sbTimer == IntPtr.Zero) _sbTimer = Efl.ecore_timer_add(SoundbarPollSeconds, SoundbarPollCb, IntPtr.Zero);
+            return true;
+        }
+
+        /// <summary>Reads the receiver's reports: sends the presses that wait, one per report, and draws the level once none is left.</summary>
+        private static byte OnSoundbarPoll(IntPtr data)
+        {
+            try
+            {
+                int level = _sbShown; bool muted = false;
+                bool read = _cec != null && _cec.TryRead(out level, out muted);
+                _sbPolls++;
+                bool done;
+                if (_sbMuteKey) done = (read && muted != _sbMutedBefore) || _sbPolls >= SoundbarPollsMax;
+                else if (!read) { SoundbarPresses.Reset(); done = true; }
+                else
+                {
+                    CecPresses.Step step = SoundbarPresses.Observe(level, Efl.ecore_time_get());
+                    if (step == CecPresses.Step.Send)
+                    {
+                        string native = SoundbarPresses.Direction > 0 ? "XF86AudioRaiseVolume" : "XF86AudioLowerVolume";
+                        if (CecVolume.SendKey(native) != 0) { Log("receiver: the key could not be sent"); SoundbarPresses.Reset(); }
+                        else Log("receiver: " + native + " sent after the report of " + level);
+                    }
+                    done = !SoundbarPresses.Busy;
+                }
+                if (!done) return 1;
+                if (!_sbMuteKey && SoundbarPresses.ObservedStep > 0) SoundbarSteps.Learn(level - SoundbarPresses.ObservedStep, level, 1);
+                Log("receiver: receiver reports " + level + (muted ? " muted" : "") + " after " + _sbPolls * 50 + " ms");
+                if (read)
+                {
+                    ReceiverSeen.Changed(level, muted, true);   // drawn here: the watch does not take it for another remote's
+                    ShowPill(level, muted, 0);
+                }
+                _sbTimer = IntPtr.Zero; _sbShown = -1; _sbPolls = 0;
+                return 0;   // ecore frees the timer
+            }
+            catch (Exception ex) { Log("receiver poll: " + ex.Message); _sbTimer = IntPtr.Zero; return 0; }
+        }
+
+        /// <summary>
+        /// Draws the bar when the receiver reports a level no press of Vetro's asked for. The output is looked at every few seconds
+        /// (only a receiver on HDMI is watched), and a level that cannot be read is tried again a minute later, not at every tick.
+        /// </summary>
+        private static byte OnReceiverWatch(IntPtr data)
+        {
+            try
+            {
+                double now = Efl.ecore_time_get();
+                if (now - _watchOutputAt >= ReceiverOutputSeconds)
+                {
+                    _watchOutputAt = now;
+                    int output;
+                    bool on = Sound.TryGetSpeakerSelection(out output) && OutputPickerModel.ReceiverOnHdmi(output);
+                    if (on != _watchOn || !_watchSaid)
+                    {
+                        _watchOn = on; _watchSaid = true; ReceiverSeen.Forget();
+                        Log("receiver: the receiver's level is " + (on ? "watched" : "not watched (sound on output " + output + ")"));
+                        if (!on) { SetDirect(false); BannerOn(); }
+                    }
+                }
+                if (!_watchOn || now < _watchRetryAt) return 1;
+                int level; bool muted;
+                if (!TryReadReceiver(out level, out muted))
+                {
+                    // Samsung's way until it can be read (again): the keys and the bar go back to it.
+                    ReceiverSeen.Forget(); _watchRetryAt = now + ReceiverRetrySeconds;
+                    SetDirect(false); BannerOn();
+                    return 1;
+                }
+                SetDirect(true);
+                bool own = _sbTimer != IntPtr.Zero;
+                // Samsung's bar off before the other remote's first press, and asked again at each of its presses (the volume app forgets
+                // it when it starts again); not at every tick, each request is a launch of the volume app.
+                bool first = !ReceiverSeen.Known;
+                bool changed = ReceiverSeen.Changed(level, muted, own);
+                if (!own && (first || changed)) BannerOff();
+                if (changed)
+                {
+                    Log("receiver: receiver reports " + level + (muted ? " muted" : "") + ", not Vetro's key");
+                    ShowPill(level, muted, 0);
+                }
+            }
+            catch (Exception ex) { Log("receiver watch: " + ex.Message); }
+            return 1;
+        }
+
+        /// <summary>The level the receiver reports, when the launcher may drive it: Voice Guide needs Samsung's own bar and keys.</summary>
+        private static bool TryReadReceiver(out int level, out bool muted)
+        {
+            level = 0; muted = false;
+            if (ReceiverVolume.VoiceGuide()) return false;
+            if (_cec == null) _cec = new CecVolume(Log);
+            return _cec.TryRead(out level, out muted);
+        }
+
+        /// <summary>Who drives the receiver, left where the remote's helper reads it at each press.</summary>
+        private static void SetDirect(bool on)
+        {
+            if (on == _direct) return;
+            try { if (on) File.WriteAllText(DirectMark, Libc.getpid() + "\n"); else File.Delete(DirectMark); }
+            catch (Exception ex) { Log("receiver mark: " + ex.Message); }
+            if (on) _receiver?.Stop();
+            _direct = on;
+            Log("receiver: " + (on ? "Vetro" : "Samsung") + " drives the receiver");
+        }
+
+        /// <summary>Samsung's volume banner off, asked again every few seconds (the volume app forgets it when it starts again).</summary>
+        private static void BannerOff()
+        {
+            double now = Efl.ecore_time_get();
+            if (_bannerOff && _bannerAskedAt >= 0 && now - _bannerAskedAt < BannerAgainSeconds) return;
+            bool ok = SamsungVolumeBanner.Send(true);
+            _bannerAskedAt = now;
+            if (!_bannerOff) Log("receiver: Samsung's volume bar off " + (ok ? "ok" : "refused"));
+            _bannerOff = true;
+            try { if (_bannerMarkPath != null) File.WriteAllText(_bannerMarkPath, "off\n"); } catch (Exception) { }
+        }
+
+        /// <summary>Samsung's volume banner back on, when Vetro had switched it off.</summary>
+        private static void BannerOn()
+        {
+            if (!_bannerOff) return;
+            bool ok = SamsungVolumeBanner.Send(false);
+            Log("receiver: Samsung's volume bar back on " + (ok ? "ok" : "refused"));
+            _bannerOff = false; _bannerAskedAt = -1;
+            try { if (_bannerMarkPath != null) File.Delete(_bannerMarkPath); } catch (Exception) { }
+        }
+
         private static byte OnFifo(IntPtr data, IntPtr handler)
         {
             try
@@ -2492,7 +2688,8 @@ namespace Launcher
                             // even if the output changed or the receiver cannot report its level.
                             case Command.Receiver:
                                 LastExternal(ReceiverFeedback.SpeakerReceiver);
-                                _receiver?.Key(ReceiverFeedback.SpeakerReceiver, 0, forwarded: true);
+                                // Driven by the launcher, the watch draws the level this press leads to.
+                                if (!_direct) _receiver?.Key(ReceiverFeedback.SpeakerReceiver, 0, forwarded: true);
                                 break;
                             case Command.Pad: TogglePad(); break;
                             case Command.Rescan: if (_inputFds.Count > 0 || _homeCode > 0 || _learn) WatchNewNodes(); break;
@@ -3147,12 +3344,24 @@ namespace Launcher
                 catch (Exception ex) { Console.Error.WriteLine("Source switch failed: " + ex.Message); return 1; }
             }
             if (Flag(args, "--get-home")) return GetHome();
+            // Samsung's volume bar back on after the launcher stopped with it off (the service runs this when it stops the launcher: a launcher
+            // killed with SIGKILL cannot do it itself). Only when the launcher left its mark.
+            if (Flag(args, "--restore-volume-banner"))
+            {
+                string mark = Path.Combine(ResolveDir(args), "tvlauncher.volumebanner");
+                if (!File.Exists(mark)) return 0;
+                bool ok = SamsungVolumeBanner.Send(false);
+                try { File.Delete(mark); } catch (Exception) { }
+                Console.WriteLine(ok ? "volume banner on" : "volume banner request refused");
+                return ok ? 0 : 1;
+            }
             // Not dumpable (#335): on an unexpected signal Samsung's coredump handler froze every thread of this process for ~20 s while its
             // Wayland windows and the Home key grab stayed held, locking the remote. Children started later are dumpable again (execve).
             try { Libc.prctl(Libc.PR_SET_DUMPABLE, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); } catch (Exception) { }
             _perf = Flag(args, "--perf");
             _probe = new OpenProbe();
             _volumeEdge = VolumePlacement.ParseEdge(Arg(args, "--volume-edge"));
+            _receiverVolume = Flag(args, "--receiver-volume");
             ShardLaunch.ServicePort = ShardLaunch.ParsePort(Arg(args, "--service-port"));
             // --no-motion (Reduce motion): show, hide, page changes and navigation are immediate; no icon zoom or lift.
             if (Flag(args, "--no-motion")) { Controller.Instant = true; DockLayout.Grow = false; DockLayout.GlowFromIcon = false; PadMotion.Instant = true; VolumeFade.Instant = true; }
@@ -3167,6 +3376,7 @@ namespace Launcher
             _pidPath = Path.Combine(_dir, "tvlauncher.pid");
             _fifoPath = Path.Combine(_dir, "tvlauncher.fifo");
             _claimPath = Path.Combine(_dir, "tvlauncher.homeclaim");
+            _bannerMarkPath = Path.Combine(_dir, "tvlauncher.volumebanner");
             TrimLog();
 
             if (!AcquireInstance()) return 0;
@@ -3176,12 +3386,16 @@ namespace Launcher
             {
                 string engine = SetupEnvironment();
                 Log("start pid=" + Libc.getpid() + " uid=" + Libc.getuid() + " engine=" + engine);
+                // Samsung's volume bar was left off by a launcher that stopped (killed): back on, unless this one keeps it off for a receiver.
+                if (File.Exists(_bannerMarkPath)) { _bannerOff = true; if (!_receiverVolume) BannerOn(); }
+                if (_receiverVolume) Log("receiver: Receiver volume on");
 
                 Efl.elm_init(0, IntPtr.Zero);
+                if (_receiverVolume) Efl.ecore_timer_add(ReceiverWatchSeconds, ReceiverWatchCb, IntPtr.Zero);
                 // Ecore can now retry releases from a killed instance even with the bar off.
                 bool visibleBar = _volumeEdge != VolumeEdge.Hidden;
                 _receiver = ReceiverVolume.Start(new SourceControl(), Pill, Log,
-                    visibleBar && Flag(args, "--receiver-volume"), visibleBar && Flag(args, "--bluetooth-volume"),
+                    visibleBar && _receiverVolume, visibleBar && Flag(args, "--bluetooth-volume"),
                     visibleBar && Flag(args, "--optical-volume"));
                 _win = Efl.elm_win_add(IntPtr.Zero, "tvlauncher", Efl.ElmWinNotification);
                 if (_win == IntPtr.Zero) { Log("elm_win_add failed"); return 2; }

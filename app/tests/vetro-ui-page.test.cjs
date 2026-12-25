@@ -113,6 +113,16 @@ const tick = async (n) => { for (let i = 0; i < (n || 4); i++) await new Promise
     assert.match(hdmi({receiverVolume: true, receiverVolumeActive: true}), /Receiver volume is on \(experimental\)\. Vetro shows the current level only if the receiver confirms it/);
     for (const selection of [8, 12, 17]) assert.doesNotMatch(hdmi({receiverVolumeActive: true, audioOutput: {selection}}), /Receiver volume is on/);
     assert.doesNotMatch(hdmi({receiverVolume: true, receiverVolumeActive: false}), /Receiver volume is on/);
+    // The page says who controls the receiver: Vetro where the launcher can (also with the bar hidden, and beside the TV speakers), else Samsung.
+    const on = {receiverVolume: true, receiverVolumeActive: true, volumePill: true};
+    assert.match(hdmi(on), /Samsung controls the receiver/);
+    for (const selection of [2, 8, 12, 17]) {
+        const direct = hdmi(Object.assign({}, on, {audioOutput: {selection, receiverDirect: true}}));
+        assert.match(direct, /Vetro controls the receiver/); assert.match(direct, /Vetro sends Vol and Mute to it over HDMI-CEC, and its bar shows the level the receiver reports/);
+    }
+    const hiddenBar = hdmi(Object.assign({}, on, {receiverVolumeActive: false, volumeEdge: 'hidden', audioOutput: {selection: 2, receiverDirect: true}}));
+    assert.match(hiddenBar, /its bar is hidden/); assert.doesNotMatch(hiddenBar, /Waits for the Volume bar/);
+    assert.doesNotMatch(hiddenBar, /Soundbar level/, 'one switch');
     sandbox.osdShowKey = null; sandbox.dockData = dock;
 
     // Bluetooth volume (experimental): its own switch, independent of the receiver one, with the same single action and no shortcut question.

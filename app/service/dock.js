@@ -44,6 +44,9 @@ var APP_ID_RE = /^[A-Za-z0-9_.-]{1,120}$/;
 var RUN_DIR = '/home/owner';                          // the dock's own pid, fifo and log
 var PID_FILE = RUN_DIR + '/tvlauncher.pid';
 var FIFO = RUN_DIR + '/tvlauncher.fifo';
+var BANNER_MARK = RUN_DIR + '/tvlauncher.volumebanner';          // the launcher switched Samsung's volume bar off (Receiver volume)
+var DIRECT_MARK = '/run/vetro-receiver-direct';                   // the launcher drives the receiver itself (its process id)
+var DOTNET_ENV = 'HOME=/home/owner XDG_RUNTIME_DIR=/run DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0';
 var LOG_FILE = RUN_DIR + '/tvlauncher.log';
 var HOST_FACTS_FILE = '/tmp/vetro-dock-host.txt';
 var DLL = 'tvlauncher-dotnet.dll';
@@ -195,7 +198,8 @@ function bluetoothActive(state) { return !!state && state.bluetoothVolume === tr
 // plain optical output; the bar only shows a level the TV reports (or a + or - for a command it detects), so it too needs the bar on and drawn.
 function opticalActive(state) { return !!state && state.opticalVolume === true && state.volumePill === true && state.volumeEdge !== 'hidden'; }
 // Which of the three start arguments a state gives: a running launcher is restarted only when this changes.
-function volumeArgs(state) { return (receiverActive(state) ? ' --receiver-volume' : '') + (bluetoothActive(state) ? ' --bluetooth-volume' : '') + (opticalActive(state) ? ' --optical-volume' : ''); }
+// A hidden bar keeps --receiver-volume: where the launcher can drive the receiver itself, Vol changes its level with nothing drawn.
+function volumeArgs(state) { return (state && state.receiverVolume === true && state.volumePill === true ? ' --receiver-volume' : '') + (bluetoothActive(state) ? ' --bluetooth-volume' : '') + (opticalActive(state) ? ' --optical-volume' : ''); }
 // The Control center's cards (Down on the apps row), in the order they stand on screen; at most four (3 visible at once, scrollable).
 var CARDS = ['tasks', 'audio', 'picture', 'sleep'], MAX_CARDS = 4;
 // A Shard (plugin) can add one card (manifest "controlCenter"): it is named "shard:<plugin id>". A saved list keeps such a name even while
@@ -316,7 +320,7 @@ Dock.prototype.readState = function () {
     try {
         var s = this.readStateFile();
         return {enabled: s && s.enabled === true, since: typeof s.since === 'number' ? s.since : null, fixTizenTube: s && s.fixTizenTube === true,
-            noMotion: s && s.noMotion === true, nameLabels: s && s.nameLabels === true, showOnWake: !(s && s.showOnWake === false), sourcesPage: !(s && s.sourcesPage === false), controlCenterHint: !(s && s.controlCenterHint === false), clock: s && CLOCKS.indexOf(s.clock) > 0 ? s.clock : 'off', volumePill: s && s.volumePill === true, receiverVolume: s && s.receiverVolume === true, bluetoothVolume: s && s.bluetoothVolume === true, opticalVolume: s && s.opticalVolume === true, volumeEdge: s && VOLUME_EDGES.indexOf(s.volumeEdge) >= 0 ? s.volumeEdge : 'left', appliedVolumeEdge: s && VOLUME_EDGES.indexOf(s.appliedVolumeEdge) >= 0 ? s.appliedVolumeEdge : null, numberPad: s && s.numberPad === true, taskManager: stateCards(s).indexOf('tasks') >= 0, cards: stateCards(s), closeIdleHome: s && typeof s.closeIdleHome === 'boolean' ? s.closeIdleHome : true, row: cleanRow(s && s.row), tiles: cleanTiles(s && s.tiles), looks: cleanLooks(s && s.looks), allAppsHidden: cleanKeys(s && s.allAppsHidden), autorunWas: s && s.autorunWas === 1 ? 1 : null,
+            noMotion: s && s.noMotion === true, nameLabels: s && s.nameLabels === true, showOnWake: !(s && s.showOnWake === false), sourcesPage: !(s && s.sourcesPage === false), controlCenterHint: !(s && s.controlCenterHint === false), clock: s && CLOCKS.indexOf(s.clock) > 0 ? s.clock : 'off', volumePill: s && s.volumePill === true, receiverVolume: !!s && (s.receiverVolume === true || s.soundbarLevel === true /* its name in test builds */), bluetoothVolume: s && s.bluetoothVolume === true, opticalVolume: s && s.opticalVolume === true, volumeEdge: s && VOLUME_EDGES.indexOf(s.volumeEdge) >= 0 ? s.volumeEdge : 'left', appliedVolumeEdge: s && VOLUME_EDGES.indexOf(s.appliedVolumeEdge) >= 0 ? s.appliedVolumeEdge : null, numberPad: s && s.numberPad === true, taskManager: stateCards(s).indexOf('tasks') >= 0, cards: stateCards(s), closeIdleHome: s && typeof s.closeIdleHome === 'boolean' ? s.closeIdleHome : true, row: cleanRow(s && s.row), tiles: cleanTiles(s && s.tiles), looks: cleanLooks(s && s.looks), allAppsHidden: cleanKeys(s && s.allAppsHidden), autorunWas: s && s.autorunWas === 1 ? 1 : null,
             customApp: s && typeof s.customApp === 'string' && APP_ID_RE.test(s.customApp) ? s.customApp : null,
             customPackage: s && typeof s.customPackage === 'string' && SMACK_PKG_RE.test(s.customPackage) ? s.customPackage : null,   // its package id, for allowCustomApi
             customApi: s && s.customApi === true,   // the owner let this app use Vetro's API (setCustomApi); off for every new app
@@ -489,7 +493,7 @@ Dock.prototype.audioOutput = function () {
         this.audioRead = Promise.resolve().then(function () {
             if (typeof self.execute !== 'function') return null;
             return self.execute('echo "S|' + v('file/private/sound/feature/SpeakerSelection') + '"; echo "E|' + v('memory/tv-viewer/ext_volume') +
-                '"; echo "M|$(pgrep -x mbr-daemon >/dev/null 2>&1 && echo 1 || echo 0)"', 5000).then(function (r) { return parseAudio(r && r.stdout); });
+                '"; echo "M|$(pgrep -x mbr-daemon >/dev/null 2>&1 && echo 1 || echo 0)"; p=$(cat ' + DIRECT_MARK + ' 2>/dev/null); if [ -n "$p" ] && [ -d "/proc/$p" ]; then echo "R|1"; fi', 5000).then(function (r) { return parseAudio(r && r.stdout); });
         }).catch(function () { return null; }).then(function (value) {
             self.audioRead = null;
             if (value) self.audioCache = {at: self.now(), value: value};
@@ -504,11 +508,13 @@ Dock.prototype.audioOutput = function () {
 };
 function parseAudio(text) {
     var out = {};
-    String(text || '').split('\n').forEach(function (l) { var m = /^([SEM])\|(.*)$/.exec(l.trim()); if (m) out[m[1]] = m[2].trim(); });
+    String(text || '').split('\n').forEach(function (l) { var m = /^([SEMR])\|(.*)$/.exec(l.trim()); if (m) out[m[1]] = m[2].trim(); });
     var sel = /^-?\d{1,3}$/.test(out.S || '') ? +out.S : null;
     if (sel === null) return null;
     var ext = /^-?\d{1,6}$/.test(out.E || '') ? +out.E : out.E === 'True' || out.E === 'true' ? true : out.E === 'False' || out.E === 'false' ? false : null;
-    return {selection: sel, extVolume: ext, mbr: out.M === '1' ? true : out.M === '0' ? false : null};
+    var value = {selection: sel, extVolume: ext, mbr: out.M === '1' ? true : out.M === '0' ? false : null};
+    if (out.R === '1') value.receiverDirect = true;   // the launcher drives the receiver itself (Receiver volume)
+    return value;
 }
 
 // Boot timeline: seconds since the TV booted at which each step of the first start happened. Kept in memory and shown
@@ -651,7 +657,11 @@ Dock.prototype.stopLines = function () {
         'if [ -f /run/vetro-receiver-volume.pending ]; then ' +
         "if app_launcher -s org.tizen.volume-app enable 'mute|volume' called_app vetrotvapp.svc >/dev/null 2>&1; then " +
         'sleep 0.3; case "$(vconftool get memory/volume-app/disabled_state 2>/dev/null)" in ' +
-        '*"value = 0 ("*|*"value = 4 ("*) rm -f /run/vetro-receiver-volume.pending ;; esac; fi; fi';
+        '*"value = 0 ("*|*"value = 4 ("*) rm -f /run/vetro-receiver-volume.pending ;; esac; fi; fi; ' +
+        // Receiver volume switches Samsung's volume bar off while it drives a receiver; a launcher killed with it off left a
+        // mark, and the launcher itself puts the bar back on (it is the one that can ask Samsung's volume app). Only when the mark is there,
+        // and only a DLL that has the option (its strings are UTF-16): an older one put back by Go back would start as a launcher and never return.
+        'if [ -f ' + BANNER_MARK + " ] && tr -d '\\000' < " + q(this.dir + '/' + DLL) + ' 2>/dev/null | grep -qa restore-volume-banner; then (cd ' + q(this.dir) + ' && /usr/bin/env ' + DOTNET_ENV + ' ' + dotnet.command() + ' ' + DLL + ' --restore-volume-banner --dir ' + RUN_DIR + ' >/dev/null 2>&1); fi';
 };
 
 Dock.prototype.writeCatalog = function () {
@@ -1745,6 +1755,7 @@ Dock.prototype.changeKeys = function (patch, on) {
     var edgeRestart = !!before.customApp && after.volumePill && before.appliedVolumeEdge !== after.volumeEdge &&
         (patch.volumePill !== undefined || argsChanged);
     var restart = (before.enabled || !!before.customApp) && (argsChanged || edgeRestart);
+    if (restart) this.audioCache = null;   // who drives the receiver may change with it
     if (restart && this.busy) return Promise.reject(new Error('Another launcher change is in progress'));
     var old = {}; Object.keys(patch).forEach(function (k) { old[k] = before[k]; });
     try { this.patchState(patch); }

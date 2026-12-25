@@ -1171,7 +1171,19 @@ internal static class SamsungTvRemoteInputAgent
     {
         if (!enabled || code < 66 || code > 68) return false;
         int output;
-        try { return VconfGetInt("file/private/sound/feature/SpeakerSelection", out output) == 0 && output == 2; }
+        try { return VconfGetInt("file/private/sound/feature/SpeakerSelection", out output) == 0 && output == 2 && !LauncherDrivesReceiver(); }
+        catch (Exception) { return false; }
+    }
+
+    // The launcher sends Vol to the receiver itself where it can read the receiver's level, and leaves its process id here meanwhile.
+    // Held back then, or the receiver would get every press twice. A launcher that was killed leaves a mark nobody answers for.
+    private static bool LauncherDrivesReceiver()
+    {
+        try
+        {
+            int pid;
+            return int.TryParse(File.ReadAllText("/run/vetro-receiver-direct").Trim(), out pid) && pid > 0 && Directory.Exists("/proc/" + pid);
+        }
         catch (Exception) { return false; }
     }
 
