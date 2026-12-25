@@ -2566,7 +2566,11 @@ namespace Launcher
                 if (!done) return 1;
                 if (!_sbMuteKey && SoundbarPresses.ObservedStep > 0) SoundbarSteps.Learn(level - SoundbarPresses.ObservedStep, level, 1);
                 Log("receiver: receiver reports " + level + (muted ? " muted" : "") + " after " + _sbPolls * 50 + " ms");
-                if (read) ShowPill(level, muted, 0);
+                if (read)
+                {
+                    ReceiverSeen.Changed(level, muted, true);   // drawn here: the watch does not take it for another remote's
+                    ShowPill(level, muted, 0);
+                }
                 _sbTimer = IntPtr.Zero; _sbShown = -1; _sbPolls = 0;
                 return 0;   // ecore frees the timer
             }
