@@ -19,7 +19,6 @@
 var fs = require('fs');
 var crypto = require('crypto');
 var path = require('path');
-// Regular expressions compiled once at module load, not on every call.
 var PLUGIN_PATH_RE = /^\/plugins(?:\/([^\/]+)(?:\/(.*))?)?$/;
 var SESSION_SUB_RE = /^s\//;
 var SESSION_API_RE = /^s\/([0-9a-f]{32})\/(api(?:\/.*)?)$/;
@@ -67,10 +66,6 @@ function checkControlCenter(cc, who) {
     if (cc == null) return;
     if (typeof cc !== 'object' || Array.isArray(cc)) throw new Error(who + 'controlCenter must be an object with a label');
     if (typeof cc.label !== 'string' || !cc.label.trim() || cc.label.length > 24 || CONTROL_RE.test(cc.label)) throw new Error(who + 'controlCenter.label must be 1-24 characters of plain text');
-}
-
-function copyControlCenter(cc) {
-    return cc ? { label: cc.label } : null;
 }
 
 function copyIntercepts(list) {
@@ -159,8 +154,6 @@ function PluginHost(opts) {
     this.stableTimer = null;
     this.sessions = Object.create(null);       // plugin id -> { token: expiry }, see _openSession
 }
-
-PluginHost.API_VERSION = API_VERSION;
 
 PluginHost.prototype._file = function (name) { return path.join(this.dir, name); };
 

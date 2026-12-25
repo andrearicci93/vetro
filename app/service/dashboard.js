@@ -14,12 +14,10 @@ var sectionIcons={
  privacy:'<path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z"/><path d="m8 8 8 8"/>',
  voice:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8"/>',
  disable:'<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
-memory:'<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
  home:'<path d="m3 11 9-8 9 8M5 9v12h14V9M9 21v-7h6v7"/>',
  access:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4M12 14v3"/>',
  tv:'<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',
  keys:'<rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="8" r="2"/><path d="M10 15h4M10 18h4"/>',
- preview:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M7 21h10M9 13l2-3 2 2 2-3"/>',
  grid:'<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
  bag:'<path d="M5 8h14l-1 13H6L5 8Z"/><path d="M9 11V6a3 3 0 0 1 6 0v5"/>',
  bar:'<rect x="2" y="11" width="20" height="9" rx="4.5"/><path d="M7 15.5h.01M12 15.5h.01M17 15.5h.01M15 6h5"/>',
@@ -266,7 +264,6 @@ pre.small-mono{white-space:pre-wrap;overflow-wrap:anywhere;margin:var(--s2) 0 0}
 .quick-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2) var(--s4);padding:var(--s4) 0}
 .quick-item+.quick-item{border-top:1px solid var(--border)}
 .quick-group>#quickControl+#quickSdb>.quick-item:first-child{margin-top:var(--s4);padding-top:var(--s4);border-top:1px solid var(--border)}
-.quick-sub{padding-left:var(--s5)}
 .quick-edge{grid-column:1/-1;display:flex;align-items:center;gap:var(--s3);color:var(--muted)}
 .quick-item .notice{margin-top:var(--s2)}
 .quick-item p{font-size:var(--fs-s);line-height:1.6;color:var(--muted);margin-top:2px;max-width:60ch;text-wrap:pretty}
@@ -366,7 +363,6 @@ dd{margin:0;overflow-wrap:anywhere}
 @media(max-width:400px){.drawer-actions{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media(forced-colors:active){select:not([multiple]):not([size]){appearance:auto;-webkit-appearance:auto;background-image:none;padding-right:var(--s4)}.switch input{appearance:auto;-webkit-appearance:auto}.switch input:before{display:none}}
-/* Adapt fixed surfaces and touch disclosure without changing the information architecture. */
 .sidebar,.drawer{height:100vh;height:100dvh;overscroll-behavior-y:contain}
 .drawer{padding-top:max(var(--s5),var(--safe-top));padding-right:max(var(--s5),var(--safe-right));padding-bottom:calc(var(--s5) + var(--safe-bottom));padding-left:max(var(--s5),var(--safe-left))}
 #closeDetail{position:sticky;top:var(--safe-top);z-index:1;background:var(--surface)}
@@ -697,7 +693,6 @@ function setConnection(on,rootExpected,blocked){var c=$('connection');c.textCont
 // firmware string cannot become markup; the steps are fixed HTML that never holds a TV value.
 function renderRootNote(d){
  var note=$('rootNote'),title=$('rootNoteTitle'),body=$('rootNoteText'),steps=$('rootNoteSteps');
- if(!note||!title||!body||!steps)return;
  var connected=!!(d&&d.agent&&d.agent.connected),root=(d&&d.rooting)||{},det=(d&&d.rootBackendDetection)||{},companion=(d&&d.companion)||{};
  var installed=companion.installed===true?true:companion.installed===false?false:null;
  var backend=root.backend||null,code=root.failure&&root.failure.code?String(root.failure.code):null,declined=det.declined||null,tizen=det.platformVersion?String(det.platformVersion):null;
@@ -806,7 +801,6 @@ function usage(members){
    var indices=processesByApp.get(id);
    if(indices)indices.forEach(function(index){matches.push(index)});
   });
-  matches.sort(function(left,right){return left-right});
  }
  var cpu=null,rss=0;
  matches.forEach(function(index){
@@ -2449,7 +2443,6 @@ function uiNeedNotes(part){
 function uiRow(id,title,text,state,control,tab,sub){
  return '<div class="quick-item" data-quick-item="ui-'+id+'"><div><h3>'+title+'</h3><p>'+text+'</p><div class="quick-state">'+state+'<button class="ui-open" data-ui-open="'+tab+'"'+(sub?' data-dock-open="'+sub+'"':'')+'>'+(id==='launcher'?'Choose':'Details')+'</button></div></div>'+control+'</div>';
 }
-// Where the volume bar is, for the slides: an edge, or hidden (the level changes, nothing is drawn).
 // Where the TV's sound goes (dockData.audioOutput: Samsung's speaker selection, ext_volume, whether mbr-daemon runs) and what Vetro's
 // Volume bar does there: one muted sentence, a permanent caveat. A receiver on HDMI and the optical outputs get Vol back from Samsung
 // (OutputPickerModel.VetroSetsLevel): an optical soundbar follows Samsung's universal remote or Q-Symphony, not the TV's level (S95C,
@@ -2840,7 +2833,6 @@ $('dock').onclick=function(e){var b=e.target.closest?e.target.closest('button'):
  if(ds.packReset!=null)return packReset();
  if(ds.lookNameSave!=null){var lv=document.querySelector('[data-look-name]'),nv=lv?lv.value.trim():'';if(!nv){tileNote='Give the tile a name, or use the original one.';return renderTiles()}return tileCall('Rename '+nv,{key:ds.lookNameSave,name:nv},'/plugins/launcher/api/name')}
  if(ds.lookNameReset!=null)return tileCall('Use the original name',{key:ds.lookNameReset,name:null},'/plugins/launcher/api/name');
- if(ds.launcherSwitch!=null){launcherSwitchAsk=ds.launcherSwitch;renderDock();var q=document.querySelector('[data-launcher-switch-confirm]');if(q)q.focus();return}
  if(ds.launcherSwitchCancel!=null){launcherSwitchAsk=null;homePick=null;renderDock();var lc=document.querySelector('.home-choice [aria-pressed="true"]');if(lc)lc.focus();return}
  if(ds.launcherSwitchConfirm!=null)return switchLauncher(launcherSwitchAsk);
  if(ds.quickCancel!=null||ds.quickConfirm!=null||ds.quickApp!=null||ds.appsRetry!=null)return $('quick').onclick(e);   // the Samsung Home switch of Home and sources

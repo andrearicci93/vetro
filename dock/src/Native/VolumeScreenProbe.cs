@@ -21,7 +21,6 @@ namespace Launcher.Native
 
         public static int HorizontalOffset(VolumeEdge edge, int screenW, Action<string> log)
         {
-            if (edge != VolumeEdge.Left && edge != VolumeEdge.Right) return 0;
             try
             {
                 string output = Shell.Read("/usr/bin/enlightenment_info -prop -name tvlauncher");

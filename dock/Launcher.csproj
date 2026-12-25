@@ -14,7 +14,6 @@
     <ServerGarbageCollector>false</ServerGarbageCollector>
     <TieredCompilation>true</TieredCompilation>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="tests/**;bin/**;obj/**" />

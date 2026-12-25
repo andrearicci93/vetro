@@ -31,7 +31,6 @@
 //
 // Plain ES5, like every module the TV loads.
 
-// ?slug=... read straight from the query string: the one parameter does not need a URL parser.
 var homeCleanup = require('./home-cleanup.js');
 
 var SLUG_QUERY_RE = /[?&]slug=([^&#]*)/;

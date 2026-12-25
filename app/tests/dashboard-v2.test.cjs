@@ -47,8 +47,6 @@ assert.doesNotMatch(html, /betaTag/);
 // The icon: in the brand block, as the page icon, and served by the service
 assert.match(html, /<link rel="icon" href="\/icon.png">/);
 assert.match(html, /<div class="brand"><img src="\/icon.png"/);
-// Cards with rounded corners never get a coloured top border (a thicker line on top makes ears at the corners)
-
 const handler = require('./service-harness.cjs')(root, {dependencies: {fs: fs}}).router;
 const res = new Promise(resolve => {
   const req = new EventEmitter(); req.method = 'GET'; req.url = '/icon.png';

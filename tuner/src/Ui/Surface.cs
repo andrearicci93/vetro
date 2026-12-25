@@ -1,6 +1,5 @@
 using System;
 using Tuner.Core;
-using System.IO;
 using Tuner.Native;
 
 namespace Tuner.Ui

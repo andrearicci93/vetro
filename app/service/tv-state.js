@@ -32,7 +32,6 @@ var dotnet = require('./dotnet.js');
 // /proc/interrupts is world-readable, so the service also reads the count itself every second (sample(), main.js): a change
 // between decoding and not decoding asks for this read at once, and its rate is then the last second's, not the last 10 s.
 var path = require('path');
-// Regular expressions compiled once at module load, not on every call.
 var QUOTE_RE = /'/g;
 var LINE_RE = /^\[(?:memory|system)\] (\S+) = (Int32|Boolean|String): ?(\S*)\s*$/;
 var INT_RE = /^-?\d+$/;

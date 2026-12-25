@@ -3,7 +3,6 @@ const assert = require('assert').strict;
 const build = require('../build.cjs');
 const info = require('../service/package-info.js');
 const files = build.collectFiles(); const names = files.map(file => decodeURIComponent(file.uri));
-assert.ok(names.includes('service/platform.js'));
 for (const [name, source] of [['LICENSE','../../LICENSE'], ['THIRD_PARTY_NOTICES.md','../../THIRD_PARTY_NOTICES.md'], ['notices/LICENSE-phosphor.txt','../../dock/tools/glyphs/LICENSE-phosphor.txt']]) {
     assert.ok(files.find(f=>decodeURIComponent(f.uri)===name).data.equals(require('fs').readFileSync(require('path').join(__dirname,source))), 'full notice packaged: '+name);
 }

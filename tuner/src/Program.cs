@@ -268,7 +268,6 @@ namespace Tuner
             try { _utcOffset = TimeZoneInfo.Local.GetUtcOffset(DateTimeOffset.UtcNow); } catch (Exception) { }
             Log("utc offset " + _utcOffset + (_epgLocal ? ", guide times in local time" : ""));
             if (_resident) Log("resident: window stays hidden until 'show' arrives on " + _controlPath);
-            else Activate();
             Log("window up engine=" + Efl.EngineName(Efl.evas_object_evas_get(_win)));
             UiReady.Set();   // only now may the worker load Samsung's client: see WorkerMain
 
@@ -832,7 +831,6 @@ namespace Tuner
         /// <summary>True when this channel is one of the rows on screen: the pass also reads the pages around, and those change nothing that is drawn.</summary>
         private static bool GuideShows(ulong id)
         {
-            if (_grid == null) return false;
             for (int r = 0; r < GuideLayout.Rows; r++) { Channel c = _grid.RowChannel(r); if (c != null && c.Id == id) return true; }
             return false;
         }
@@ -1006,7 +1004,6 @@ namespace Tuner
 
         private static void CloseInfo()
         {
-            if (_infoView == null) return;
             if (_infoTimer != IntPtr.Zero) { Efl.ecore_timer_del(_infoTimer); _infoTimer = IntPtr.Zero; }
             Interlocked.Increment(ref _infoGen);
             _infoView.Hide();

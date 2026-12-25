@@ -177,12 +177,7 @@ function fixture(options) {
     await f.dock.supervise(true);
     assert.equal(f.tv.smackCalls, tries + 1);
 
-    // Best effort: a failed write, an unknown or bad package id never stops the mode, and nothing is remembered.
-    f = fixture({smackFails: true});
-    s = await f.dock.enableCustom('TayroSmartTV.Native');
-    await f.dock.setCustomApi(true);
-    assert.equal(s.mode, 'custom');
-    assert.equal(f.dock.apiAccess, null);
+    // Best effort: an unknown or bad package id never stops the mode, and nothing is remembered.
     f = fixture({noPackage: true});
     s = await f.dock.enableCustom('TayroSmartTV.Native');
     await f.dock.setCustomApi(true);

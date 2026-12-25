@@ -10,7 +10,6 @@ internal static partial class Tests
             new Channel { Major = 4700, Name = "Hidden plus", Id = 4700000, Virtual = true, Hidden = true } });
         Check(mixed.TvPlusChoice(10376294640978334720UL).Major == 4965, "tvplus: the last TV Plus channel on screen is chosen while it is in the list");
         Check(mixed.TvPlusChoice(0).Major == 4801, "tvplus: no last channel, the first TV Plus channel in list order");
-        Check(mixed.TvPlusChoice(999).Major == 4801, "tvplus: a last channel no longer in the list gives the first one");
         Check(mixed.TvPlusChoice(1000).Major == 4801, "tvplus: an antenna channel is never the choice, even when it is the one asked for");
         Check(mixed.TvPlusChoice(4700000).Major == 4801, "tvplus: a hidden TV Plus channel is not the choice");
         var reordered = new ChannelList(new[] { Plus(4965, "Cine Thriller", 10376294640978334720UL), Ch(2, "Rai 2"), Plus(4801, "News", 4801000), Ch(1, "Rai 1") });

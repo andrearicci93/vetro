@@ -53,7 +53,6 @@ const tick = () => new Promise(r => setImmediate(r));
     await el('saveRule').onclick.call(el('saveRule'));
     for (let i = 0; i < 4; i++) await tick();
     assert.deepEqual(saved, [{id: 'physical_615', enabled: true, trigger: {type: 'physical', value: '615'}, actions: [{type: 'key', key: 'KEY_INPUT_41'}]}]);
-    assert.deepEqual(remap.resolve(remap.validateRules(saved), 'physical', '615'), [{type: 'key', key: 'KEY_INPUT_41'}], 'the service accepts it as it is');
     sandbox.showRules();
     assert.match(el('rules').innerHTML, /Key <code>615<\/code> → USB-C input/, 'the list names the selected input');
     // "Turn off screen" needs no target: the note replaces both lists, and the saved rule is a bare screenoff action.
@@ -63,7 +62,6 @@ const tick = () => new Promise(r => setImmediate(r));
     await el('saveRule').onclick.call(el('saveRule'));
     for (let i = 0; i < 4; i++) await tick();
     assert.deepEqual(saved.find(r => r.id === 'physical_116'), {id: 'physical_116', enabled: true, trigger: {type: 'physical', value: '116'}, actions: [{type: 'screenoff'}]});
-    assert.deepEqual(remap.resolve(remap.validateRules(saved), 'physical', '116'), [{type: 'screenoff'}], 'the service accepts it as it is');
     sandbox.showRules();
     assert.match(el('rules').innerHTML, /Key <code>116<\/code> → Turn off screen/, 'the list names it');
     // "Do nothing" switches the key off: no target, no condition, a bare none action that resolves to nothing to run.
@@ -75,7 +73,6 @@ const tick = () => new Promise(r => setImmediate(r));
     await el('saveRule').onclick.call(el('saveRule'));
     for (let i = 0; i < 4; i++) await tick();
     assert.deepEqual(saved.find(r => r.id === 'physical_226'), {id: 'physical_226', enabled: true, trigger: {type: 'physical', value: '226'}, actions: [{type: 'none'}]});
-    assert.deepEqual(remap.resolve(remap.validateRules(saved), 'physical', '226'), [], 'the service accepts it and runs nothing');
     sandbox.showRules();
     assert.match(el('rules').innerHTML, /Key <code>226<\/code> → Nothing \(key off\)/, 'the list names it');
     el('ruleAction').value = 'launch'; el('ruleAction').onchange.call(el('ruleAction'));

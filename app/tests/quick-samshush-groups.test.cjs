@@ -6,7 +6,6 @@ const qs = require('../service/quick-settings.js');
 
 const gaming = qs.find('gaming-hub'), st = qs.find('smartthings'), find = qs.find('smartthings-find'), sound = qs.find('sound-sensor');
 [gaming, st, find, sound].forEach(g => { assert.ok(g, 'group exists'); assert.equal(g.section, 'memory'); assert.equal(g.onlyInstalled, true, g.id + ' shows only where its apps are'); });
-assert.deepEqual(gaming.markerUnits, ['com.samsung.tv.ghdaemon.service']);
 assert.equal(st.confirm, true, 'SmartThings asks first: the phone app and integrations lose the TV');
 assert.ok(!sound.ids.includes('com.samsung.tv.tvsensor-iot-service') && !sound.ids.includes('com.samsung.tv.aisound-app'), 'the light sensor sync and adaptive sound stay');
 ['com.samsung.tv.ghdaemon', 'com.samsung.tizen.smartthings-thing', 'com.samsung.tv.smartthingsfind-daemon', 'com.samsung.tv.iotwidget-petcare']

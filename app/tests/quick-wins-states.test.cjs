@@ -3,8 +3,6 @@
 //  - a failing save must not leave the busy flag set;
 //  - the boot enforcement must not act on a choice the user has withdrawn in the meantime;
 //  - the boot marker is written only when the stop really ran.
-// Written against 0.5.0, where the busy-flag and withdrawn-choice fixes were already in place (Promise.resolve().then in apply,
-// chosen() in the boot tasks); the exit-code case below was the part that still failed.
 const assert = require('assert').strict;
 const qw = require('../service/quick-wins.js');
 const b64 = cmd => Buffer.from(cmd.split(' ')[1], 'base64').toString();

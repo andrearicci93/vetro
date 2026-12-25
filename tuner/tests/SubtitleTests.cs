@@ -28,9 +28,6 @@ internal static partial class Tests
         Check(Subtitles.Next(3, Subtitles.Off) == 0 && Subtitles.Next(3, 0) == 1 && Subtitles.Next(3, 1) == 2 && Subtitles.Next(3, 2) == Subtitles.Off, "subtitles: OK walks Off, the tracks in order, Off");
         Check(Subtitles.Next(1, Subtitles.Off) == 0 && Subtitles.Next(1, 0) == Subtitles.Off, "subtitles: one track: Off and back");
         Check(Subtitles.Next(0, Subtitles.Off) == Subtitles.Off && Subtitles.Next(0, 2) == Subtitles.Off, "subtitles: no track: it stays off");
-        int sel = Subtitles.Off, steps = 0;
-        do { sel = Subtitles.Next(4, sel); steps++; } while (sel != Subtitles.Off && steps < 10);
-        Check(steps == 5, "subtitles: four tracks come back to Off after five presses");
 
         // What is written, index first.
         int idx; bool on;

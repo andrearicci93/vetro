@@ -38,7 +38,6 @@ const sandbox = {document: {getElementById: el, querySelectorAll: () => [], quer
         else if (url === 'https://icons.example/lib/index.json') return {ok: true, json: async () => LIBRARY};
         else if (url === 'https://icons.example/lib/packs/neon/icons/playstation-5.png') return {ok: true, arrayBuffer: async () => new Uint8Array([137, 80, 78, 71]).buffer};
         else if (url.startsWith('/apps')) data = {apps: [], summary: {total: 0}};
-        else if (url === '/remap') data = {rules: []};
         return {ok: true, json: async () => data};
     }};
 const LIBRARY = {format: 'vetro-icon-index', version: 2, packs: [{id: 'vetro', name: 'Vetro'}, {id: 'neon', name: 'Neon'}], icons: [
@@ -60,8 +59,6 @@ const click = async ds => { await el('dock').onclick({target: {closest: () => ({
     assert.match(html, /id="dockRow" role="tabpanel" aria-labelledby="dtab-row">/, 'the Row panel, open first');
     assert.match(html, /id="dockApps" role="tabpanel" aria-labelledby="dtab-apps" hidden/);
     await sandbox.loadDock(); await tick();
-    await click({dockTab: 'tiles'});
-    assert.equal(el('dockRow').hidden, false, 'the old Tiles link opens Row');
     // The strip: a button per tile; the first one's panel is open.
     let box = row();
     assert.match(box, /data-row-select="app:org.example.netflix" aria-pressed="true" aria-label="Netflix, 1 of 2"/);

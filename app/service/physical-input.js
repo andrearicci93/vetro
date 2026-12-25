@@ -3,7 +3,6 @@
 // helper; this feature never acquires privileges or uses the LAN remote API.
 var net = require('net'), crypto = require('crypto'), path = require('path');
 var dotnet = require('./dotnet.js');
-// Regular expressions compiled once at module load, not on every call.
 var QUOTE_RE = /'/g;
 var BLANK_LINE_RE = /\n\s*\n/;
 var DEVICE_NAME_RE = /^N: Name="(.*)"$/m;

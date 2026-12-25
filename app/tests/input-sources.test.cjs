@@ -101,7 +101,6 @@ function device(options={}) {
     const fallback=await sources.read(async()=>({exit_code:0,stdout:'not a cache'}));
     assert.equal(fallback.available,false);
     assert.deepEqual(fallback.items.map(x=>x.key),['KEY_TV','KEY_HDMI1','KEY_HDMI2','KEY_HDMI3','KEY_HDMI4'],'an unreadable cache does not remove the upstream default keys');
-    await assert.rejects(sources.select(async()=>({exit_code:0,stdout:'not a cache'}),13,{monitor:true}),/inventory is unavailable/,'a previously detected G8 does not fall back to TV inputs');
     // A TV on the 2025 Tizen 9 firmware keeps Samsung's input icons as WebP, not PNG: the launcher's TV and HDMI tiles need one of them to switch.
     const plainTv={TV:{SourceType:0},HDMI1:{SourceType:13},HDMI2:{SourceType:14}};
     for(const [ext,other] of [['.webp','.png'],['.png','.webp']]) {

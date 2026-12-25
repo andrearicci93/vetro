@@ -72,7 +72,6 @@ const keys = pluginKeys.create({execute(cmd) { commands.push(cmd); return Promis
     assert.deepEqual(commands, []);
     assert.deepEqual(keys.names, control.KEYS.concat(['XF86More']), 'control.js\'s keys and 123');
     // 123 with the pad off: by name, as the remote's goes back to Samsung.
-    flags = {volume: false, pad: false, guide: false, colour: false};
     await keys.send('XF86More');
     assert.deepEqual(commands, ['/usr/bin/input_keyevent XF86More']);
 

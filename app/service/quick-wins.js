@@ -90,7 +90,6 @@
 // HbbTV has its own module (hbbtv.js) because its menu value must be restored exactly.
 var execError = require('./exec-error.js');
 var fs = require('fs');
-// Regular expressions compiled once at module load, not on every call.
 var DOT_RE = /\./g;
 var CR_END_RE = /\r$/;
 var VCONF_INT32_RE = /value = (-?\d+) \(Int32\)/;
@@ -656,7 +655,6 @@ Wins.prototype.firmware = function (on) {
     function current() { return self.execute(wrap(READ), 15000).then(function (r) { return parse(check(r)); }); }
     function setKey(key, value) { return self.execute(wrap(fwSet(key, value)), 6000); }
     var hookOn = false;
-    // Installs the shared hook if the other win is still on; removes it only when both are off.
     function setHook() { return self.ensureHook().then(function (v) { hookOn = v; return v; }); }
     function lock(before) {
         var svc = before.fwService !== null ? '\n' + fwSet(FWSERVICE, 0) : '';

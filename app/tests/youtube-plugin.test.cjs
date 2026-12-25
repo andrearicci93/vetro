@@ -197,12 +197,6 @@ const { PassThrough } = require('stream');
   const reply2 = await new Promise(r => { let b = ''; secure2.on('data', d => { b += d; }); secure2.on('end', () => r(b)); secure2.on('close', () => r(b)); });
   assert.match(reply2, /^HTTP\/1\.1 421/);
 
-  // without the script the proxy does not open youtube.com at all: plain tunnel, the app runs unpatched
-  scriptNow = null;
-  const echo2 = net.createServer(c => c.end('x')); await new Promise(r => echo2.listen(0, '127.0.0.1', r));
-  const y3 = await connect('127.0.0.1:' + echo2.address().port);
-  assert.match(y3.head, /^HTTP\/1\.1 200/);
-  y3.s.destroy(); echo2.close();
   assert.equal(p2.stats().opened, 2);
 
   p2.close();

@@ -55,7 +55,6 @@ body.count #counter { display: block; }
 body.shot #help { display: none; }
 
 /* --------- il "video": piano hardware simulato (gradienti CSS solo qui) --------- */
-/* --------- il "video": piano hardware simulato (gradienti CSS solo qui) --------- */
 #video { position: absolute; inset: -48px; }
 #video .vl { position: absolute; inset: 0; }
 #video .drift { animation: drift 26s ease-in-out infinite alternate; }
@@ -247,7 +246,6 @@ function Text(parent, x, y, size, wt, a, s, maxW, right) {
 /* linea di base di un testo (line-height = dimensione): per allineare numeri grandi e righe piccole sulla stessa base */
 function baseOff(size, wt) { meas.font = size + 'px "SamsungOneUI ' + wt + '"'; var m = meas.measureText('0'); return (size - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent; }
 function alignBase(el, ref) { if (!el || !ref) return; el.style.top = Math.round(parseFloat(ref.style.top) + baseOff(ref._size, ref._wt) - baseOff(el._size, el._wt)) + 'px'; }
-function TextC(parent, cx, y, size, wt, a, s, maxW) { var e = Text(parent, 0, y, size, wt, a, s, maxW); e.style.left = Math.round(cx - e._w / 2) + 'px'; return e; }
 function Logo(parent, c, x, y, size) {
   if (!c.logo) return null;
   var e = box(parent, 'img', x, y, size, size, 'img'); e.src = c.logo; e.alt = '';
@@ -268,12 +266,6 @@ function Para(parent, x, y, size, wt, a, s, maxW, lines, lineH) {
 }
 function key(e, k) { if (e) e.dataset.key = k; return e; }
 function st(e, i) { if (e) e.dataset.st = i; return e; }
-/* il fuoco di sempre: ombra cotta + pastiglia (riempimento .24 e anello ghiaccio in una PNG) */
-function Focus(parent, x, y, w, h) {
-  var sh = Img(parent, 'focus_shadow.png', x - 56, y - 56, w + 112, h + 112, 1, [80, 80, 80, 80]);
-  var f = Img(parent, 'focus.png', x, y, w, h, 1, [24, 24, 24, 24]);
-  return { sh: sh, f: f };
-}
 function placeFocus(F, x, y, w, h) {
   [[F.f, x, y, w, h], [F.sh, x - 56, y - 56, w + 112, h + 112]].forEach(function (r) { var e = r[0]; e.style.left = r[1] + 'px'; e.style.top = r[2] + 'px'; e.style.width = r[3] + 'px'; e.style.height = r[4] + 'px'; });
 }
@@ -336,7 +328,6 @@ var TV = VMODE === 'spot' ? {
   banner: { cx: 0, rx: 1700, ry: 600, a: VA }, info: { cx: 0, rx: 2500, ry: 1000, a: VAI }, epg: { cx: 0, rx: 6400, ry: 3400, a: VEIL_A_EPG }
 };
 TV.none = { cx: TV.banner.cx, rx: TV.banner.rx, ry: TV.banner.ry, a: 0 };
-TV.chpad = TV.list = TV.none;                                  // Channel pad e Channel list sono il vecchio OSD: niente velo
 function vg(v) { return VMODE === 'spot' ? { x: v.cx - v.rx, y: 1120 - v.ry, w: 2 * v.rx, h: v.ry, a: v.a } : { x: 0, y: 1080 - v.ry, w: v.rx, h: v.ry, a: v.a }; }
 function placeVeil(e, v) { var g = vg(v); e.style.left = g.x + 'px'; e.style.top = g.y + 'px'; e.style.width = g.w + 'px'; e.style.height = g.h + 'px'; e.style.opacity = g.a; }
 function animVeil(e, v0, v1, ms, curve) { return tw(e, vg(v0), vg(v1), ms || D.veil, 0, curve); }

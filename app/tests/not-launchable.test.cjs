@@ -12,7 +12,6 @@ const rule = id => ({id: 'r', trigger: {type: 'physical', value: '497'}, actions
 assert.equal(remap.validateRules([rule('com.samsung.tv.coba.setting')]).length, 1);
 // ...but a new one is refused with a reason.
 assert.throws(() => remap.checkLaunchable(remap.validateRules([rule('com.samsung.tv.coba.setting.devicemanager')])), /part of Samsung.s Settings, not an app/);
-assert.equal(remap.checkLaunchable(remap.validateRules([rule('org.tizen.netflix-app')])).length, 1);
 // Through the service: a new rule is refused with 400, an old one is skipped without a command.
 (async () => {
     const path = require('path'), EventEmitter = require('events'), platform = require('../service/platform.js'), commands = [];

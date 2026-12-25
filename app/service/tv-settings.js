@@ -1,6 +1,5 @@
 'use strict';
 var execError = require('./exec-error.js');
-// Regular expressions compiled once at module load, not on every call.
 var DECODE_REPLY_RE = /^([iyu]{2})\s+(-?\d+)\s+(-?\d+)\s*$/;
 var DOT_RE = /\./g;
 var METHOD_TAG_RE = /<method name="(\w+)"\s*(?:\/>|>([\s\S]*?)<\/method>)/g;

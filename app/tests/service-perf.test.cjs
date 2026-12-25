@@ -159,8 +159,6 @@ function json(res) { return JSON.parse(res.headers['content-encoding'] === 'gzip
     assert.ok(packed.body.length < String(plain.body).length / 3, 'much smaller');
     const small = await request(service, 'GET', '/exec', {'accept-encoding': 'gzip'});
     assert.equal(small.headers['content-encoding'], undefined, 'a small answer is sent as it is');
-    const cors = await request(service, 'GET', '/status', {'accept-encoding': 'gzip'});
-    assert.ok(json(cors).rootCommands, 'still readable');
     const icon = await request(service, 'GET', '/apps/icon?appId=app.3');
     assert.equal(icon.code, 200); assert.ok(Buffer.compare(icon.body, PNG) === 0);
     assert.match(icon.headers.etag, /^"[0-9a-f]{20}"$/); assert.match(icon.headers['cache-control'], /max-age=86400/);

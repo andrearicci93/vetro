@@ -166,7 +166,6 @@ def analyze(text):
         controls = data('settings').get('items')
         if isinstance(controls, list):
             findings.append(('TV controls with a write path in Vetro', str(sum(isinstance(x, dict) and x.get('writable') is True and x.get('available') is True for x in controls)) + ' (not written or tested on this TV by the export)'))
-        if isinstance(controls, list):
             api = data('settings').get('api')
             gated = [x for x in controls if isinstance(x, dict) and (x.get('access') == 'firmware' or x.get('probe') is not None)]
             if gated:

@@ -126,8 +126,6 @@ Tuner.prototype.epgChanged = function (saved) {
 Tuner.prototype.readState = function () {
     try {
         var s = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
-        // A state saved by a test build may still list parts switched off one by one ("off"): those switches are gone, and
-        // the tuner is whole again (the list is not read, and the next save drops it).
         var state = {enabled: !!s && s.enabled === true, since: s && typeof s.since === 'number' ? s.since : null};
         if (s && typeof s.build === 'string') state.build = s.build;   // the Vetro build that last started the tuner
         if (s && typeof s.buildPid === 'number') state.buildPid = s.buildPid;   // and the process it started

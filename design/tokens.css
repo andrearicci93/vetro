@@ -118,7 +118,6 @@
   --vetro-tv-sheet-radius: 16px;
   --vetro-tv-sheet-border-w: 2px;
   --vetro-tv-sheet-border-alpha: .22;
-  --vetro-tv-sheet-highlight-alpha: 0;
   --vetro-tv-shadow-dy: 18px;
   --vetro-tv-shadow-blur: 50px;
   --vetro-tv-shadow-alpha: .45;
@@ -146,7 +145,6 @@
   /* Progress (Banner, Info): track bar.png (16x6, slice 3) white at .22; progress.png (40x32, Luce, its head the right end, slice 0 32 0 4)
    * drawn 32 tall from 13 px above the line, as wide as head - x0 + 16 (at least 40). */
   --vetro-tv-track: .22;                 /* 56 */
-  --vetro-tv-track-empty: .157;
   --vetro-tv-progress: .92;              /* retired: the white fill of the old Banner */
   --vetro-tv-hairline: .157;             /* 40  rule under the EPG's time axis */
   --vetro-tv-ring-w: 2px;                /* Design.RingW: the dock icons' ring */

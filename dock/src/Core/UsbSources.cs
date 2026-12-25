@@ -125,10 +125,8 @@ namespace Launcher.Core
 
             var tiles = new List<AppEntry>();
             var used = new Dictionary<string, int>(StringComparer.Ordinal);
-            int count = 0;
             foreach (UsbDrive d in drives ?? new UsbDrive[0])
             {
-                if (count >= MaxDrives || d == null || !IsMountPath(d.MountPath)) continue;
                 string name = null;
                 try { name = nameOf == null ? null : CleanName(nameOf(d.Device), null); }
                 catch (Exception) { name = null; }
@@ -138,7 +136,6 @@ namespace Launcher.Core
                 used[label] = seen + 1;
                 if (seen > 0) label = label + " " + (seen + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 tiles.Add(new AppEntry(template.Slug, label, template.AppId, null, null, -1, null, false, null, null, false, null, null, null, d.MountPath));
-                count++;
             }
             others.InsertRange(insertAt, tiles);
             return others.ToArray();

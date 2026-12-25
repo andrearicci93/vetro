@@ -104,9 +104,6 @@ namespace Launcher.Tests
                 T.Eq(SourceSwitch.Send(0, "TV", TvIcon, p => p == TvIcon, plain, null), 0, "without a channel the request still goes");
                 T.Eq(string.Join("|", plain.Calls), "create|app=org.tizen.tv-viewer|change_source=0|sourceType=0|sourceName=TV|sourceIcon=" + TvIcon +
                     "|mbrIndex=-2|__K_EX_LAUNCH_REQUESTOR=user|send|destroy", "no channel: byte for byte the request Vetro always sent");
-                var legacy = new Control();
-                SourceSwitch.Send(0, "TV", TvIcon, p => p == TvIcon, legacy);
-                T.Eq(string.Join("|", legacy.Calls), string.Join("|", plain.Calls), "a caller that knows nothing of channels is unaffected");
 
                 // Anything that is not a plain signed number, and any other source, sends the request unchanged.
                 foreach (string bad in new[] { "", " 12", "12 ", "12x", "0x10", "+12", "1,2", "9223372036854775808", "99999999999999999999", "1;id", "-", "1 2" })

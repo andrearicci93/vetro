@@ -8,7 +8,6 @@ function tv(start){
  if(s.daemon===null)s.daemon=s.absent;   // the watchdog plugin of Tizen 9 and 10 comes with the TVs that have no service app
  const execute=async cmd=>{const sh=Buffer.from(cmd.split(' ')[1],'base64').toString();scripts.push(sh);
   if(sh.includes('__FLAG__'))return {exit_code:0,stdout:'value = '+s.value+' (Int32)\n__FLAG__\n'+(s.flag?1:0)+'\n__RUN__\n'+(s.running?1:0)+'\n__SVC__\n'+(s.service?1:0)+'\n__DIS__\n'+(s.disabled?1:0)+'\n__ABS__\n'+(s.absent?1:0)+'\n__APPDIS__\n'+(s.appDisabled?1:0)+'\n__APPABS__\n'+(s.appAbsent?1:0)+'\n__DAEMON__\n'+(s.daemon?1:0)+'\n'};
-  if(s.fail&&s.fail(sh))return {exit_code:1,stdout:'',stderr:'boom'};
   const set=/vconftool set -f -t int \S+ (-?\d+)/.exec(sh);if(set)s.value=Number(set[1]);
   if(sh.includes('touch '+FLAG))s.flag=true;if(/rm -f /.test(sh)&&sh.includes(FLAG))s.flag=false;
   let failed=false;

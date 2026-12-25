@@ -18,10 +18,8 @@ function has(shell) { return cp.spawnSync(shell, ['-c', 'true']).status === 0; }
 // the CI runner) is not the TV's shell: it is checked on its own below, where "other" is the right answer.
 function readsFields(shell) { return cp.spawnSync(shell, ['-c', "printf 'a\\0' | { IFS= read -r -d '' v && [ \"$v\" = a ]; }"]).status === 0; }
 const shells = ['bash', '/bin/sh'].filter(has).filter(readsFields);
-const scripts = [];
 function executeWith(shell) {
     return async function (cmd) {
-        scripts.push(cmd);
         const wrapped = /^echo (\S+) \| base64 -d \| sh$/.exec(cmd);
         const line = onTv(wrapped ? Buffer.from(wrapped[1], 'base64').toString() : cmd);
         const r = cp.spawnSync(shell, ['-c', 'pidof() { return 1; }\n' + line], {encoding: 'utf8'});

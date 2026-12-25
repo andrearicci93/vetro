@@ -282,7 +282,6 @@ namespace Launcher.Tests
                 b.Restore(now);
                 f.Bits = 0;
                 T.True(!b.Restore(now + 1) && !b.Owned && !File.Exists(f.FileName), "readback on any call ends it");
-                f.Bits = 0;
                 T.True(b.Begin(now + 2), "a fresh claim works again without a restart");
                 f.Bits = 3;
                 T.True(b.Ready(now + 2.1), "confirmed again");

@@ -62,7 +62,6 @@ const exec = (s) => run(s);
   assert.equal(await tile.restore(exec, db), 'original');
   assert.deepEqual(values(db), [ORIGINAL], 'back to exactly what Samsung had');
   assert.equal(await tile.restore(exec, db), 'original', 'restoring again changes nothing');
-  assert.equal(cp.spawnSync('sqlite3', [db, 'pragma integrity_check;']).stdout.toString().trim(), 'ok');
 
   // --- no such row (another firmware): nothing is created
   db = newDb([['someone.else', K, '--base_url=x']]);

@@ -94,7 +94,6 @@ namespace Tuner.Ui
             _name = s.HaloText(NameSize, Theme.TextMain, Theme.Font600);
             _title = s.HaloText(TitleSize, Theme.VeilTitle, Theme.Font500);
             _none = s.HaloText(NoneSize, Theme.VeilFaint, Theme.Font500);
-            Texts.Set(_none, "No programme information");
             _progress = new ProgressView(s);
             _parts["num"] = new Part(_num, NumSize, true); _parts["name"] = new Part(_name, NameSize, true);
             _parts["title"] = new Part(_title, TitleSize, true); _parts["none"] = new Part(_none, NoneSize, true);
@@ -146,7 +145,6 @@ namespace Tuner.Ui
             Surface.SetFitted(_title, title ?? "", X1 - _nameX);
             Theme.MoveHalo(_title, _nameX, Theme.TopOf(TitleTop, TitleSize, Theme.HaloPad));
             _progress.Set(X0, X1, TimesTop, LineY, start, end, left, fraction);
-            PlaceNumber();
         }
 
         public void SetNoProgram(bool tvPlus = false)
@@ -156,7 +154,6 @@ namespace Tuner.Ui
             Theme.MoveHalo(_none, _nameX, Theme.TopFor(Theme.Baseline(TitleTop, TitleSize), NoneSize, Theme.HaloPad));   // on the programme's baseline
             Efl.evas_object_show(_none);
             _progress.Clear();
-            PlaceNumber();
         }
     }
 
@@ -274,7 +271,6 @@ namespace Tuner.Ui
             Efl.evas_object_move(_typed, X + Pad, Theme.TopFor(Y + TypedBase, 76));
             _preview = s.Text(28, Theme.TextMuted);
             _logo = s.Logo();
-            Efl.evas_object_move(_preview, X + Pad, Theme.TopFor(Y + PreviewBase, 28));
             for (int i = 0; i < _key.Length; i++)
             {
                 int r = i / NumberEntry.Cols, c = i % NumberEntry.Cols;

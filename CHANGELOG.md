@@ -17,6 +17,10 @@
 - **Launcher cards.** Long names in Running apps, Audio output and the other cards keep their start and end in "…". Not
   tried on a TV for these cards.
 
+### Maintenance
+
+- Unused code, repeated checks and an unused launcher mock-up were removed. Nothing changes on the TV.
+
 ## 0.7.9 — 2026-12-23
 
 ### Highlights

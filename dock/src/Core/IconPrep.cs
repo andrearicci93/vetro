@@ -174,37 +174,6 @@ namespace Launcher.Core
             return dst;
         }
 
-        /// <summary>Three passes of a box blur in each direction (close to a Gaussian), on a square picture.</summary>
-        public static void Blur(uint[] px, int side, int radius)
-        {
-            var tmp = new uint[px.Length];
-            for (int pass = 0; pass < 3; pass++)
-            {
-                BoxPass(px, tmp, side, radius, true);
-                BoxPass(tmp, px, side, radius, false);
-            }
-        }
-
-        private static void BoxPass(uint[] src, uint[] dst, int side, int radius, bool horizontal)
-        {
-            int n = 2 * radius + 1;
-            for (int line = 0; line < side; line++)
-                for (int shift = 0; shift <= 24; shift += 8)
-                {
-                    long sum = 0;
-                    for (int k = -radius; k <= radius; k++)
-                        sum += (src[Index(line, Math.Max(0, Math.Min(side - 1, k)), side, horizontal)] >> shift) & 0xFF;
-                    for (int i = 0; i < side; i++)
-                    {
-                        dst[Index(line, i, side, horizontal)] = (dst[Index(line, i, side, horizontal)] & ~(0xFFu << shift)) | ((uint)(sum / n) << shift);
-                        int add = Math.Min(side - 1, i + radius + 1), sub = Math.Max(0, i - radius);
-                        sum += ((src[Index(line, add, side, horizontal)] >> shift) & 0xFF) - ((src[Index(line, sub, side, horizontal)] >> shift) & 0xFF);
-                    }
-                }
-        }
-
-        private static int Index(int line, int i, int side, bool horizontal) { return horizontal ? line * side + i : i * side + line; }
-
         /// <summary>Dark tile (a vertical gradient), the colour of the dock's own system tiles. The light edge line is added later, along the rounded edge.</summary>
         public static uint[] Tile(int side)
         {

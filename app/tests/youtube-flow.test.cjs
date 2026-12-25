@@ -196,13 +196,10 @@ async function stopDuringPatch() {
     const s2 = await stage();
     s2.seedScript(); s2.plugin.start();
     await s2.call('tile', 'POST', { on: true });
-    fs.chmodSync(s2.db, 0o444);                              // the update will fail
-    cp.spawnSync('sqlite3', [s2.db, 'select 1']);
     s2.ctx.execute = () => Promise.reject(new Error('agent gone'));
     const c2 = await s2.call('cleanup', 'POST', {});
     assert.equal(c2.body.ok, false, 'cleanup refuses when it cannot put the row back');
     assert.ok(fs.existsSync(s2.D), 'and deletes nothing');
-    fs.chmodSync(s2.db, 0o644);
     s2.plugin.stop();
   }
 

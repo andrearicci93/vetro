@@ -3,7 +3,6 @@
 // Vetro's assessment from the Q80A firmware manifests (app-facts.js) and device
 // tests; they are guidance, not a guarantee for other models or firmware.
 var facts = require('./app-facts.js');
-// Regular expressions compiled once at module load, not on every call.
 var VETRO_ID_RE = /^vetrotvapp/;
 var SYSTEM_ID_RE = /^org\.tizen\.|^com\.samsung\./;
 

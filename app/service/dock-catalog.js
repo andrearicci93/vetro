@@ -455,8 +455,6 @@ function build(parsed, options) {
             tile.sourceIcon = source.sourceIcon;
             tile.sourceIcons = source.sourceIcons;
             tile.iconTwins = source.iconTwins;
-            tile.svcId = source.svcId;
-            if (source.altIcon) tile.altIcon = source.altIcon;
             return;
         }
         if (kind === 's/livetv') {

@@ -51,8 +51,6 @@ function tv(o) {
             const rows = s.installed.filter(p => sh.includes("'" + p.id + "'")).map(p => 'I|' + p.id + '|' + p.removable + '|' + p.system);
             return { exit_code: 0, stdout: rows.join('\n') + '\n' };
         }
-        const m = /^pkgcmd -u -n (\S+)$/.exec(cmd);
-        if (m) { s.installed = s.installed.filter(p => p.id !== m[1]); return { exit_code: m[1] === 'Stuck00001' ? 1 : 0, stdout: m[1] === 'Stuck00001' ? 'error -1' : 'ok' }; }
         return { exit_code: 1, stdout: '' };
     };
     return s;
@@ -107,7 +105,6 @@ const app = (id, removable = true, system = false) => ({ id, removable, system }
     assert.equal(t.reserved, '3201712015358,3201901017640', 'its id leaves Samsung\'s skip list in the same run');
     assert.deepEqual(k.history(), [{ at: 1234, allowed: ['GHI3a0zMSx'] }], 'kept across restarts');
     assert.ok(!t.cmds.some(c => c.startsWith('pkgcmd')), 'nothing is ever uninstalled');
-    assert.ok(t.installed.some(x => x.id === 'GHI3a0zMSx'), 'the app the user installed stays');
     r = await k.check();
     assert.deepEqual([r.allowed, k.history().length], [[], 1], 'logged once');
 

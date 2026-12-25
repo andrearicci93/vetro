@@ -843,13 +843,11 @@ Dock.prototype.refreshCatalogLater = function () {
         if (++self.refreshRetries <= REFRESH_MAX_RETRIES) {
             self.refreshPending = true;
             var delay = Math.min(60000, self.refreshRetryMs * self.refreshRetries);
-            if (!self.refreshRetryTimer) {
-                self.refreshRetryTimer = setTimeout(function () {
-                    self.refreshRetryTimer = null;
-                    if (!self.busy && self.refreshPending) self.refreshCatalogLater();
-                }, delay);
-                if (self.refreshRetryTimer.unref) self.refreshRetryTimer.unref();
-            }
+            self.refreshRetryTimer = setTimeout(function () {
+                self.refreshRetryTimer = null;
+                if (!self.busy && self.refreshPending) self.refreshCatalogLater();
+            }, delay);
+            if (self.refreshRetryTimer.unref) self.refreshRetryTimer.unref();
         }
     });
 };
@@ -1614,7 +1612,6 @@ Dock.prototype.tilePressed = function (id) {
 
 // Back to Samsung's row as it is (the dashboard's Reset), without restarting the launcher: the next start shows it.
 Dock.prototype.resetRow = function () {
-    var self = this;
     if (this.busy) return Promise.reject(new Error('Another launcher change is in progress'));
     try { this.patchState({row: null}); } catch (e) { return Promise.reject(e); }
     var state = this.readState();

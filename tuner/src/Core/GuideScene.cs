@@ -203,7 +203,6 @@ namespace Tuner.Core
 
         private static Prim Cell(GuideCell cell, int y, int alpha) { return new Prim { Kind = PrimKind.Fill, X = cell.X, Y = y, W = cell.W, H = GuideLayout.CellH, Alpha = alpha }; }
 
-        /// <summary>OK Watch · Left Right Time · Up Down Channel · CH Page · Back Close, left to right from <paramref name="x"/>.</summary>
         private static readonly KeyValuePair<string[], string>[] FooterGroups =
         {
             new KeyValuePair<string[], string>(new[] { "key_ok" }, "Watch"),

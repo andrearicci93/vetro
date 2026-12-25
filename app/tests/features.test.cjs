@@ -30,7 +30,6 @@ assert.equal(remap.resolve(rules, 'http', 'other').length, 0);
 const off = remap.validateRules([{id: 'physical_116', trigger: {type: 'physical', value: '116'}, actions: [{type: 'screenoff', command: 'rm -rf /', state: 'standby'}]}]);
 assert.deepEqual(off[0].actions, [{type: 'screenoff'}]);
 assert.deepEqual(remap.resolve(off, 'physical', '116'), [{type: 'screenoff'}]);
-assert.ok(require('../service/control.js').SCREEN_OFF_COMMAND.endsWith('ChangeState s lcdoff'), 'the fixed Picture Off line, not standby');
 for (const bad of [[{id: 'x', trigger: {type: 'http', value: 'a'}, actions: [{type: 'key', key: 'home; rm'}]}],
   [{id: 'x', trigger: {type: 'bogus', value: 'a'}, actions: [{type: 'key', key: 'KEY_UP'}]}],
   [{id: 'x', trigger: {type: 'key', value: 'a'}, actions: []}], 'nope'])

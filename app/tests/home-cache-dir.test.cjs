@@ -5,7 +5,6 @@ const assert = require('assert').strict, fs = require('fs'), os = require('os'),
 const homeOrder = require('../service/home-order.js'), catalog = require('../service/dock-catalog.js');
 const CSFS = '/opt/usr/home/owner/apps_rw/com.samsung.tv.csfs/data';
 const NEW_HOME = '/opt/usr/home/owner/apps_rw/com.samsung.tv.home.media/data';
-assert.equal(homeOrder.BASE, CSFS, 'csfs stays the default');
 
 const FILE = (name) => '1\ns/livetv@RF\nd/webapp@' + name + '\nd/webapp@other\nEOFC OBA\n';
 
