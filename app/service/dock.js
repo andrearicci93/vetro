@@ -128,6 +128,7 @@ function Dock(options) {
     this.port = options.port || null;                         // the service's port (a number or a function), for the launcher's own calls to Vetro
     this.build = options.build || null;                       // this Vetro build: a launcher started by another one is restarted (supervise)
     this.onMotionChange = options.onMotionChange || null;     // Reduce motion changed: the tuner follows the same setting
+    this.language = options.language || null;                 // the language of the texts on the TV (tv-language.js)
     this.appCheckedAt = null;     // this.now() of the last lookup of the custom launcher's app
     this.apiAccess = null;        // {appId, packageId} the SMACK rules were written for in this run (allowCustomApi)
     this.goneRounds = 0;
@@ -617,7 +618,7 @@ Dock.prototype.startScript = function () {
         (servicePort(this.port) ? ' --service-port ' + servicePort(this.port) : '') +
         ' --home-code ' + HOME_CODE + ' --kill-on-home ' + HOME_KILL.join(',') + (state.noMotion && !state.customApp ? ' --no-motion' : '') + (state.clock !== 'off' && !state.customApp ? ' --clock ' + state.clock : '') + (state.nameLabels && !state.customApp ? ' --name-labels' : '') + (state.showOnWake && !state.customApp ? ' --show-on-wake' : '') + (!state.sourcesPage && !state.customApp ? ' --no-sources' : '') + (!state.controlCenterHint && !state.customApp ? ' --no-cards-hint' : '') + ' --volume-edge ' + state.volumeEdge + volumeArgs(state) +
         // The Control center (Down from the apps row) is opt-in: without a card the dock looks and acts as before.
-        (!state.customApp && this.cardsArg(state) ? ' --cards ' + this.cardsArg(state) : ' --no-tasks');
+        (!state.customApp && this.cardsArg(state) ? ' --cards ' + this.cardsArg(state) : ' --no-tasks') + (this.language && !state.customApp ? this.language.arg() : '');
     return [
         this.stopLines(),
         // The log survives upgrades. Remember the final timestamped line after the

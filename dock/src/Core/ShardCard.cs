@@ -133,14 +133,14 @@ namespace Launcher.Core
             if (status != "ok")
             {
                 // "unavailable", a status this dock does not know, no status at all, an empty answer (the service is down): nothing to choose.
-                st.Note = status == "unavailable" && note.Length > 0 ? note : "Not available";
+                st.Note = status == "unavailable" && note.Length > 0 ? Lang.T(note) : Lang.T("Not available");
                 st.Choosable = false;
                 return st;
             }
             st.Rows = rows;
-            st.Note = note;
+            st.Note = Lang.T(note);   // the service's own words ("It did not work") have a translation; a Shard's stay as they are
             st.Choosable = choosable != "0";
-            if (rows.Count == 0) { st.Note = note.Length > 0 ? note : "Not available"; st.Choosable = false; }
+            if (rows.Count == 0) { st.Note = note.Length > 0 ? st.Note : Lang.T("Not available"); st.Choosable = false; }
             return st;
         }
 

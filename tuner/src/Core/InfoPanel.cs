@@ -26,7 +26,7 @@ namespace Tuner.Core
         /// <summary>"Sunday 8 November" in the given offset from UTC.</summary>
         public static string Date(long unix, TimeSpan offset)
         {
-            return DateTimeOffset.FromUnixTimeSeconds(unix).ToOffset(offset).ToString("dddd d MMMM", CultureInfo.InvariantCulture);
+            return Lang.Date(DateTimeOffset.FromUnixTimeSeconds(unix).ToOffset(offset), "dddd d MMMM");
         }
 
         /// <summary>
@@ -44,7 +44,7 @@ namespace Tuner.Core
         {
             if (string.IsNullOrEmpty(languageCode) || index < 0) return "";
             string name = Languages.Name(languageCode);
-            return index > 0 ? name + " · track " + (index + 1) : name;
+            return index > 0 ? Lang.F("{0} · track {1}", name, index + 1) : name;
         }
 
         /// <summary>

@@ -155,7 +155,7 @@ namespace Launcher.Ui
         private IntPtr FootText(string word)
         {
             IntPtr t = Text(Font, 22);
-            Efl.evas_object_text_text_set(t, word);
+            Efl.evas_object_text_text_set(t, Lang.T(word));
             return t;
         }
 

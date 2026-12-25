@@ -1,0 +1,96 @@
+# Čeština. The texts of Vetro TV Tuner on the TV: the English text, a tab, the translation. A text that is missing here shows in English.
+# {0} and {1} are values.
+
+# Banner, Info and TV guide
+No information	Bez informací
+No programme information	Informace o pořadu nejsou k dispozici
+Guide in Samsung TV Plus	Program najdeš v Samsung TV Plus
+Programmes in Samsung TV Plus	Pořady najdeš v Samsung TV Plus
+Loading…	Načítání…
+{0} min	{0} min
+{0} h {1:00} min	{0} h {1:00} min
+{0} min left	zbývá {0} min
+{0} h {1} min left	zbývá {0} h {1} min
+Next	Potom
+Audio: {0}	Zvuk: {0}
+{0} · track {1}	{0} · stopa {1}
+Antenna	Anténa
+Cable	Kabel
+Satellite	Satelit
+Watch	Sledovat
+Time	Čas
+Channel	Kanál
+Page	Stránka
+Close	Zavřít
+
+# Channel list and number pad
+Channels not loaded yet	Kanály se ještě načítají
+Channel not known yet	Kanál se ještě načítá
+Channel number	Číslo kanálu
+Delete	Smazat
+Go	Přepnout
+No such channel	Takový kanál tu není
+No channel {0}	Kanál {0} tu není
+Type a channel number	Zadej číslo kanálu
+
+# Audio and subtitles
+Audio	Zvuk
+Subtitles	Titulky
+Reading…	Načítání…
+None on this channel	Kanál je nevysílá
+Not available	Není k dispozici
+Off	Vypnuté
+Track {0}	Stopa {0}
+{0} (hard of hearing)	{0} pro neslyšící
+Original	Původní znění
+Italian	Italština
+English	Angličtina
+German	Němčina
+French	Francouzština
+Spanish	Španělština
+Portuguese	Portugalština
+Russian	Ruština
+Polish	Polština
+Romanian	Rumunština
+Turkish	Turečtina
+Arabic	Arabština
+Albanian	Albánština
+Slovenian	Slovinština
+Croatian	Chorvatština
+Serbian	Srbština
+Dutch	Nizozemština
+Greek	Řečtina
+Czech	Čeština
+Slovak	Slovenština
+Hungarian	Maďarština
+Ukrainian	Ukrajinština
+
+# Dates: the two formats (.NET date format letters), then the names in the form the format needs ("8. listopadu")
+ddd d MMM	ddd d. M.
+dddd d MMMM	dddd d. MMMM
+Sunday	neděle
+Monday	pondělí
+Tuesday	úterý
+Wednesday	středa
+Thursday	čtvrtek
+Friday	pátek
+Saturday	sobota
+Sun	ne
+Mon	po
+Tue	út
+Wed	st
+Thu	čt
+Fri	pá
+Sat	so
+January	ledna
+February	února
+March	března
+April	dubna
+May	května
+June	června
+July	července
+August	srpna
+September	září
+October	října
+November	listopadu
+December	prosince

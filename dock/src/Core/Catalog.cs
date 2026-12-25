@@ -103,6 +103,20 @@ namespace Launcher.Core
         /// </summary>
         public readonly bool TvPlusTuner;
 
+        /// <summary>
+        /// The label as the screen shows it. Only the launcher's own names are in the TV's language (<see cref="Lang"/>), and only while the
+        /// tile still has that name: an app's name and a name the user chose stay as they are.
+        /// </summary>
+        public string Name
+        {
+            get
+            {
+                bool own = (Slug == "settings" && Label == "Settings") || (Slug == "store" && Label == "App store")
+                    || (Slug == "livetv" && Label == "Live TV") || (Slug == "allapps" && Label == "All apps");
+                return own ? Lang.T(Label) : Label;
+            }
+        }
+
         public AppEntry(string slug, string label, string appId, string fallbackAppId)
             : this(slug, label, appId, fallbackAppId, null) { }
 

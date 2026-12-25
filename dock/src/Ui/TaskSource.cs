@@ -67,7 +67,7 @@ namespace Launcher.Ui
             foreach (AppEntry e in catalog)
             {
                 if (e.AppId == null || e.IsSystem) continue;
-                if (!_catalogLabels.ContainsKey(e.AppId)) _catalogLabels[e.AppId] = e.Label;
+                if (!_catalogLabels.ContainsKey(e.AppId)) _catalogLabels[e.AppId] = e.Name;
                 if (e.IconPath != null && !_catalogIcons.ContainsKey(e.AppId)) _catalogIcons[e.AppId] = e.IconPath;
             }
             int hz = 100, page = 4096;
