@@ -116,9 +116,7 @@ var perfMode = new perfModule.PerformanceMode(agentExecute, {dock: dock, wins: w
 // Tizen 9 the flags are memory keys (memory/volume-app/key_guide_status, memory/tv-viewer/key_guide_status), cleared at every
 // cold boot, so the guides come back after each power-on (2021-22 firmware keep tv-viewer's in db/tv-viewer/key_guide_status,
 // so they show once). Samsung's own "Settings menu guide" switch reads neither. With this on, Vetro sets the flags that exist
-// to done now and after every boot; off sets the memory ones back to Samsung's default. Read from the firmware (2026-11-19),
-// not yet tried on a Tizen 9 TV. Kept here rather than in quick-wins.js: that file is unchanged since 0.5.0 and the update
-// from 0.5.0 has no room for one more changed file.
+// to done now and after every boot; off sets the memory ones back to Samsung's default. Read from the firmware (2026-11-19).
 var keyGuides=(function(){
     var FILE='/opt/usr/home/owner/share/vetro-key-guides.json', KEYS=['memory/volume-app/key_guide_status','memory/tv-viewer/key_guide_status','db/tv-viewer/key_guide_status'];
     function chosen(){try{return JSON.parse(fs.readFileSync(FILE,'utf8')).on===true;}catch(e){return false;}}
@@ -1079,7 +1077,6 @@ function sdbAccess() {
 // reaches the browser before the TV goes down; the dashboard then waits for the service and the root agent to come back.
 var REBOOT_COMMAND='setsid sh -c "sleep 2; sync; systemctl reboot || reboot" </dev/null >/dev/null 2>&1 &';
 function handleReboot(req,res) {
-    if(req.method!=='POST')return serveJson(res,{error:'Use POST'},405);
     readJsonBody(req,res,function(p){
         if(!p||p.confirm!==true)return serveJson(res,{error:'Restarting the TV needs {"confirm": true}'},400);
         if(!platform.status().agent.connected)return serveJson(res,{error:'Restarting the TV needs the root agent, which is not connected'},503);
@@ -1338,8 +1335,6 @@ function runActions(actions, direct, dispatchGuard) {
         // A named key goes to the window with the focus; with Vetro TV Tuner on screen that is the tuner's, so its keys go to it (key-routing.js).
         else if(a.type==='key')return sendShortcutKey(a.key,dispatchGuard).then(function(){sent++;});
         // Picture Off. A TV that refuses it is not an input fault (that would hand the remote back to Samsung for a minute): skipped, and the diagnostics say so.
-        // Do nothing (actionsOf leaves it out): the key was held back by the interception, which is all the rule wants.
-        else if(a.type==='none')return;
         else if(a.type==='screenoff')return turnScreenOff(dispatchGuard).then(function(ok){if(ok)sent++;else skipped.push('screenoff:refused');});
         else {skipped.push(a.type);return;}
         return agentExecute(command,10000,dispatchGuard).then(function(r){if(r.exit_code||r.timed_out)throw new Error(r.stderr||'native action failed');sent++;});
@@ -1458,10 +1453,8 @@ function pauseInputFault(message){inputError=message;inputFaultUntil=Date.now()+
 var inputLifecycleActive=true, inputGeneration=0;
 function startInputLifecycle(){inputLifecycleActive=true;}
 function stopInputLifecycle(){inputLifecycleActive=false;stopInput('lifecycle');if(keyObserver)keyObserver.stop();}
-if(typeof module!=='undefined'){
-    module.exports.onStart=startInputLifecycle;module.exports.onRequest=startInputLifecycle;
-    module.exports.onStop=stopInputLifecycle;module.exports.onExit=stopInputLifecycle;
-}
+module.exports.onStart=startInputLifecycle;module.exports.onRequest=startInputLifecycle;
+module.exports.onStop=stopInputLifecycle;module.exports.onExit=stopInputLifecycle;
 function inputPreference(){var p=remapStore.input;return p&&p.enabled===true&&typeof p.device==='string'?p:{enabled:false};}
 // The interception holds every remote: saved as all:true, with one of the remotes in device and node as well. An older Vetro
 // restores the one remote saved by name (0.7.5 and earlier), so after a Go back it still holds a remote: with the name "all", which
@@ -1675,7 +1668,6 @@ function handleInput(req,res){
                 if(!e.superseded){inputNote('failed',e.message);inputPaused=false;}
                 serveJson(res,{ok:false,error:e.message},e.superseded?409:503);});
         }
-        if(p.device==='auto')return serveJson(res,{error:'select the detected node before listening'},400);
         stopInput('request');var requestGeneration=inputGeneration;
         physical.start(p.device,p.mode,tokens).then(function(){
             if(!inputLifecycleActive)throw new Error('Input request cancelled');
@@ -1922,7 +1914,6 @@ if(typeof platform.onAgent==='function')platform.onAgent(function(up){
     inputRetryReset();
     try{restoreInput();}catch(e){/* the 5 s round tries again */}
 });
-// platform.start() and plugins.start() run in becomeOwner(), once this copy owns the port.
 // The launcher is started again after a boot or a crash while its switch is on: that supervision is the launcher plugin's (plugin-launcher.js).
 // Retry after boot and helper disconnects, including late adapter availability.
 var inputRestoreTimer=setInterval(function(){restoreInput();restoreKeyEvents();},5000);if(inputRestoreTimer.unref)inputRestoreTimer.unref();
@@ -1962,7 +1953,6 @@ var bridge = new MqttBridge(readTelemetry,function(m){
  actionQueue=actionQueue.then(function(){return guardedActions(matched).then(function(actions){return runActions(actions);});}).then(function(r){bridge.event('trigger','Rule executed: '+m.topic+' · '+r.sent+' action(s)');}).catch(function(e){bridge.event('error','MQTT rule: '+e.message);}).finally(function(){pendingActions--;});
 });
 bridge.setTopics(remapStore.rules.filter(function(r){return r.enabled&&r.trigger.type==='mqtt'}).map(function(r){return r.trigger.value}));
-// bridge.start() is called by startBridge(), once this copy of the service is the one that answers (see the listen handler).
 // Self-update (docs/UPDATING.md): a bundle signed with the Vetro release key replaces the package files in place.
 // Nothing is checked or downloaded here; the dashboard fetches the bundle in the browser and sends it to /update/apply.
 var updater = new Updater({publicKey: require('./update-key.js'), installDir: path.resolve(__dirname, '..'),

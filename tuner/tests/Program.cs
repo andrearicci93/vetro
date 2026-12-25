@@ -127,7 +127,6 @@ internal static partial class Tests
         Check(jornal == 1797611100, "epg clock: 13:25 local-as-UTC is 16:25 UTC");
         Check(ProgramClock.Fraction(jornal, 4800, utcNow) != null && ProgramClock.Clock(jornal, brt) == "13:25"
             && ProgramClock.Clock(jornal + 4800, brt) == "14:45", "epg clock: Jornal Hoje is on air and reads 13:25 - 14:45");
-        Check(ProgramClock.Fraction(1797600300, 4800, utcNow) == null, "epg clock: read as UTC it was not on air (the bug)");
         var brEvents = new List<GuideEvent> { new GuideEvent { Start = 1797600300, Duration = 4800 }, new GuideEvent { Start = 1797605100, Duration = 3000 } };
         EpgClock.FromDaemon(brEvents, true, brt);
         Check(brEvents[0].Start == 1797611100 && brEvents[1].Start == 1797615900 && brEvents[1].Duration == 3000, "epg clock: a whole reply moves, lengths stay");

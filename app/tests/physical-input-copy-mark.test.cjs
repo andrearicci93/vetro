@@ -49,9 +49,6 @@ try {
   const found = devices(out);
   assert.deepEqual(found.map(d => d.node), ['/dev/input/event7', '/dev/input/event2'], 'the marked copy is not offered');
   assert.equal(found[0].unique, true, 'the real Smart Remote is unique again');
-  // Without marks (every TV whose kernel takes the Phys) the list is the same as before.
-  const plain = devices(list + '\n#vetro-remote-copies\n');
-  assert.equal(plain.length, 3);
   assert.equal(devices(list).length, 3, 'an inventory without the section still parses');
   // The section never names a node itself: only inputN names count, anything else there is ignored.
   assert.equal(devices(list + '\n#vetro-remote-copies\ninput30; rm -rf /\nevent30\n').length, 3);

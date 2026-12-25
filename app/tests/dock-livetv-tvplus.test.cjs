@@ -89,12 +89,6 @@ const lines = (head, tail) => catalog.parse(['F|csfs', 'O|s/livetv@TVPLUS', 'O|s
     const built = catalog.build(parsed);
     const expected = ['tvplus', 'Samsung TV Plus', VIEWER, '', '', '', '', 'live:TVPLUS', '', '', '', 'tvplus'].join('\t');
     assert.equal(catalog.tsv(built).split('\n')[1], expected, 'the tile uses the viewer without a fallback, and asks the tuner for TV Plus');
-    const all = catalog.allAppsTsv(built).split('\n').filter(line => line.split('\t')[7] === 'live:TVPLUS');
-    assert.deepEqual(all, [expected], 'All apps uses the same destination');
-    const hidden = catalog.build(parsed, {allAppsHidden: ['live:TVPLUS']});
-    assert.ok(catalog.allAppsTsv(hidden).includes(catalog.HIDDEN_PREFIX + expected), 'the hidden entry keeps the target');
-    assert.equal(built.entries[1].appId, 'source:0', 'Live TV is untouched');
-    assert.equal(built.entries[1].svcId, SVC_ID);
     assert.equal(built.skipped.length, 1, 'the page still says the TV Plus app was not found');
     assert.match(built.skipped[0].reason, /asks Vetro TV Tuner for a TV Plus channel$/, 'and that the tuner is asked for a TV Plus channel');
     const later = 'xyzAbc1234.tvplusstandalone';

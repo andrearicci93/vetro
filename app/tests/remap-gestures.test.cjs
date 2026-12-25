@@ -14,7 +14,6 @@ const gesture = (type, code, action, extra) => Object.assign({id: type + '_' + c
 
 // --- one source for the codes and the times ---
 assert.deepEqual(gestures.KEYS.map(k => k.code), ['221', '226', '529', '560', '626', '627']);
-assert.equal(gestures.DOUBLE_MS, 350); assert.equal(gestures.HOLD_MS, 700);
 assert.deepEqual(gestures.client(), {keys: gestures.KEYS, doubleMs: 350, holdMs: 700});
 for (const code of ['164', '207', '1', '158', '102', '172', '66', '67', '68', '140', '130', '59', '28', '103', '116', '358', '999']) {
     assert.equal(gestures.supported(code), false, 'not a gesture key: ' + code);

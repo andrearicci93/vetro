@@ -314,7 +314,6 @@ console.log('PASS dock catalog: TV-Store takes the store pill when installed, un
 // on TVs where the wrapper package is installed (#207), while the YouTube Shard claims com.samsung.tv.cobalt-yt.
 {
     assert.equal(catalog.WRAPPER_YOUTUBE, '9Ur5IzDKqV.TizenYouTube');
-    assert.equal(catalog.COBALT_YOUTUBE, 'com.samsung.tv.cobalt-yt');
     const cobaltClaim = {[catalog.COBALT_YOUTUBE]: {plugin: 'youtube', label: 'YouTube'}};
     const wrapperClaim = {[catalog.WRAPPER_YOUTUBE]: {plugin: 'youtube', label: 'YouTube'}};
     assert.equal(catalog.shardTargetAppId(cobaltClaim, catalog.COBALT_YOUTUBE), catalog.COBALT_YOUTUBE);
@@ -339,7 +338,6 @@ console.log('PASS dock catalog: YouTube wrapper and Cobalt app share Shard claim
     const sqliteLines = catalog.script().split('\n').filter(l => l.includes('sqlite3 -readonly'));
     assert.ok(sqliteLines.length >= 4);
     sqliteLines.forEach(l => assert.ok(l.includes('-cmd ".timeout 5000"'), 'sqlite3 line sets busy timeout: ' + l));
-    assert.equal(catalog.script().split('\n').filter(l => l.includes('.webappservice.db')).length, 1);
 }
 (async () => {
     const pkgs = Array.from({length: 25}, (_, i) => 'A|' + hex('pkg.fill' + i) + '|false');

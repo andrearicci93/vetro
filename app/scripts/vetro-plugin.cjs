@@ -63,7 +63,6 @@ function load(folder, manifest) {
     if (manifest.ui && typeof inst.route !== 'function') throw new Error('manifest.ui is set, so route(req, res, sub) must serve "ui"');
     if (manifest.intercepts && typeof inst.launch !== 'function') throw new Error('manifest.intercepts is set, so launch(appId) must be a function that returns a Promise');
     if (manifest.controlCenter && (typeof inst.card !== 'function' || typeof inst.cardSelect !== 'function')) throw new Error('manifest.controlCenter is set, so card() and cardSelect(rowId) must be functions (sync or returning a Promise)');
-    return inst;
 }
 
 function scaffold(id, outDir) {

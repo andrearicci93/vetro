@@ -69,26 +69,19 @@
     .tv-canvas .t.muted { color: color-mix(in srgb, var(--vetro-tv-ink) calc(var(--vetro-tv-text-muted) * 100%), transparent); }
     .tv-canvas .t.faint { color: color-mix(in srgb, var(--vetro-tv-ink) calc(var(--vetro-tv-text-faint) * 100%), transparent); }
     .tv-canvas .t.r { text-align: right; }
-    .sheet { position: absolute; border-radius: var(--vetro-tv-sheet-radius); background: color-mix(in srgb, var(--vetro-tv-sheet) calc(var(--vetro-tv-sheet-alpha) * 100%), transparent); }   /* retired: the old sheet (no longer drawn here) */
-    .fill { position: absolute; border-radius: var(--vetro-tv-chip-radius); background: color-mix(in srgb, var(--vetro-tv-ink) calc(var(--a, var(--vetro-tv-fill-rest)) * 100%), transparent); }
-    .ring { position: absolute; border-radius: var(--vetro-tv-chip-radius); border: var(--vetro-tv-ring-w) solid var(--vetro-tv-ring-color); }
     .keyimg { position: absolute; }  /* a remote key picture of the footers (assets/tuner/key_*.png) */
     .rule { position: absolute; background: color-mix(in srgb, var(--vetro-tv-ink) calc(var(--a, var(--vetro-tv-hairline)) * 100%), transparent); }
     /* dock */
     .app { position: absolute; border-radius: var(--vetro-tv-dock-icon-radius); display: grid; place-items: center; font-size: 34px; color: #fff; opacity: var(--vetro-tv-dock-icon-dim); box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff calc(var(--vetro-tv-dock-icon-rim) * 100%), transparent); }
     .app.on { opacity: 1; transform: translateY(calc(var(--vetro-tv-dock-lift) * -1)); box-shadow: 0 0 0 var(--vetro-tv-ring-w) var(--vetro-tv-ring-color), 0 0 calc(var(--vetro-tv-dock-glow-spread) * 1.95) color-mix(in srgb, var(--c) calc(var(--vetro-tv-dock-glow) * 100%), transparent); }
     .chlogo { position: absolute; border-radius: 50%; display: grid; place-items: center; font-weight: 700; line-height: 1; color: #fff; overflow: hidden; }
-    .pill { position: absolute; display: grid; place-items: center; border-radius: 999px; border: 2px solid color-mix(in srgb, #fff calc(var(--vetro-tv-dock-pill-border) * 100%), transparent); font-size: var(--vetro-tv-type-caption); opacity: var(--vetro-tv-dock-pill-dim); }
     /* tuner */
-    .bar-track { position: absolute; height: 6px; border-radius: 3px; }
     .key { position: absolute; display: grid; place-items: center; font-size: var(--vetro-tv-type-title); }
     .key.w { font-size: var(--vetro-tv-type-body); }
-    .code { font-family: var(--vetro-font-mono); font-size: var(--vetro-text-small); }
     #perf h3 { font-size: 1.0625rem; font-weight: 500; margin: 24px 0 8px; }
     table.perf { width: 100%; border-collapse: collapse; font-size: var(--vetro-text-small); margin: 0 0 16px; }
     table.perf th, table.perf td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--vetro-border); vertical-align: top; }
     table.perf th { color: var(--vetro-text-muted); font-weight: 500; }
-    .chip { display: inline-block; border: 1px solid var(--vetro-border); border-radius: 999px; padding: 0 10px; font-size: .75rem; color: var(--vetro-text-muted); }
     .rules { counter-reset: r; list-style: none; padding: 0; }
     .rules li { counter-increment: r; padding-left: 36px; position: relative; }
     .rules li::before { content: counter(r); position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--vetro-border); display: grid; place-items: center; font-size: .75rem; color: var(--vetro-text-muted); }
@@ -221,22 +214,6 @@
     e.textContent = s;
     return e;
   }
-  /* The guide's footer as the tuner draws it (tuner/src/Core/GuideScene.cs, Footer): the remote's keys as pictures (assets/tuner/key_*.png) and a word per group;
-     34 px keys, 2 px between two keys, 8 px key to word, 56 px between groups; word widths estimated at 12 px a letter, like the tuner does. */
-  function guideFooter(c, x, top, size, kind) {
-    [[['ok'], 'Watch'], [['left', 'right'], 'Time'], [['up', 'down'], 'Channel'], [['ch'], 'Page'], [['back'], 'Close']].forEach(function (g) {
-      g[0].forEach(function (k, i) {
-        var w = k === 'ch' ? Math.floor(34 * 96 / 62) : 34;
-        mk(c, 'keyimg', x, top - 2, w, 34, { 'background': 'url(assets/tuner/key_' + k + '.png) center / contain no-repeat', 'opacity': '.85' });
-        x += w + (i < g[0].length - 1 ? 2 : 8);
-      });
-      text(c, g[1], x, top, size, kind, g[1].length * 12 + 40);
-      x += g[1].length * 12 + 56;
-    });
-  }
-  function sheet(c, x, y, w, h) { return mk(c, 'sheet', x, y, w, h); }
-  function fill(c, x, y, w, h, a) { return mk(c, 'fill', x, y, w, h, a ? { '--a': a } : null); }
-  function ring(c, x, y, w, h) { return mk(c, 'ring', x, y, w, h); }
 
   var screens = {};
 

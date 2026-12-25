@@ -8,9 +8,6 @@
 <link rel="stylesheet" href="tv-common.css">
 <script>try{if(/[?&]theme=old/.test(location.search))document.documentElement.setAttribute('data-theme','old');}catch(e){}</script>
 <style>
-  /* FUMÉ proposal (owner, 2026-11-08), mock only */
-  :root { --vetro-tv-sheet: #243448; --vetro-tv-sheet-alpha: 1; --vetro-tv-sheet-radius: 16px; --vetro-tv-chip-radius: 12px; --vetro-tv-fill-rest: .20; --vetro-tv-ring-color: #E4F2FF; --vetro-tv-light: #A5D8FF; --vetro-tv-volume-alpha: .90; --vetro-tv-guide-alpha: .95; --vetro-tv-fill-onair: .26; --vetro-tv-fill-select: .30; --vetro-tv-fill-focus: .26; --vetro-tv-fill-key-focus: .26; --vetro-tv-text-faint: .55; }
-  /* proposed token values, applied to the mock only (tokens.css untouched) */
   /* BEFORE: the values the TV used before the Fumé port (?theme=old): slate sheet, radius 24/16, white focus and progress, margins 48/80 */
   :root[data-theme="old"] { --vetro-tv-sheet: #2a3346; --vetro-tv-sheet-alpha: .98; --vetro-tv-sheet-radius: 24px; --vetro-tv-chip-radius: 16px; --vetro-tv-fill-rest: .094; --vetro-tv-fill-onair: .149; --vetro-tv-fill-select: .173; --vetro-tv-fill-key-focus: .22; --vetro-tv-fill-focus: .235; --vetro-tv-text-faint: .47; --vetro-tv-ring-color: #ffffff; --vetro-tv-light: #ebebeb; --vetro-tv-volume-alpha: .84; --vetro-tv-guide-alpha: .98; --vetro-tv-banner-bottom: 1000px; --vetro-tv-list-x: 1296px; --vetro-tv-pad-pad: 38px; --vetro-tv-toast-y: 80px; }
 
@@ -28,7 +25,6 @@
   th, td { border: 1px solid var(--vetro-border); padding: 6px 10px; text-align: left; }
   th { background: var(--vetro-surface); font-weight: 500; }
   td.bad { color: #ef8a80; } td.ok { color: #7fcba0; } td.mid { color: #e2b867; }
-  .row { display: grid; gap: 16px; }
   .cell { box-sizing: content-box; position: relative; overflow: hidden; border-radius: 12px; border: 1px solid var(--vetro-border); }
   .cell > .tv-canvas { position: absolute; transform-origin: 0 0; }
   .cell small { position: absolute; left: 6px; bottom: 4px; z-index: 5; font: 11px/1.2 var(--vetro-font); color: #fff; background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 6px; }
@@ -38,7 +34,6 @@
   .switch { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
   .switch button { font: inherit; font-size: .85rem; color: var(--vetro-text); background: transparent; border: 1px solid var(--vetro-border); border-radius: 8px; padding: 6px 12px; cursor: pointer; min-height: 36px; }
   .switch button[aria-pressed="true"] { background: var(--vetro-action); border-color: var(--vetro-action); }
-  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: .8rem; color: var(--vetro-text-muted); margin: 6px 0 12px; }
   /* canvas backdrops: video, black, light, mid, blue, red, fine checker, thin stripes (text-like density) */
   [data-bd="video"] { --bd: radial-gradient(ellipse 30% 40% at 18% 30%, #6b5a46 0%, transparent 70%), radial-gradient(ellipse 26% 36% at 82% 24%, #b58a4c 0%, transparent 65%), radial-gradient(ellipse 40% 30% at 55% 85%, #2e4a63 0%, transparent 70%), linear-gradient(160deg, #1b2230 0%, #0d1118 55%, #202a38 100%); }
   [data-bd="black"] { --bd: #000; }
@@ -341,10 +336,6 @@
     cell.appendChild(c); var l = document.createElement('small'); l.textContent = label; cell.appendChild(l);
     host.appendChild(cell);
   }
-  function matrix(host, rows, cols, cellW, ratioBox) {
-    host.innerHTML = ''; host.className = 'row'; host.style.gridTemplateColumns = 'repeat(' + cols + ', max-content)';
-    rows.forEach(function (r) { cropCell(host, r.bd, r.draw, r.x, r.y, r.w, r.h, cellW, r.label); });
-  }
 
   /* backdrop switch */
   var cur = 'video'; try { cur = localStorage.getItem('vetro-bd2') || cur; } catch (e) {}
@@ -355,7 +346,6 @@
   /* 1 volume */
     function drawBigVol() {
     bigStage(document.getElementById('big-vol'), function (c) {
-      /* three variants shown at once on the one frame: A left, B middle... no: they sit in different places, so draw A and B stacked side by side by shifting canvases */
       VOL.A(c, 62, false);
       var g = document.createElement('div'); g.style.cssText = 'position:absolute;left:380px;top:0;width:1px;height:1px'; c.appendChild(g); VOL.B(g, 62, false);
       VOL.C(c, 62, false);

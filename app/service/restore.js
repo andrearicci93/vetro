@@ -20,7 +20,6 @@ var debloat = require('./debloat.js');
 var quickSettings = require('./quick-settings.js');
 var homeOrder = require('./home-order.js');
 var ledger = require('./disabled-ledger.js');
-// Regular expressions compiled once at module load, not on every call.
 var HOME_LINE_RE = /^HO\|(\d+)\|(\d+)$/m;
 var CR_END_RE = /\r$/;
 var FLAG_PAIR_RE = /^(true|false)\|(true|false)$/;

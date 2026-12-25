@@ -4,7 +4,6 @@
 var settings = require('./tv-settings.js').ITEMS;
 var buildInfo = require('./build-info.js');
 var execError = require('./exec-error.js');
-// Regular expressions compiled once at module load, not on every call.
 var SAFE_TOKEN_RE = /^[A-Za-z0-9_./ -]+$/;
 var SENSITIVE_TOKEN_RE = /(?:\d{1,3}\.){3}\d{1,3}|(?:[a-f0-9]{2}[:-]){5}[a-f0-9]{2}|https?:|\/home\/|\/opt\/usr\/|\/Users\//i;
 var MENU_ID_RE = /^[A-Za-z0-9_./+() -]+$/;

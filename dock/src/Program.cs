@@ -798,7 +798,6 @@ namespace Launcher
             _listsAskTimer = IntPtr.Zero;
             try
             {
-                if (_allAppsWatch == null || _homeLaunch != null) return 0;
                 double now = Efl.ecore_time_get();
                 string allAppsWatch = _allAppsWatch;
                 int port = ShardLaunch.ServicePort;
@@ -1113,7 +1112,6 @@ namespace Launcher
         private static void ApplySnapshot(TaskSnapshot s)
         {
             if (!_tasksOn || _taskPanel == null) return;
-            s.Apps = Tasks.UniqueById(s.Apps);   // one row per app id, or the panel counts a row it never draws
             RunningApp selected = _taskPanel.AppAt(_tasksCtl.Selected);
             if (s.Partial)
             {
@@ -1453,7 +1451,6 @@ namespace Launcher
                 // exactly as before: they are kept, with their icons, and only the row is made again. Preparing every icon of the
                 // three pages at each change froze the launcher for a moment, and All apps lost its place.
                 _inputsLayout = inputsLayout; _allLayout = allLayout; _inputsCtl = inputsCtl; _allCtl = allCtl;
-                _inputsDock = inputsDock; _allDock = allDock;
                 BuildAppsPage();
                 if (onAll) { _appsDock.SetVisible(false); _ctl = _allCtl; _dock = _allDock; }
                 else if (onInputs) { _appsDock.SetVisible(false); _ctl = _inputsCtl; _dock = _inputsDock; }
@@ -3299,10 +3296,7 @@ namespace Launcher
                     IntPtr evas = Efl.evas_object_evas_get(_win);
                     _carouselLeftCue = MakeCarouselCue(evas, "chev_left", out _carouselLeftW, out _carouselLeftH);
                     _carouselRightCue = MakeCarouselCue(evas, "chev_right", out _carouselRightW, out _carouselRightH);
-                    _carouselCueKey = -1;
-                    _carouselCueSlide = int.MinValue;
                 }
-                _dock = _appsDock;
                 // The flags the tuner reads are cleared now (one left by a launcher that was killed), which also runs their first
                 // use here and not inside the first show.
                 OverlayFlag.Pid = Libc.getpid().ToString(System.Globalization.CultureInfo.InvariantCulture);

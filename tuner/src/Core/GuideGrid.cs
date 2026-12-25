@@ -207,7 +207,6 @@ namespace Tuner.Core
         /// <summary>Scrolls the time so that the focused programme shows, as much of it as the window holds.</summary>
         private void EnsureVisible()
         {
-            if (_list.Count == 0) return;
             List<Seg> segs = Segments(_list[FocusRow]);
             Seg s = segs[IndexAt(segs, FocusTime)];
             long a = Math.Max(s.Start, _minStart), b = Math.Min(s.End, MaxEnd);

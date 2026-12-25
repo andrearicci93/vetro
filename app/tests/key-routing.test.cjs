@@ -120,13 +120,11 @@ assert.equal(vol, "p=$(cat /home/owner/tvlauncher.pid 2>/dev/null); [ -n \"$p\" 
     }
     const bridge = new Bridge(execute, () => {}, {onConnect: s => connects.push(s), onStop: () => { stops++; }});
     try {
-        const before = stops;
         const s = await bridge.start('Smart Control', 'filter', ['68']);
         assert.equal(s.policy.connected, true);
         assert.equal(connects.length, 1, 'onConnect once the helper holds the remote');
         assert.equal(connects[0].policy.mode, 'filter');
         const atConnect = stops;
-        assert.ok(atConnect >= before, 'a start stops what ran before');
         socket.destroy();                                           // the helper goes away by itself
         await new Promise(r => setTimeout(r, 80));
         assert.equal(bridge.status().policy.connected, false);

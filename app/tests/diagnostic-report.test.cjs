@@ -176,7 +176,6 @@ const probeStore=require('../service/probe');
 // The root commands' parts split on "---" lines, empty parts kept in place (the helper's remocon lines came back null when the
 // first two parts were empty).
 {
-    const report = require('../service/diagnostic-report.js');
     const p = report.parts('---\n---\nremocon subtype: unsupported\n---\nremocon node: sysname\n');
     assert.deepStrictEqual(p.slice(0, 4), ['', '', 'remocon subtype: unsupported', 'remocon node: sysname']);
     assert.deepStrictEqual(report.parts('a\nb\n---\nc'), ['a\nb', 'c']);

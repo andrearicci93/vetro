@@ -100,20 +100,6 @@ namespace Launcher.Core
             return list;
         }
 
-        /// <summary>
-        /// The same apps with each app id once, in the same order (the first occurrence wins). The task manager keeps one
-        /// row per app id, so a list with a repeated id would count more rows than it draws and leave an empty one.
-        /// </summary>
-        public static List<RunningApp> UniqueById(List<RunningApp> apps)
-        {
-            var list = new List<RunningApp>(apps == null ? 0 : apps.Count);
-            if (apps == null) return list;
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (RunningApp a in apps)
-                if (a != null && a.AppId != null && seen.Add(a.AppId)) list.Add(a);
-            return list;
-        }
-
         /// <summary>How long a row may say "closing…" while the app keeps the same process: after it the close is taken as failed.</summary>
         public const double ClosingTimeoutSeconds = 6.0;
 

@@ -43,7 +43,6 @@ namespace Launcher.Ui
         public void Clear()
         {
             SetState(new ChoiceState { Choosable = false });
-            SetEmpty(_reading);
         }
 
         public void SetState(ChoiceState st)

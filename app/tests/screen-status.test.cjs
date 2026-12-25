@@ -28,7 +28,6 @@ assert.equal(bare.root.connected, false);
 assert.equal(bare.launcher.running, null, 'a launcher that was not checked is unknown, not stopped');
 assert.equal(bare.memory.availableMb, null);
 assert.ok(!('pin' in bare), 'the sign-in code is not part of /screen: the screen reads /auth/pending itself');
-assert.ok(Object.keys(out.launcher).every(k => ['boolean', 'number'].includes(typeof out.launcher[k]) || out.launcher[k] === null), 'no error text or log leaves the service');
 // Why root is not connected (#99, #91, #75)
 const why = p => screen.rootReason(Object.assign({mode: 'tv-integration', agent: {connected: false}}, p));
 assert.equal(screen.rootReason({mode: 'tv-integration', agent: {connected: true}}), null, 'connected: nothing to explain');

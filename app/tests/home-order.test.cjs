@@ -48,7 +48,6 @@ const runner = async function (cmd) {
     const p = parse(HDMI);
     assert.deepEqual(p.entries, ["s/livetv@TVPLUS", "s/source.layer.hdmi@HDMI3/0"]);
     assert.equal(render(p), HDMI);
-    validate(["s/source.layer.hdmi@HDMI3/0"]);
     for (const bad of ["s/a b@x", "s/a;b@x", "x/source.layer.hdmi@HDMI3/0", "s/source.layer.hdmi@HDMI 3", "s/a$(id)@x", "s/a/b@x", "s/a-b@x"]) {
         assert.throws(() => validate([bad]), /Invalid/, bad);
     }

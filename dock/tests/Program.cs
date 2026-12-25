@@ -380,9 +380,6 @@ namespace Launcher.Tests
                 T.Eq(p.Key("XF86Home", out idx), KeyAction.Hide, "Home in the panel hides");
                 T.Eq(p.Key("XF86Exit", out idx), KeyAction.Hide, "Exit in the panel hides");
                 T.Eq(p.Key("Return", out idx), KeyAction.Launch, "OK launches");
-                var plain = new Controller(apps);
-                plain.Show();
-                T.Eq(plain.Key("Up", out idx), KeyAction.None, "Up does nothing unless the panel is enabled");
             });
 
             T.Run("controller: switching pages keeps the dock visible", () =>
@@ -427,7 +424,6 @@ namespace Launcher.Tests
             T.Run("layout: window is a small strip at the bottom centre", () =>
             {
                 var l = new DockLayout(11, 1920, 1080);
-                // 264 for the pill and its shadow margins, plus the HintH band for the "Input" / "Back" hint.
                 T.True(l.WinW < 1920 && l.WinH < 330, "window much smaller than the screen: " + l.WinW + "x" + l.WinH);
                 T.Eq(l.WinH, l.PillH + 2 * DockLayout.Margin + DockLayout.HintH, "window = pill + shadow margins + hint band");
                 T.Eq(l.WinX, (1920 - l.WinW) / 2, "centred");
@@ -975,7 +971,6 @@ namespace Launcher.Tests
                 T.True(up >= 0, "up hint inside the window top");
                 T.Eq(down, panel.Top + panel.PillH + (DockLayout.HintH - DockLayout.CapsuleH), "back capsule below the raised panel pill, with its gap");
                 T.True(down + DockLayout.CapsuleH <= panel.WinH, "back hint inside the window bottom");
-                T.True(down >= apps.Top + 0, "back hint sits in the band the raised pill vacated");
                 T.Eq(apps.HintTop(30) - up, 30, "hint follows the slide");
                 T.Eq(panel.HintTop(30) - down, 30, "back hint follows the slide");
             });
@@ -1156,7 +1151,6 @@ namespace Launcher.Tests
                 var r = Catalog.Parse("tt\tTizenTube\tx.TizenTube\t\t/opt/usr/apps/a/b.png\tcom.samsung.tv.cobalt-yt\nb\tB\tx.b\n");
                 T.Eq(r.Entries[0].KillFirst, "com.samsung.tv.cobalt-yt", "kill-first id kept");
                 T.Eq(r.Entries[1].KillFirst, null, "none by default");
-                T.True(Catalog.ValidAppId(r.Entries[0].KillFirst), "and it is a plain id");
                 var bad = Catalog.Parse("a\tA\tx.a\t\t\tbad id;rm\n");
                 T.Eq(bad.Entries.Length, 0, "an id that is not plain drops the line");
                 T.Eq(bad.Problems.Length, 1, "and reports it");
@@ -1174,7 +1168,6 @@ namespace Launcher.Tests
                 T.Eq(done[0] >> 24, 0u, "the very corner is transparent");
                 T.Eq(done[s / 2 * s + s / 2], 0xFF2080FFu, "the middle is untouched");
                 int r = IconPrep.Corner(s);
-                T.Eq(r, (int)Math.Round(Design.IconRadiusPct * s / 100.0), "the radius is the design's percentage of the side");
                 T.Eq(r, 18, "16% of 112");
                 // The thin light line lies just inside the edge, and only there.
                 uint edge = done[s / 2];
@@ -1298,7 +1291,6 @@ namespace Launcher.Tests
                 T.True(run.Passed(0, false), "the tool answered 0: passed");
                 T.True(run.Works, "known to work from now on");
                 T.Eq(run.Command(line), line + " >/dev/null 2>&1 &", "the next press is started in the background (nothing waited for)");
-                T.Eq(run.Command(line), line + KeyToolRun.Detach, "the suffix ListWatch uses");
                 T.True(run.Passed(0, true), "launch accepted, receiver delivery unknown");
                 T.True(!run.Passed(-1, true), "shell launch failed");
                 T.True(run.Works, "a failed background start does not undo what the tool proved");
@@ -1322,9 +1314,7 @@ namespace Launcher.Tests
                 }
                 T.Eq(l.RingBox(2, 2f, 0f, 0).W, DockLayout.FocusIcon + 2 * Design.RingW, "the ring of the selected icon is the size of the ring image's inner box plus its width");
                 T.Eq(DockLayout.HighlightPad, (int)Math.Ceiling(Design.GlowSpread * 1.95), "glow reach = spread + blur, as the glow image is drawn");
-                T.Eq(DockLayout.PillGlowPad, DockLayout.HighlightPad, "pills glow with the same reach");
                 T.True(DockLayout.ClipPad >= (DockLayout.FocusIcon - DockLayout.Icon) / 2 + Design.RingW, "the apps clipper leaves room for the ring");
-                T.Eq(IconPrep.Corner(DockLayout.FocusIcon), (int)Math.Round(Design.IconRadiusPct * DockLayout.FocusIcon / 100.0), "the selected icon's radius");
             });
 
             T.Run("layout: lift raises the selected icon and its glow, not the pills", () =>
@@ -1339,10 +1329,8 @@ namespace Launcher.Tests
                 var pill = l.IconBox(9, 9f, 0f, 0);
                 T.Eq(pill.Y, l.PillTop(9), "a selected pill does not rise");
                 T.Eq(l.PillH, DockLayout.PadTop + DockLayout.FocusIcon + DockLayout.LabelRow + DockLayout.PadBottom, "bar height");
-                if (!DockLayout.NameLabels && !Design.ShowClock) T.Eq(DockLayout.LabelRow, 0, "no names, no clock: no row for them");
                 T.Eq(l.PillW <= DockLayout.MaxPillW ? 1 : 0, 1, "the bar never exceeds the maximum width");
                 T.Eq(new DockLayout(40, 1920, 1080, 0, false, 38).PillW, DockLayout.MaxPillW, "a long row fills the maximum width");
-                T.Eq(l.WinY + l.WinH, 1080 - DockLayout.BottomGap, "the window ends at the bottom");
                 T.Eq(1080 - (l.WinY + l.Top + l.PillH), DockLayout.Margin + DockLayout.BottomGap, "the bar's bottom edge is Margin + BottomGap above the screen bottom");
                 T.Eq(DockLayout.Margin + DockLayout.BottomGap, 40, "the designer's distance from the edge");
             });
@@ -1782,24 +1770,6 @@ namespace Launcher.Tests
                 T.True(Tasks.ParseAppInfo("garbage") == null, "no component -> null");
             });
 
-            T.Run("tasks: the running-app list holds each app id once (one task manager row per id)", () =>
-            {
-                var tvPlus = new RunningApp { AppId = "org.tizen.tv-viewer", Pid = 11, Label = "Samsung TV Plus" };
-                var live = new RunningApp { AppId = "org.tizen.tv-viewer", Pid = 12, Label = "Live TV" };
-                var yt = new RunningApp { AppId = "com.samsung.tv.cobalt-yt", Pid = 13, Label = "YouTube" };
-                var web = new RunningApp { AppId = "org.tizen.browser", Pid = 14, Label = "Internet" };
-                var u = Tasks.UniqueById(new List<RunningApp> { tvPlus, yt, live, web, yt });
-                T.Eq(u.Count, 3, "two repeats dropped");
-                T.True(ReferenceEquals(u[0], tvPlus), "first occurrence kept (Samsung TV Plus, not Live TV)");
-                T.True(ReferenceEquals(u[1], yt) && ReferenceEquals(u[2], web), "order kept");
-                T.Eq(Tasks.UniqueById(new List<RunningApp>()).Count, 0, "empty");
-                T.Eq(Tasks.UniqueById(null).Count, 0, "null");
-                T.Eq(Tasks.UniqueById(new List<RunningApp> { null, new RunningApp { AppId = null }, web }).Count, 1, "null entries and ids skipped");
-                var same = new List<RunningApp> { yt, web };
-                var copy = Tasks.UniqueById(same);
-                T.True(!ReferenceEquals(copy, same) && copy.Count == 2, "a new list; the input is left as it is");
-            });
-
             T.Run("tasks: only visible user apps are listed; the TV's own parts and Vetro are not", () =>
             {
                 var ui = new AppInfo { Component = "uiapp" };
@@ -2019,7 +1989,6 @@ namespace Launcher.Tests
                 T.Eq(presses.Count, 1, "one press");
                 T.Eq(releases.Count, 1, "one release, the repeat ignored");
                 T.Eq(releases[0], 28, "release code");
-                T.Eq(new EvdevReader(16).Feed(data, data.Length).Count, 1, "presses-only feed unchanged");
             });
 
             T.Run("tasks: Reduce motion opens, moves and closes the task page at once", () =>

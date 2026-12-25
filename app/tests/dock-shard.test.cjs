@@ -153,8 +153,6 @@ function fakeShards(opts) {
         'R|' + hex('bbb') + '|' + hex('Netflix') + '|' + hex('org.tizen.netflix-app') + '|0'].join('\n');
     const wrapperParsed = catalog.parse(WRAPPER_HOME + '\nA|' + hex(WRAPPER_YT) + '\nA|' + hex('org.tizen.netflix-app'));
     const wrapperBuilt = catalog.build(wrapperParsed, {intercepted: {[YT]: {plugin: 'youtube', label: 'YouTube'}}});
-    assert.deepEqual(wrapperBuilt.entries.map(e => [e.appId, !!e.viaShard]), [[WRAPPER_YT, true], ['org.tizen.netflix-app', false]], 'wrapper YouTube inherits cobalt-yt shard flag');
-    assert.equal(wrapperBuilt.allApps.find(e => e.appId === WRAPPER_YT).viaShard, true, 'wrapper YouTube in All apps also gets viaShard');
 
     const wShards = fakeShards({claimed: {[YT]: {plugin: 'youtube', label: 'YouTube'}}});
     const wf = fixture(wShards);

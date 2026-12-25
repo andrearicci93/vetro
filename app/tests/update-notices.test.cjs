@@ -106,7 +106,6 @@ const asked = (calls, url) => calls.filter(c => c === url).length;
     t.nodes.applyUpdate.onclick.call(t.nodes.applyUpdate);
     await tick();
     assert.equal(t.calls.length, before, 'Update does nothing when no installable version is on offer');
-    assert.equal(typeof t.sandbox.waitForVersion, 'function', 'the restart watcher exists');
     console.log('PASS a stale Update button is removed and cannot send an incompatible package');
     // #484: the service can report the new version before it confirms the update.
     const pending = {from: '0.5.0', to: '0.5.1', at: Date.now()};

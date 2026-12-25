@@ -1,6 +1,5 @@
 'use strict';
 var execError = require('./exec-error.js');
-// Regular expressions compiled once at module load, not on every call.
 var DOT_RE = /\./g;
 var VCONF_INT32_RE = /value = (-?\d+) \(Int32\)/;
 var FLAG_SET_RE = /__FLAG__\s*1/;

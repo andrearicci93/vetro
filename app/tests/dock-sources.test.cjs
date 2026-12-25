@@ -25,7 +25,6 @@ assert.ok(enabled.inputs.every(e => e.icon === null), 'sources use packaged gene
 // A Samsung monitor (#215: Odyssey G6 LS27BG652, Smart Monitor M8): its source list keys an HDMI input with the activity index of the
 // device on it ("HDMI2/0") and has a DisplayPort input ("DISPLAYPORT", SourceType 33). Same shape as the reporter's file, names made up.
 {
-    const catalog = require('../service/dock-catalog.js');
     const monitor = {
         'HDMI2/0': {SourceType: 14, EditName: 'Console', DetectedName: 'Console', ConnectionState: true},
         'DISPLAYPORT': {SourceType: 33, EditName: 'PC', DetectedName: 'PC', ConnectionState: true,

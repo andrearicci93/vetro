@@ -137,7 +137,6 @@ namespace Tuner.Ui
         /// </summary>
         private void Arrive(ref string shown, string now, IntPtr t, string key, bool onScreen)
         {
-            now = now ?? "";
             bool fresh = onScreen && shown.Length == 0 && now.Length > 0;
             shown = now;
             if (!fresh) { if (now.Length == 0) Anim.Cancel(key); return; }

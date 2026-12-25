@@ -14,7 +14,6 @@
 var fs = require('fs');
 var path = require('path');
 var crypto = require('crypto');
-// Regular expressions compiled once at module load, not on every call.
 var SAFE_PATH_RE = /^[A-Za-z0-9_.\/-]+$/;
 var SHA256_RE = /^[0-9a-f]{64}$/;
 var BUILD_INFO_RE = /module\.exports = (\{[\s\S]*\});\s*$/;

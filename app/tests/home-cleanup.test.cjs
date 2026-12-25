@@ -75,7 +75,6 @@ const opts = extra => Object.assign({homeDirs: [home], wasDb: was, pkgDb: pkg, i
         assert.ok(!lines('.appLayerCache.1').some(l => /xvvl3S1TT1/.test(l)) && lines('.appLayerCache.1').includes('d/webapp@keep1'));
         // "xvvl3S1TT1" must not take lines of a longer, different id
         world();
-        fs.appendFileSync(path.join(home, '.appLayerCache.1'), '');
         const l1 = lines('.appLayerCache.1'); l1.splice(-1, 0, 'd/webapp@xvvl3S1TT1x'); fs.writeFileSync(path.join(home, '.appLayerCache.1'), l1.join('\n') + '\n');
         await cleanup.clean(executor(), 'xvvl3S1TT1', [], opts());
         assert.ok(lines('.appLayerCache.1').includes('d/webapp@xvvl3S1TT1x'), 'a different id that only starts the same stays');

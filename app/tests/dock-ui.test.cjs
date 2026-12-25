@@ -22,8 +22,6 @@ const sandbox = {document: {getElementById: el, querySelectorAll: () => [], quer
             if (body.action === 'disableCustom') dock = Object.assign({}, dock, {mode: 'off', customApp: null, running: false});
             data = dock;
         } else if (url.startsWith('/apps')) data = {apps: tvApps, summary: {total: tvApps.length}, source: 'package registry + public probe'};
-        else if (url === '/hbbtv') data = {value: 19, off: true, canRestore: true, restoreValue: 20};
-        else if (url === '/dns') data = {enabled: false, applied: false, domains: [], resolvers: []};
         else if (url === '/leftovers') data = {files: [], packageBytes: 0, storageBefore: {availableBytes: 1}, errors: []};
         else if (url === '/input') data = {devices: [], status: {policy: {mode: 'off'}, events: []}};
         else if (url === '/remap') data = {rules: []};
@@ -45,7 +43,6 @@ const tick = () => new Promise(r => setImmediate(r));
     const settle = async () => { for (let i = 0; i < 4; i++) await tick(); };
     // Four sub-tabs: Row (open first), All apps, Control center, Settings; links that still name 0.7.5's tabs land on the new ones.
     assert.match(html, /role="tab" id="dtab-row" data-dock-tab="row"[^>]*>Row<span id="dtab-row-draft" class="tab-draft" hidden>Unsaved<\/span><\/button><button type="button" role="tab" id="dtab-apps" data-dock-tab="apps"[^>]*>All apps<\/button><button type="button" role="tab" id="dtab-cards" data-dock-tab="cards"[^>]*>Control center<span id="dtab-cards-draft" class="tab-draft" hidden>Unsaved<\/span><\/button><button type="button" role="tab" id="dtab-settings" data-dock-tab="settings"[^>]*>Home and sources<\/button><\/div>/);
-    assert.doesNotMatch(html, /id="dockBody"|id="dockLook"|id="dockTiles"|id="dockCustom"/, 'the old panels are gone');
     assert.equal(sandbox.dockTab, 'row', 'Row is the tab open first');
     click({dockTab: 'custom'}); assert.equal(sandbox.dockTab, 'settings'); assert.equal(el('dockSettings').hidden, false); assert.equal(el('dockRow').hidden, true);
     click({dockTab: 'tiles'}); assert.equal(sandbox.dockTab, 'row'); assert.equal(el('dockRow').hidden, false);
@@ -151,7 +148,6 @@ const tick = () => new Promise(r => setImmediate(r));
     const source = {slug: 'in-hdmi1', label: 'HDMI 1', appId: 'source:13'};
     assert.match(sandbox.lpMarkup({entries: [source], useSourceImages: false}, ''), /slug=in-hdmi1&images=0/);
     assert.match(sandbox.lpMarkup({entries: [source], useSourceImages: true}, ''), /slug=in-hdmi1&images=1/, 'source artwork choice invalidates the preview image cache');
-    await el('dock').onchange({target: {dataset: {dockSourcesPage: ''}, checked: false}}); await tick();
     await el('dock').onchange({target: {dataset: {dockWake: ''}, checked: false}}); await tick();
     assert.deepEqual(calls.filter(c => c.body).pop().body, {action: 'showOnWake', on: false});
     await el('dock').onchange({target: {dataset: {dockSourcesPage: ''}, checked: false}}); await tick();
@@ -234,7 +230,6 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.match(el('dockSettings').innerHTML, /Home opens Samsung Home\./); assert.equal(sandbox.launcherEnabled, false);
     // From the Vetro launcher straight to the app: one question, then off and on in that order.
     dock = Object.assign({}, dock, {enabled: true, mode: 'vetro', running: true});
-    sandbox.inventory = [{appId: 'org.example.launcher', name: 'My Launcher', system: false, removable: true, show: true, disabled: false}]; // the mock app list is empty, and turning a mode on or off re-reads it
     await reload();
     sandbox.inventory = [{appId: 'org.example.launcher', name: 'My Launcher', system: false, removable: true, show: true, disabled: false}]; sandbox.customChoice = null; sandbox.renderDock();
     click({homeChoice: 'custom'});

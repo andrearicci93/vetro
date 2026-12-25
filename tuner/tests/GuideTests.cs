@@ -304,15 +304,6 @@ internal static partial class Tests
             Prim lastKey = open.FindLast(p => p.Kind == PrimKind.Key);
             Check(open.Find(p => p.Kind == PrimKind.Key).X == GuideLayout.X0 && lastKey.Text == "key_back" && lastKey.Y == GuideLayout.FootTop - 2, "the footer starts at 96, its keys 2 px above the words");
         }
-        string dump = Environment.GetEnvironmentVariable("GUIDE_PREVIEW");
-        if (dump != null)
-        {
-            Directory.CreateDirectory(dump);
-            g.Open(4, ProbeNow);
-            DumpScene(dump + "/guide_open.json", GuideScene.Build(g, ProbeNow, TimeSpan.FromHours(1), "Talenti, sfide ed emozioni con Elisabetta Canalis, Rudy Zerbi e una giuria di quattro artisti. In ogni puntata nuovi concorrenti si sfidano davanti al pubblico."));
-            g.MoveTime(+1); g.MoveRow(-4);
-            DumpScene(dump + "/guide_moved.json", GuideScene.Build(g, ProbeNow, TimeSpan.FromHours(1), ""));
-        }
 
         // a long fuzz: whatever the keys, the model stays consistent and the focus is on screen exactly once
         var rnd = new Random(7);
@@ -334,18 +325,5 @@ internal static partial class Tests
             else if (FocusCell(g) == null) { ok = false; why = "focus cell step " + i; }
         }
         Check(ok, "3000 random moves keep the model consistent" + (ok ? "" : " (" + why + ")"));
-    }
-}
-
-internal static partial class Tests
-{
-    private static void DumpScene(string path, List<Prim> scene)
-    {
-        var sb = new System.Text.StringBuilder("[");
-        foreach (Prim p in scene)
-            sb.Append("\n{\"k\":\"" + p.Kind + "\",\"x\":" + p.X + ",\"y\":" + p.Y + ",\"w\":" + p.W + ",\"h\":" + p.H + ",\"a\":" + p.Alpha + ",\"s\":" + p.Size
-                + ",\"t\":" + System.Text.Json.JsonSerializer.Serialize(p.Text ?? "") + ",\"mw\":" + p.MaxW + ",\"l\":" + p.Lines + ",\"r\":" + (p.Right ? "true" : "false") + "},");
-        sb.Length--; sb.Append("\n]");
-        File.WriteAllText(path, sb.ToString());
     }
 }

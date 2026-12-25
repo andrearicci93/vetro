@@ -5,7 +5,6 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 #canvas { position: relative; line-height: 1.2; width: var(--vetro-tv-w); height: var(--vetro-tv-h); flex: none; transform-origin: 50% 50%; overflow: hidden; background: var(--bd); font-family: var(--vetro-tv-font); font-weight: var(--vetro-tv-weight); color: var(--vetro-tv-ink); --bd: #000; }
 html[data-bd="video"] #canvas { --bd: radial-gradient(ellipse 30% 40% at 18% 30%, #6b5a46 0%, transparent 70%), radial-gradient(ellipse 26% 36% at 82% 24%, #b58a4c 0%, transparent 65%), radial-gradient(ellipse 40% 30% at 55% 85%, #2e4a63 0%, transparent 70%), linear-gradient(160deg, #1b2230 0%, #0d1118 55%, #202a38 100%); }
 html[data-bd="light"] #canvas { --bd: linear-gradient(160deg, #f2f2ee 0%, #cfd6df 100%); }
-html[data-bd="black"] #canvas { --bd: #000; }
 html[data-bd="grid"] #canvas { --bd: conic-gradient(#fff 25%, #888 0 50%, #fff 0 75%, #888 0) 0 0 / 80px 80px; }
 #canvas * { margin: 0; }
 .abs { position: absolute; }

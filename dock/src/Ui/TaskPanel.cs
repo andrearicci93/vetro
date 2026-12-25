@@ -104,7 +104,6 @@ namespace Launcher.Ui
             r.ClosingAt = Stopwatch.GetTimestamp();
             UpdateRowText(r);
             Changed();
-            r.Alpha = -1;
         }
 
         private Row NewRow(RunningApp a)

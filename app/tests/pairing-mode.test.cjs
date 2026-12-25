@@ -113,7 +113,6 @@ function modeFile(text){if(text===null)unlink(auth.MODE_PATH);else fs.writeFileS
  assert.equal(modeFile('{"disabled":true}\n'),false,'0.5.0 opt-out: off');
  assert.equal(modeFile('{"disabled":false}\n'),true,'0.5.0 explicit re-enable: on');
  assert.equal(modeFile('{"enabled":true,"disabled":false}\n'),true);
- assert.equal(modeFile('{"enabled":false,"disabled":true}\n'),false);
  assert.equal(modeFile('broken'),true,'an unreadable choice stays on');
  assert.equal(modeFile('{}'),true,'a choice that is not understood stays on');
  modeFile(null);

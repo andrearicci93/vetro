@@ -1,5 +1,4 @@
 'use strict';
-// Regular expressions compiled once at module load, not on every call.
 var RULE_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 var KEY_CODE_RE = /^\d{1,3}$/;
 

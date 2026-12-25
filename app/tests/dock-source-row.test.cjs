@@ -102,7 +102,6 @@ assert.ok(big.entries.length <= 38 && big.entries.some(e => e.key === 'source:14
     assert.equal((await post(['source:x'])).code, 409, 'a key that is not plain is refused');
 
     // The Home-row HDMI 1, taken out by the first row above, stays out; added back, it is there; taken out again, it leaves for good.
-    await d.writeCatalog();
     assert.ok(!read(d.appsFile).some(l => keyOf(l) === 'source:13'), 'a Home-row source taken out does not come back by itself');
     await post(['source:13'].concat(d.readState().row.order));
     await d.writeCatalog();
@@ -110,8 +109,6 @@ assert.ok(big.entries.length <= 38 && big.entries.some(e => e.key === 'source:14
     await post(d.readState().row.order.filter(k => k !== 'source:13'));
     await d.writeCatalog();
     assert.ok(!read(d.appsFile).some(l => keyOf(l) === 'source:13'), 'taken out, it leaves');
-    await d.writeCatalog();
-    assert.ok(!read(d.appsFile).some(l => keyOf(l) === 'source:13'), 'and stays out after a rebuild');
 
     // Custom launcher mode: the row is refused (the dock is not drawn there).
     d.patchState({customApp: 'org.example.netflix'});

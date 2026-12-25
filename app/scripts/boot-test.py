@@ -242,7 +242,6 @@ def record(args):
         with (out / 'events.jsonl').open('x', buffering=1) as stream:
             def event(kind, value):
                 stream.write(json.dumps({'type': kind, **value}) + '\n')
-                stream.flush()
             try:
                 while time.monotonic() - started < args.duration:
                     if read_stdin and select.select([sys.stdin], [], [], 0)[0]:

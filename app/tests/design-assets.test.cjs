@@ -15,7 +15,6 @@ function pngs(dir) {
 let count = 0;
 ['dock', 'tuner'].forEach(function (project) {
     const res = path.join(repo, project, 'res');
-    if (!fs.existsSync(res)) return;
     pngs(res).forEach(function (file) {
         const copy = path.join(repo, 'design', 'assets', project, path.basename(file));
         const rel = path.relative(repo, file);

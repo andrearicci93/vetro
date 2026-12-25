@@ -72,8 +72,6 @@ namespace Launcher.Ui
         /// <summary>The window is mapped (open, or fading out): it has the keyboard focus, so the remote's keys are its own.</summary>
         public bool IsOnScreen { get { return _shown; } }
 
-        public void KernelBackRelease() { HandleRawRelease(1); }
-
         public void Toggle() { if (IsShown) Close(); else Open(); }
 
         // What Done or a function key asked to send: sent when the fade has ended and the window is hidden (see the class summary).

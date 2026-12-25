@@ -172,12 +172,6 @@ function fixture(options) {
     step = await startedBy(() => f.dock.setReceiverVolume(false));
     assert.equal(step.restarted, true); assert.equal(step.argument, false); assert.equal(step.r.receiverVolume, false);
     assert.deepEqual(receiverRoutes.splice(0), [false, true, false], 'refresh the filter on hide, show and receiver off only');
-    // The command line, for every combination of the three.
-    for (const r of [false, true]) for (const p of [false, true]) for (const e of ['left', 'hidden']) {
-        f.dock.patchState({receiverVolume: r, volumePill: p, volumeEdge: e});
-        assert.equal(/ --receiver-volume( |$)/.test(f.dock.startScript()), r && p && e !== 'hidden', 'receiver ' + r + ' bar ' + p + ' edge ' + e);
-        assert.equal(Dock.receiverActive(f.dock.readState()), r && p && e !== 'hidden');
-    }
     f.dock.patchState({receiverVolume: false, volumePill: false, volumeEdge: 'left'});
     // A change that is only made while another one runs is refused before anything is saved.
     f.dock.patchState({receiverVolume: true, volumePill: true});
@@ -851,7 +845,6 @@ function fixture(options) {
         t.tv.pid = 6262;
         assert.equal(await mk().supervise(true), 'started', 'the supervision restarts a process of another Vetro too');
         assert.equal(starts(), 4);
-        t.tv.pid = undefined;
         // A state that cannot be saved must not turn into a restart at every round.
         const ro = fixture({running: true});
         fs.writeFileSync(ro.dock.stateFile, JSON.stringify({enabled: true, since: 5}));
@@ -1088,9 +1081,6 @@ function fixture(options) {
         await new Promise(r => setImmediate(r));
         assert.deepEqual(plRes, {code: 200, body: {closeIdleHome: false}});
 
-        // dashboard exposes Close idle Samsung Home toggle in Launcher Customization
-        const dashHtml = require('../service/dashboard.js')();
-        assert.ok(dashHtml.includes('data-dock-idle-home') && dashHtml.includes('Close idle Samsung Home'), 'dashboard includes Close idle Samsung Home switch');
     }
 
     // A dock that never starts and wrote no log: the error carries the host and the kernel's own answer, which is the

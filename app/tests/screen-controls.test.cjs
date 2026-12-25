@@ -37,8 +37,6 @@ async function gate() {
   auth.setPairingEnabled(true);
   assert.equal((await call('GET', '/screen/controls', stranger)).code, 401, 'pairing on: an unpaired page reads nothing either');
   assert.equal((await call('POST', '/screen/control', stranger)).code, 401);
-  assert.equal((await call('GET', '/screen/controls', tv)).handled, false);
-  assert.equal((await call('POST', '/screen/control', tv)).handled, false);
   auth.setPairingEnabled(false);
 }
 

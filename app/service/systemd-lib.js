@@ -9,7 +9,6 @@
 // appzone cannot see the target, and only the root command that loads it needs to.
 var fs = require('fs'), path = require('path');
 var SRC = path.join(__dirname, '..', 'native', 'libsystemd-shared-244.so');
-var DST = '/dev/shm/libsystemd-shared-244.so';
 var SYSTEM = '/usr/lib/systemd/libsystemd-shared-244.so';
 function ensure(dir) {
     var shm = dir || '/dev/shm';
@@ -33,5 +32,4 @@ function ensure(dir) {
     }
 }
 exports.ensure = ensure;
-exports.DST = DST;
 exports.SYSTEM = SYSTEM;

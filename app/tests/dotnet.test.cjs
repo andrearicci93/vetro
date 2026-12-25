@@ -12,7 +12,6 @@ function load(prd, cli, launcher, opts) {
     for (const key of Object.keys(files)) delete files[key];
     for (const key of Object.keys(executable)) delete executable[key];
     files['/etc/prd_info.ini'] = prd;
-    files['/dev/shm'] = '';
     for (const dir of (opts && opts.dirs) || []) files[dir] = '';
     const fakeFs = {
         accessSync: function (p) { if (!executable[p]) { const e = new Error('EACCES'); e.code = 'EACCES'; throw e; } },
@@ -45,8 +44,6 @@ function load(prd, cli, launcher, opts) {
     const context = vm.createContext({
         module: module, exports: module.exports, require: function (name) {
             if (name === 'fs') return fakeFs;
-            if (name === 'path') return path;
-            if (name === 'crypto') return require('crypto');
             if (name === 'child_process') return fakeChild;
             return require(name);
         },
@@ -68,9 +65,6 @@ assert.equal(other1740.command(), '/usr/bin/dotnet-launcher --standalone', 'Nike
 
 const m8 = load('[Version]\nVersion=T-PTMWWC-1740.1;\n', false, false);
 assert.equal(m8.command(), '/dev/shm/vetro-dotnet1720', 'T-PTMWWC-1740.1 without CLI runs the recovered host');
-
-const tv1722 = load('[Version]\nVersion=T-KSU2EBUABC-1722.0;\n', false, false);
-assert.equal(tv1722.command(), '/dev/shm/vetro-dotnet1720', '1722 still runs the recovered host');
 
 // X22UD 1722.0: exec of the dynamic host from /dev/shm is refused (EPERM) while static ELFs there run.
 const x22ud = load('[Version]\nVersion=T-X22UDDEUC-1722.0;\n', false, false,

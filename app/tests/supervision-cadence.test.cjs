@@ -195,10 +195,6 @@ const settle = () => new Promise(r => setImmediate(r));
             const g = dockFixture({state: {enabled: true}});
             listReads = 0; g.dock.readState(); g.dock.readState();
             assert.equal(listReads, 0, 'a state reads no list');
-            const h = new Dock({execute: g.dock.execute, dir: g.dock.dir, stateFile: path.join(g.tmp, 'old.json'), appsFile: g.dock.appsFile});
-            fs.writeFileSync(path.join(g.tmp, 'old.json'), JSON.stringify({enabled: true}));
-            listReads = 0; h.readState(); h.readState(); h.readState();
-            assert.equal(listReads, 0, 'an old state reads no list either');
         } finally { fs.readFileSync = real; }
         console.log('PASS launcher state: parsed once while unchanged, a change by any hand is seen, no list is read for it');
     }

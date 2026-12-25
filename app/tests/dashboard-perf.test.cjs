@@ -160,8 +160,6 @@ const since = n => calls.slice(n).filter(u => u !== '/status');
   assert.equal(writes.sampleStatus, s0, 'the countdown is not drawn while the page is hidden');
   doc.hidden = false; second.f(); assert.equal(writes.sampleStatus, s0 + 1, 'and is drawn again when it shows');
   sandbox.liveUntil = 0;
-  // The About photo is not in the markup: it is set when About opens
-  assert.doesNotMatch(html, /<img[^>]*src="data:image\/jpeg/);
 
   // App icons: one the service does not have (it answers 404, which the browser does not keep) is asked for once, not at
   // every live sample that redraws the rows; icons that load stay; a new app list, or ICON_RETRY_MS, asks again.

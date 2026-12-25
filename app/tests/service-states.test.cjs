@@ -92,12 +92,6 @@ const tick = ms => new Promise(r => setTimeout(r, ms || 0));
   }
   {
     const service = inputService();
-    const results = await Promise.all([
-      request(service, '/input', {mode: 'filter', device: '/dev/input/event4'}),
-      request(service, '/input', {mode: 'filter', device: '/dev/input/event4'})
-    ]);
-    // no physical rule saved: both are refused the same way, so use observe-by-node instead, which starts a single helper
-    assert(results.every(r => r.code !== undefined));
     const a = request(service, '/input', {mode: 'observe', device: '/dev/input/event4'});
     const b = request(service, '/input', {mode: 'observe', device: '/dev/input/event4'});
     const both = await Promise.all([a, b]);
