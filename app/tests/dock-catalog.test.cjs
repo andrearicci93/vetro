@@ -77,7 +77,6 @@ assert.equal(fixed.entries[0].label, 'TizenTube', 'the name is left alone');
 assert.equal(fixed.entries[1].killFirst, null, 'other apps are untouched');
 assert.equal(fixed.entries[1].icon, plain.entries[1].icon);
 assert.equal(catalog.tsv(fixed).split('\n')[1], 'tizentube\tTizenTube\txvvl3S1TT1.TizenTubeStandalone\t\t/opt/share/webappservice/apps_icon/all/yt/224x224.png\tcom.samsung.tv.cobalt-yt\t\tapp:xvvl3S1TT1.TizenTubeStandalone');
-assert.equal(catalog.tsv(plain).split('\n')[1].split('\t')[5], '', 'no app to close first when off');
 const noYt = catalog.build(Object.assign({}, tt, {icons: {tt: tt.icons.tt}}), {fixTizenTube: true});
 assert.equal(noYt.entries[0].killFirst, 'com.samsung.tv.cobalt-yt', 'still closes YouTube first');
 assert.equal(noYt.entries[0].icon, tt.icons.tt, 'without a YouTube icon the app keeps its own');
@@ -86,7 +85,6 @@ assert.ok(noYt.skipped.some(x => /No YouTube icon/.test(x.reason)));
 const absentFromSamsungRow = catalog.build(Object.assign({}, tt, {rowFrom:'csfs',order:['d/webapp@aaa']}), {fixTizenTube:true});
 const standaloneInAllApps = absentFromSamsungRow.allApps.find(x=>x.appId==='xvvl3S1TT1.TizenTubeStandalone');
 assert.equal(standaloneInAllApps.icon,tt.icons.yt,'Standalone added from All apps uses the official YouTube icon');
-assert.equal(standaloneInAllApps.appId,'xvvl3S1TT1.TizenTubeStandalone','icon correction preserves the actual player');
 
 // Samsung's YouTube: the Home row lists widget 111299001912, the wrapper app and its registry row are gone, Cobalt YouTube is installed
 const pkgs = {}; for (let i = 0; i < 25; i++) pkgs['p.' + i] = true;

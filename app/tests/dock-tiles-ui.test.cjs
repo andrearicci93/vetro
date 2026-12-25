@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught Cancel losing the selected tile, and an icon sent without its checksum (December 2026).
 // The dashboard's Launcher > Row and All apps tabs: the row as the TV draws it, a panel for the selected tile (name, picture, the icon
 // library, place in the row), Add tile (apps, inputs, custom tiles: new, edit, delete), and what All apps lists.
 const assert = require('assert').strict;

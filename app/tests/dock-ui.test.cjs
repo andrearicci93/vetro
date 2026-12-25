@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught Settings drawn with the wrong icon, and changes to the page of a launcher that is off (November-December 2026).
 const assert = require('assert').strict, vm = require('vm');
 const html = require('../service/dashboard.js')();
 const nodes = {};

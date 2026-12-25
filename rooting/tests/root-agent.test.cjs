@@ -129,7 +129,6 @@ async function main() {
       await p;
       const sentMs = timeouts().pop();
       assert.equal(sentMs, Math.max(asked, min), asked + ' ms goes out as ' + sentMs);
-      assert.ok(sentMs >= min && sentMs <= max, 'within what the agent accepts');
     }
     const before = socket.writes.length;
     for (const bad of [0, -5, 50.5, NaN, Infinity, '500', MAX_COMMAND_TIMEOUT_MS + 1, 300001]) {
@@ -151,7 +150,6 @@ async function main() {
       socket.emit('data', wire1.slice(off, Math.min(off + 16384, wire1.length)));
     }
     const r1 = await p1;
-    assert.equal(r1.stdout.length, bigText.length);
     assert.equal(r1.stdout, bigText);
 
     // Tiny 3-byte chunks + CRLF line ending

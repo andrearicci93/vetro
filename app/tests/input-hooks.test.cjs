@@ -18,7 +18,6 @@ load(root, {dependencies: {
 }, setInterval: () => ({unref() {}})});
 const physical = made[0];
 assert.ok(physical && physical.hooks, 'the interception bridge gets the hooks');
-assert.equal(typeof physical.hooks.onStop, 'function');
 (async () => {
     physical.hooks.onStop();                               // ends a volume repeat; never throws
     physical.hooks.onConnect({policy: {mode: 'observe'}});

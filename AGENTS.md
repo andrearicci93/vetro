@@ -36,6 +36,7 @@ The WGT is **not** signed by us: Apps2Samsung signs it at install time. Only the
    dotnet run -c Release --project dock/tests
    dotnet run -c Release --project tuner/tests
    python3 .github/scripts/test_parse_log.py
+   python3 app/tests/boot-test.test.py
    python3 .github/scripts/audit_release.py
    ```
 

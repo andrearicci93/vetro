@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught 3 pull requests with unexplained acronyms and internal words in the page (December 2026).
 // The copy and decoration rules of the UI (design/DESIGN.md, and the "LLM UI smells" guide adopted for 0.7.6), checked on every
 // string and style the TV page, the dashboard, the launcher and the tuner can show: no emoji, no marketing words, no uppercase
 // transform or tracked eyebrows, no coloured or thick top border on cards, no violet primaries, no pulsing badges, no all-caps

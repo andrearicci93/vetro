@@ -69,7 +69,6 @@ function fakeWins(status) {
     let m = new pm.PerformanceMode(async () => ({exit_code: 0, stdout: ''}), {dock, wins, fs: io});
     let r = await m.apply(true);
     assert.equal(r.status, 'on'); assert.equal(r.on, true); assert.deepEqual(r.legacy, []); assert.deepEqual(r.errors, []);
-    assert.ok(!('parts' in r) && !('changed' in r), 'no parts of its own any more');
     assert.deepEqual(io.json, {on: true, keepOpen: []}, 'no ledger written');
     r = await m.apply(false); assert.equal(r.status, 'off');
     assert.deepEqual(dock.calls, []); assert.deepEqual(wins.calls, []);

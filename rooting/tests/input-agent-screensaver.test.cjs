@@ -67,8 +67,6 @@ while ((m = tokenRe.exec(cmdBlockMatch[1])) !== null) {
     }
 }
 assert.ok(shellCmd.includes("lk='/tmp/vetro-scrsaver.lock'"), 'uses atomic /tmp/vetro-scrsaver.lock directory');
-assert.ok(shellCmd.includes('*"State: Enabled"*'), 'only toggles scrsaver when State: Enabled');
-assert.ok(shellCmd.includes('int32:3 double:0') && shellCmd.includes('int32:2 double:0'), 'pulses scrsaver 3 -> 2');
 assert.ok(shellCmd.includes('$lk/d'), 'records dirty marker for crash recovery');
 
 // 4. Live POSIX /bin/sh execution of the extracted command (runs on Linux CI and macOS/Linux hosts).

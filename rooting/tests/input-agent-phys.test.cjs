@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught a built DLL older than its source (November-December 2026).
 // SamsungTvRemoteInputAgent: a kernel that refuses UI_SET_PHYS must not end the remote interception (#417: a QE65QN900A, fw 2310.0,
 // "UI_SET_PHYS failed with errno 22"). The Phys is optional for a uinput device; it is only how Vetro tells its own copy of the remote
 // from the real one (same name and ids, #143). Without it the copy is marked by a file, and no helper reads a marked copy as a remote.

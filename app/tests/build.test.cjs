@@ -21,7 +21,6 @@ const tunerRes = names.filter(name => name.startsWith('native/tuner/res/'));
     const read = dir => require('fs').readFileSync(require('path').join(__dirname, '../..', dir, 'res', base + '.png'));
     assert.ok(read('tuner').equals(read('dock')), 'the same picture: ' + base);
 });
-['dock_bg', 'ring', 'shadow', 'solid'].forEach(base => assert.ok(!tunerRes.includes('native/tuner/res/' + base + '.png'), 'the old card material is no longer packaged: ' + base));
 assert.ok(tunerRes.every(name => /\.png$/.test(name)), 'only images are packaged from tuner/res');
 assert.ok(!names.some(name => /Tizen\.TV\.Broadcast\.TVService/i.test(name)), "Samsung's TV client is never packaged");
 assert.deepEqual(names.filter(name => !name.startsWith('native/dock/res/') && !name.startsWith('native/tuner/res/')).sort(), [

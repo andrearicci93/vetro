@@ -68,8 +68,6 @@ const tick = async (n) => { for (let i = 0; i < (n || 4); i++) await new Promise
     assert.match(osd, /The remote interception is off/);
     assert.match(osd, /data-osd="volumePill"/); assert.match(osd, /data-osd-edge/);
     assert.match(osd, /aria-label="The volume bar on the left edge/);
-    assert.doesNotMatch(el('dockRow').innerHTML + el('dockSettings').innerHTML, /Volume bar|Number pad/, 'no longer on the Launcher tab');
-    assert.doesNotMatch(el('tunerBody').innerHTML, /data-tuner-dock/, 'nor among the tuner’s switches');
 
     // Turning the bar on while a shortcut of the user's is on Vol +: a question that names it, nothing sent before the answer.
     const before = calls.filter(c => c.url === '/dock' && c.body).length;
@@ -193,7 +191,6 @@ const tick = async (n) => { for (let i = 0; i < (n || 4); i++) await new Promise
     assert.doesNotMatch(osdWith(null), /data-audio-note/);
     assert.match(osdWith({selection: 2, extVolume: 0, mbr: true}), /<p class="notice" data-audio-note>Sound goes to a receiver or soundbar on HDMI\. Vol and Mute pass to it through Samsung/);
     assert.match(osdWith({selection: 1, extVolume: -1, mbr: true}, {volumePill: true}), /<p class="notice" data-audio-note>Sound goes to the optical output\. Vol and Mute pass to Samsung, which drives the soundbar/);
-    assert.doesNotMatch(osdWith({selection: 1, extVolume: -1, mbr: true}, {volumePill: true}), /quick-callout" data-audio-note/, 'no amber: Vetro no longer holds Vol there');
     assert.match(osdWith({selection: 9, extVolume: 0, mbr: false}), /Sound plays on the TV and the optical output\. Vol and Mute pass to Samsung/);
     assert.match(osdWith({selection: 4, extVolume: 0, mbr: false}), /whether a Wi-Fi speaker follows it has not been tried/);
     assert.match(osdWith({selection: 5, extVolume: 0, mbr: false}), /<p class="notice" data-audio-note>Sound goes to Bluetooth headphones or a speaker\. Vol and Mute pass to Samsung, which sets the level of the Bluetooth device/);

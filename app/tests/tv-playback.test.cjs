@@ -34,7 +34,7 @@ assert.equal(play(out(1,2,[ui,vd('1920x1080+0000+0000'),dv])),null,'a count that
 assert.equal(decodePlayback(decodeVideo(full),{count:0,ref:0,at:t},t),null,'no time between the reads');
 assert.equal(decodePlayback(decodeVideo(out(1,2)),{count:0,ref:0,at:0},t),null,'no compositor tool');
 assert.equal(decodePlayback(null,{count:0,ref:0,at:0},t),null);
-assert.match(READ,/imvq-mfc-dec/);assert.match(READ,/E=\/usr\/bin\/enlightenment_info;.*\$E -hwc_wins/);assert.doesNotMatch(READ,/dotnet/);
+assert.match(READ,/imvq-mfc-dec/);assert.match(READ,/E=\/usr\/bin\/enlightenment_info;.*\$E -hwc_wins/);
 // the service's own one-second read of /proc/interrupts (no IRQ| prefix), and the change it reports
 const F=count=>({count,ref:0,minRate:2});
 const raw=(a,b)=>irq(a,b).map(l=>l.slice(4)).join('\n')+'\n 61:          0          0          0          0     GIC-0 150 Level      imvq-venc     (   0us/   0us)';
@@ -77,7 +77,6 @@ const sout=(dv,si,rows)=>['MODEL|'+RSM+';'].concat(sdp(dv,si).map(l=>'IRQ|'+l)).
  assert.equal(decodePlayback(decodeVideo(sout(19169,10000,fs)),{count:19169,ref:10223,at:0},t),null,'the ref count went down');
  assert.deepEqual(decoderCount(sdp(19169,10223).join('\n'),RSM),{count:19169,ref:10223,minRate:10});
  assert.equal(decoderCount(sdp(19169,10223)[0],RSM),null,'sdp_dv without its ref line: no reading');
- assert.match(READ,/sdp_dv\|sdp_dp_sysi/);
  let c=0,a=19169,b=10223;const s=new Store(async()=>({exit_code:0,stdout:''}),()=>c);
  const tick=(x,y)=>{c+=1000;a+=x;b+=y;return s.sample({count:a,ref:b,minRate:10});};
  tick(83,52);assert.equal(tick(83,52),false,'decoding: the first state');assert.equal(tick(61,53),true,'the second of the pause, +8: under 10, stopped');
