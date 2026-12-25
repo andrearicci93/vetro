@@ -2,6 +2,7 @@
 // The input section of the diagnostic export, read by the service itself: which kind of remote the interception holds, and how many other
 // remotes with keys it leaves to Samsung. A 2021 TV with its IR remote held and the Bluetooth Smart Remote beside it: the Smart Remote's
 // Vol shows Samsung's bar, its Guide opens Samsung's guide over Vetro's.
+require('./short-report-waits.cjs');
 const assert = require('assert').strict;
 
 const KEYED = {'event0': '1000 0 0 4', 'event2': '1c000 0 0 0 4', 'event4': '1c000 0 0 0 4', 'event5': '1c000 0 0 0 4', 'event18': '1c000 0 0 0 4'};

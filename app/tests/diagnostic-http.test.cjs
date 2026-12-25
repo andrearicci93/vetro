@@ -1,4 +1,5 @@
 'use strict';
+require('./short-report-waits.cjs');
 const assert=require('assert'),vm=require('vm'),path=require('path');
 const crypto = require('crypto');
 const reportCrypto = require('../service/report-crypto.js');
