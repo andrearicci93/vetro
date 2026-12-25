@@ -1099,6 +1099,10 @@ function fixture(options) {
     const f = fixture({neverStarts: true, facts: 'dyn=126 ldroute=126'});
     await assert.rejects(f.dock.waitRunning(), /did not start\. It wrote no log\. Host: .*dyn=126 ldroute=126/, 'the error names the host and the two control execs');
 
+    // The sentence below has to reach that error, not only the numbers.
+    const refused = fixture({neverStarts: true, facts: 'dyn=126 ldroute=126 media=126@/opt/usr/media/vprobe'});
+    await assert.rejects(refused.dock.waitRunning(), /media=126@\S+ — this TV refuses to run any program Vetro writes to disk/, 'the error explains a TV that refuses unsigned programs');
+
     // X22UD (2026-12-21): /usr/bin/env copied to a real filesystem exits 126 too, so the media fallback cannot save the
     // host. The error has to say that, not leave three numbers for a tester to interpret.
     assert.equal(f.dock.hostVerdict({dyn: 126, media: 126, mediaDir: 'vprobe'}), 'this TV refuses to run any program Vetro writes to disk (126 on /dev/shm and on /opt/usr/media/vprobe), so the launcher needs a signed package here', 'both routes refused: the TV refuses unsigned programs');

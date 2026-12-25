@@ -386,6 +386,28 @@ process.on('exit', code => { if (code === 0 && !finished) { console.error('FAIL 
     delete response['POST /dock'];
     console.log('PASS launcher confirmations keep wake, custom API and external-volume messages');
 
+    // --- Quick settings: the confirmation names the switch that was changed -------------------------------------------------------
+    for (const id of Object.keys(sandbox.winCopy).filter(id => id !== 'hbbtv')) for (const on of [true, false]) {
+        response['POST /wins'] = {ok: true, id, changed: true, status: on ? 'on' : 'off'};
+        response['GET /wins'] = {wins: {[id]: {status: on ? 'on' : 'off'}}};
+        await sandbox.setWin(id, on); await tick();
+        assert.equal(/Ambient/.test(latest().message), id === 'ambient', id + ' does not speak for another switch: ' + latest().message);
+    }
+    delete response['POST /wins']; delete response['GET /wins'];
+    console.log('PASS each Quick settings switch confirms its own change');
+
+    // --- Import settings: a Shard that installs but does not start is one failed step, and the rest is still sent ------------------
+    response['POST /plugins/bad/enable'] = {ok: true, plugin: {id: 'bad', state: 'failed', lastError: 'boom'}};
+    fault['POST /broken'] = 'offline';
+    sandbox.backupView.plan = {blocked: [], skipped: [], same: [], dropped: [], notRead: [], steps: [{label: 'Shard', path: '/plugins/bad/enable', body: {on: true}}, {label: 'Broken', path: '/broken', body: {}}, {label: 'Rules', path: '/remap', body: {rules: []}}]};
+    calls.length = 0;
+    await sandbox.runBackup(); await tick();
+    assert.equal(posted('/remap').length, 1, 'the change after the failed Shard is sent');
+    assert.deepEqual(Array.from(sandbox.backupView.result, s => [s.label, s.ok, s.message]), [['Shard', false, 'It could not start: boom'], ['Broken', false, 'offline'], ['Rules', true, 'Done.']]);
+    assert.equal(sandbox.backupView.busy, false);
+    delete response['POST /plugins/bad/enable']; delete fault['POST /broken'];
+    console.log('PASS importing settings goes on after a Shard that does not start');
+
     // --- Restore and Remove: they wait for the other Quick settings actions instead of clearing their busy flag ------------------
     for (const flag of ['quickBusy', 'winsBusy', 'keepBusy']) {
         sandbox[flag] = true; calls.length = 0;

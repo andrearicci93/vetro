@@ -62,7 +62,7 @@ namespace Launcher.Ui
                 string glyph = kind == OutputKind.TvSpeaker ? "out_tv" : kind == OutputKind.ScreenOff ? "out_tv" : kind == OutputKind.External ? "vol_icon_2" : "out_bt";
                 if (i >= _rows.Count) _rows.Add(new Row { Icon = RowIcon(glyph, Glyph), Text = RowText(FontBold, 27), Check = RowIcon("out_check", Glyph) });
                 else Efl.evas_object_image_file_set(_rows[i].Icon, System.IO.Path.Combine(_assets, glyph + ".png"), null);
-                Efl.evas_object_text_ellipsis_set(_rows[i].Text, 1.0);
+                Efl.evas_object_text_ellipsis_set(_rows[i].Text, 0.0);
                 Efl.evas_object_text_text_set(_rows[i].Text, _entries[i].Label);
                 _rows[i].TextH = Efl.evas_object_text_vert_advance_get(_rows[i].Text);
                 _rows[i].Key = -1;
