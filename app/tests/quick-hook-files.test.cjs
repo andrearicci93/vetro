@@ -12,6 +12,23 @@ const VENDOR = '#!/bin/bash\nRepo=$(grep Build= /etc/prd_info.ini)\necho "__REPO
 const OLD_VETRO = '#!/usr/bin/awk -f\n# VETRO_UPDATE_LOCK_HOOK old\nBEGIN {}\n';
 const OLD_PERSIST = '#!/usr/bin/awk -f\n# VETRO_PERSIST_ROOT_HOOK old\nBEGIN {}\n';
 const OLD_TF = '#!/usr/bin/awk -f\n# TIZENFORGE-ROOT-HOOK old\nBEGIN { print 1 }\n';
+const DISPATCHER = String.raw`#!/usr/bin/awk -f
+# ROOT-HOOK-DISPATCHER-v1
+BEGIN {
+  repo = ""; model = "";
+  while ((getline l < "/etc/prd_info.ini") > 0) {
+    if (l ~ /^Build=/) { split(l, a, "="); v = a[2]; sub(/;.*/, "", v); repo = v }
+    if (l ~ /^Model=/) { split(l, a, "="); v = a[2]; sub(/;.*/, "", v); model = v }
+  }
+  close("/etc/prd_info.ini");
+  if (repo != "" && model != "") {
+    printf "__%s__%s\n", repo, model > "/proc/target_version";
+    close("/proc/target_version");
+  }
+  system("H='/opt/etc/root-hooks.d'; L='/tmp/root-hooks.log'; for h in \"$H\"/*.sh; do [ -f \"$h\" ] || continue; IFS= read -r f < \"$h\"; case \"$f\" in *awk*) /usr/bin/awk -f \"$h\" >> \"$L\" 2>&1 & ;; *) /bin/sh < \"$h\" >> \"$L\" 2>&1 & ;; esac; done");
+  exit 0
+}
+`;
 
 const trees = [];
 function tree() {
@@ -41,6 +58,7 @@ function read(p) { return fs.readFileSync(p, 'utf8'); }
 function mode(p) { return fs.statSync(p).mode & 0o777; }
 
 (async () => {
+    assert.equal(qw.fwDispatcherScript(), DISPATCHER, 'dispatcher bytes match the shared TizenForge format');
     // Fresh TV: the vendor script becomes the backup, the dispatcher and Vetro's hook file go in.
     let t = tree(), pi = path.join(t.etc, 'parseinfo.sh'), hooks = path.join(t.etc, 'root-hooks.d');
     fs.writeFileSync(pi, VENDOR);
@@ -179,6 +197,27 @@ function mode(p) { return fs.statSync(p).mode & 0o777; }
     assert.match(r.out, /vetro-hook: unknown parseinfo/);
     assert.equal(read(pi), unknown);
     assert.ok(!fs.existsSync(path.join(t.etc, 'root-hooks.d')), 'refusal writes nothing');
+
+    // The TizenForge fallback vendor hook is accepted as the vendor script.
+    t = tree(); pi = path.join(t.etc, 'parseinfo.sh');
+    const fallback = String.raw`#!/usr/bin/awk -f
+BEGIN {
+  repo = ""; model = "";
+  while ((getline l < "/etc/prd_info.ini") > 0) {
+    if (l ~ /^Build=/) { split(l, a, "="); v = a[2]; sub(/;.*/, "", v); repo = v }
+    if (l ~ /^Model=/) { split(l, a, "="); v = a[2]; sub(/;.*/, "", v); model = v }
+  }
+  close("/etc/prd_info.ini");
+  if (repo != "" && model != "") {
+    printf "__%s__%s\n", repo, model > "/proc/target_version";
+    close("/proc/target_version");
+  }
+  exit 0
+}`;
+    fs.writeFileSync(pi, fallback);
+    r = await hookCall(t, {firmware: true});
+    assert.equal(r.result, true);
+    assert.equal(read(pi + '.vendor'), fallback, 'the fallback hook becomes the vendor backup');
 
     for (const root of trees) fs.rmSync(root, {recursive: true, force: true});
     console.log('PASS hook files: dispatcher install and remove, vendor backup, migration from old Vetro and TizenForge single files, recovery after an old hook writer, and refusal of unknown parseinfo');

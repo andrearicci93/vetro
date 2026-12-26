@@ -5,7 +5,7 @@ It patches its own process credentials through a physical-memory primitive the T
 exposes, then stays on the TV as the root agent the app talks to. Vetro's own package
 (`app/`) is the app you open; this is the piece that stays underneath.
 
-Current version **2.12.32** (r110). The round-by-round build log is a local record and is
+Current version **2.12.33**. The round-by-round build log is a local record and is
 intentionally not tracked; the public release notes are in [CHANGELOG.md](../CHANGELOG.md).
 
 ## What it does on the TV

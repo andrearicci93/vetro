@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest package="org.vetro.physmap" version="2.12.32" api-version="3.0" xmlns="http://tizen.org/ns/packages">
+<manifest package="org.vetro.physmap" version="2.12.33" api-version="3.0" xmlns="http://tizen.org/ns/packages">
   <profile name="tv" />
   <ui-application appid="org.vetro.physmap" exec="VetroPhysmapProbe.dll" multiple="false" nodisplay="false" taskmanage="true" splash-screen-display="false" type="dotnet" launch_mode="single">
     <icon>icon.png</icon>

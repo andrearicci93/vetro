@@ -12,7 +12,7 @@ function report(overrides) {
 }
 function status(value) { return apps.companionStatus(value, NOW); }
 function ui(name) { return {id: 'org.vetro.physmap', packageId: 'org.vetro.physmap', name: name}; }
-function pkg() { return {id: 'org.vetro.physmap', version: '2.12.32'}; }
+function pkg() { return {id: 'org.vetro.physmap', version: '2.12.33'}; }
 
 const empty = apps.companionStatus(null);
 assert.equal(empty.installed, null, 'no probe means unknown, not absent');
@@ -22,7 +22,7 @@ const currentInstall = status(report({packages: [pkg()], apps: [ui('Vetro Root C
 assert.equal(currentInstall.installed, true);
 assert.equal(currentInstall.source, 'public-app-probe');
 assert.equal(currentInstall.variant, 'install');
-assert.equal(currentInstall.version, '2.12.32');
+assert.equal(currentInstall.version, '2.12.33');
 assert.equal(currentInstall.collectedAt, '2023-11-14T22:13:20.000Z');
 assert.equal(currentInstall.stale, false);
 assert.equal(currentInstall.label, 'Vetro Root Companion');

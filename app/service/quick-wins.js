@@ -176,6 +176,7 @@ var FW_DISPATCHER_MARK = 'ROOT-HOOK-DISPATCHER-v1';
 // parseinfo.sh of the Q80A dump and live Q80A (805 bytes); other firmware is accepted only if it is still the same
 // kind of script (bash, /proc/target_version, small), because its vendor behaviour is reproduced by the dispatcher.
 var FW_HOOK_SHA = 'c6369e7dec69408e176daa252d436acf6f8e265f560504d8bd831c8023c71d61';
+var FW_HOOK_FALLBACK_SHA = 'ac84f1b2ecfa5ddefa20b364fd4c6c4407ab202df7cf11db17ebcd43c04c4b8d';
 var MULTISCREEN_ID = 'com.samsung.tv.multiscreen';
 var MULTISCREEN_FLAG = '/home/owner/apps_rw/com.samsung.tv.multiscreen/data/disable_preloading';
 var AMBIENT_ID = 'org.tizen.ambientapp';
@@ -562,7 +563,7 @@ function fwDispatcherScript() {
         '    printf "__%s__%s\\n", repo, model > "/proc/target_version";\n' +
         '    close("/proc/target_version");\n' +
         '  }\n' +
-        '  system("H=' + FW_HOOK_DIR + '; L=/tmp/root-hooks.log; for h in \\"$H\\"/*.sh; do [ -f \\"$h\\" ] || continue; IFS= read -r f < \\"$h\\"; case \\"$f\\" in *awk*) /usr/bin/awk -f \\"$h\\" >> \\"$L\\" 2>&1 & ;; *) /bin/sh < \\"$h\\" >> \\"$L\\" 2>&1 & ;; esac; done");\n' +
+        '  system("H=\'' + FW_HOOK_DIR + '\'; L=\'/tmp/root-hooks.log\'; for h in \\"$H\\"/*.sh; do [ -f \\"$h\\" ] || continue; IFS= read -r f < \\"$h\\"; case \\"$f\\" in *awk*) /usr/bin/awk -f \\"$h\\" >> \\"$L\\" 2>&1 & ;; *) /bin/sh < \\"$h\\" >> \\"$L\\" 2>&1 & ;; esac; done");\n' +
         '  exit 0\n' +
         '}\n';
 }
@@ -634,7 +635,7 @@ function fwHookInstallScript() {
         'elif grep -q "' + FW_HOOK_MARK + '" "$F" 2>/dev/null; then CURK=ours\n' +
         'elif grep -q "' + FW_HOOK_PHYSMAP + '" "$F" 2>/dev/null; then CURK=persist\n' +
         'elif grep -q "' + FW_HOOK_TIZENFORGE + '" "$F" 2>/dev/null; then CURK=tizenforge\n' +
-        'elif [ "$S" = "' + FW_HOOK_SHA + '" ]; then CURK=vendor\n' +
+        'elif [ "$S" = "' + FW_HOOK_SHA + '" ] || [ "$S" = "' + FW_HOOK_FALLBACK_SHA + '" ]; then CURK=vendor\n' +
         'elif [ "$(wc -l < "$F")" -le 8 ] && head -1 "$F" | grep -q "^#!/bin/bash" && grep -q /proc/target_version "$F" && [ "$(wc -c < "$F")" -le 4096 ]; then CURK=vendor\n' +
         'fi\n' +
         'if [ "$CURK" = "unknown" ]; then echo "vetro-hook: unknown parseinfo"; exit 0; fi\n' +
@@ -694,7 +695,7 @@ function bootFactsScript() {
         'elif grep -q ' + FW_HOOK_PHYSMAP + ' "$F" 2>/dev/null; then k=physmap',
         'elif grep -q ' + FW_DISPATCHER_MARK + ' "$F" 2>/dev/null; then k=dispatcher',
         'elif grep -q ' + FW_HOOK_TIZENFORGE + ' "$F" 2>/dev/null; then k=tizenforge',
-        'elif [ "$(sha256sum "$F" 2>/dev/null | cut -d" " -f1)" = "' + FW_HOOK_SHA + '" ]; then k=known',
+        'elif [ "$(sha256sum "$F" 2>/dev/null | cut -d" " -f1)" = "' + FW_HOOK_SHA + '" ] || [ "$(sha256sum "$F" 2>/dev/null | cut -d" " -f1)" = "' + FW_HOOK_FALLBACK_SHA + '" ]; then k=known',
         'elif [ "$(wc -l < "$F")" -le 8 ] && head -1 "$F" | grep -q "^#!/bin/bash" && grep -q /proc/target_version "$F" && [ "$(wc -c < "$F")" -le 4096 ]; then k=small',
         'else k=other; fi',
         'echo "qbHookKind|$k"',

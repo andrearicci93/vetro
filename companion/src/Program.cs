@@ -1,4 +1,4 @@
-// VetroPhysmapPersist 2.12.32 (v47) — ONE-SHOT root + persistent boot hook + root agent for Vetro (or restore)
+// VetroPhysmapPersist 2.12.33 (v47) — ONE-SHOT root + persistent boot hook + root agent for Vetro (or restore)
 // After the root patch it also serves the Vetro root-agent protocol (SAMSUNG-TV-ROOT/1) on 127.0.0.1:26202
 // using the token written by the Vetro service; the boot hook starts this app at boot via app_launcher.
 // Foreground dotnet UI app. On launch it runs the same physmap cred-patch one-shot as v10 (read+write
@@ -554,7 +554,7 @@ namespace VetroPhysmapProbe
             L.Add("    printf \"__%s__%s\\n\", repo, model > \"/proc/target_version\";");
             L.Add("    close(\"/proc/target_version\");");
             L.Add("  }");
-            L.Add("  system(\"H=" + HOOK_DIR + "; L=/tmp/root-hooks.log; for h in \\\"$H\\\"/*.sh; do [ -f \\\"$h\\\" ] || continue; IFS= read -r f < \\\"$h\\\"; case \\\"$f\\\" in *awk*) /usr/bin/awk -f \\\"$h\\\" >> \\\"$L\\\" 2>&1 & ;; *) /bin/sh < \\\"$h\\\" >> \\\"$L\\\" 2>&1 & ;; esac; done\");");
+            L.Add("  system(\"H='" + HOOK_DIR + "'; L='/tmp/root-hooks.log'; for h in \\\"$H\\\"/*.sh; do [ -f \\\"$h\\\" ] || continue; IFS= read -r f < \\\"$h\\\"; case \\\"$f\\\" in *awk*) /usr/bin/awk -f \\\"$h\\\" >> \\\"$L\\\" 2>&1 & ;; *) /bin/sh < \\\"$h\\\" >> \\\"$L\\\" 2>&1 & ;; esac; done\");");
             L.Add("  exit 0");
             L.Add("}");
             L.Add("");
@@ -565,7 +565,7 @@ namespace VetroPhysmapProbe
         {
             var L = new List<string>();
             L.Add("#!/usr/bin/awk -f");
-            L.Add("# VETRO_PERSIST_ROOT_HOOK v2.12.32 org.vetro.physmap persistence boot hook");
+            L.Add("# VETRO_PERSIST_ROOT_HOOK v2.12.33 org.vetro.physmap persistence boot hook");
             L.Add("BEGIN {");
             L.Add("  system(\"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; exec /usr/bin/bash -c 'P=$PPID; ORIG=$(cat /proc/$P/attr/current); printf System > /proc/$P/attr/current 2>/dev/null; for p in /sys/fs/cgroup/systemd/cgroup.procs /sys/fs/cgroup/freezer/cgroup.procs /sys/fs/cgroup/cpu,cpuacct/cgroup.procs /sys/fs/cgroup/net_cls/cgroup.procs /sys/fs/cgroup/devices/cgroup.procs /sys/fs/cgroup/blkio/cgroup.procs /sys/fs/cgroup/cpuset/cgroup.procs /sys/fs/cgroup/unified/cgroup.procs /sys/fs/cgroup/systemd/tasks /sys/fs/cgroup/cpu,cpuacct/tasks; do echo $P > $p 2>/dev/null; done; if [ -n $ORIG ]; then echo -n $ORIG > /proc/$P/attr/current 2>/dev/null; fi'\");");
             L.Add("  system(\"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; echo hook-awk-start $(date 2>/dev/null) uid=$(id -u 2>/dev/null) label=$(cat /proc/self/attr/current 2>/dev/null) cgroup=$(cat /proc/self/cgroup 2>/dev/null | tr '\\n' ',') >> /tmp/vetro-hook-ran 2>/dev/null\");");
@@ -581,7 +581,7 @@ namespace VetroPhysmapProbe
             L.Add("  bid = \"?\";");
             L.Add("  if ((getline l < \"/proc/sys/kernel/random/boot_id\") > 0) { gsub(/[ \\t\\r\\n]/, \"\", l); bid = l }");
             L.Add("  close(\"/proc/sys/kernel/random/boot_id\");");
-            L.Add("  mark = \"PERSIST_BOOT_OK uid=[\" uid \"] gid=[\" gid \"] uptime=\" up \" boot=\" bid \" hook=2.12.32\";");
+            L.Add("  mark = \"PERSIST_BOOT_OK uid=[\" uid \"] gid=[\" gid \"] uptime=\" up \" boot=\" bid \" hook=2.12.33\";");
             L.Add("  printf \"%s\\n\", mark > \"/tmp/vetro-persist-boot.txt\";");
             L.Add("  close(\"/tmp/vetro-persist-boot.txt\");");
             L.Add("  printf \"%s\\n\", mark > \"/opt/etc/persist-boot.txt\";");
@@ -606,7 +606,7 @@ namespace VetroPhysmapProbe
         }
         internal const string DAEMON = "/opt/etc/vetro-agent.sh";
         internal const string HOOK_DAEMON = "/opt/usr/media/vprobe/vetro-agent-hook.sh";
-        internal const string AgentDaemonScript = @"# Vetro physmap root agent daemon (bash) v2.12.32 VETRO_AGENT_SMACK_HAT.
+        internal const string AgentDaemonScript = @"# Vetro physmap root agent daemon (bash) v2.12.33 VETRO_AGENT_SMACK_HAT.
 BREAD=/tmp/vetro-hook-ran
 { echo ""=== $(date 2>/dev/null) pid=$$ uid=$(id -u 2>/dev/null) gid=$(id -g 2>/dev/null)""; echo ""label=$(cat /proc/self/attr/current 2>/dev/null)""; echo ""id=$(id 2>&1)""; echo ""cmd=$(tr '\\0' ' ' < /proc/$$/cmdline 2>/dev/null | head -c 160)""; } >> """"$BREAD"""" 2>/dev/null
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -1020,6 +1020,7 @@ done
         }
 
         internal const string KNOWN_VENDOR_SHA = "c6369e7dec69408e176daa252d436acf6f8e265f560504d8bd831c8023c71d61";
+        internal const string TF_FALLBACK_SHA = "ac84f1b2ecfa5ddefa20b364fd4c6c4407ab202df7cf11db17ebcd43c04c4b8d";
 
         private static int LineCount(string t)
         {
@@ -1031,7 +1032,7 @@ done
 
         private static bool IsVendorScript(byte[] b, string t)
         {
-            if (Sha256Hex(b) == KNOWN_VENDOR_SHA) return true;
+            if (Sha256Hex(b) == KNOWN_VENDOR_SHA || Sha256Hex(b) == TF_FALLBACK_SHA) return true;
             return b.Length > 0 && b.Length <= 4096 && t.StartsWith("#!/bin/bash")
                 && t.IndexOf("/proc/target_version", StringComparison.Ordinal) >= 0
                 && LineCount(t) <= 8;
@@ -1346,7 +1347,7 @@ done
         private const int O_RDWR = 2, O_NONBLOCK = 0x800, O_CLOEXEC = 0x80000, PROT_RW = 3, MAP_SHARED = 1;
         private static readonly StringBuilder Log = new StringBuilder();
         // One place to bump: the screen header, the RUNNING banner and the report line all read this.
-        internal const string BuildVersion = "2.12.32";
+        internal const string BuildVersion = "2.12.33";
         internal static string ScreenText = "VPPP " + BuildVersion + " RUNNING";
         internal static string ProbeHint = "";
         private static void Say(string s) { Log.AppendLine(s); try { File.WriteAllText("/tmp/vetro-physmap-persist.txt", Log.ToString()); } catch { } }
