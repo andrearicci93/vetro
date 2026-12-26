@@ -1206,7 +1206,7 @@ done
                     "rm -f /tmp/vpp-mark-pre.txt /opt/usr/media/vprobe/persist-boot-pre.txt\n" +
                     "cp /tmp/vetro-persist-boot.txt /tmp/vpp-mark-pre.txt 2>/dev/null\n" +
                     "cp /opt/usr/media/vprobe/persist-boot.txt /opt/usr/media/vprobe/persist-boot-pre.txt 2>/dev/null\n" +
-                    "if [ -f /tmp/vpp-mark-pre.txt ] || [ -f /opt/usr/media/vprobe/persist-boot-pre.txt ]; then RC=skip; : > /tmp/vpp-hookrun.out; echo '---run--- skipped (boot marker already present)'; else echo '---run---'; HKF=/opt/etc/parseinfo.sh; [ -f /opt/etc/root-hooks.d/41-vetro-persist.sh ] && HKF=/opt/etc/root-hooks.d/41-vetro-persist.sh; $HKF > /tmp/vpp-hookrun.out 2>&1; RC=$?; echo rc=$RC; head -c 160 /tmp/vpp-hookrun.out 2>/dev/null; echo; fi\n" +
+                    "if [ -f /tmp/vpp-mark-pre.txt ] || [ -f /opt/usr/media/vprobe/persist-boot-pre.txt ]; then RC=skip; : > /tmp/vpp-hookrun.out; echo '---run--- skipped (boot marker already present)'; else echo '---run---'; HKF=/opt/etc/parseinfo.sh; [ -f /opt/etc/root-hooks.d/41-vetro-persist.sh ] && HKF=/opt/etc/root-hooks.d/41-vetro-persist.sh; /usr/bin/awk -f $HKF > /tmp/vpp-hookrun.out 2>&1; RC=$?; echo rc=$RC; head -c 160 /tmp/vpp-hookrun.out 2>/dev/null; echo; fi\n" +
                     "echo '---after---'; cat /tmp/vetro-persist-boot.txt 2>&1; echo\n" +
                     "{\n" +
                     "UP=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)\n" +
@@ -1305,7 +1305,14 @@ done
             byte[] bak = null;
             foreach (string c in cands)
             {
-                try { if (File.Exists(c)) { bak = File.ReadAllBytes(c); break; } } catch { }
+                try
+                {
+                    if (!File.Exists(c)) continue;
+                    byte[] cb = File.ReadAllBytes(c);
+                    if (HasToolMarker(Encoding.UTF8.GetString(cb))) continue;
+                    bak = cb; break;
+                }
+                catch { }
             }
             if (bak == null)
             {

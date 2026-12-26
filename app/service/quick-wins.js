@@ -664,6 +664,7 @@ function fwHookRemoveScript() {
         'V=' + FW_HOOK_BAK + '\n' +
         'B0=' + FW_HOOK_OLD_BAK + '\n' +
         'B1=' + FW_HOOK_PHYSMAP_BAK + '\n' +
+        'TOOL="' + FW_HOOK_MARK + '|' + FW_HOOK_PHYSMAP + '|' + FW_HOOK_TIZENFORGE + '|' + FW_DISPATCHER_MARK + '"\n' +
         'DB=' + disp + '\n' +
         'rm -f "$H" "$H.vetro.tmp"\n' +
         'if ls "$D"/*.sh >/dev/null 2>&1; then\n' +
@@ -675,7 +676,7 @@ function fwHookRemoveScript() {
         'elif grep -q "' + FW_HOOK_MARK + '" "$F" 2>/dev/null; then VK=ours\n' +
         'else VK=other; fi\n' +
         'if [ "$VK" = "other" ]; then echo "vetro-hook: unchanged"; exit 0; fi\n' +
-        'for C in "$V" "$B0" "$B1"; do if [ -f "$C" ]; then cp -f "$C" "$F.vetro.tmp" && chmod 0777 "$F.vetro.tmp" && mv -f "$F.vetro.tmp" "$F" && echo "vetro-hook: restored" && exit 0; fi; done\n' +
+        'for C in "$V" "$B0" "$B1"; do if [ -f "$C" ] && ! grep -Eq "$TOOL" "$C" 2>/dev/null; then cp -f "$C" "$F.vetro.tmp" && chmod 0777 "$F.vetro.tmp" && mv -f "$F.vetro.tmp" "$F" && echo "vetro-hook: restored" && exit 0; fi; done\n' +
         'echo "vetro-hook: no backup"\n' +
         'true';
 }
