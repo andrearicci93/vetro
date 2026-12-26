@@ -10,14 +10,18 @@
 //  - kernel UEP exec check only targets ELF (SF_FILE_TYPE_MAX sits before SCRIPT/PE:
 //    IS_SF_UEP_TARGET_TYPE is true only for ELF) and gawk has no UEP user check, so a
 //    "#!/usr/bin/awk -f" script runs under the hook (same mechanism as Vetro's quick-wins hook);
-//  - the installer backs up the existing hook to /opt/etc/parseinfo.sh.physmap-orig (mode 0755; distinct from
-//    Vetro quick-wins' own .vetro-orig) — accepts the known vendor script (known sha / small bash with
-//    /proc/target_version) OR Vetro's quick-wins hook (contains VETRO_UPDATE_LOCK_HOOK, run again from backup);
-//    writes the awk hook with newline/LF UTF-8 (no BOM), chmod 0755, then verifies bytes + sha256;
-//  - the awk hook (a) runs the vendor backup in background to keep any vendor side effect,
-//    (b) writes the boot proof marker with the kernel Uid/Gid of the hook process (uid 0) and
-//    uptime to /tmp/vetro-persist-boot.txt and /opt/usr/media/vprobe/persist-boot.txt,
-//    (c) reproduces the vendor /proc/target_version write from /etc/prd_info.ini, then exit 0.
+//  - the installer uses the shared boot hook layout: /opt/etc/parseinfo.sh becomes a small AWK dispatcher
+//    (ROOT-HOOK-DISPATCHER-v1) that repeats the vendor /proc/target_version write and starts every
+//    /opt/etc/root-hooks.d/*.sh file in name order; Vetro's file is 41-vetro-persist.sh (marker
+//    VETRO_PERSIST_ROOT_HOOK). The vendor script is kept once as /opt/etc/parseinfo.sh.vendor (mode 0644;
+//    the older .physmap-orig name is read for migration). A single-file Vetro or TizenForge hook in parseinfo.sh
+//    is moved to its own hook file first; existing hook files are never overwritten. The installer accepts the
+//    known vendor script (known sha / small bash with /proc/target_version), the dispatcher or a tool hook;
+//    it writes the hook file and the dispatcher with LF UTF-8 (no BOM) and verifies bytes + sha256;
+//  - the awk hook file writes the boot proof marker with the kernel Uid/Gid of the hook process (uid 0) and
+//    uptime to /tmp/vetro-persist-boot.txt and /opt/usr/media/vprobe/persist-boot.txt, starts the root agent,
+//    then exit 0; the dispatcher does the vendor write. Restore removes only this hook file and restores the
+//    vendor script only when no hook files remain.
 // The app also shows the boot marker left by the hook after the last boot, so reopening the app
 // after a reboot proves the hook ran as root. No UEP flip, no update lock, no reboot.
 using System;
@@ -520,10 +524,42 @@ namespace VetroPhysmapProbe
     internal static class Persist
     {
         internal const string HOOK = "/opt/etc/parseinfo.sh";
-        internal const string BAK = "/opt/etc/parseinfo.sh.physmap-orig";
+        internal const string HOOK_DIR = "/opt/etc/root-hooks.d";
+        internal const string HOOK_FILE = HOOK_DIR + "/41-vetro-persist.sh";
+        internal const string HOOK_UPDATE_FILE = HOOK_DIR + "/40-vetro.sh";
+        internal const string HOOK_TF_FILE = HOOK_DIR + "/50-tizenforge.sh";
+        internal const string BAK = "/opt/etc/parseinfo.sh.vendor";
+        internal const string OLD_BAK = "/opt/etc/parseinfo.sh.physmap-orig";
+        internal const string UPDATE_OLD_BAK = "/opt/etc/parseinfo.sh.vetro-orig";
         internal const string MARK = "VETRO_PERSIST_ROOT_HOOK";
+        internal const string UPDATE_MARK = "VETRO_UPDATE_LOCK_HOOK";
+        internal const string TF_MARK = "TIZENFORGE-ROOT-HOOK";
+        internal const string DISPATCHER_MARK = "ROOT-HOOK-DISPATCHER-v1";
         internal const string BOOTMARK = "/tmp/vetro-persist-boot.txt";
         internal const string BOOTMARK2 = "/opt/usr/media/vprobe/persist-boot.txt";
+
+        internal static string DispatcherScript()
+        {
+            var L = new List<string>();
+            L.Add("#!/usr/bin/awk -f");
+            L.Add("# " + DISPATCHER_MARK);
+            L.Add("BEGIN {");
+            L.Add("  repo = \"\"; model = \"\";");
+            L.Add("  while ((getline l < \"/etc/prd_info.ini\") > 0) {");
+            L.Add("    if (l ~ /^Build=/) { split(l, a, \"=\"); v = a[2]; sub(/;.*/, \"\", v); repo = v }");
+            L.Add("    if (l ~ /^Model=/) { split(l, a, \"=\"); v = a[2]; sub(/;.*/, \"\", v); model = v }");
+            L.Add("  }");
+            L.Add("  close(\"/etc/prd_info.ini\");");
+            L.Add("  if (repo != \"\" && model != \"\") {");
+            L.Add("    printf \"__%s__%s\\n\", repo, model > \"/proc/target_version\";");
+            L.Add("    close(\"/proc/target_version\");");
+            L.Add("  }");
+            L.Add("  system(\"H=" + HOOK_DIR + "; L=/tmp/root-hooks.log; for h in \\\"$H\\\"/*.sh; do [ -f \\\"$h\\\" ] || continue; IFS= read -r f < \\\"$h\\\"; case \\\"$f\\\" in *awk*) /usr/bin/awk -f \\\"$h\\\" >> \\\"$L\\\" 2>&1 & ;; *) /bin/sh < \\\"$h\\\" >> \\\"$L\\\" 2>&1 & ;; esac; done\");");
+            L.Add("  exit 0");
+            L.Add("}");
+            L.Add("");
+            return string.Join("\n", L.ToArray());
+        }
 
         internal static string HookScript()
         {
@@ -533,7 +569,6 @@ namespace VetroPhysmapProbe
             L.Add("BEGIN {");
             L.Add("  system(\"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; exec /usr/bin/bash -c 'P=$PPID; ORIG=$(cat /proc/$P/attr/current); printf System > /proc/$P/attr/current 2>/dev/null; for p in /sys/fs/cgroup/systemd/cgroup.procs /sys/fs/cgroup/freezer/cgroup.procs /sys/fs/cgroup/cpu,cpuacct/cgroup.procs /sys/fs/cgroup/net_cls/cgroup.procs /sys/fs/cgroup/devices/cgroup.procs /sys/fs/cgroup/blkio/cgroup.procs /sys/fs/cgroup/cpuset/cgroup.procs /sys/fs/cgroup/unified/cgroup.procs /sys/fs/cgroup/systemd/tasks /sys/fs/cgroup/cpu,cpuacct/tasks; do echo $P > $p 2>/dev/null; done; if [ -n $ORIG ]; then echo -n $ORIG > /proc/$P/attr/current 2>/dev/null; fi'\");");
             L.Add("  system(\"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; echo hook-awk-start $(date 2>/dev/null) uid=$(id -u 2>/dev/null) label=$(cat /proc/self/attr/current 2>/dev/null) cgroup=$(cat /proc/self/cgroup 2>/dev/null | tr '\\n' ',') >> /tmp/vetro-hook-ran 2>/dev/null\");");
-            L.Add("  system(\"[ -f /opt/etc/parseinfo.sh.physmap-orig ] && /opt/etc/parseinfo.sh.physmap-orig '&' >/dev/null 2>&1 &\");");
             L.Add("  uid = \"?\"; gid = \"?\";");
             L.Add("  while ((getline l < \"/proc/self/status\") > 0) {");
             L.Add("    if (l ~ /^Uid:/) { sub(/^Uid:[ \\t]*/, \"\", l); uid = l }");
@@ -553,16 +588,6 @@ namespace VetroPhysmapProbe
             L.Add("  close(\"/opt/etc/persist-boot.txt\");");
             L.Add("  system(\"mkdir -p /opt/usr/media/vprobe 2>/dev/null; cp /tmp/vetro-persist-boot.txt /opt/usr/media/vprobe/persist-boot.txt 2>/dev/null; cp /tmp/vetro-persist-boot.txt /opt/usr/home/owner/content/Documents/vetro-persist-boot.txt 2>/dev/null\");");
             L.Add("  system(\"chmod 0644 /tmp/vetro-persist-boot.txt /opt/etc/persist-boot.txt /opt/usr/media/vprobe/persist-boot.txt /opt/usr/home/owner/content/Documents/vetro-persist-boot.txt 2>/dev/null; chsmack -a User::Pkg::org.vetro.physmap /tmp/vetro-persist-boot.txt /opt/etc/persist-boot.txt /opt/usr/media/vprobe/persist-boot.txt /opt/usr/home/owner/content/Documents/vetro-persist-boot.txt 2>/dev/null\");");
-            L.Add("  repo = \"\"; model = \"\";");
-            L.Add("  while ((getline l < \"/etc/prd_info.ini\") > 0) {");
-            L.Add("    if (l ~ /^Build=/) { split(l, a, \"=\"); v = a[2]; sub(/;.*/, \"\", v); repo = v }");
-            L.Add("    if (l ~ /^Model=/) { split(l, a, \"=\"); v = a[2]; sub(/;.*/, \"\", v); model = v }");
-            L.Add("  }");
-            L.Add("  close(\"/etc/prd_info.ini\");");
-            L.Add("  if (repo != \"\" && model != \"\") {");
-            L.Add("    printf \"__%s__%s\\n\", repo, model > \"/proc/target_version\";");
-            L.Add("    close(\"/proc/target_version\");");
-            L.Add("  }");
             foreach (string dl in AgentDaemonScript.Replace("\r\n", "\n").Split('\n'))
                 L.Add("  print \"" + AwkStr(dl) + "\" > \"/tmp/vetro-agent-inline.sh\";");
             L.Add("  close(\"/tmp/vetro-agent-inline.sh\");");
@@ -1004,6 +1029,22 @@ done
             return n;
         }
 
+        private static bool IsVendorScript(byte[] b, string t)
+        {
+            if (Sha256Hex(b) == KNOWN_VENDOR_SHA) return true;
+            return b.Length > 0 && b.Length <= 4096 && t.StartsWith("#!/bin/bash")
+                && t.IndexOf("/proc/target_version", StringComparison.Ordinal) >= 0
+                && LineCount(t) <= 8;
+        }
+
+        private static bool HasToolMarker(string t)
+        {
+            return t.IndexOf(UPDATE_MARK, StringComparison.Ordinal) >= 0
+                || t.IndexOf(MARK, StringComparison.Ordinal) >= 0
+                || t.IndexOf(TF_MARK, StringComparison.Ordinal) >= 0
+                || t.IndexOf(DISPATCHER_MARK, StringComparison.Ordinal) >= 0;
+        }
+
         internal static string Install()
         {
             if (!File.Exists(HOOK))
@@ -1012,79 +1053,143 @@ done
                 return "HOOK=NO-DIR (/opt/etc missing; no change)";
             byte[] cur = File.ReadAllBytes(HOOK);
             string curText = Encoding.UTF8.GetString(cur);
-            bool ours = curText.IndexOf(MARK, StringComparison.Ordinal) >= 0;
-            bool vetroLock = false;
+            bool oursSingle = curText.IndexOf(MARK, StringComparison.Ordinal) >= 0;
+            bool vetroLock = curText.IndexOf(UPDATE_MARK, StringComparison.Ordinal) >= 0;
+            bool tizenforge = curText.IndexOf(TF_MARK, StringComparison.Ordinal) >= 0;
+            bool dispatcher = curText.IndexOf(DISPATCHER_MARK, StringComparison.Ordinal) >= 0;
+            bool vendor = false;
             bool recovered = false; string recFrom = "";
-            if (!ours)
+            if (!HasToolMarker(curText))
             {
-                vetroLock = curText.IndexOf("VETRO_UPDATE_LOCK_HOOK", StringComparison.Ordinal) >= 0;
-                if (!vetroLock)
+                vendor = IsVendorScript(cur, curText);
+                if (!vendor)
                 {
                     string curSha = Sha256Hex(cur);
-                    bool smallBash = cur.Length <= 4096 && curText.StartsWith("#!/bin/bash")
-                        && curText.IndexOf("/proc/target_version", StringComparison.Ordinal) >= 0
-                        && LineCount(curText) <= 8;
-                    if (curSha != KNOWN_VENDOR_SHA && !smallBash)
+                    string[] cands = { BAK, UPDATE_OLD_BAK, OLD_BAK };
+                    for (int ci = 0; ci < cands.Length; ci++)
                     {
-                        string[] cands = { "/opt/etc/parseinfo.sh.vetro-orig", BAK };
-                        for (int ci = 0; ci < cands.Length; ci++)
+                        try
                         {
-                            try
-                            {
-                                string cand = cands[ci];
-                                if (!File.Exists(cand)) continue;
-                                byte[] cb = File.ReadAllBytes(cand);
-                                string ct = Encoding.UTF8.GetString(cb);
-                                bool vendorBak = Sha256Hex(cb) == KNOWN_VENDOR_SHA
-                                    || (cb.Length > 0 && cb.Length <= 4096 && ct.StartsWith("#!/bin/bash")
-                                        && ct.IndexOf("/proc/target_version", StringComparison.Ordinal) >= 0);
-                                if (!vendorBak) continue;
-                                string rtmp = HOOK + ".vetro-restore.tmp";
-                                File.WriteAllBytes(rtmp, cb);
-                                Native.chmod(rtmp, 493);
-                                File.Move(rtmp, HOOK, true);
-                                Native.chmod(HOOK, 493);
-                                cur = cb; curText = ct; recovered = true; recFrom = Path.GetFileName(cand);
-                                break;
-                            }
-                            catch { }
+                            string cand = cands[ci];
+                            if (!File.Exists(cand)) continue;
+                            byte[] cb = File.ReadAllBytes(cand);
+                            string ct = Encoding.UTF8.GetString(cb);
+                            if (HasToolMarker(ct) || !IsVendorScript(cb, ct)) continue;
+                            string rtmp = HOOK + ".vetro-restore.tmp";
+                            File.WriteAllBytes(rtmp, cb);
+                            Native.chmod(rtmp, 493);
+                            File.Move(rtmp, HOOK, true);
+                            Native.chmod(HOOK, 493);
+                            cur = cb; curText = ct; recovered = true; recFrom = Path.GetFileName(cand); vendor = true;
+                            break;
                         }
-                        if (!recovered)
-                            return "HOOK=UNKNOWN-SCRIPT size=" + cur.Length + " sha=" + curSha + " (no change)";
+                        catch { }
+                    }
+                    if (!recovered)
+                        return "HOOK=UNKNOWN-SCRIPT size=" + cur.Length + " sha=" + curSha + " (no change)";
+                }
+            }
+            try
+            {
+                if (!Directory.Exists(HOOK_DIR)) Directory.CreateDirectory(HOOK_DIR);
+                Native.chmod(HOOK_DIR, 493);
+            }
+            catch { return "HOOK=DIR-FAILED (" + HOOK_DIR + " unavailable; no change)"; }
+            // Canonical vendor backup: current vendor script or a legacy backup that is not a tool hook.
+            if (!File.Exists(BAK))
+            {
+                byte[] vbytes = vendor ? cur : null;
+                if (vbytes == null)
+                {
+                    string[] legacy = { UPDATE_OLD_BAK, OLD_BAK };
+                    foreach (string c in legacy)
+                    {
+                        try
+                        {
+                            if (!File.Exists(c)) continue;
+                            byte[] cb = File.ReadAllBytes(c);
+                            string ct = Encoding.UTF8.GetString(cb);
+                            if (HasToolMarker(ct) || !IsVendorScript(cb, ct)) continue;
+                            vbytes = cb; break;
+                        }
+                        catch { }
                     }
                 }
+                if (vbytes != null)
+                {
+                    try
+                    {
+                        string btmp = BAK + ".tmp";
+                        File.WriteAllBytes(btmp, vbytes);
+                        Native.chmod(btmp, 420);
+                        File.Move(btmp, BAK, true);
+                        Native.chmod(BAK, 420);
+                    }
+                    catch { }
+                }
             }
-            if (!ours)
+            try { if (File.Exists(BAK) && !File.Exists(UPDATE_OLD_BAK)) { File.Copy(BAK, UPDATE_OLD_BAK, true); Native.chmod(UPDATE_OLD_BAK, 420); } } catch { }
+            // Migrate another tool's single-file hook to its own file; never overwrite an existing hook file.
+            try
             {
-                bool needBak = true;
-                if (File.Exists(BAK))
+                if (vetroLock && !File.Exists(HOOK_UPDATE_FILE))
                 {
-                    try { needBak = !BytesEqual(File.ReadAllBytes(BAK), cur); } catch { needBak = true; }
+                    string utmp = HOOK_UPDATE_FILE + ".tmp";
+                    File.WriteAllBytes(utmp, cur);
+                    Native.chmod(utmp, 420);
+                    File.Move(utmp, HOOK_UPDATE_FILE, true);
+                    Native.chmod(HOOK_UPDATE_FILE, 420);
                 }
-                if (needBak)
+                if (tizenforge && !File.Exists(HOOK_TF_FILE))
                 {
-                    string btmp = BAK + ".tmp";
-                    File.WriteAllBytes(btmp, cur);
-                    Native.chmod(btmp, 493);
-                    File.Move(btmp, BAK, true);
-                    Native.chmod(BAK, 493);
+                    string ttmp = HOOK_TF_FILE + ".tmp";
+                    File.WriteAllBytes(ttmp, cur);
+                    Native.chmod(ttmp, 420);
+                    File.Move(ttmp, HOOK_TF_FILE, true);
+                    Native.chmod(HOOK_TF_FILE, 420);
                 }
             }
-            byte[] bak = File.Exists(BAK) ? File.ReadAllBytes(BAK) : null;
+            catch { }
             byte[] hookBytes = new UTF8Encoding(false).GetBytes(HookScript());
-            string tmp = HOOK + ".vetro.tmp";
-            File.WriteAllBytes(tmp, hookBytes);
-            Native.chmod(tmp, 493);
-            File.Move(tmp, HOOK, true);
-            Native.chmod(HOOK, 493);
-            byte[] after = File.ReadAllBytes(HOOK);
-            bool same = BytesEqual(after, hookBytes);
+            try
+            {
+                string htmp = HOOK_FILE + ".vetro.tmp";
+                File.WriteAllBytes(htmp, hookBytes);
+                Native.chmod(htmp, 420);
+                if (File.Exists(HOOK_FILE) && BytesEqual(File.ReadAllBytes(HOOK_FILE), hookBytes)) File.Delete(htmp);
+                else File.Move(htmp, HOOK_FILE, true);
+                Native.chmod(HOOK_FILE, 420);
+            }
+            catch { return "HOOK=FAILED-VERIFY (hook file write failed)"; }
+            byte[] hookAfter = File.Exists(HOOK_FILE) ? File.ReadAllBytes(HOOK_FILE) : new byte[0];
+            bool same = BytesEqual(hookAfter, hookBytes);
+            if (!same) return "HOOK=FAILED-VERIFY hook_sha=" + Sha256Hex(hookAfter).Substring(0, 16);
+            byte[] dispBytes = new UTF8Encoding(false).GetBytes(DispatcherScript());
+            bool dispSame;
+            try
+            {
+                string tmp = HOOK + ".vetro.tmp";
+                File.WriteAllBytes(tmp, dispBytes);
+                Native.chmod(tmp, 511);
+                if (File.Exists(HOOK) && BytesEqual(File.ReadAllBytes(HOOK), dispBytes)) File.Delete(tmp);
+                else File.Move(tmp, HOOK, true);
+                Native.chmod(HOOK, 511);
+                byte[] after = File.ReadAllBytes(HOOK);
+                dispSame = BytesEqual(after, dispBytes);
+            }
+            catch { return "HOOK=FAILED-VERIFY (dispatcher write failed)"; }
+            byte[] bak = File.Exists(BAK) ? File.ReadAllBytes(BAK) : null;
             try { Directory.CreateDirectory("/opt/usr/media/vprobe"); } catch { }
-            return (same ? "HOOK=INSTALLED" : "HOOK=FAILED-VERIFY")
-                + (ours ? " (already ours)" : (vetroLock ? " (backup saved: vetro-update-lock)" : " (backup saved: vendor)"))
-                + " hook_sha=" + Sha256Hex(after).Substring(0, 16)
+            string kind = oursSingle ? "already ours"
+                : (vetroLock ? "backup saved: vetro-update-lock"
+                : (tizenforge ? "backup saved: tizenforge"
+                : (dispatcher ? "dispatcher present" : "backup saved: vendor")));
+            return (dispSame ? "HOOK=INSTALLED" : "HOOK=FAILED-VERIFY")
+                + " (" + kind + ")"
+                + " hook_sha=" + Sha256Hex(hookAfter).Substring(0, 16)
+                + " dispatcher_sha=" + Sha256Hex(dispBytes).Substring(0, 16)
                 + " backup_sha=" + (bak != null ? Sha256Hex(bak).Substring(0, 16) : "none")
-                + " size=" + after.Length
+                + " size=" + hookAfter.Length
                 + (recovered ? " recovered=" + recFrom : "");
         }
 
@@ -1093,7 +1198,7 @@ done
             try
             {
                 string sh = "PATH=/usr/bin:/bin:/usr/sbin:/sbin\nexport LD_LIBRARY_PATH=/dev/shm:/usr/lib/systemd\n" +
-                    "echo '---hook---'; cd /opt/etc; ls -lZ parseinfo.sh parseinfo.sh.physmap-orig 2>&1; ls -l parseinfo.sh 2>&1\n" +
+                    "echo '---hook---'; cd /opt/etc; ls -lZ parseinfo.sh parseinfo.sh.vendor parseinfo.sh.physmap-orig 2>&1; ls -l root-hooks.d 2>&1; ls -l parseinfo.sh 2>&1\n" +
                     "echo '---pid1---'; cat /proc/1/comm 2>&1; cut -d' ' -f1 /proc/uptime 2>&1\n" +
                     "echo '---athub---'; systemctl is-enabled AT-HUB.service 2>&1; systemctl is-active AT-HUB.service 2>&1; systemctl show -p ActiveState -p SubState -p Result -p ExecMainStatus -p ConditionResult -p ExecMainStartTimestampMonotonic AT-HUB.service 2>&1 | tr '\\n' ' '; echo\n" +
                     "echo '---markers---'\n" +
@@ -1101,7 +1206,7 @@ done
                     "rm -f /tmp/vpp-mark-pre.txt /opt/usr/media/vprobe/persist-boot-pre.txt\n" +
                     "cp /tmp/vetro-persist-boot.txt /tmp/vpp-mark-pre.txt 2>/dev/null\n" +
                     "cp /opt/usr/media/vprobe/persist-boot.txt /opt/usr/media/vprobe/persist-boot-pre.txt 2>/dev/null\n" +
-                    "if [ -f /tmp/vpp-mark-pre.txt ] || [ -f /opt/usr/media/vprobe/persist-boot-pre.txt ]; then RC=skip; : > /tmp/vpp-hookrun.out; echo '---run--- skipped (boot marker already present)'; else echo '---run---'; /opt/etc/parseinfo.sh > /tmp/vpp-hookrun.out 2>&1; RC=$?; echo rc=$RC; head -c 160 /tmp/vpp-hookrun.out 2>/dev/null; echo; fi\n" +
+                    "if [ -f /tmp/vpp-mark-pre.txt ] || [ -f /opt/usr/media/vprobe/persist-boot-pre.txt ]; then RC=skip; : > /tmp/vpp-hookrun.out; echo '---run--- skipped (boot marker already present)'; else echo '---run---'; HKF=/opt/etc/parseinfo.sh; [ -f /opt/etc/root-hooks.d/41-vetro-persist.sh ] && HKF=/opt/etc/root-hooks.d/41-vetro-persist.sh; $HKF > /tmp/vpp-hookrun.out 2>&1; RC=$?; echo rc=$RC; head -c 160 /tmp/vpp-hookrun.out 2>/dev/null; echo; fi\n" +
                     "echo '---after---'; cat /tmp/vetro-persist-boot.txt 2>&1; echo\n" +
                     "{\n" +
                     "UP=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)\n" +
@@ -1110,7 +1215,8 @@ done
                     "ATH=$(systemctl show -p ActiveState -p SubState -p Result -p ExecMainStatus AT-HUB.service 2>&1 | sed 's/^ActiveState=/st=/;s/^SubState=/sub=/;s/^Result=/res=/;s/^ExecMainStatus=/ex=/' | tr '\\n' ',')\n" +
                     "HK=$(cd /opt/etc && ls -lZ parseinfo.sh 2>/dev/null | tr -s ' ')\n" +
                     "[ -z \"$HK\" ] && HK=$(cd /opt/etc && ls -l parseinfo.sh 2>&1 | tr -s ' ')\n" +
-                    "BK=$(wc -c 2>/dev/null < /opt/etc/parseinfo.sh.physmap-orig)\n" +
+                    "BK=$(wc -c 2>/dev/null < /opt/etc/parseinfo.sh.vendor)\n" +
+                    "[ -f /opt/etc/parseinfo.sh.vendor ] || BK=$(wc -c 2>/dev/null < /opt/etc/parseinfo.sh.physmap-orig)\n" +
                     "MK=$(cat /tmp/vpp-mark-pre.txt 2>/dev/null || echo NO)\n" +
                     "MO=$(cat /opt/usr/media/vprobe/persist-boot-pre.txt 2>/dev/null || echo NO)\n" +
                     "if [ \"$MO\" = \"$MK\" ] && [ \"$MK\" != NO ]; then MO=same; fi\n" +
@@ -1143,34 +1249,84 @@ done
             catch (Exception e) { return "DIAG-ERROR " + e.GetType().Name + ": " + e.Message; }
         }
 
+        private static void CleanupDaemon()
+        {
+            try
+            {
+                if (File.Exists(DAEMON) && File.ReadAllText(DAEMON).IndexOf("Vetro physmap root agent daemon", StringComparison.Ordinal) >= 0)
+                    File.Delete(DAEMON);
+                if (File.Exists(HOOK_DAEMON)) File.Delete(HOOK_DAEMON);
+            }
+            catch { }
+        }
+
         internal static string Restore()
         {
             if (!File.Exists(HOOK)) return "RESTORE=NO-FILE (" + HOOK + " missing; no change)";
             string curText = Encoding.UTF8.GetString(File.ReadAllBytes(HOOK));
-            if (curText.IndexOf(MARK, StringComparison.Ordinal) < 0)
+            bool ownFile = File.Exists(HOOK_FILE);
+            bool legacySingle = curText.IndexOf(MARK, StringComparison.Ordinal) >= 0;
+            if (!ownFile && !legacySingle)
                 return "RESTORE=NOT-OUR-HOOK (no change)";
-            if (!File.Exists(BAK)) return "RESTORE=NO-BACKUP (no change)";
-            byte[] bak = File.ReadAllBytes(BAK);
-            string tmp = HOOK + ".vetro.tmp";
-            File.WriteAllBytes(tmp, bak);
-            Native.chmod(tmp, 493);
-            File.Move(tmp, HOOK, true);
-            Native.chmod(HOOK, 493);
-            byte[] after = File.ReadAllBytes(HOOK);
-            bool same = BytesEqual(after, bak);
-            if (same)
+            if (ownFile)
             {
-                try { File.Delete(BAK); } catch { }
-                try
-                {
-                    if (File.Exists(DAEMON) && File.ReadAllText(DAEMON).IndexOf("Vetro physmap root agent daemon", StringComparison.Ordinal) >= 0)
-                        File.Delete(DAEMON);
-                    if (File.Exists(HOOK_DAEMON)) File.Delete(HOOK_DAEMON);
-                }
-                catch { }
+                try { File.Delete(HOOK_FILE); }
+                catch { return "RESTORE=FAILED-VERIFY (hook file delete failed)"; }
             }
-            return same ? ("RESTORE=OK sha=" + Sha256Hex(after).Substring(0, 16) + " size=" + after.Length)
-                        : "RESTORE=FAILED-VERIFY";
+            bool others = false;
+            try { if (Directory.Exists(HOOK_DIR)) others = Directory.GetFiles(HOOK_DIR, "*.sh").Length > 0; }
+            catch { }
+            bool dispatcher = curText.IndexOf(DISPATCHER_MARK, StringComparison.Ordinal) >= 0;
+            if (others)
+            {
+                if (!dispatcher)
+                {
+                    try
+                    {
+                        byte[] db = new UTF8Encoding(false).GetBytes(DispatcherScript());
+                        string dtmp = HOOK + ".vetro.tmp";
+                        File.WriteAllBytes(dtmp, db);
+                        Native.chmod(dtmp, 511);
+                        File.Move(dtmp, HOOK, true);
+                        Native.chmod(HOOK, 511);
+                    }
+                    catch { }
+                }
+                CleanupDaemon();
+                return "RESTORE=OK other-hooks";
+            }
+            try { Directory.Delete(HOOK_DIR, false); } catch { }
+            if (!dispatcher && !legacySingle)
+            {
+                CleanupDaemon();
+                return "RESTORE=OK hook-file-removed";
+            }
+            string[] cands = { BAK, UPDATE_OLD_BAK, OLD_BAK };
+            byte[] bak = null;
+            foreach (string c in cands)
+            {
+                try { if (File.Exists(c)) { bak = File.ReadAllBytes(c); break; } } catch { }
+            }
+            if (bak == null)
+            {
+                CleanupDaemon();
+                return "RESTORE=NO-BACKUP (hook file removed)";
+            }
+            byte[] after;
+            try
+            {
+                string tmp = HOOK + ".vetro.tmp";
+                File.WriteAllBytes(tmp, bak);
+                Native.chmod(tmp, 511);
+                File.Move(tmp, HOOK, true);
+                Native.chmod(HOOK, 511);
+                after = File.ReadAllBytes(HOOK);
+            }
+            catch { return "RESTORE=FAILED-VERIFY"; }
+            bool same = BytesEqual(after, bak);
+            if (!same) return "RESTORE=FAILED-VERIFY";
+            CleanupDaemon();
+            return "RESTORE=OK sha=" + Sha256Hex(after).Substring(0, 16) + " size=" + after.Length;
         }
     }
 
@@ -3564,7 +3720,8 @@ done
             bool hookFile = false, daemonFile = false;
             try
             {
-                hookFile = File.Exists(Persist.HOOK) && File.ReadAllText(Persist.HOOK).IndexOf(Persist.MARK, StringComparison.Ordinal) >= 0;
+                string hookPath = File.Exists(Persist.HOOK_FILE) ? Persist.HOOK_FILE : Persist.HOOK;
+                hookFile = File.Exists(hookPath) && File.ReadAllText(hookPath).IndexOf(Persist.MARK, StringComparison.Ordinal) >= 0;
                 daemonFile = File.Exists(Persist.DAEMON) && File.Exists(Persist.HOOK_DAEMON);
             }
             catch { }
@@ -3641,7 +3798,14 @@ done
                 || report.IndexOf("RESTORE=NO-BACKUP", StringComparison.Ordinal) >= 0;
             if (ok)
             {
-                L.Add(Mark(true, "Boot hook removed, vendor script back in place"));
+                if (report.IndexOf("RESTORE=OK other-hooks", StringComparison.Ordinal) >= 0)
+                {
+                    L.Add(Mark(true, "Boot hook file removed; other hook files remain"));
+                }
+                else
+                {
+                    L.Add(Mark(true, "Boot hook removed, vendor script back in place"));
+                }
                 L.Add(Mark(true, "Root agent files removed"));
             }
             else if (nothing) L.Add(Mark(false, "Nothing to restore: no Vetro boot hook is installed"));
@@ -3773,7 +3937,7 @@ done
             {
                 string bi;
                 bool expectHook = false;
-                if (File.Exists(Persist.HOOK) && File.Exists(Persist.DAEMON) && File.Exists(Persist.HOOK_DAEMON) && File.Exists(Persist.BOOTMARK4))
+                if ((File.Exists(Persist.HOOK_FILE) || File.Exists(Persist.HOOK)) && File.Exists(Persist.DAEMON) && File.Exists(Persist.HOOK_DAEMON) && File.Exists(Persist.BOOTMARK4))
                 {
                     try { expectHook = Persist.HookMarkerValid(File.ReadAllText(Persist.BOOTMARK4)); } catch { }
                 }

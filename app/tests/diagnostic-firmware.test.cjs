@@ -99,6 +99,8 @@ function request() {
         // and the installer must not write over it. "other" made a rooted tester's TV read as if a stranger had
         // taken the hook (QA55S95BAKXXV, T-PTMUABC-1722.1, 2026-12-21, hook sha acf09bbe…).
         assert.equal(report.projectors.firmware({qbHookKind: 'physmap', qbHookSize: '25715'}).boot.hookKind, 'physmap');
+        assert.equal(report.projectors.firmware({qbHookKind: 'dispatcher'}).boot.hookKind, 'dispatcher');
+        assert.equal(report.projectors.firmware({qbHookKind: 'tizenforge'}).boot.hookKind, 'tizenforge');
         const hookScript = require('../service/quick-wins.js').bootFactsScript();
         assert.ok(hookScript.indexOf('VETRO_UPDATE_LOCK_HOOK') < hookScript.indexOf('VETRO_PERSIST_ROOT_HOOK')
             && hookScript.indexOf('VETRO_PERSIST_ROOT_HOOK') < hookScript.indexOf('k=known'),
