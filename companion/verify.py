@@ -102,7 +102,7 @@ ck('CveBrief' in src and 'S.Add(nodesLine)' not in src and 'Say(nodesLine)' in s
 ck('S.Add(rawLine)' not in src and 'prevComm=" + prevComm' not in src.split('linksLine =')[1].split(';')[0], 'screen trimmed (raw lines moved to report, prevComm only in full line)')
 ck('RunDiag()' in src and '/tmp/vpp-diag-c.txt' in src and 'Native.system(sh + " > /tmp/vpp-diag.txt 2>&1")' in src, 'root diag inline via /bin/sh -c + compact file wired')
 ck('systemctl show -p ActiveState -p SubState -p Result -p ExecMainStatus AT-HUB.service' in src, 'diag queries AT-HUB unit state')
-ck('HKF=/opt/etc/parseinfo.sh; [ -f /opt/etc/root-hooks.d/41-vetro-persist.sh ] && HKF=/opt/etc/root-hooks.d/41-vetro-persist.sh; /usr/bin/awk -f $HKF > /tmp/vpp-hookrun.out 2>&1; RC=$?' in src, 'diag runs the persist hook file (or parseinfo) with awk manually and captures rc')
+ck('if [ -f /opt/etc/root-hooks.d/41-vetro-persist.sh ]; then /usr/bin/awk -f /opt/etc/root-hooks.d/41-vetro-persist.sh > /tmp/vpp-hookrun.out 2>&1; RC=$?; elif [ -x /opt/etc/parseinfo.sh ]; then /opt/etc/parseinfo.sh > /tmp/vpp-hookrun.out 2>&1; RC=$?; else /usr/bin/awk -f /opt/etc/parseinfo.sh > /tmp/vpp-hookrun.out 2>&1; RC=$?; fi' in src, 'diag runs the persist hook file with awk, or parseinfo with its own interpreter, and captures rc')
 ck('PATH=/usr/bin:/bin:/usr/sbin:/sbin' in src, 'diag sh sets PATH explicitly')
 ck('vpp-mark-pre.txt' in src and 'persist-boot-pre.txt' in src and 'rm -f /tmp/vpp-mark-pre.txt' in src, 'diag snapshots markers BEFORE manual hook run')
 ck('pre_tmp=%s pre_opt=%s' in src and 'run_rc=%s post=%s out=%s' in src, 'compact diag uses pre-run markers + post marker')

@@ -628,7 +628,6 @@ function fwHookInstallScript() {
         'HB=' + body + '\n' +
         'DB=' + disp + '\n' +
         'if [ ! -f "$F" ]; then echo "vetro-hook: no parseinfo"; exit 0; fi\n' +
-        'mkdir -p "$D" && chmod 0755 "$D" || { echo "vetro-hook: write failed"; exit 0; }\n' +
         'TOOL="' + FW_HOOK_MARK + '|' + FW_HOOK_PHYSMAP + '|' + FW_HOOK_TIZENFORGE + '|' + FW_DISPATCHER_MARK + '"\n' +
         'S=$(sha256sum "$F" 2>/dev/null | cut -d" " -f1); CURK=unknown\n' +
         'if grep -q "' + FW_DISPATCHER_MARK + '" "$F" 2>/dev/null; then CURK=dispatcher\n' +
@@ -639,6 +638,7 @@ function fwHookInstallScript() {
         'elif [ "$(wc -l < "$F")" -le 8 ] && head -1 "$F" | grep -q "^#!/bin/bash" && grep -q /proc/target_version "$F" && [ "$(wc -c < "$F")" -le 4096 ]; then CURK=vendor\n' +
         'fi\n' +
         'if [ "$CURK" = "unknown" ]; then echo "vetro-hook: unknown parseinfo"; exit 0; fi\n' +
+        'mkdir -p "$D" && chmod 0755 "$D" || { echo "vetro-hook: write failed"; exit 0; }\n' +
         'if [ ! -f "$V" ]; then\n' +
         '  if [ "$CURK" = "vendor" ]; then cp -f "$F" "$V.tmp" && chmod 0644 "$V.tmp" && mv -f "$V.tmp" "$V";\n' +
         '  else for C in "$B0" "$B1"; do if [ -f "$C" ] && ! grep -Eq "$TOOL" "$C" 2>/dev/null; then cp -f "$C" "$V.tmp" && chmod 0644 "$V.tmp" && mv -f "$V.tmp" "$V" && break; fi; done; fi\n' +

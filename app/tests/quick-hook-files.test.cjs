@@ -178,7 +178,7 @@ function mode(p) { return fs.statSync(p).mode & 0o777; }
     assert.equal(r.result, false);
     assert.match(r.out, /vetro-hook: unknown parseinfo/);
     assert.equal(read(pi), unknown);
-    assert.ok(!fs.existsSync(path.join(t.etc, 'root-hooks.d', '40-vetro.sh')));
+    assert.ok(!fs.existsSync(path.join(t.etc, 'root-hooks.d')), 'refusal writes nothing');
 
     for (const root of trees) fs.rmSync(root, {recursive: true, force: true});
     console.log('PASS hook files: dispatcher install and remove, vendor backup, migration from old Vetro and TizenForge single files, recovery after an old hook writer, and refusal of unknown parseinfo');
