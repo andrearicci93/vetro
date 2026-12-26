@@ -15,8 +15,10 @@
 //             6.5 and 9), so an interrupted write cannot damage the slot the TV is running, and SWU applies the image
 //             while it downloads. The lock is also put in place before the TV's own boot services: AT-HUB runs
 //             /opt/etc/parseinfo.sh as root at ~10 s, before the SWU timer (120 s) and the path-activated updaters,
-//             so while the win is on that vendor script is replaced by a small awk one that applies the same lock
-//             (the original is kept as parseinfo.sh.vetro-orig and restored when the win is turned off). It acts only
+//             so while the win is on the shared dispatcher in that file runs the tool hook files in
+//             /opt/etc/root-hooks.d/ in name order; Vetro's file is 40-vetro.sh. The vendor write stays in the
+//             dispatcher, and the vendor script is kept as parseinfo.sh.vendor and restored when the last hook file
+//             is removed. It acts only
 //             while the choice is saved and the app is still installed; it is installed only where the file is the
 //             known one (or a bash script that writes /proc/target_version); on other firmware the lock still starts
 //             with Vetro's root agent. swu-standalone.* is not masked (a mask could not reach it, see below).
@@ -155,14 +157,24 @@ var BOOT_MARKERS = ['/run/systemd/system/graphical.target.done', '/run/systemd/s
 // The early root execution point (AT-HUB.service, ~10 s). The vendor script only writes /proc/target_version; the
 // replacement does the same and applies quick boot and/or the update lock before the boot continues.
 var FW_HOOK = '/opt/etc/parseinfo.sh';
-var FW_HOOK_BAK = FW_HOOK + '.vetro-orig';
+// Shared boot hook layout (the same layout TizenForge Root uses): one dispatcher in parseinfo.sh and one hook
+// file per tool in root-hooks.d. Install and removal touch only this tool's file.
+var FW_HOOK_DIR = '/opt/etc/root-hooks.d';
+var FW_HOOK_FILE = FW_HOOK_DIR + '/40-vetro.sh';
+var FW_HOOK_PERSIST_FILE = FW_HOOK_DIR + '/41-vetro-persist.sh';
+var FW_HOOK_TF_FILE = FW_HOOK_DIR + '/50-tizenforge.sh';
+var FW_HOOK_BAK = FW_HOOK + '.vendor';
+var FW_HOOK_OLD_BAK = FW_HOOK + '.vetro-orig';
+var FW_HOOK_PHYSMAP_BAK = FW_HOOK + '.physmap-orig';
 var FW_HOOK_MARK = 'VETRO_UPDATE_LOCK_HOOK';
-// The Physmap Persist TPK writes its own hook here (the root agent's boot hook). It is ours as well, but not
+// The Physmap Persist TPK writes its own hook file here (41-vetro-persist.sh). It is ours as well, but not
 // this feature's, and the installer must not write over it: the report says which one holds the slot so a
 // tester's TV is not read as "some unknown script took it".
 var FW_HOOK_PHYSMAP = 'VETRO_PERSIST_ROOT_HOOK';
+var FW_HOOK_TIZENFORGE = 'TIZENFORGE-ROOT-HOOK';
+var FW_DISPATCHER_MARK = 'ROOT-HOOK-DISPATCHER-v1';
 // parseinfo.sh of the Q80A dump and live Q80A (805 bytes); other firmware is accepted only if it is still the same
-// kind of script (bash, /proc/target_version, small), because the replacement is written over it.
+// kind of script (bash, /proc/target_version, small), because its vendor behaviour is reproduced by the dispatcher.
 var FW_HOOK_SHA = 'c6369e7dec69408e176daa252d436acf6f8e265f560504d8bd831c8023c71d61';
 var MULTISCREEN_ID = 'com.samsung.tv.multiscreen';
 var MULTISCREEN_FLAG = '/home/owner/apps_rw/com.samsung.tv.multiscreen/data/disable_preloading';
@@ -285,7 +297,7 @@ var READ = [
     AIRPLAY_EACH('[ -e ' + TELEMETRY_DIR + '$u ] || f=0', 'f=1') + ' echo "AF|$f"',
     AIRPLAY_EACH('systemctl is-active $u.service >/dev/null 2>&1 && a=active', 'a=inactive') + ' echo "AS|$a"',
     AIRPLAY_WEB_RUNNING + ' && echo "AW|1" || echo "AW|0"',
-    '[ -f ' + FW_HOOK + ' ] && grep -q ' + FW_HOOK_MARK + ' ' + FW_HOOK + ' 2>/dev/null && echo "QB|1" || echo "QB|0"',
+    '{ [ -f ' + FW_HOOK_FILE + ' ] && grep -q ' + FW_HOOK_MARK + ' ' + FW_HOOK_FILE + ' 2>/dev/null || [ -f ' + FW_HOOK + ' ] && grep -q ' + FW_HOOK_MARK + ' ' + FW_HOOK + ' 2>/dev/null; } && echo "QB|1" || echo "QB|0"',
     'echo "GD|$(systemctl is-active ' + FW_GUARD + '.path 2>/dev/null)"',
     '[ -e ' + STANDALONE_FLAG + ' ] && echo "SF|1" || echo "SF|0"',
     'echo "SD|$(head -c 32 ' + LAST_SEARCH + ' 2>/dev/null)"',
@@ -534,13 +546,33 @@ function fwSet(key, value) {
     return 'vconftool set -f -t int ' + key + ' ' + value + ' >/dev/null 2>&1';
 }
 
-// The AT-HUB hook (see the header): quick boot's four markers and/or the update lock at ~10 s, then the vendor
-// behaviour (the /proc/target_version write). Each part runs only while its saved choice is on and Vetro is
-// installed, so turning the wins off, Restore the TV or removing the app stops the next boot from acting.
+// The shared dispatcher at the AT-HUB point: it repeats the vendor /proc/target_version write, then starts every
+// hook file in FW_HOOK_DIR in name order in the background. The file format is the same one TizenForge Root uses.
+function fwDispatcherScript() {
+    return '#!/usr/bin/awk -f\n' +
+        '# ' + FW_DISPATCHER_MARK + '\n' +
+        'BEGIN {\n' +
+        '  repo = ""; model = "";\n' +
+        '  while ((getline l < "/etc/prd_info.ini") > 0) {\n' +
+        '    if (l ~ /^Build=/) { split(l, a, "="); v = a[2]; sub(/;.*/, "", v); repo = v }\n' +
+        '    if (l ~ /^Model=/) { split(l, a, "="); v = a[2]; sub(/;.*/, "", v); model = v }\n' +
+        '  }\n' +
+        '  close("/etc/prd_info.ini");\n' +
+        '  if (repo != "" && model != "") {\n' +
+        '    printf "__%s__%s\\n", repo, model > "/proc/target_version";\n' +
+        '    close("/proc/target_version");\n' +
+        '  }\n' +
+        '  system("H=' + FW_HOOK_DIR + '; L=/tmp/root-hooks.log; for h in \\"$H\\"/*.sh; do [ -f \\"$h\\" ] || continue; IFS= read -r f < \\"$h\\"; case \\"$f\\" in *awk*) /usr/bin/awk -f \\"$h\\" >> \\"$L\\" 2>&1 & ;; *) /bin/sh < \\"$h\\" >> \\"$L\\" 2>&1 & ;; esac; done");\n' +
+        '  exit 0\n' +
+        '}\n';
+}
+// Vetro's hook file (see the header): quick boot's four markers and/or the update lock at ~10 s. Each part runs only
+// while its saved choice is on and Vetro is installed, so turning the wins off, Restore the TV or removing the app
+// stops the next boot from acting. The dispatcher does the vendor write.
 function fwHookScript() {
     return '#!/usr/bin/awk -f\n' +
         '# ' + FW_HOOK_MARK + ' - Vetro applies quick boot and/or the update lock before the boot continues.\n' +
-        '# The replaced vendor script is kept in ' + FW_HOOK_BAK + ' and put back when the win is turned off.\n' +
+        '# Run by the shared dispatcher in ' + FW_HOOK + '; the vendor script is kept in ' + FW_HOOK_BAK + '.\n' +
         'BEGIN {\n' +
         '    lock = 0; boot = 0; tel = 0' + MASK_IDS.map(function (id) { return '; ' + id + ' = 0'; }).join('') + '\n' +
         '    if (system("[ -d /opt/usr/apps/vetrotvapp ]") == 0) {\n' +
@@ -574,46 +606,78 @@ function fwHookScript() {
         '        system("/bin/rm -f ' + FWMARKERS.concat([STANDALONE_FLAG]).join(' ') + ' >/dev/null 2>&1")\n' +
         '    }\n' +
         '    if (stops != "") system("/usr/bin/systemctl stop --no-block" stops " >/dev/null 2>&1")\n' +
-        '    repo = ""; model = ""\n' +
-        '    while ((getline l < "/etc/prd_info.ini") > 0) {\n' +
-        '        if (l ~ /^Build=/) { split(l,a,"="); v=a[2]; sub(/;.*/,"",v); repo=v }\n' +
-        '        if (l ~ /^Model=/) { split(l,a,"="); v=a[2]; sub(/;.*/,"",v); model=v }\n' +
-        '    }\n' +
-        '    close("/etc/prd_info.ini")\n' +
-        '    printf "__%s__%s\\n", repo, model > "/proc/target_version"\n' +
-        '    close("/proc/target_version")\n' +
         '    exit 0\n' +
         '}\n';
 }
-// Replaces the vendor file once; the original is copied first and restored by fwHookRemoveScript. The write is skipped
-// unless the file is the known script or a tiny bash script whose only job is the same /proc/target_version write; the
-// backup is refreshed after a firmware update so Off puts back the script that firmware shipped.
+// Writes Vetro's hook file and the shared dispatcher. The vendor script is copied once to the canonical backup (from the
+// current file or an older backup that is not a tool hook); a single-file hook of another tool is moved to its own hook
+// file first, and a tool hook file that already exists is never overwritten. Nothing is written unless parseinfo.sh is the
+// dispatcher, one of the tool hooks, the known script or a tiny bash script that writes /proc/target_version.
 function fwHookInstallScript() {
     var body = Buffer.from(fwHookScript()).toString('base64');
+    var disp = Buffer.from(fwDispatcherScript()).toString('base64');
     return 'set +e\n' +
         'F=' + FW_HOOK + '\n' +
-        'B=' + FW_HOOK_BAK + '\n' +
-        'H=' + body + '\n' +
+        'D=' + FW_HOOK_DIR + '\n' +
+        'H=' + FW_HOOK_FILE + '\n' +
+        'P=' + FW_HOOK_PERSIST_FILE + '\n' +
+        'T=' + FW_HOOK_TF_FILE + '\n' +
+        'V=' + FW_HOOK_BAK + '\n' +
+        'B0=' + FW_HOOK_OLD_BAK + '\n' +
+        'B1=' + FW_HOOK_PHYSMAP_BAK + '\n' +
+        'HB=' + body + '\n' +
+        'DB=' + disp + '\n' +
         'if [ ! -f "$F" ]; then echo "vetro-hook: no parseinfo"; exit 0; fi\n' +
-        // Our own hook from an earlier Vetro is brought up to this one (the backup of the vendor script is already there).
-        'if grep -q ' + FW_HOOK_MARK + ' "$F" 2>/dev/null; then echo "$H" | base64 -d > "$F.vetro" && ' +
-        'if [ "$(sha256sum "$F.vetro" | cut -d" " -f1)" = "$(sha256sum "$F" | cut -d" " -f1)" ]; then rm -f "$F.vetro"; else chmod 755 "$F.vetro" && mv "$F.vetro" "$F"; fi; ' +
-        'echo "vetro-hook: installed"; exit 0; fi\n' +
-        'S=$(sha256sum "$F" 2>/dev/null | cut -d" " -f1); OK=0\n' +
-        '[ "$S" = "' + FW_HOOK_SHA + '" ] && OK=1\n' +
-        'if [ $OK -eq 0 ] && [ "$(wc -l < "$F")" -le 8 ] && head -1 "$F" | grep -q "^#!/bin/bash" && grep -q /proc/target_version "$F" && [ "$(wc -c < "$F")" -le 4096 ]; then OK=1; fi\n' +
-        'if [ $OK -eq 0 ]; then echo "vetro-hook: unknown parseinfo"; exit 0; fi\n' +
-        'if [ -f "$B" ] && [ -n "$S" ] && [ "$(sha256sum "$B" 2>/dev/null | cut -d" " -f1)" = "$S" ]; then :; else cp -p "$F" "$B" || { echo "vetro-hook: backup failed"; exit 0; }; fi\n' +
-        'echo "$H" | base64 -d > "$F.vetro" && chmod 755 "$F.vetro" && mv "$F.vetro" "$F" && echo "vetro-hook: installed" || echo "vetro-hook: write failed"\n' +
+        'TOOL="' + FW_HOOK_MARK + '|' + FW_HOOK_PHYSMAP + '|' + FW_HOOK_TIZENFORGE + '|' + FW_DISPATCHER_MARK + '"\n' +
+        'S=$(sha256sum "$F" 2>/dev/null | cut -d" " -f1); CURK=unknown\n' +
+        'if grep -q "' + FW_DISPATCHER_MARK + '" "$F" 2>/dev/null; then CURK=dispatcher\n' +
+        'elif grep -q "' + FW_HOOK_MARK + '" "$F" 2>/dev/null; then CURK=ours\n' +
+        'elif grep -q "' + FW_HOOK_PHYSMAP + '" "$F" 2>/dev/null; then CURK=persist\n' +
+        'elif grep -q "' + FW_HOOK_TIZENFORGE + '" "$F" 2>/dev/null; then CURK=tizenforge\n' +
+        'elif [ "$S" = "' + FW_HOOK_SHA + '" ]; then CURK=vendor\n' +
+        'elif [ "$(wc -l < "$F")" -le 8 ] && head -1 "$F" | grep -q "^#!/bin/bash" && grep -q /proc/target_version "$F" && [ "$(wc -c < "$F")" -le 4096 ]; then CURK=vendor\n' +
+        'fi\n' +
+        'if [ "$CURK" = "unknown" ]; then echo "vetro-hook: unknown parseinfo"; exit 0; fi\n' +
+        'mkdir -p "$D" && chmod 0755 "$D" || { echo "vetro-hook: write failed"; exit 0; }\n' +
+        'if [ ! -f "$V" ]; then\n' +
+        '  if [ "$CURK" = "vendor" ]; then cp -f "$F" "$V.tmp" && chmod 0644 "$V.tmp" && mv -f "$V.tmp" "$V";\n' +
+        '  else for C in "$B0" "$B1"; do if [ -f "$C" ] && ! grep -Eq "$TOOL" "$C" 2>/dev/null; then cp -f "$C" "$V.tmp" && chmod 0644 "$V.tmp" && mv -f "$V.tmp" "$V" && break; fi; done; fi\n' +
+        'fi\n' +
+        'if [ -f "$V" ] && [ ! -f "$B0" ]; then cp -f "$V" "$B0" 2>/dev/null; fi\n' +
+        'if [ "$CURK" = "persist" ] && [ ! -f "$P" ]; then cp -f "$F" "$P.tmp" && chmod 0644 "$P.tmp" && mv -f "$P.tmp" "$P"; fi\n' +
+        'if [ "$CURK" = "tizenforge" ] && [ ! -f "$T" ]; then cp -f "$F" "$T.tmp" && chmod 0644 "$T.tmp" && mv -f "$T.tmp" "$T"; fi\n' +
+        'echo "$HB" | base64 -d > "$H.vetro.tmp" && chmod 0644 "$H.vetro.tmp" || { echo "vetro-hook: write failed"; exit 0; }\n' +
+        'if [ -f "$H" ] && cmp -s "$H" "$H.vetro.tmp"; then rm -f "$H.vetro.tmp"; else mv -f "$H.vetro.tmp" "$H" || { echo "vetro-hook: write failed"; exit 0; }; fi\n' +
+        'echo "$DB" | base64 -d > "$F.vetro.tmp" && chmod 0777 "$F.vetro.tmp" || { echo "vetro-hook: write failed"; exit 0; }\n' +
+        'if cmp -s "$F" "$F.vetro.tmp"; then rm -f "$F.vetro.tmp"; else mv -f "$F.vetro.tmp" "$F" || { echo "vetro-hook: write failed"; exit 0; }; fi\n' +
+        'echo "vetro-hook: installed"\n' +
         'true';
 }
-// Only puts back our own replacement, so a script the owner or a firmware update changed is left alone.
+// Removes only Vetro's own hook file. Other hook files keep the dispatcher; when none remain, the vendor script is put
+// back from the canonical backup or an older backup. A script the owner or a firmware update changed is left alone.
 function fwHookRemoveScript() {
+    var disp = Buffer.from(fwDispatcherScript()).toString('base64');
     return 'set +e\n' +
         'F=' + FW_HOOK + '\n' +
-        'B=' + FW_HOOK_BAK + '\n' +
-        'if [ -f "$B" ] && grep -q ' + FW_HOOK_MARK + ' "$F" 2>/dev/null; then cp -p "$B" "$F" && rm -f "$B" && echo "vetro-hook: restored"; ' +
-        'else echo "vetro-hook: unchanged"; fi\n' +
+        'D=' + FW_HOOK_DIR + '\n' +
+        'H=' + FW_HOOK_FILE + '\n' +
+        'V=' + FW_HOOK_BAK + '\n' +
+        'B0=' + FW_HOOK_OLD_BAK + '\n' +
+        'B1=' + FW_HOOK_PHYSMAP_BAK + '\n' +
+        'TOOL="' + FW_HOOK_MARK + '|' + FW_HOOK_PHYSMAP + '|' + FW_HOOK_TIZENFORGE + '|' + FW_DISPATCHER_MARK + '"\n' +
+        'DB=' + disp + '\n' +
+        'rm -f "$H" "$H.vetro.tmp"\n' +
+        'if ls "$D"/*.sh >/dev/null 2>&1; then\n' +
+        '  if ! grep -q "' + FW_DISPATCHER_MARK + '" "$F" 2>/dev/null; then echo "$DB" | base64 -d > "$F.vetro.tmp" && chmod 0777 "$F.vetro.tmp" && mv -f "$F.vetro.tmp" "$F"; fi\n' +
+        '  echo "vetro-hook: unchanged"; exit 0\n' +
+        'fi\n' +
+        'rmdir "$D" 2>/dev/null\n' +
+        'if grep -q "' + FW_DISPATCHER_MARK + '" "$F" 2>/dev/null; then VK=dispatcher\n' +
+        'elif grep -q "' + FW_HOOK_MARK + '" "$F" 2>/dev/null; then VK=ours\n' +
+        'else VK=other; fi\n' +
+        'if [ "$VK" = "other" ]; then echo "vetro-hook: unchanged"; exit 0; fi\n' +
+        'for C in "$V" "$B0" "$B1"; do if [ -f "$C" ] && ! grep -Eq "$TOOL" "$C" 2>/dev/null; then cp -f "$C" "$F.vetro.tmp" && chmod 0777 "$F.vetro.tmp" && mv -f "$F.vetro.tmp" "$F" && echo "vetro-hook: restored" && exit 0; fi; done\n' +
+        'echo "vetro-hook: no backup"\n' +
         'true';
 }
 
@@ -624,15 +688,18 @@ function fwHookRemoveScript() {
 // the user's. The TV's own answer to "would the hook be accepted here" is what a report from a Tizen 6.5 / 9 / 10 TV needs.
 function bootFactsScript() {
     return [
-        'F=' + FW_HOOK + '; B=' + FW_HOOK_BAK,
+        'F=' + FW_HOOK + '; B=' + FW_HOOK_BAK + '; B0=' + FW_HOOK_OLD_BAK + '; B1=' + FW_HOOK_PHYSMAP_BAK,
         'if [ ! -f "$F" ]; then k=missing',
         'elif grep -q ' + FW_HOOK_MARK + ' "$F" 2>/dev/null; then k=ours',
         'elif grep -q ' + FW_HOOK_PHYSMAP + ' "$F" 2>/dev/null; then k=physmap',
+        'elif grep -q ' + FW_DISPATCHER_MARK + ' "$F" 2>/dev/null; then k=dispatcher',
+        'elif grep -q ' + FW_HOOK_TIZENFORGE + ' "$F" 2>/dev/null; then k=tizenforge',
         'elif [ "$(sha256sum "$F" 2>/dev/null | cut -d" " -f1)" = "' + FW_HOOK_SHA + '" ]; then k=known',
         'elif [ "$(wc -l < "$F")" -le 8 ] && head -1 "$F" | grep -q "^#!/bin/bash" && grep -q /proc/target_version "$F" && [ "$(wc -c < "$F")" -le 4096 ]; then k=small',
         'else k=other; fi',
         'echo "qbHookKind|$k"',
         '[ -f "$F" ] && echo "qbHookSize|$(wc -c < "$F" 2>/dev/null | tr -d " ")" && echo "qbHookSha|$(sha256sum "$F" 2>/dev/null | cut -d" " -f1)"',
+        'if [ ! -f "$B" ]; then if [ -f "$B0" ]; then B="$B0"; elif [ -f "$B1" ]; then B="$B1"; fi; fi',
         'if [ -f "$B" ]; then echo "qbBackup|1"; echo "qbBackupSha|$(sha256sum "$B" 2>/dev/null | cut -d" " -f1)"; else echo "qbBackup|0"; fi',
         'm=; for p in ' + BOOT_MARKERS.join(' ') + '; do if [ -e "$p" ]; then m="${m}1"; else m="${m}0"; fi; done; echo "qbMarkers|$m"',
         'echo "qbTargets|$(systemctl show -p Id -p ActiveEnterTimestampMonotonic basic.target graphical.target delayed.target 2>/dev/null | ' +
@@ -1022,6 +1089,6 @@ Wins.prototype.bootAmbient = function (mine, id, did) {
 };
 
 module.exports = {Wins: Wins, stop: stop, parse: parse, IDS: IDS, MASK_WINS: MASK_WINS, MASK_IDS: MASK_IDS, TELEMETRY_MASK: TELEMETRY_MASK,
-    wantedMasks: wantedMasks, bootFactsScript: bootFactsScript, hookWanted: hookWanted, maskState: maskState, fwUnmaskScript: fwUnmaskScript, FILE: FILE, AUTOUPDATE: AUTOUPDATE, FWSERVICE: FWSERVICE, FWUNITS: FWUNITS, FWMARKERS: FWMARKERS, FW_HOOK: FW_HOOK, fwHookScript: fwHookScript, MULTISCREEN_FLAG: MULTISCREEN_FLAG, AMBIENT_ID: AMBIENT_ID, TELEMETRY_HOST: TELEMETRY_HOST, TELEMETRY_UNITS: TELEMETRY_UNITS, TELEMETRY_BRAKES: TELEMETRY_BRAKES, MULTISCREEN_ID: MULTISCREEN_ID,
+    wantedMasks: wantedMasks, bootFactsScript: bootFactsScript, hookWanted: hookWanted, maskState: maskState, fwUnmaskScript: fwUnmaskScript, FILE: FILE, AUTOUPDATE: AUTOUPDATE, FWSERVICE: FWSERVICE, FWUNITS: FWUNITS, FWMARKERS: FWMARKERS, FW_HOOK: FW_HOOK, fwHookScript: fwHookScript, fwDispatcherScript: fwDispatcherScript, FW_HOOK_DIR: FW_HOOK_DIR, FW_HOOK_FILE: FW_HOOK_FILE, FW_HOOK_PERSIST_FILE: FW_HOOK_PERSIST_FILE, FW_HOOK_TF_FILE: FW_HOOK_TF_FILE, FW_HOOK_BAK: FW_HOOK_BAK, FW_HOOK_OLD_BAK: FW_HOOK_OLD_BAK, FW_HOOK_PHYSMAP_BAK: FW_HOOK_PHYSMAP_BAK, FW_HOOK_MARK: FW_HOOK_MARK, FW_HOOK_PHYSMAP: FW_HOOK_PHYSMAP, FW_HOOK_TIZENFORGE: FW_HOOK_TIZENFORGE, FW_DISPATCHER_MARK: FW_DISPATCHER_MARK, MULTISCREEN_FLAG: MULTISCREEN_FLAG, AMBIENT_ID: AMBIENT_ID, TELEMETRY_HOST: TELEMETRY_HOST, TELEMETRY_UNITS: TELEMETRY_UNITS, TELEMETRY_BRAKES: TELEMETRY_BRAKES, MULTISCREEN_ID: MULTISCREEN_ID,
     AIRPLAY_FLAGS: AIRPLAY_FLAGS, AIRPLAY_UNITS: AIRPLAY_UNITS, currentBoot: currentBoot,
     STANDALONE_FLAG: STANDALONE_FLAG, FW_GUARD: FW_GUARD, FW_GUARD_DIR: FW_GUARD_DIR, FW_GUARD_FILES: FW_GUARD_FILES, FW_DNS_HOSTS: FW_DNS_HOSTS, FW_LOCK_REV: FW_LOCK_REV, FW_STANDALONE_OTN: FW_STANDALONE_OTN};

@@ -5,28 +5,42 @@ const PARSEINFO='#!/bin/bash\nRepo=$(grep Build= /etc/prd_info.ini)\necho "__REP
 function tv(start){
  const s=Object.assign({autoupdate:1,fwsvc:1,fwMasked:{},fwActive:{},markers:true,maskFails:false,keepSvc:true,
   ms:false,msRun:true,amb:false,ambRun:false,failSet:false,keep:true,ambStays:false,telRun:8,telStays:0,apPresent:true,apFlag:false,apSvc:true,apWeb:true,apStays:false,calls:[],
-  parseinfo:PARSEINFO,parseinfoBak:null,hookInstalled:false,hookAccept:true},start);
- // The AT-HUB hook: install decodes the awk payload, remove restores the saved original.
+  parseinfo:PARSEINFO,vendorBak:null,legacyBak:null,hookFile:null,otherHooks:{},hookInstalled:false,hookAccept:true},start);
+ // The shared boot hook files: install decodes the hook and dispatcher payloads, remove restores the vendor script
+ // only when no other hook file remains.
  function runHook(sh){
-  if(sh.includes('sha256sum')){
+  const hb=/HB=([A-Za-z0-9+/=]+)\n/.exec(sh),db=/\nDB=([A-Za-z0-9+/=]+)\n/.exec(sh);
+  if(hb){
    if(!s.parseinfo)return 'vetro-hook: no parseinfo\n';
-   const h=/\nH=([A-Za-z0-9+/=]+)\n/.exec(sh),body=h?Buffer.from(h[1],'base64').toString():'';
-   if(s.parseinfo.includes('VETRO_UPDATE_LOCK_HOOK')){if(s.parseinfo!==body){s.parseinfo=body;s.hookUpgrades=(s.hookUpgrades||0)+1;}return 'vetro-hook: installed\n';}
-   if(!s.hookAccept)return 'vetro-hook: unknown parseinfo\n';
-   if(!s.parseinfoBak)s.parseinfoBak=s.parseinfo;
-   s.parseinfo=body;s.hookInstalled=true;
+   const body=Buffer.from(hb[1],'base64').toString(),disp=Buffer.from(db[1],'base64').toString();
+   const tool=t=>[qw.FW_HOOK_MARK,qw.FW_HOOK_PHYSMAP,qw.FW_HOOK_TIZENFORGE,qw.FW_DISPATCHER_MARK].some(m=>t.includes(m));
+   let curk='unknown';
+   if(s.parseinfo.includes(qw.FW_DISPATCHER_MARK))curk='dispatcher';
+   else if(s.parseinfo.includes(qw.FW_HOOK_MARK))curk='ours';
+   else if(s.parseinfo.includes(qw.FW_HOOK_PHYSMAP))curk='persist';
+   else if(s.parseinfo.includes(qw.FW_HOOK_TIZENFORGE))curk='tizenforge';
+   else if(!tool(s.parseinfo)&&s.hookAccept)curk='vendor';
+   if(curk==='unknown')return 'vetro-hook: unknown parseinfo\n';
+   if(!s.vendorBak){if(curk==='vendor')s.vendorBak=s.parseinfo;else if(s.legacyBak&&!tool(s.legacyBak))s.vendorBak=s.legacyBak;}
+   if(curk==='persist'&&!s.otherHooks['41-vetro-persist.sh'])s.otherHooks['41-vetro-persist.sh']=s.parseinfo;
+   if(curk==='tizenforge'&&!s.otherHooks['50-tizenforge.sh'])s.otherHooks['50-tizenforge.sh']=s.parseinfo;
+   s.hookFile=body;s.parseinfo=disp;s.hookInstalled=true;s.hookUpgrades=(s.hookUpgrades||0)+1;
    return 'vetro-hook: installed\n';
   }
-  if(sh.includes('vetro-hook: restored')){
-   if(s.parseinfoBak&&s.parseinfo.includes('VETRO_UPDATE_LOCK_HOOK')){s.parseinfo=s.parseinfoBak;s.parseinfoBak=null;s.hookInstalled=false;return 'vetro-hook: restored\n';}
-   return 'vetro-hook: unchanged\n';
+  if(sh.includes('rm -f "$H"')){
+   s.hookFile=null;s.hookInstalled=false;
+   if(Object.keys(s.otherHooks||{}).length){if(!s.parseinfo.includes(qw.FW_DISPATCHER_MARK))s.parseinfo=qw.fwDispatcherScript();return 'vetro-hook: unchanged\n';}
+   const wasDisp=s.parseinfo&&s.parseinfo.includes(qw.FW_DISPATCHER_MARK),wasOurs=s.parseinfo&&s.parseinfo.includes(qw.FW_HOOK_MARK);
+   if(!wasDisp&&!wasOurs)return 'vetro-hook: unchanged\n';
+   if(s.vendorBak){s.parseinfo=s.vendorBak;return 'vetro-hook: restored\n';}
+   return 'vetro-hook: no backup\n';
   }
   return '';
  }
  const execute=async cmd=>{const sh=Buffer.from(cmd.split(' ')[1],'base64').toString();s.calls.push(sh);
   if(sh.includes('echo "AU|'))return {exit_code:0,stdout:'AU|value = '+s.autoupdate+' (Int32)\nFWS|value = '+s.fwsvc+' (Int32)\n'+
    qw.FWUNITS.map(u=>'LS|'+u+'|'+(s.fwMasked[u]?'masked':'loaded')+'|'+(s.fwMasked[u]?'inactive':s.fwActive[u]?'active':'inactive')).join('\n')+
-   '\nMS|'+(s.ms?1:0)+'\nMR|'+(s.msRun?1:0)+'\nAR|'+(s.ambRun?1:0)+'\nTB|'+(s.telBrakes||0)+'\nTR|'+s.telRun+'\nAP|'+(s.apPresent?1:0)+'\nAF|'+(s.apFlag?1:0)+'\nAS|'+(s.apSvc?'active':'inactive')+'\nAW|'+(s.apWeb?1:0)+'\nQB|'+(s.parseinfo&&s.parseinfo.includes('VETRO_UPDATE_LOCK_HOOK')?1:0)+'\nGD|'+(s.guard?'active':'inactive')+'\nSF|'+(s.sflag?1:0)+'\n'};
+   '\nMS|'+(s.ms?1:0)+'\nMR|'+(s.msRun?1:0)+'\nAR|'+(s.ambRun?1:0)+'\nTB|'+(s.telBrakes||0)+'\nTR|'+s.telRun+'\nAP|'+(s.apPresent?1:0)+'\nAF|'+(s.apFlag?1:0)+'\nAS|'+(s.apSvc?'active':'inactive')+'\nAW|'+(s.apWeb?1:0)+'\nQB|'+((s.hookInstalled||(s.parseinfo&&s.parseinfo.includes('VETRO_UPDATE_LOCK_HOOK')))?1:0)+'\nGD|'+(s.guard?'active':'inactive')+'\nSF|'+(s.sflag?1:0)+'\n'};
   if(sh.startsWith('vconftool get'))return {exit_code:0,stdout:'value = '+(sh.includes(qw.FWSERVICE)?s.fwsvc:s.autoupdate)+' (Int32)\n'};
   const set=/vconftool set -f -t int (\S+) (-?\d+)/.exec(sh);if(set&&/^vconftool set/.test(sh)){if(s.failSet)return {exit_code:1,stderr:'denied',stdout:''};const v=Number(set[2]);
    if(set[1]===qw.FWSERVICE){if(s.keepSvc)s.fwsvc=v;}else if(s.keep||v===1)s.autoupdate=v;return {exit_code:0,stdout:''};}
@@ -89,20 +103,35 @@ const noWait=()=>Promise.resolve();
  assert.ok(t.s.calls.every(c=>!/systemctl mask (?!--runtime)/.test(c)),'no persistent mask');
  const stops=t.s.calls.join('\n').split('\n').filter(l=>l.includes('systemctl stop')).join('\n');
  assert.ok(t.s.calls.filter(c=>/systemctl mask --runtime/.test(c)&&/systemctl stop/.test(c)).every(c=>c.indexOf('systemctl mask --runtime')<c.indexOf('systemctl stop')),'masked before the stops, so a timer cannot start its unit again');
- assert.ok(/if \(lock\) units = units " [^"]*swu-verifier-tv\.timer/.test(t.s.parseinfo)&&(t.s.parseinfo.match(/systemctl mask --runtime" units " >\/dev\/null 2>&1 \|\| for u in" units/g)||[]).length===1&&t.s.parseinfo.indexOf('mask --runtime')<t.s.parseinfo.indexOf('stop --no-block'),'the boot hook masks all units in one call, before its stop');
+ assert.ok(/if \(lock\) units = units " [^"]*swu-verifier-tv\.timer/.test(t.s.hookFile)&&(t.s.hookFile.match(/systemctl mask --runtime" units " >\/dev\/null 2>&1 \|\| for u in" units/g)||[]).length===1&&t.s.hookFile.indexOf('mask --runtime')<t.s.hookFile.indexOf('stop --no-block'),'the boot hook masks all units in one call, before its stop');
  assert.ok(/swu-auto-upgrade\.timer/.test(stops)&&/swu-core-tv\.service/.test(stops)&&/swu-service\.service/.test(stops)&&!/bootmode-system-update/.test(stops),'the installers are stopped, the boot-mode oneshot is left to the mask');
- // Early lock: the AT-HUB script is replaced by the awk one, the vendor original is kept and restored on Off
- assert.equal(r.hook,true);assert.equal(t.s.hookInstalled,true);assert.equal(t.s.parseinfoBak,PARSEINFO);
- assert.ok(t.s.parseinfo.includes('VETRO_UPDATE_LOCK_HOOK')&&/target_version/.test(t.s.parseinfo),'the replacement keeps the vendor write');
- assert.ok(qw.FWUNITS.every(u=>t.s.parseinfo.includes(u)),'masks the same units before the boot services');
- assert.ok(t.s.parseinfo.includes('"firmware"')&&t.s.parseinfo.includes('lock = 1')&&!/systemctl mask (?!--runtime)/.test(t.s.parseinfo),'only when the saved choice is on, runtime masks only');
+ // Early lock: the shared dispatcher replaces parseinfo.sh, Vetro's file is 40-vetro.sh, the vendor original is kept in parseinfo.sh.vendor and restored on Off
+ assert.equal(r.hook,true);assert.equal(t.s.hookInstalled,true);assert.equal(t.s.vendorBak,PARSEINFO);
+ assert.equal(t.s.parseinfo,qw.fwDispatcherScript(),'parseinfo.sh is the shared dispatcher');
+ assert.ok(t.s.parseinfo.includes(qw.FW_DISPATCHER_MARK)&&/target_version/.test(t.s.parseinfo),'the dispatcher keeps the vendor write');
+ assert.ok(t.s.hookFile.includes('VETRO_UPDATE_LOCK_HOOK')&&!/target_version/.test(t.s.hookFile),'Vetro hook file carries only its own work');
+ assert.ok(qw.FWUNITS.every(u=>t.s.hookFile.includes(u)),'masks the same units before the boot services');
+ assert.ok(t.s.hookFile.includes('"firmware"')&&t.s.hookFile.includes('lock = 1')&&!/systemctl mask (?!--runtime)/.test(t.s.hookFile),'only when the saved choice is on, runtime masks only');
  r=await w.apply('firmware',false);assert.equal(r.changed,true);assert.equal(r.hook,false);
- assert.equal(t.s.hookInstalled,false);assert.equal(t.s.parseinfoBak,null);assert.ok(t.s.parseinfo.startsWith('#!/bin/bash'),'the vendor script is back');
+ assert.equal(t.s.hookInstalled,false);assert.equal(t.s.hookFile,null);assert.equal(t.s.vendorBak,PARSEINFO);assert.ok(t.s.parseinfo.startsWith('#!/bin/bash'),'the vendor script is back');
  // A TV without parseinfo keeps the lock but cannot close the early window; an unknown script is not overwritten
  t=tv({parseinfo:null});w=new qw.Wins(t.execute,{fs:store(),sleep:noWait});r=await w.apply('firmware',true);
  assert.equal(r.hook,false);assert.equal(t.s.hookInstalled,false);
  t=tv({hookAccept:false});w=new qw.Wins(t.execute,{fs:store(),sleep:noWait});r=await w.apply('firmware',true);
- assert.equal(r.hook,false);assert.equal(t.s.parseinfoBak,null);assert.ok(t.s.parseinfo.startsWith('#!/bin/bash'),'unknown parseinfo left alone');
+ assert.equal(r.hook,false);assert.equal(t.s.vendorBak,null);assert.equal(t.s.hookFile,null);assert.ok(t.s.parseinfo.startsWith('#!/bin/bash'),'unknown parseinfo left alone');
+ // Shared layout migration: an older single-file Vetro hook becomes 40-vetro.sh, a TizenForge hook moves to 50-tizenforge.sh and stays independent
+ t=tv({parseinfo:'#!/usr/bin/awk -f\n# VETRO_UPDATE_LOCK_HOOK old\nBEGIN {}\n',legacyBak:PARSEINFO});w=new qw.Wins(t.execute,{fs:store(),sleep:noWait});
+ r=await w.apply('firmware',true);
+ assert.equal(r.hook,true);assert.equal(t.s.vendorBak,PARSEINFO);assert.equal(t.s.parseinfo,qw.fwDispatcherScript());assert.equal(t.s.hookFile,qw.fwHookScript());
+ const tf='#!/usr/bin/awk -f\n# TIZENFORGE-ROOT-HOOK\nBEGIN { print 1 }\n';
+ t=tv({parseinfo:tf});io=store();w=new qw.Wins(t.execute,{fs:io,sleep:noWait});
+ r=await w.apply('firmware',true);assert.equal(r.hook,true);
+ assert.equal(t.s.otherHooks['50-tizenforge.sh'],tf,'the TizenForge hook is preserved in its own file');assert.equal(t.s.parseinfo,qw.fwDispatcherScript());
+ r=await w.apply('firmware',false);assert.equal(t.s.hookFile,null);assert.ok(t.s.parseinfo.includes(qw.FW_DISPATCHER_MARK),'the dispatcher stays for the TizenForge hook');assert.equal(t.s.otherHooks['50-tizenforge.sh'],tf);
+ // The companion persist hook moves to 41-vetro-persist.sh and is not overwritten by this feature
+ const pm='#!/usr/bin/awk -f\n# VETRO_PERSIST_ROOT_HOOK\nBEGIN {}\n';
+ t=tv({parseinfo:pm});w=new qw.Wins(t.execute,{fs:store(),sleep:noWait});
+ r=await w.apply('quickboot',true);assert.equal(r.hook,true);assert.equal(t.s.otherHooks['41-vetro-persist.sh'],pm);
  // An owner who had Auto update off before the lock keeps it off afterwards; Off means no unit masked
  t=tv({autoupdate:0});io=store();w=new qw.Wins(t.execute,{fs:io,sleep:noWait});
  await w.apply('firmware',true);assert.equal(JSON.parse(io.data).autoupdatePrevious,null);
@@ -120,15 +149,15 @@ const noWait=()=>Promise.resolve();
  await w.apply('firmware',true);t.s.fwMasked={};t.s.markers=true;let fwDid=await w.boot(null);
  assert.ok(fwDid.includes('firmware'),'lock re-applied at boot');assert.deepEqual(qw.FWUNITS.filter(u=>t.s.fwMasked[u]),qw.FWUNITS);assert.equal(t.s.markers,false);
  // A firmware update puts the vendor parseinfo.sh back: the next boot masks again and reinstalls the early hook
- t.s.fwMasked={};t.s.parseinfo=PARSEINFO;t.s.hookInstalled=false;t.s.parseinfoBak=null;bid='fw-b1b';fwDid=await w.boot(null);
- assert.ok(fwDid.includes('firmware'));assert.equal(t.s.hookInstalled,true);assert.equal(t.s.parseinfoBak,PARSEINFO);
+ t.s.fwMasked={};t.s.parseinfo=PARSEINFO;t.s.hookInstalled=false;t.s.hookFile=null;bid='fw-b1b';fwDid=await w.boot(null);
+ assert.ok(fwDid.includes('firmware'));assert.equal(t.s.hookInstalled,true);assert.equal(t.s.vendorBak,PARSEINFO);assert.equal(t.s.parseinfo,qw.fwDispatcherScript());
  t.s.fwMasked={};const beforeMasks=t.s.maskRuns;assert.deepEqual(await w.boot(null),[]);assert.equal(t.s.maskRuns,beforeMasks,'once per boot');
  bid='fw-b2';t.s.fwMasked={};fwDid=await w.boot(null);assert.ok(fwDid.includes('firmware'),'next boot: again');
 
  // Quick boot: the four markers at ~10 s, only while chosen; it shares the AT-HUB hook with the firmware lock
  t=tv();io=store();w=new qw.Wins(t.execute,{fs:io,sleep:noWait});
  r=await w.apply('quickboot',true);assert.equal(r.status,'on');assert.equal(r.hook,true);assert.equal(t.s.hookInstalled,true);
- assert.equal(JSON.parse(io.data).quickboot,true);assert.ok(/graphical.target.done/.test(t.s.parseinfo)&&/quickboot/.test(t.s.parseinfo));assert.ok(/ewaiter -d \/run\/systemd\/system\/default\.target\.done/.test(t.s.parseinfo),'sets the 6.5/9 system-default event');
+ assert.equal(JSON.parse(io.data).quickboot,true);assert.ok(/graphical.target.done/.test(t.s.hookFile)&&/quickboot/.test(t.s.hookFile));assert.ok(/ewaiter -d \/run\/systemd\/system\/default\.target\.done/.test(t.s.hookFile),'sets the 6.5/9 system-default event');
  r=await w.apply('quickboot',false);assert.equal(r.status,'off');assert.equal(t.s.hookInstalled,false);assert.equal(JSON.parse(io.data).quickboot,false);
  // With the update lock on, turning quick boot off keeps the shared hook; turning the lock off last removes it
  t=tv();io=store();w=new qw.Wins(t.execute,{fs:io,sleep:noWait});await w.apply('firmware',true);await w.apply('quickboot',true);
@@ -144,7 +173,7 @@ const noWait=()=>Promise.resolve();
  await assert.rejects(w.apply('quickboot',true),/not available/);assert.equal(JSON.parse(io.data).quickboot,false);
  // At boot quick boot installs the hook without masking the update units; the firmware win does both
  t=tv();io=store();w=new qw.Wins(t.execute,{fs:io,sleep:noWait,bootId:()=>'qb-b1',skipAmbient:true});
- await w.apply('quickboot',true);t.s.fwMasked={};t.s.parseinfo=PARSEINFO;t.s.hookInstalled=false;
+ await w.apply('quickboot',true);t.s.fwMasked={};t.s.parseinfo=PARSEINFO;t.s.hookInstalled=false;t.s.hookFile=null;
  const qbDid=await w.boot(null);assert.ok(qbDid.includes('quickboot'));assert.equal(t.s.hookInstalled,true);assert.deepEqual(Object.keys(t.s.fwMasked),[],'quick boot alone does not mask updates');
  // MultiScreen: one file, owned by the app's group, the app is stopped now, nothing is replaced
  t=tv();io=store();w=new qw.Wins(t.execute,{fs:io,sleep:noWait});

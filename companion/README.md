@@ -15,16 +15,19 @@ intentionally not tracked; the public release notes are in [CHANGELOG.md](../CHA
    then writes its own uid/gid and capabilities.
 2. Disarms UEP — the kernel word `s_uepStatus` that refuses unsigned native code — for the
    firmware variants that carry an address for it, and reads the word back to report what it found.
-3. Installs the boot hook at `/opt/etc/parseinfo.sh`, backs the vendor script up, and leaves a
-   proof marker so a cold reboot shows the hook ran as root.
+3. Installs `/opt/etc/parseinfo.sh` as the shared AWK boot hook dispatcher and adds its hook
+   file `41-vetro-persist.sh` under `/opt/etc/root-hooks.d`. It saves the vendor script once
+   as `/opt/etc/parseinfo.sh.vendor` and leaves a proof marker so a cold reboot shows the
+   hook ran as root.
 4. Serves the root agent on `127.0.0.1:26202` (`SAMSUNG-TV-ROOT/1`: `AUTH`, `EXEC`, `PING`) and a
    small HTTP page with the report, the probes and `bundle.zip` for diagnostics.
 
-Two packages come out of one source tree: the install TPK and a **Restore** TPK that puts the
-vendor script back and removes the hook. Both are unsigned — an owner signs them with their own
-profile (Developer Mode, Apps → 12345) or the TV refuses them. Only the install TPK is eligible
-for preview ZIPs, Apps2Samsung or a GitHub release with explicit owner approval for that release;
-Restore stays local for owner-led recovery and is never a distribution artifact.
+Two packages come out of one source tree: the install TPK and a **Restore** TPK that removes
+Vetro's hook file and puts the vendor script back when no other hook file remains. Both are
+unsigned — an owner signs them with their own profile (Developer Mode, Apps → 12345) or the TV
+refuses them. Only the install TPK is eligible for preview ZIPs, Apps2Samsung or a GitHub release
+with explicit owner approval for that release; Restore stays local for owner-led recovery and is
+never a distribution artifact.
 
 ## Layout
 
