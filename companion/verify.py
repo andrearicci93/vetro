@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import base64
 import hashlib
 import os
 import sys
@@ -83,7 +84,10 @@ ck('internal const string OLD_BAK = "/opt/etc/parseinfo.sh.physmap-orig";' in sr
 ck('internal const string DISPATCHER_MARK = "ROOT-HOOK-DISPATCHER-v1";' in src and 'DispatcherScript()' in src and r'''\"H='" + HOOK_DIR + "'; L='/tmp/root-hooks.log';''' in src, 'shared dispatcher script present with quoted hook paths')
 ck('internal const string TF_MARK = "TIZENFORGE-ROOT-HOOK";' in src and 'File.Exists(HOOK_TF_FILE)' in src, 'TizenForge single-file hook migration')
 ck('"RESTORE=OK other-hooks"' in src and 'Directory.GetFiles(HOOK_DIR, "*.sh")' in src, 'restore keeps the dispatcher while other hook files remain')
-ck('string[] cands = { BAK, UPDATE_OLD_BAK, OLD_BAK };' in src and 'HasToolMarker(Encoding.UTF8.GetString(cb))' in src, 'restore skips legacy tool hooks when choosing the vendor backup')
+ck('string[] cands = { BAK, UPDATE_OLD_BAK, OLD_BAK };' in src and 'if (HasToolMarker(ct) || !IsVendorScript(cb, ct)) continue;' in src, 'restore skips legacy tool hooks and non-vendor scripts when choosing the vendor backup')
+ck('if (t.Trim().Length == 0 || HasToolMarker(t)) return false;' in src, 'vendor predicate rejects empty and tool-marker scripts')
+ck('FALLBACK_B64 = "' in src and hashlib.sha256(base64.b64decode(src.split('FALLBACK_B64 = "')[1].split('"')[0])).hexdigest() == 'ac84f1b2ecfa5ddefa20b364fd4c6c4407ab202df7cf11db17ebcd43c04c4b8d', 'companion fallback hook bytes match the shared TizenForge Root fallback sha')
+ck('Convert.FromBase64String(FALLBACK_B64)' in src and '"RESTORE=OK " + (fallback ? "fallback " : "")' in src and '"Boot hook removed, fallback boot hook in place"' in src, 'restore writes the shared fallback hook when no valid vendor backup exists')
 ck('bool vetroLock = curText.IndexOf(UPDATE_MARK' in src and 'REFUSED-VETRO-UPDATE-LOCK' not in src, 'Vetro update-lock hook is chained, not refused')
 ck('backup saved: vetro-update-lock' in src, 'reports vetro-update-lock backup kind')
 ck('HOOK=UNKNOWN-SCRIPT' in src, 'unknown script refused with size+sha')
@@ -171,7 +175,7 @@ ck("printf '%s' _ > /proc/self/attr/current" in src and 'VETRO_AGENT_SMACK_HAT' 
 ck('/opt/etc/persist-boot.txt' in src and 'BOOTMARK4' in src, 'r52: boot marker persisted to /opt/etc/persist-boot.txt and read by app')
 ck('BootHookActive' in src and 'RESULT ROOT=BOOT-HOOK' in src and 'ROOT=BOOT-HOOK' in src, 'r52: svc/app skip exploit when boot hook+daemon active this boot')
 ck('File.WriteAllText("/proc/self/attr/current", "_"' in src, 'r52: C# Agent also self-relabels to SMACK hat _ before AUTH')
-ck('parseinfo.sh.vetro-orig' in src and 'HOOK=UNKNOWN-SCRIPT' in src and 'recovered=' in src, 'r54: Persist.Install restores known vendor .vetro-orig when parseinfo is unknown/experimental')
+ck('parseinfo.sh.vetro-orig' in src and 'HOOK=UNKNOWN-SCRIPT' in src and 'recovered=' not in src and '.vetro-restore.tmp' not in src, 'unknown parseinfo is refused with no change and no recovery overwrite (shared TizenForge Root rule)')
 ck('if (ServiceMode)' in src and 'persist result: ' in src and 'Persist.InstallDaemon()' in src, 'r54: service-mode root also installs hook+daemon (no early return before persistence)')
 ck('0xC08C26C4u' in src and 'PTMU-1722.1' in src, 'r55: PTMU-1722.1 s_uepStatus VA 0xC08C26C4 wired into variant (read-only screen uep=)')
 ck('LOCK=/dev/shm/.vetro-agent.lock' in src and 'VETRO_AGENT_SMACK_HAT' in src and 'LOCK.stale.$$' in src, 'r56/r60: shared volatile /dev/shm daemon lock + stale/duplicate daemon cleanup')

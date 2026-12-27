@@ -18,12 +18,13 @@ intentionally not tracked; the public release notes are in [CHANGELOG.md](../CHA
 3. Installs `/opt/etc/parseinfo.sh` as the shared AWK boot hook dispatcher and adds its hook
    file `41-vetro-persist.sh` under `/opt/etc/root-hooks.d`. It saves the vendor script once
    as `/opt/etc/parseinfo.sh.vendor` and leaves a proof marker so a cold reboot shows the
-   hook ran as root.
+   hook ran as root. It refuses an unknown `parseinfo.sh` without a change.
 4. Serves the root agent on `127.0.0.1:26202` (`SAMSUNG-TV-ROOT/1`: `AUTH`, `EXEC`, `PING`) and a
    small HTTP page with the report, the probes and `bundle.zip` for diagnostics.
 
 Two packages come out of one source tree: the install TPK and a **Restore** TPK that removes
-Vetro's hook file and puts the vendor script back when no other hook file remains. Both are
+Vetro's hook file and puts a valid vendor script back, or the shared fallback boot hook, when no
+other hook file remains. Both are
 unsigned — an owner signs them with their own profile (Developer Mode, Apps → 12345) or the TV
 refuses them. Only the install TPK is eligible for preview ZIPs, Apps2Samsung or a GitHub release
 with explicit owner approval for that release; Restore stays local for owner-led recovery and is
@@ -40,7 +41,7 @@ never a distribution artifact.
 | [src/tizen-manifest.xml](src/tizen-manifest.xml), [src/tizen-manifest-restore.xml](src/tizen-manifest-restore.xml) | The two variants; the version and the labels live here |
 | [src/physprobe.c](src/physprobe.c) | Freestanding ARM read-only physmap probe, built per [src/BUILD-physprobe.md](src/BUILD-physprobe.md) |
 | [package.py](package.py) | Builds both TPKs into `dist/` |
-| [verify.py](verify.py) | 286 checks over the sources and both built TPKs |
+| [verify.py](verify.py) | 297 checks over the sources and both built TPKs |
 | [tools/make-icon.py](tools/make-icon.py) | Rebuilds the icon from [design/icon-reference.png](../design/icon-reference.png) |
 | [CHANGELOG.md](../CHANGELOG.md) | The public release notes; the round-by-round build log stays local and out of Git |
 

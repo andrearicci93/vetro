@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const cp = require('child_process');
+const crypto = require('crypto');
 const qw = require('../service/quick-wins.js');
 
 const VENDOR = '#!/bin/bash\nRepo=$(grep Build= /etc/prd_info.ini)\necho "__REPO__" > /proc/target_version\n';
@@ -176,7 +177,12 @@ function mode(p) { return fs.statSync(p).mode & 0o777; }
     assert.equal(read(path.join(hooks, '41-vetro-persist.sh')), OLD_PERSIST);
     assert.equal(read(path.join(hooks, '50-tizenforge.sh')), OLD_TF);
 
-    // Removing the hook never restores another tool's hook as the vendor script.
+    // The fallback hook matches the shared TizenForge Root fallback bytes.
+    assert.equal(crypto.createHash('sha256').update(qw.fwFallbackScript()).digest('hex'), qw.FW_HOOK_FALLBACK_SHA);
+    assert.equal(qw.fwFallbackScript().length, 449, 'the fallback hook has the shared 449-byte form');
+
+    // Removing the hook never restores another tool's hook or an unknown script as the vendor script;
+    // the shared fallback hook goes in instead.
     t = tree(); pi = path.join(t.etc, 'parseinfo.sh'); hooks = path.join(t.etc, 'root-hooks.d');
     fs.writeFileSync(pi, VENDOR);
     r = await hookCall(t, {firmware: true});
@@ -185,8 +191,34 @@ function mode(p) { return fs.statSync(p).mode & 0o777; }
     fs.unlinkSync(path.join(t.etc, 'parseinfo.sh.vetro-orig'));
     fs.writeFileSync(path.join(t.etc, 'parseinfo.sh.physmap-orig'), OLD_VETRO);
     r = await hookCall(t, {});
-    assert.match(r.out, /vetro-hook: no backup/);
-    assert.equal(read(pi), qw.fwDispatcherScript(), 'a tool hook backup is not restored as parseinfo.sh');
+    assert.equal(r.result, false);
+    assert.match(r.out, /vetro-hook: restored fallback/);
+    assert.equal(read(pi), qw.fwFallbackScript(), 'a tool hook backup is not restored; the fallback hook replaces the dispatcher');
+    assert.equal(mode(pi), 0o777);
+
+    // A legacy backup that is not a vendor script is rejected for the canonical backup and on restore.
+    t = tree(); pi = path.join(t.etc, 'parseinfo.sh'); hooks = path.join(t.etc, 'root-hooks.d');
+    fs.writeFileSync(pi, VENDOR);
+    fs.writeFileSync(pi + '.physmap-orig', '#!/bin/bash\necho custom\n');
+    r = await hookCall(t, {firmware: true});
+    assert.equal(r.result, true);
+    assert.equal(read(pi + '.vendor'), VENDOR, 'the current vendor script is the backup');
+    fs.unlinkSync(pi + '.vendor');
+    fs.unlinkSync(pi + '.vetro-orig');
+    r = await hookCall(t, {});
+    assert.match(r.out, /vetro-hook: restored fallback/);
+    assert.equal(read(pi), qw.fwFallbackScript(), 'an unknown legacy backup is not restored');
+
+    // An old single-file Vetro hook with no backup is replaced by the fallback hook on remove.
+    t = tree(); pi = path.join(t.etc, 'parseinfo.sh');
+    fs.writeFileSync(pi, OLD_VETRO);
+    r = await hookCall(t, {firmware: true});
+    assert.equal(r.result, true);
+    assert.equal(read(pi), qw.fwDispatcherScript());
+    assert.ok(!fs.existsSync(pi + '.vendor'), 'no vendor backup exists for an old single-file hook');
+    r = await hookCall(t, {});
+    assert.match(r.out, /vetro-hook: restored fallback/);
+    assert.equal(read(pi), qw.fwFallbackScript(), 'the old single-file Vetro hook does not stay when no backup exists');
 
     // An unknown parseinfo.sh is refused and stays unchanged.
     t = tree(); pi = path.join(t.etc, 'parseinfo.sh');
@@ -214,11 +246,12 @@ BEGIN {
   }
   exit 0
 }`;
+    assert.equal(qw.fwFallbackScript(), fallback, 'the fallback hook bytes match the shared script');
     fs.writeFileSync(pi, fallback);
     r = await hookCall(t, {firmware: true});
     assert.equal(r.result, true);
     assert.equal(read(pi + '.vendor'), fallback, 'the fallback hook becomes the vendor backup');
 
     for (const root of trees) fs.rmSync(root, {recursive: true, force: true});
-    console.log('PASS hook files: dispatcher install and remove, vendor backup, migration from old Vetro and TizenForge single files, recovery after an old hook writer, and refusal of unknown parseinfo');
+    console.log('PASS hook files: dispatcher install and remove, vendor backup, legacy backup validation, fallback hook restore, migration from old Vetro and TizenForge single files, recovery after an old hook writer, and refusal of unknown parseinfo');
 })().catch(e => { console.error(e); process.exit(1); });

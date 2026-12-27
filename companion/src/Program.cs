@@ -1021,6 +1021,7 @@ done
 
         internal const string KNOWN_VENDOR_SHA = "c6369e7dec69408e176daa252d436acf6f8e265f560504d8bd831c8023c71d61";
         internal const string TF_FALLBACK_SHA = "ac84f1b2ecfa5ddefa20b364fd4c6c4407ab202df7cf11db17ebcd43c04c4b8d";
+        internal const string FALLBACK_B64 = "IyEvdXNyL2Jpbi9hd2sgLWYKQkVHSU4gewogIHJlcG8gPSAiIjsgbW9kZWwgPSAiIjsKICB3aGlsZSAoKGdldGxpbmUgbCA8ICIvZXRjL3ByZF9pbmZvLmluaSIpID4gMCkgewogICAgaWYgKGwgfiAvXkJ1aWxkPS8pIHsgc3BsaXQobCwgYSwgIj0iKTsgdiA9IGFbMl07IHN1YigvOy4qLywgIiIsIHYpOyByZXBvID0gdiB9CiAgICBpZiAobCB+IC9eTW9kZWw9LykgeyBzcGxpdChsLCBhLCAiPSIpOyB2ID0gYVsyXTsgc3ViKC87LiovLCAiIiwgdik7IG1vZGVsID0gdiB9CiAgfQogIGNsb3NlKCIvZXRjL3ByZF9pbmZvLmluaSIpOwogIGlmIChyZXBvICE9ICIiICYmIG1vZGVsICE9ICIiKSB7CiAgICBwcmludGYgIl9fJXNfXyVzXG4iLCByZXBvLCBtb2RlbCA+ICIvcHJvYy90YXJnZXRfdmVyc2lvbiI7CiAgICBjbG9zZSgiL3Byb2MvdGFyZ2V0X3ZlcnNpb24iKTsKICB9CiAgZXhpdCAwCn0=";
 
         private static int LineCount(string t)
         {
@@ -1032,6 +1033,7 @@ done
 
         private static bool IsVendorScript(byte[] b, string t)
         {
+            if (t.Trim().Length == 0 || HasToolMarker(t)) return false;
             if (Sha256Hex(b) == KNOWN_VENDOR_SHA || Sha256Hex(b) == TF_FALLBACK_SHA) return true;
             return b.Length > 0 && b.Length <= 4096 && t.StartsWith("#!/bin/bash")
                 && t.IndexOf("/proc/target_version", StringComparison.Ordinal) >= 0
@@ -1059,36 +1061,11 @@ done
             bool tizenforge = curText.IndexOf(TF_MARK, StringComparison.Ordinal) >= 0;
             bool dispatcher = curText.IndexOf(DISPATCHER_MARK, StringComparison.Ordinal) >= 0;
             bool vendor = false;
-            bool recovered = false; string recFrom = "";
             if (!HasToolMarker(curText))
             {
                 vendor = IsVendorScript(cur, curText);
                 if (!vendor)
-                {
-                    string curSha = Sha256Hex(cur);
-                    string[] cands = { BAK, UPDATE_OLD_BAK, OLD_BAK };
-                    for (int ci = 0; ci < cands.Length; ci++)
-                    {
-                        try
-                        {
-                            string cand = cands[ci];
-                            if (!File.Exists(cand)) continue;
-                            byte[] cb = File.ReadAllBytes(cand);
-                            string ct = Encoding.UTF8.GetString(cb);
-                            if (HasToolMarker(ct) || !IsVendorScript(cb, ct)) continue;
-                            string rtmp = HOOK + ".vetro-restore.tmp";
-                            File.WriteAllBytes(rtmp, cb);
-                            Native.chmod(rtmp, 493);
-                            File.Move(rtmp, HOOK, true);
-                            Native.chmod(HOOK, 493);
-                            cur = cb; curText = ct; recovered = true; recFrom = Path.GetFileName(cand); vendor = true;
-                            break;
-                        }
-                        catch { }
-                    }
-                    if (!recovered)
-                        return "HOOK=UNKNOWN-SCRIPT size=" + cur.Length + " sha=" + curSha + " (no change)";
-                }
+                    return "HOOK=UNKNOWN-SCRIPT size=" + cur.Length + " sha=" + Sha256Hex(cur) + " (no change)";
             }
             try
             {
@@ -1190,8 +1167,7 @@ done
                 + " hook_sha=" + Sha256Hex(hookAfter).Substring(0, 16)
                 + " dispatcher_sha=" + Sha256Hex(dispBytes).Substring(0, 16)
                 + " backup_sha=" + (bak != null ? Sha256Hex(bak).Substring(0, 16) : "none")
-                + " size=" + hookAfter.Length
-                + (recovered ? " recovered=" + recFrom : "");
+                + " size=" + hookAfter.Length;
         }
 
         internal static string RunDiag()
@@ -1310,15 +1286,17 @@ done
                 {
                     if (!File.Exists(c)) continue;
                     byte[] cb = File.ReadAllBytes(c);
-                    if (HasToolMarker(Encoding.UTF8.GetString(cb))) continue;
+                    string ct = Encoding.UTF8.GetString(cb);
+                    if (HasToolMarker(ct) || !IsVendorScript(cb, ct)) continue;
                     bak = cb; break;
                 }
                 catch { }
             }
+            bool fallback = false;
             if (bak == null)
             {
-                CleanupDaemon();
-                return "RESTORE=NO-BACKUP (hook file removed)";
+                bak = Convert.FromBase64String(FALLBACK_B64);
+                fallback = true;
             }
             byte[] after;
             try
@@ -1334,7 +1312,7 @@ done
             bool same = BytesEqual(after, bak);
             if (!same) return "RESTORE=FAILED-VERIFY";
             CleanupDaemon();
-            return "RESTORE=OK sha=" + Sha256Hex(after).Substring(0, 16) + " size=" + after.Length;
+            return "RESTORE=OK " + (fallback ? "fallback " : "") + "sha=" + Sha256Hex(after).Substring(0, 16) + " size=" + after.Length;
         }
     }
 
@@ -3802,13 +3780,16 @@ done
         {
             bool ok = report.IndexOf("RESTORE=OK", StringComparison.Ordinal) >= 0;
             bool nothing = report.IndexOf("RESTORE=NOT-OUR-HOOK", StringComparison.Ordinal) >= 0
-                || report.IndexOf("RESTORE=NO-FILE", StringComparison.Ordinal) >= 0
-                || report.IndexOf("RESTORE=NO-BACKUP", StringComparison.Ordinal) >= 0;
+                || report.IndexOf("RESTORE=NO-FILE", StringComparison.Ordinal) >= 0;
             if (ok)
             {
                 if (report.IndexOf("RESTORE=OK other-hooks", StringComparison.Ordinal) >= 0)
                 {
                     L.Add(Mark(true, "Boot hook file removed; other hook files remain"));
+                }
+                else if (report.IndexOf("RESTORE=OK fallback", StringComparison.Ordinal) >= 0)
+                {
+                    L.Add(Mark(true, "Boot hook removed, fallback boot hook in place"));
                 }
                 else
                 {

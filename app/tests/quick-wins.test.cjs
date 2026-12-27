@@ -6,8 +6,8 @@ function tv(start){
  const s=Object.assign({autoupdate:1,fwsvc:1,fwMasked:{},fwActive:{},markers:true,maskFails:false,keepSvc:true,
   ms:false,msRun:true,amb:false,ambRun:false,failSet:false,keep:true,ambStays:false,telRun:8,telStays:0,apPresent:true,apFlag:false,apSvc:true,apWeb:true,apStays:false,calls:[],
   parseinfo:PARSEINFO,vendorBak:null,legacyBak:null,hookFile:null,otherHooks:{},hookInstalled:false,hookAccept:true},start);
- // The shared boot hook files: install decodes the hook and dispatcher payloads, remove restores the vendor script
- // only when no other hook file remains.
+ // The shared boot hook files: install decodes the hook and dispatcher payloads; remove restores the vendor script
+ // only when no other hook file remains, or writes the shared fallback hook when no valid backup exists.
  function runHook(sh){
   const hb=/HB=([A-Za-z0-9+/=]+)\n/.exec(sh),db=/\nDB=([A-Za-z0-9+/=]+)\n/.exec(sh);
   if(hb){
@@ -33,7 +33,7 @@ function tv(start){
    const wasDisp=s.parseinfo&&s.parseinfo.includes(qw.FW_DISPATCHER_MARK),wasOurs=s.parseinfo&&s.parseinfo.includes(qw.FW_HOOK_MARK);
    if(!wasDisp&&!wasOurs)return 'vetro-hook: unchanged\n';
    if(s.vendorBak){s.parseinfo=s.vendorBak;return 'vetro-hook: restored\n';}
-   return 'vetro-hook: no backup\n';
+   s.parseinfo=qw.fwFallbackScript();return 'vetro-hook: restored fallback\n';
   }
   return '';
  }

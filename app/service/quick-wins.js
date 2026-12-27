@@ -610,8 +610,38 @@ function fwHookScript() {
         '    exit 0\n' +
         '}\n';
 }
+// The minimal AWK fallback hook shared with TizenForge Root, used when no valid vendor backup exists.
+function fwFallbackScript() {
+    return '#!/usr/bin/awk -f\n' +
+        'BEGIN {\n' +
+        '  repo = ""; model = "";\n' +
+        '  while ((getline l < "/etc/prd_info.ini") > 0) {\n' +
+        '    if (l ~ /^Build=/) { split(l, a, "="); v = a[2]; sub(/;.*/, "", v); repo = v }\n' +
+        '    if (l ~ /^Model=/) { split(l, a, "="); v = a[2]; sub(/;.*/, "", v); model = v }\n' +
+        '  }\n' +
+        '  close("/etc/prd_info.ini");\n' +
+        '  if (repo != "" && model != "") {\n' +
+        '    printf "__%s__%s\\n", repo, model > "/proc/target_version";\n' +
+        '    close("/proc/target_version");\n' +
+        '  }\n' +
+        '  exit 0\n' +
+        '}';
+}
+// The vendor detection rule shared with TizenForge Root: the known hashes or the small bash script.
+function fwIsVendorScript() {
+    return 'is_vendor() {\n' +
+        '  [ -s "$1" ] || return 1\n' +
+        '  ! grep -Eq "$TOOL" "$1" 2>/dev/null || return 1\n' +
+        '  S=$(sha256sum "$1" 2>/dev/null | cut -d" " -f1)\n' +
+        '  if [ "$S" = "' + FW_HOOK_SHA + '" ] || [ "$S" = "' + FW_HOOK_FALLBACK_SHA + '" ]; then return 0; fi\n' +
+        '  [ "$(wc -c < "$1" 2>/dev/null)" -le 4096 ] || return 1\n' +
+        '  [ "$(head -1 "$1")" = \'#!/bin/bash\' ] || return 1\n' +
+        '  grep -q /proc/target_version "$1" || return 1\n' +
+        '  [ "$(wc -l < "$1" 2>/dev/null)" -le 8 ]\n' +
+        '}\n';
+}
 // Writes Vetro's hook file and the shared dispatcher. The vendor script is copied once to the canonical backup (from the
-// current file or an older backup that is not a tool hook); a single-file hook of another tool is moved to its own hook
+// current file or an older valid vendor backup); a single-file hook of another tool is moved to its own hook
 // file first, and a tool hook file that already exists is never overwritten. Nothing is written unless parseinfo.sh is the
 // dispatcher, one of the tool hooks, the known script or a tiny bash script that writes /proc/target_version.
 function fwHookInstallScript() {
@@ -630,19 +660,20 @@ function fwHookInstallScript() {
         'DB=' + disp + '\n' +
         'if [ ! -f "$F" ]; then echo "vetro-hook: no parseinfo"; exit 0; fi\n' +
         'TOOL="' + FW_HOOK_MARK + '|' + FW_HOOK_PHYSMAP + '|' + FW_HOOK_TIZENFORGE + '|' + FW_DISPATCHER_MARK + '"\n' +
+        fwIsVendorScript() +
         'S=$(sha256sum "$F" 2>/dev/null | cut -d" " -f1); CURK=unknown\n' +
         'if grep -q "' + FW_DISPATCHER_MARK + '" "$F" 2>/dev/null; then CURK=dispatcher\n' +
         'elif grep -q "' + FW_HOOK_MARK + '" "$F" 2>/dev/null; then CURK=ours\n' +
         'elif grep -q "' + FW_HOOK_PHYSMAP + '" "$F" 2>/dev/null; then CURK=persist\n' +
         'elif grep -q "' + FW_HOOK_TIZENFORGE + '" "$F" 2>/dev/null; then CURK=tizenforge\n' +
         'elif [ "$S" = "' + FW_HOOK_SHA + '" ] || [ "$S" = "' + FW_HOOK_FALLBACK_SHA + '" ]; then CURK=vendor\n' +
-        'elif [ "$(wc -l < "$F")" -le 8 ] && head -1 "$F" | grep -q "^#!/bin/bash" && grep -q /proc/target_version "$F" && [ "$(wc -c < "$F")" -le 4096 ]; then CURK=vendor\n' +
+        'elif is_vendor "$F"; then CURK=vendor\n' +
         'fi\n' +
         'if [ "$CURK" = "unknown" ]; then echo "vetro-hook: unknown parseinfo"; exit 0; fi\n' +
         'mkdir -p "$D" && chmod 0755 "$D" || { echo "vetro-hook: write failed"; exit 0; }\n' +
         'if [ ! -f "$V" ]; then\n' +
         '  if [ "$CURK" = "vendor" ]; then cp -f "$F" "$V.tmp" && chmod 0644 "$V.tmp" && mv -f "$V.tmp" "$V";\n' +
-        '  else for C in "$B0" "$B1"; do if [ -f "$C" ] && ! grep -Eq "$TOOL" "$C" 2>/dev/null; then cp -f "$C" "$V.tmp" && chmod 0644 "$V.tmp" && mv -f "$V.tmp" "$V" && break; fi; done; fi\n' +
+        '  else for C in "$B0" "$B1"; do if [ -f "$C" ] && is_vendor "$C"; then cp -f "$C" "$V.tmp" && chmod 0644 "$V.tmp" && mv -f "$V.tmp" "$V" && break; fi; done; fi\n' +
         'fi\n' +
         'if [ -f "$V" ] && [ ! -f "$B0" ]; then cp -f "$V" "$B0" 2>/dev/null; fi\n' +
         'if [ "$CURK" = "persist" ] && [ ! -f "$P" ]; then cp -f "$F" "$P.tmp" && chmod 0644 "$P.tmp" && mv -f "$P.tmp" "$P"; fi\n' +
@@ -655,9 +686,11 @@ function fwHookInstallScript() {
         'true';
 }
 // Removes only Vetro's own hook file. Other hook files keep the dispatcher; when none remain, the vendor script is put
-// back from the canonical backup or an older backup. A script the owner or a firmware update changed is left alone.
+// back from a valid canonical or older backup, or the shared fallback hook is written. A script the owner or a
+// firmware update changed is left alone.
 function fwHookRemoveScript() {
     var disp = Buffer.from(fwDispatcherScript()).toString('base64');
+    var fallback = Buffer.from(fwFallbackScript()).toString('base64');
     return 'set +e\n' +
         'F=' + FW_HOOK + '\n' +
         'D=' + FW_HOOK_DIR + '\n' +
@@ -666,7 +699,9 @@ function fwHookRemoveScript() {
         'B0=' + FW_HOOK_OLD_BAK + '\n' +
         'B1=' + FW_HOOK_PHYSMAP_BAK + '\n' +
         'TOOL="' + FW_HOOK_MARK + '|' + FW_HOOK_PHYSMAP + '|' + FW_HOOK_TIZENFORGE + '|' + FW_DISPATCHER_MARK + '"\n' +
+        fwIsVendorScript() +
         'DB=' + disp + '\n' +
+        'FB=' + fallback + '\n' +
         'rm -f "$H" "$H.vetro.tmp"\n' +
         'if ls "$D"/*.sh >/dev/null 2>&1; then\n' +
         '  if ! grep -q "' + FW_DISPATCHER_MARK + '" "$F" 2>/dev/null; then echo "$DB" | base64 -d > "$F.vetro.tmp" && chmod 0777 "$F.vetro.tmp" && mv -f "$F.vetro.tmp" "$F"; fi\n' +
@@ -677,8 +712,8 @@ function fwHookRemoveScript() {
         'elif grep -q "' + FW_HOOK_MARK + '" "$F" 2>/dev/null; then VK=ours\n' +
         'else VK=other; fi\n' +
         'if [ "$VK" = "other" ]; then echo "vetro-hook: unchanged"; exit 0; fi\n' +
-        'for C in "$V" "$B0" "$B1"; do if [ -f "$C" ] && ! grep -Eq "$TOOL" "$C" 2>/dev/null; then cp -f "$C" "$F.vetro.tmp" && chmod 0777 "$F.vetro.tmp" && mv -f "$F.vetro.tmp" "$F" && echo "vetro-hook: restored" && exit 0; fi; done\n' +
-        'echo "vetro-hook: no backup"\n' +
+        'for C in "$V" "$B0" "$B1"; do if [ -f "$C" ] && is_vendor "$C"; then cp -f "$C" "$F.vetro.tmp" && chmod 0777 "$F.vetro.tmp" && mv -f "$F.vetro.tmp" "$F" && echo "vetro-hook: restored" && exit 0; fi; done\n' +
+        'echo "$FB" | base64 -d > "$F.vetro.tmp" && chmod 0777 "$F.vetro.tmp" && mv -f "$F.vetro.tmp" "$F" && echo "vetro-hook: restored fallback" || { echo "vetro-hook: write failed"; exit 0; }\n' +
         'true';
 }
 
@@ -1090,6 +1125,6 @@ Wins.prototype.bootAmbient = function (mine, id, did) {
 };
 
 module.exports = {Wins: Wins, stop: stop, parse: parse, IDS: IDS, MASK_WINS: MASK_WINS, MASK_IDS: MASK_IDS, TELEMETRY_MASK: TELEMETRY_MASK,
-    wantedMasks: wantedMasks, bootFactsScript: bootFactsScript, hookWanted: hookWanted, maskState: maskState, fwUnmaskScript: fwUnmaskScript, FILE: FILE, AUTOUPDATE: AUTOUPDATE, FWSERVICE: FWSERVICE, FWUNITS: FWUNITS, FWMARKERS: FWMARKERS, FW_HOOK: FW_HOOK, fwHookScript: fwHookScript, fwDispatcherScript: fwDispatcherScript, FW_HOOK_DIR: FW_HOOK_DIR, FW_HOOK_FILE: FW_HOOK_FILE, FW_HOOK_PERSIST_FILE: FW_HOOK_PERSIST_FILE, FW_HOOK_TF_FILE: FW_HOOK_TF_FILE, FW_HOOK_BAK: FW_HOOK_BAK, FW_HOOK_OLD_BAK: FW_HOOK_OLD_BAK, FW_HOOK_PHYSMAP_BAK: FW_HOOK_PHYSMAP_BAK, FW_HOOK_MARK: FW_HOOK_MARK, FW_HOOK_PHYSMAP: FW_HOOK_PHYSMAP, FW_HOOK_TIZENFORGE: FW_HOOK_TIZENFORGE, FW_DISPATCHER_MARK: FW_DISPATCHER_MARK, MULTISCREEN_FLAG: MULTISCREEN_FLAG, AMBIENT_ID: AMBIENT_ID, TELEMETRY_HOST: TELEMETRY_HOST, TELEMETRY_UNITS: TELEMETRY_UNITS, TELEMETRY_BRAKES: TELEMETRY_BRAKES, MULTISCREEN_ID: MULTISCREEN_ID,
+    wantedMasks: wantedMasks, bootFactsScript: bootFactsScript, hookWanted: hookWanted, maskState: maskState, fwUnmaskScript: fwUnmaskScript, FILE: FILE, AUTOUPDATE: AUTOUPDATE, FWSERVICE: FWSERVICE, FWUNITS: FWUNITS, FWMARKERS: FWMARKERS, FW_HOOK: FW_HOOK, fwHookScript: fwHookScript, fwDispatcherScript: fwDispatcherScript, fwFallbackScript: fwFallbackScript, FW_HOOK_FALLBACK_SHA: FW_HOOK_FALLBACK_SHA, FW_HOOK_DIR: FW_HOOK_DIR, FW_HOOK_FILE: FW_HOOK_FILE, FW_HOOK_PERSIST_FILE: FW_HOOK_PERSIST_FILE, FW_HOOK_TF_FILE: FW_HOOK_TF_FILE, FW_HOOK_BAK: FW_HOOK_BAK, FW_HOOK_OLD_BAK: FW_HOOK_OLD_BAK, FW_HOOK_PHYSMAP_BAK: FW_HOOK_PHYSMAP_BAK, FW_HOOK_MARK: FW_HOOK_MARK, FW_HOOK_PHYSMAP: FW_HOOK_PHYSMAP, FW_HOOK_TIZENFORGE: FW_HOOK_TIZENFORGE, FW_DISPATCHER_MARK: FW_DISPATCHER_MARK, MULTISCREEN_FLAG: MULTISCREEN_FLAG, AMBIENT_ID: AMBIENT_ID, TELEMETRY_HOST: TELEMETRY_HOST, TELEMETRY_UNITS: TELEMETRY_UNITS, TELEMETRY_BRAKES: TELEMETRY_BRAKES, MULTISCREEN_ID: MULTISCREEN_ID,
     AIRPLAY_FLAGS: AIRPLAY_FLAGS, AIRPLAY_UNITS: AIRPLAY_UNITS, currentBoot: currentBoot,
     STANDALONE_FLAG: STANDALONE_FLAG, FW_GUARD: FW_GUARD, FW_GUARD_DIR: FW_GUARD_DIR, FW_GUARD_FILES: FW_GUARD_FILES, FW_DNS_HOSTS: FW_DNS_HOSTS, FW_LOCK_REV: FW_LOCK_REV, FW_STANDALONE_OTN: FW_STANDALONE_OTN};
