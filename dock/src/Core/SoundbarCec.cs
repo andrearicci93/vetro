@@ -153,11 +153,13 @@ namespace Launcher.Core
 
         private bool _out;
         private int _sentLevel, _waiting, _waitingDirection, _lastDirection, _taken, _takenSum;
-        private bool _timedOut;
+        private bool _timedOut, _lastTimedOut;
         private double _sentAt, _readyAt = double.MinValue;
 
         /// <summary>A press is out, or waits: the bar is not final yet.</summary>
         public bool Busy { get { return _out || _waiting > 0; } }
+        /// <summary>The last press ended without a report: it was lost, or the level is at its end.</summary>
+        public bool Unreported { get { return _lastTimedOut; } }
         /// <summary>The direction of the press to send on <see cref="Step.Send"/>.</summary>
         public int Direction { get { return _lastDirection; } }
         /// <summary>
@@ -185,6 +187,7 @@ namespace Launcher.Core
                 if (level == _sentLevel && now - _sentAt < Timeout) return Step.Wait;
                 if (level != _sentLevel) { _taken++; _takenSum += Math.Abs(level - _sentLevel); _readyAt = now + Gap; }
                 else { _timedOut = true; _readyAt = now; }
+                _lastTimedOut = level == _sentLevel;
                 _out = false;
             }
             if (_waiting == 0) return Step.Done;
@@ -200,6 +203,25 @@ namespace Launcher.Core
         {
             _out = true; _sentLevel = level; _sentAt = now; _lastDirection = direction;
         }
+    }
+
+    /// <summary>
+    /// The shell line that presses and releases a key at the HDMI-CEC service. The service wants the time of the press on CLOCK_MONOTONIC
+    /// (ms), as Samsung's volume app sends it. /proc/uptime also counts the time the TV was suspended: after a standby it is far ahead,
+    /// and the service then answers true and sends nothing (GQ55LS03B, firmware 1720.7, 2026-12-27).
+    /// </summary>
+    internal static class CecKey
+    {
+        public const int HoldMs = 90;   // a short press
+
+        public static string Script(string native, long monotonicMs)
+        {
+            return "k() { busctl call org.tizen.tv.hdmicec /org/tizen/volumeapp/CommunicationChannel/cec org.tizen.volumeapp.DbusCommunication Send " +
+                "\"a(ss)\" 4 key " + native + " type $1 device SR time $2 >/dev/null 2>&1; }; " +
+                "k pressed " + Ms(monotonicMs) + "; sleep 0.09; k released " + Ms(monotonicMs + HoldMs);
+        }
+
+        private static string Ms(long ms) { return ms.ToString(System.Globalization.CultureInfo.InvariantCulture); }
     }
 
     /// <summary>

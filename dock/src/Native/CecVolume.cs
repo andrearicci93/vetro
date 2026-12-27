@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using Launcher.Core;
 
@@ -44,15 +45,14 @@ namespace Launcher.Native
 
         /// <summary>
         /// Presses and releases a Vol key at the service, as Samsung's volume app does (D-Bus, the volume app's own channel): the service
-        /// sends it over HDMI-CEC and the receiver reports its new level. The service wants a real time (ms since boot) and a short press.
+        /// sends it over HDMI-CEC and the receiver reports its new level. The time of the press comes from Stopwatch, which is
+        /// CLOCK_MONOTONIC here (see <see cref="CecKey"/>).
         /// Started in the background; one press at a time (see <see cref="CecPresses"/>).
         /// </summary>
         public static int SendKey(string native)
         {
-            string send = "busctl call org.tizen.tv.hdmicec /org/tizen/volumeapp/CommunicationChannel/cec org.tizen.volumeapp.DbusCommunication Send " +
-                "\"a(ss)\" 4 key " + native + " type $1 device SR time $(awk '{printf \"%d\", $1*1000}' /proc/uptime) >/dev/null 2>&1";
-            string line = "k() { " + send + "; }; k pressed; sleep 0.09; k released";
-            return Libc.system("( " + line + " ) </dev/null >/dev/null 2>&1 &");
+            long now = (long)(Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency);
+            return Libc.system("( " + CecKey.Script(native, now) + " ) </dev/null >/dev/null 2>&1 &");
         }
 
         private bool Resolve(int pid)

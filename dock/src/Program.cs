@@ -2565,7 +2565,8 @@ namespace Launcher
                 }
                 if (!done) return 1;
                 if (!_sbMuteKey && SoundbarPresses.ObservedStep > 0) SoundbarSteps.Learn(level - SoundbarPresses.ObservedStep, level, 1);
-                Log("receiver: receiver reports " + level + (muted ? " muted" : "") + " after " + _sbPolls * 50 + " ms");
+                bool reported = _sbMuteKey ? muted != _sbMutedBefore : !SoundbarPresses.Unreported;
+                if (read) Log("receiver: " + (reported ? "receiver reports " : "no report from the receiver, still ") + level + (muted ? " muted" : "") + " after " + _sbPolls * 50 + " ms");
                 if (read)
                 {
                     ReceiverSeen.Changed(level, muted, true);   // drawn here: the watch does not take it for another remote's

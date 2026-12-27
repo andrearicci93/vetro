@@ -81,6 +81,7 @@ namespace Launcher.Tests
                 T.Eq(p.Observe(100, t - 0.01), W, "no report yet");
                 T.Eq(p.Observe(100, t + 0.01), D, "no report in time (its end of the range): final as it is");
                 T.Eq(p.ObservedStep, 0, "nothing learnt from it");
+                T.True(p.Unreported, "and the log says there was no report");
 
                 // A slow report: the second press times out and the third goes; both land in one report. No step is learnt from it.
                 p.Press(1, 18, 2.0); p.Press(1, 18, 2.1); p.Press(1, 18, 2.2);
@@ -88,6 +89,7 @@ namespace Launcher.Tests
                 T.Eq(p.Observe(20, 2.4 + g), S, "the second goes");
                 T.Eq(p.Observe(20, 2.4 + g + t + 0.01), S, "its report is late: the third goes anyway");
                 T.Eq(p.Observe(24, 5.0), D, "24: both landed");
+                T.True(!p.Unreported, "the last press was reported");
                 T.Eq(p.ObservedStep, 0, "+2 then +4 says nothing about the step (it would read 3)");
 
                 p.Press(1, 20, 8.0); p.Press(1, 20, 8.1); p.Press(-1, 20, 8.2);
@@ -98,6 +100,14 @@ namespace Launcher.Tests
 
                 p.Press(1, 30, 12.0); p.Press(1, 30, 12.1); p.Reset();
                 T.True(!p.Busy, "Reset lets every press go");
+            });
+
+            T.Run("soundbar: the key carries the caller's monotonic time, not the TV's uptime", () =>
+            {
+                string s = CecKey.Script("XF86AudioRaiseVolume", 8700123);
+                T.True(s.Contains("key XF86AudioRaiseVolume type $1 device SR time $2"), "the key, its state and its time");
+                T.True(s.Contains("k pressed 8700123; sleep 0.09; k released 8700213"), "the release is 90 ms after the press");
+                T.True(!s.Contains("uptime"), "/proc/uptime counts standby, the CEC service does not");
             });
 
             T.Run("soundbar: a level changed by another remote draws the bar, Vetro's own presses do not draw it twice", () =>
