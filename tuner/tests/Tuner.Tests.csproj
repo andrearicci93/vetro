@@ -30,6 +30,7 @@
     <Compile Include="../src/Core/KeyGate.cs" />
     <Compile Include="../src/Core/OverlayFlag.cs" />
     <Compile Include="../src/Core/FrontApp.cs" />
+    <Compile Include="../src/Core/CastScreen.cs" />
     <Compile Include="../src/Core/ClientFolders.cs" />
     <Compile Include="../src/Core/InfoPanel.cs" />
     <Compile Include="../src/Core/ProgressRow.cs" />

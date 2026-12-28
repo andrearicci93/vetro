@@ -354,15 +354,15 @@
   };
   screens.info = function (c) {
     Tv.setVeil(Tv.veil(c), 'info');
-    var R = px('--vetro-tv-info-right'), LG = px('--vetro-tv-logo-info'), num = T(c, '7', X0, 590, 64, 1, 200, 200, false, 'v'), nmx = X0 + Tv.textW('7', 64, 200) + 20;
-    logo(c, 'Cinema', R - LG, 584, LG);
-    T(c, 'Cinema', nmx, 606, 36, 1, 600, R - LG - 32 - nmx, false, 'v muted');
-    Tv.onBaseline(num, 64, 606, 36);
-    T(c, 'La notte del cacciatore', X0, 672, 72, 1, 600, R - X0, false, 'v');
-    Tv.progressRow(c, X0, X1, 780, 826, '21:20', '23:05', '1 h 13 min left', .31);
-    var d = T(c, 'A preacher with a past comes to a quiet river town, and two children hold the secret he wants. Before the night is over, everyone has to decide whom to trust.', X0, 860, 30, 1, 500, X1 - X0, false, 'v muted');
-    d.style.whiteSpace = 'normal'; d.style.lineHeight = '42px'; d.style.maxHeight = '84px'; d.style.overflow = 'hidden'; d.style.display = '-webkit-box'; d.style.webkitBoxOrient = 'vertical'; d.style.webkitLineClamp = '2';
-    var nx = X0 + Tv.textW('Next', 30, 500) + 20, ntx = nx + Tv.textW('23:05', 30, 500) + 20;   // the Next line on the third line's baseline (975)
+    var R = px('--vetro-tv-info-right'), LG = px('--vetro-tv-logo-info'), num = T(c, '7', X0, 506, 64, 1, 200, 200, false, 'v'), nmx = X0 + Tv.textW('7', 64, 200) + 20;
+    logo(c, 'Cinema', R - LG, 500, LG);
+    T(c, 'Cinema', nmx, 522, 36, 1, 600, R - LG - 32 - nmx, false, 'v muted');
+    Tv.onBaseline(num, 64, 522, 36);
+    T(c, 'La notte del cacciatore', X0, 588, 72, 1, 600, R - X0, false, 'v');
+    Tv.progressRow(c, X0, X1, 696, 742, '21:20', '23:05', '1 h 13 min left', .31);
+    var d = T(c, 'A preacher with a past comes to a quiet river town, and two children hold the secret he wants. Before the night is over, everyone has to decide whom to trust.', X0, 776, 30, 1, 500, X1 - X0, false, 'v muted');
+    d.style.whiteSpace = 'normal'; d.style.lineHeight = '42px'; d.style.maxHeight = '168px'; d.style.overflow = 'hidden'; d.style.display = '-webkit-box'; d.style.webkitBoxOrient = 'vertical'; d.style.webkitLineClamp = '4';
+    var nx = X0 + Tv.textW('Next', 30, 500) + 20, ntx = nx + Tv.textW('23:05', 30, 500) + 20;   // the Next line on the fifth line's baseline (975)
     T(c, 'Next', X0, 950, 30, 1, 500, 200, false, 'v faint'); T(c, '23:05', nx, 950, 30, 1, 500, 200, false, 'v muted'); T(c, 'The Night Watch', ntx, 950, 30, 1, 500, X1 - ntx, false, 'v muted');
     T(c, '21:44', R + 4, 776, 88, 1, 200, 400, true, 'v');
     T(c, 'Wednesday 11 November', R, 878, 26, 1, 500, 500, true, 'v muted');

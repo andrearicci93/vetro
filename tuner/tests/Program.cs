@@ -160,6 +160,7 @@ internal static partial class Tests
         InfoTests();
         SubtitleTests();
         SubtitleHandoffTests();
+        CastScreenTests();
         ProgressRowTests();
         TextMetricsTests();
         LogoChecks();

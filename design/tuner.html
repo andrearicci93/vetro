@@ -96,18 +96,18 @@
       show: function (i) {
         g.innerHTML = '';
         var c = CH[i], p = prog(c, i), now = new Date();
-        var num = txt(g, String(c.num), X0, 590, 64, 'v w200', 300), nmx = X0 + Tv.textW(String(c.num), 64, 200) + 20;
-        setLogo(logoEl(g, LGI), c, R - LGI, 584, LGI);
-        txt(g, c.name, nmx, 606, 36, 'v muted w600', R - LGI - 32 - nmx);
-        Tv.onBaseline(num, 64, 606, 36);                                 // the number stands on the name's baseline
-        if (p) txt(g, p.title, X0, 672, 72, 'v w600', R - X0); else txt(g, 'No programme information', X0, 684, 56, 'v faint w600', R - X0);
-        if (p) Tv.progressRow(g, X0, COL, 780, 826, hhmm(p.start), hhmm(p.end), left(p), frac(p));
+        var num = txt(g, String(c.num), X0, 506, 64, 'v w200', 300), nmx = X0 + Tv.textW(String(c.num), 64, 200) + 20;
+        setLogo(logoEl(g, LGI), c, R - LGI, 500, LGI);
+        txt(g, c.name, nmx, 522, 36, 'v muted w600', R - LGI - 32 - nmx);
+        Tv.onBaseline(num, 64, 522, 36);                                 // the number stands on the name's baseline
+        if (p) txt(g, p.title, X0, 588, 72, 'v w600', R - X0); else txt(g, 'No programme information', X0, 600, 56, 'v faint w600', R - X0);
+        if (p) Tv.progressRow(g, X0, COL, 696, 742, hhmm(p.start), hhmm(p.end), left(p), frac(p));
         txt(g, hhmm(now / 1000), R + 4, 776, 88, 'v w200', 400, true);
         txt(g, DAYS[now.getDay()] + ' ' + now.getDate() + ' ' + MONTHS[now.getMonth()], R, 878, 26, 'v muted', 500, true);
         txt(g, c.radio ? 'Antenna · Radio' : 'Antenna', R, 918, 26, 'v muted', 500, true);
         txt(g, 'Audio: ' + AUDIO[audio], R, 958, 26, 'v muted', 500, true);
-        if (p) { var d = txt(g, DESC, X0, 866, 30, 'v muted', COL - X0); d.style.whiteSpace = 'normal'; d.style.lineHeight = '42px'; d.style.top = (866 - 6) + 'px'; d.style.maxHeight = (2 * 42) + 'px'; d.style.overflow = 'hidden'; d.style.display = '-webkit-box'; d.style.webkitBoxOrient = 'vertical'; d.style.webkitLineClamp = '2'; }
-        // the Next line, where a third line of description would be (baseline 975): "Next" .64, start and title .76, 20 px apart; empty when there is no next programme (radios)
+        if (p) { var d = txt(g, DESC, X0, 782, 30, 'v muted', COL - X0); d.style.whiteSpace = 'normal'; d.style.lineHeight = '42px'; d.style.top = (782 - 6) + 'px'; d.style.maxHeight = (4 * 42) + 'px'; d.style.overflow = 'hidden'; d.style.display = '-webkit-box'; d.style.webkitBoxOrient = 'vertical'; d.style.webkitLineClamp = '4'; }
+        // the Next line, where a fifth line of description would be (baseline 975): "Next" .64, start and title .76, 20 px apart; empty when there is no next programme (radios)
         if (p) {
           var nt = hhmm(p.end), tx = X0 + Tv.textW('Next', 30, 500) + 20, ix = tx + Tv.textW(nt, 30, 500) + 20;
           txt(g, 'Next', X0, 950, 30, 'v faint', 200); txt(g, nt, tx, 950, 30, 'v muted', 200); txt(g, fit(TITLES[(i + 5) % TITLES.length], 30, 500, COL - ix), ix, 950, 30, 'v muted', COL - ix);
