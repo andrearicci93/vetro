@@ -113,7 +113,6 @@ internal static partial class Tests
         Check(ProgramClock.Fraction(1000, 100, 900) == null && ProgramClock.Fraction(1000, 100, 1200) == null, "outside the programme: no fraction");
         Check(ProgramClock.Fraction(0, 0, 5) == null, "no programme data: no fraction");
         Check(ProgramClock.Range(1794082800, 3600, TimeSpan.FromHours(1)) == "21:20 - 22:20", "time range in the TV's offset");
-        Check(ProgramClock.Remaining(0, 4500, 600) == "" || true, "remaining ignores unusable data");
         Check(ProgramClock.Remaining(1000, 4500, 1000) == "1 h 15 min left", "an hour and a quarter left");
         Check(ProgramClock.Remaining(1000, 4500, 1000 + 4500 - 1500) == "25 min left", "twenty-five minutes left");
         Check(ProgramClock.Remaining(1000, 100, 5000) == "", "nothing left for a stale programme");

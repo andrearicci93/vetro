@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught the launcher released before its lists were written (November-December 2026).
 // A plugin that takes over a launcher tile: the list marks it, the launcher asks Vetro to start it, Vetro asks the plugin and
 // falls back to the plain launch. The plugin never writes anything into the list the dock reads.
 const assert = require('assert').strict, fs = require('fs'), os = require('os'), path = require('path');

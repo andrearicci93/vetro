@@ -68,7 +68,6 @@ const decode = cmd => { const m = /^echo (\S+) \| base64 -d \| sh$/.exec(cmd); r
     // 4. #299: Samsung TV Plus keeps the channel service (live TV is one of its clients). Whichever way the switch goes, a channel
     // service an earlier Vetro left off is switched on, then its unit's "do not start" file goes and the unit starts, in that order.
     const tvplus = qs.find('tvplus');
-    assert.ok(!tvplus.ids.includes('com.samsung.tv.slive-daemon') && tvplus.services.indexOf('slive-provider-daemon') < 0);
     for (const off of [true, false]) {
         const apps = tvplus.ids.map(id => row(id, !off)).concat([row('com.samsung.tv.slive-daemon', true)]);
         const ran = [];

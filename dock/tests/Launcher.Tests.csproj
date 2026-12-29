@@ -6,6 +6,9 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>Launcher.Tests</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The 20,000-iteration allocation checks can switch JIT tiers after
+         warm-up. Compile once so the measured loops run at a stable tier. -->
+    <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../src/Core/*.cs" Link="Core/%(Filename)%(Extension)" />

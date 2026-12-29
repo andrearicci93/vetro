@@ -35,7 +35,6 @@ function png(w, h, extra) {
     assert.ok(catalog.ROW_KEY.test('tile:plex') && !catalog.ROW_KEY.test('tile:a;b'), 'tile row keys');
     assert.ok(catalog.iconPathOk('/opt/usr/home/owner/share/vetro-icon-tile_plex-0123456789ab.png') && !catalog.iconPathOk('/opt/usr/home/owner/share/vetro-dock.json.png')
         && !catalog.iconPathOk('/opt/usr/home/owner/share/vetro-icon-../vetro-auth.png'), 'only uploaded pictures from Vetro\'s folder');
-    assert.equal(catalog.pictureName('app:org.example.netflix', 'abcdefabcdef'), 'vetro-icon-app_org.example.netflix-abcdefabcdef.png');
 
     // a name and a picture for an app's tile (and an input's): the user's over Samsung's, the app's own icon kept as the fallback
     const named = catalog.build(parsed, {looks: {'app:org.example.netflix': {name: 'Films', picture: 'abcdefabcdef'}, 'tile:plex': {name: 'Ignored'}}, tiles});

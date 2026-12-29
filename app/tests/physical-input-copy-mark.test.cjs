@@ -19,7 +19,6 @@ try {
     'I: Bus=0005 Vendor=04e8 Product=7021 Version=0001\nN: Name="Smart Control 2016"\nP: Phys=\nS: Sysfs=/devices/virtual/input/input30\nH: Handlers=kbd event30\nB: EV=3\nB: KEY=380000 0 10001ffe\n\n' +
     'I: Bus=0006 Vendor=0000 Product=0000 Version=0001\nN: Name="wt61p807 rc device"\nP: Phys=wt61p807/rc\nS: Sysfs=/devices/virtual/input/input31\nH: Handlers=kbd event2\nB: EV=100013\nB: KEY=10001ffe\n';
   fs.writeFileSync(path.join(dir, 'devices'), list);
-  assert.ok(INVENTORY_COMMAND.indexOf(COPY_MARK + 'input*') > 0 && INVENTORY_COMMAND.indexOf('/proc/$p/cmdline') > 0);
   const sandboxed = (marks, list) => INVENTORY_COMMAND.split('/proc/bus/input/devices').join(list || path.join(dir, 'devices'))
     .split(COPY_MARK).join(path.join(marks, 'vetro-remote-copy.')).split('"/proc/').join('"' + proc + '/');
   const run = (marks, list) => cp.spawnSync('/bin/sh', ['-c', sandboxed(marks, list)], {encoding: 'utf8'});

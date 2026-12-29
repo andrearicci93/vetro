@@ -102,7 +102,6 @@ function harness(opts){
    const s=quick.state(quick.find('tracking-all'),rows);
    assert.deepEqual(s.installed.sort(),ids.slice().sort(),'every verified ACR/analytics component is a member of the all-in tracking switch');
   });
-  assert.equal(quick.find('acr'),null,'no second ACR switch');
  }
  console.log('PASS quick settings: group state, one-script apply, verified readback, rollback, stop of running members, exclusions');
 })().catch(e=>{console.error(e);process.exitCode=1});

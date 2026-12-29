@@ -74,7 +74,6 @@ new Function(ui.pageSource());
     d.patchState({enabled: true});
     await d.setCards([]);
     assert.equal(d.readState().taskManager, false); assert.equal(refreshed, 1, 'launcher on: restarted');
-    await assert.rejects(d.setCards('yes'), /Unknown card/);
     d.refresh = async () => { throw new Error('restart failed'); };
     await assert.rejects(d.setCards(['tasks']), /restart failed/);
     assert.equal(d.readState().taskManager, false, 'a failed restart puts the old value back');

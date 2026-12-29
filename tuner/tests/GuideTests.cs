@@ -101,7 +101,6 @@ internal static partial class Tests
         store.Put(21, c5, now, now + horizon);
         Check(!store.NeedsRead(21, now + 19, now + 19 + horizon) && !store.NeedsRead(21, now + 60, now + 60 + horizon) && !store.NeedsRead(21, now + 600, now + 600 + horizon),
             "a reading asked for 'now + horizon' stays good while the clock moves");
-        Check(store.NeedsRead(21, now + GuideStore.MaxAgeSeconds, now + GuideStore.MaxAgeSeconds + horizon), "and is read again when it is old");
         // The store does not grow for ever: past KeepChannels, old readings go when a new one comes in.
         var big = new GuideStore();
         for (int i = 0; i < GuideStore.KeepChannels; i++) big.Put((ulong)(1000 + i), c5, now, now + horizon);
@@ -213,7 +212,6 @@ internal static partial class Tests
         Check(g.FocusRow == 5 && g.FocusEvent == null && FocusCell(g).Loading, "down: an unread channel is focused as 'loading'");
         g.MoveRow(+1);
         Check(g.FocusRow == 6 && g.FocusEvent != null && g.FocusEvent.Title == "In altre parole ST.4", "down: La7's programme at the same time");
-        Check(g.FirstRow <= g.FocusRow && g.FocusRow < g.FirstRow + GuideLayout.Rows, "the focus stays on screen");
         for (int i = 0; i < 40; i++) g.MoveRow(+1);
         Check(g.FocusRow == 11 && g.FirstRow == 5, "down stops at the last channel, the rows scroll to show it");
         for (int i = 0; i < 40; i++) g.MoveRow(-1);

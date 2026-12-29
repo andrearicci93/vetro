@@ -441,7 +441,7 @@ async function openDetails(r) {
   assert.ok(t.screen.innerHTML.includes('id="pin" hidden'), 'the sign-in code slot is still reserved');
   assert.ok(/<div class="diag "/.test(t.screen.innerHTML) && t.screen.innerHTML.includes('aria-label="Down"><svg') && t.screen.innerHTML.includes('</span>for details'));
   assert.ok(!t.screen.innerHTML.includes('For support, read out'), 'the support line is behind Details');
-  assert.ok(!t.timers.some(x => x.ms === 5000 && false) && posted(t).length === 0, 'nothing is changed just by opening the screen');
+  assert.ok(posted(t).length === 0, 'nothing is changed just by opening the screen');
   assert.ok(!/border-top|borderTop/.test(html.slice(html.indexOf('.tile{'), html.indexOf('.diag{'))), 'no coloured top edge on the rounded tiles');
   // Switching: the first tile asks for the opposite of what it shows, shows "Working" meanwhile, then what the service says.
   let pending;

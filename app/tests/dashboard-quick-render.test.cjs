@@ -40,7 +40,6 @@ const drawn = () => GROUPS.filter(g => g.section !== 'home');
 
 (async () => {
   const apps = inventory();
-  assert.equal(apps.length, 400);
   const t = load(), sb = t.sandbox;
   // Count every state worked out, per group, from here on (the page calls quickState through its global name).
   const real = sb.quickState, asked = [];

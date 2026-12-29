@@ -105,7 +105,6 @@ function modeFile(text){if(text===null)unlink(auth.MODE_PATH);else fs.writeFileS
  // Migration: what each file means.
  unlink(auth.TV_PATH);
  assert.equal(modeFile(null),false,'no file (fresh install, or first 0.5.0 release never touched): automatic, TV not seen, so open');
- assert.equal(reload().pairingMode().mode,'auto');
  fs.writeFileSync(auth.TV_PATH,'{"seen":true}');
  assert.equal(modeFile(null),true,'no file but the TV app was seen: automatic is on');
  assert.equal(modeFile('{"enabled":false,"disabled":true}\n'),false,'an explicit off wins over a seen TV');

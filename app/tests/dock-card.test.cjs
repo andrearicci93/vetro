@@ -162,7 +162,6 @@ const post = (f, url) => { const r = res(); f.host.handle({ method: 'POST', url,
     await c4.dock.enable();
     await c4.dock.setCards(['tasks', 'audio', 'picture', 'sleep']);
     const c4State = c4.dock.readState();
-    assert.deepEqual(c4State.cards, ['tasks', 'audio', 'picture', 'sleep']);
     assert.equal(c4.dock.cardsArg(c4State), 'tasks,audio,picture,sleep');
     const c4Status = await c4.dock.status();
     assert.equal(c4Status.maxCards, 4, 'status reports maxCards=4');

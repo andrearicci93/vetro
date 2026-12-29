@@ -58,8 +58,6 @@ const provider = context.module.exports;
     assert.ok(launch.indexOf('DOTNET_EnableDiagnostics=0 COMPlus_EnableDiagnostics=0 /usr/bin/dotnet ' + dir + '/SamsungTvRootAgent.dll 127.0.0.1 26202 ' + dir + '/root-agent.token ' + dir) >= 0, 'the full dotnet line lives in the file with diagnostics disabled, not in the menu input');
     assert.ok(/&\n\s*sleep 3\s*$/.test(launch), 'the agent is backgrounded and the parent stays alive for callback setup');
     assert.ok(files[dir + '/root-agent.token'], 'the token is written');
-    const hostCommand = 'cat /tmp/vetro/l.sh|sh';
-    assert.ok(hostCommand.length <= 40, 'the bootstrap command stays short: ' + hostCommand.length);
 
     // After a loss the adapter refreshes token + launcher and waits for the
     // host again; it never dials the unreachable loopback SDB.

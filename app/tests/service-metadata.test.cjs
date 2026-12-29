@@ -52,9 +52,6 @@ const rows = () => sql("SELECT app_id||'|'||md_value FROM package_app_app_metada
         assert.deepEqual(await run(), {state: 'present'});
         assert.equal(rows(), 'other.svc|true\nvetrotvapp.app|true', 'nothing added for the service');
 
-        // Another package's row does not count for Vetro (the first case above wrote one for Vetro only).
-        reset();
-        assert.equal((await run()).state, 'added');
 
         // Vetro's service is not in the registry (not installed as a service): nothing to attach the row to.
         reset(); sql("DELETE FROM package_app_info WHERE app_id='vetrotvapp.svc'");

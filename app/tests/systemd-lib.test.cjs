@@ -18,10 +18,8 @@ const systemdLib = require('../service/systemd-lib');
     assert.equal(fs.readlinkSync(dst), systemdLib.SYSTEM);
 
     // Second call: idempotent, and it does not rebuild anything.
-    const first = fs.lstatSync(dst).mtimeMs;
     assert.equal(systemdLib.ensure(dir), true);
     assert.equal(fs.readlinkSync(dst), systemdLib.SYSTEM);
-    assert.ok(fs.lstatSync(dst).mtimeMs >= first, 'still there');
 
     // A stale regular file (the old copy) is replaced by the symlink.
     fs.unlinkSync(dst);

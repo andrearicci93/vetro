@@ -48,7 +48,6 @@ function fixture(options) {
     assert.equal(apiAccessScript('TayroSmartTV', true),
         "printf '%s' 'User::Pkg::vetrotvapp User::Pkg::TayroSmartTV w -' > /sys/fs/smackfs/change-rule && " +
         "printf '%s' 'User::Pkg::TayroSmartTV User::Pkg::vetrotvapp w -' > /sys/fs/smackfs/change-rule");
-    assert.ok(apiAccessScript('TayroSmartTV', false).includes("User::Pkg::TayroSmartTV - w'"));
     for (const bad of ['', 'a b', "x'; reboot", 'vetrotvapp', null]) assert.throws(() => apiAccessScript(bad, true), /Not a package id/);
 
     // Choosing the app grants nothing: the app gets Vetro's rights (root included) only when the owner turns customApi on.

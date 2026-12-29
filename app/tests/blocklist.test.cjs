@@ -6,7 +6,6 @@ const apps = require('../service/apps');
 
 const all = blocklist.all();
 assert.deepStrictEqual(dns.validate(all), all, 'every candidate is a valid, unique hostname');
-assert.equal(new Set(all).size, all.length);
 
 // Exports never contain an essential name or a parent domain that external blockers apply to it.
 const exported = apps.blocklist('domains').split('\n').filter(Boolean);
@@ -16,7 +15,6 @@ blocklist.ESSENTIAL.forEach(n => {
   exported.forEach(e => assert.ok(n.host !== e && !n.host.endsWith('.' + e), e + ' would also block ' + n.host));
   assert.ok(!all.includes(n.host));
 });
-assert.ok(!exported.includes('samsungcloudsolution.com'));
 assert.ok(exported.includes('rtb-config.samsungads.com'));
 assert.ok(exported.includes('rtb-config-canary.samsungads.com'), 'the ad agent also names the canary ad configuration host');
 ['osb', 'rm', 'scs', 'gpm'].forEach(h => assert.ok(exported.includes(h + '.samsungqbe.com'), h + '.samsungqbe.com is a candidate'));

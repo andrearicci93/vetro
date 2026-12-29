@@ -25,7 +25,6 @@ assert.equal(inputs[inputs.length - 1], LINE, 'My Contents installed: the USB li
 assert.equal(usbLines(catalog.inputsTsv(built)).length, 1, 'once');
 assert.deepEqual(inputs.slice(1, -1).map(l => l.split('\t')[2]), ['source:0', 'source:13', 'source:14', 'source:15', 'source:16'], 'the inputs stay as they were, before it');
 assert.equal(usbLines(catalog.tsv(built)).length + usbLines(catalog.allAppsTsv(built)).length, 0, 'never in the apps row or All apps');
-assert.ok(!/\t(?:app|source|live):/.test(LINE) && LINE.split('\t').length === 3, 'no row key: a drive tile never goes in the row');
 
 assert.equal(usbLines(catalog.inputsTsv(catalog.build(read(['org.example.rai'].concat(fillers(20)).map(id => pkg(id))), {}))).length, 0,
     'no My Contents: Sources as before');

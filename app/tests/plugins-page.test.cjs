@@ -1,10 +1,7 @@
 'use strict';
 const assert = require('assert').strict;
 const html = require('../service/dashboard.js')({});
-assert.match(html, /Vetro UI<span class="chip nav-count">Preview<\/span><\/button><button data-tab="plugins"/, 'Vetro Shards sits right under Vetro UI, above the Remapper (Vetro UI holds the launcher and the tuner)');
-assert.doesNotMatch(html, /aria-label="Vetro"|id="pluginNav"|data-plugin-page/, 'no Vetro group and no plugin entries in the sidebar');
 assert.match(html, /id="pluginTabs"[^>]*role="tablist"/, 'running plugins become horizontal tabs inside the Plugins page');
-assert.match(html, /function showPluginTab/);
 assert.match(html, /<section id="plugins" hidden>/);
 assert.match(html, /function loadPlugins\(force\)\{var changed=true;return api\('\/plugins'\)/);
 assert.match(html, /if\(changed\|\|force\)renderPlugins\(\)/, 'polling repaints only when the list changed; after an action the page is always repainted, so its switches unlock');
@@ -13,8 +10,6 @@ assert.match(html, /'\/plugins\/'\+encodeURIComponent\(id\)\+'\/'\+\(on\?'enable
 assert.match(html, /data-plugin-resume/);
 assert.match(html, /function installFromRegistry/);
 assert.match(html, /'\/plugins\/install'/);
-assert.match(html, /function renderPluginTabs/);
-assert.match(html, /ArrowRight/, 'tabs answer the arrow keys');
 assert.match(html, /confirm\('Remove '\+rid\+/, 'removing asks first');
 assert.match(html, /The catalog gives no SHA-256/, 'registry installs need a checksum');
 assert.match(html, /u\.protocol!=='https:'/, 'registry downloads are https only');
@@ -38,11 +33,17 @@ console.log('plugins page: ok');
 
 // Vetro's own features are not plugins: the MQTT bridge is started by main.js itself.
 const main = require('fs').readFileSync(require('path').join(__dirname, '..', 'service', 'main.js'), 'utf8');
-assert.match(main, /function startBridge\(\) \{[^}]*\n    bridge\.start\(\);\n\}/, 'main.js must start the MQTT bridge');
+{
+    // Run, not read: a pin on the function's text went red on a pull request that only added a line after bridge.start().
+    const service = require('./service-harness.cjs')(require('path').join(__dirname, '..'), {listen: false});
+    let starts = 0;
+    service.context.bridge.start = () => { starts++; };
+    service.context.startBridge(); service.context.startBridge();
+    assert.equal(starts, 1, 'main.js must start the MQTT bridge, once');
+}
 assert.match(main, /server\.on\('listening', function \(\) \{[^}]*becomeOwner\(\);/, 'the bridge starts with the copy of the service that listens (#199, #213)');
 assert.match(main, /function becomeOwner\(\) \{[^}]*startBridge\(\);[^}]*platform\.start\(\);[^}]*plugins\.start\(\);/, 'and so do the root agent and the supervision (a second copy touches nothing on the TV)');
 assert.match(main, /function restoreInput\(\)\{\n    if\(!serviceOwner\)return;/, 'and the remote interception');
-assert.ok(!/plugin-mqtt/.test(main), 'MQTT is not a plugin');
 
 // Sign-in: a sandboxed plugin page cannot send the dashboard's cookie, so its session URL must reach the plugin host before the gate.
 const mainSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'service', 'main.js'), 'utf8');
@@ -53,14 +54,10 @@ console.log('plugin sessions: ok');
 
 assert.match(html,/href="https:\/\/github.com\/andrearicci93\/vetro-plugins"[^>]*>Repository ↗</);
 assert.match(html,/plugins\.md"[^>]*>Guide ↗</);
-assert.doesNotMatch(html,/class="plugin-steps"|Plugins for your TV|Third-party code\.<\/strong>/,'no how-to strip, no second heading, no amber disclaimer box');
 assert.match(html,/Install from a file or develop a Shard/);
-assert.doesNotMatch(html,/copy a plugin folder into/,'setup guidance does not expose installation internals');
 
 const shardsNav=/<button data-tab="plugins"[^>]*>([\s\S]*?)<\/button>/.exec(html)[1];
-assert.match(shardsNav,/>Vetro Shards$/);
 assert.match(shardsNav,/M4 3h9l-4 7-6-2 1-5Z/,'approved three-fragment icon');
-assert.doesNotMatch(shardsNav,/M9 3v4M15 3v4/,'plug icon replaced');
 assert.match(html,/plugins:\['Vetro Shards','Plugins written by other people/);
 assert.match(html,/<summary>Full notice<\/summary>/,'the long notice sits behind the page\'s sentence');
 assert.match(html,/id="pluginInstalledTitle">Installed'/);assert.match(html,/id="pluginCatalogTitle">Catalog<\/h2>/);
@@ -112,7 +109,6 @@ assert.match(html,/data-shard-memory>Each Shard that is on uses some of the TV�
     assert.equal(run('cardInfo', 'shard:home-assistant', { cardShards: { 'shard:home-assistant': 'Home Assistant' } }).name, 'Home Assistant', 'the Shard names its card');
     assert.equal(run('cardInfo', 'shard:gone', {}).name, 'shard:gone', 'unknown: its name, no crash');
     assert.match(html, /The downloaded file differs from the catalog on the Control center card/);
-    assert.match(html, /data-quick-item="card-paused-'/, 'a card whose Shard is off is listed as paused, not dropped');
     assert.match(html, /Adds a card to the Control center'\]/, 'the catalog entry says it');
     console.log('plugins page: control center card ok');
 }

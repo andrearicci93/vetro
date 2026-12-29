@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught a crash when the DNS filter gave no answer (November-December 2026).
 const assert=require('assert').strict,{Filter}=require('../service/local-dns.js');
 const cp=require('child_process'),fs=require('fs'),os=require('os'),path=require('path');
 (async()=>{

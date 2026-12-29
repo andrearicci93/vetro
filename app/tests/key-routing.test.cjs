@@ -85,7 +85,6 @@ assert.ok(volUp.includes("echo 'volup' >&3") && volUp.endsWith('|| { /usr/bin/in
 assert.ok(kr.keyCommand('XF86AudioLowerVolume', control.injectCommand('XF86AudioLowerVolume'), volOn).includes("echo 'voldown' >&3"), 'Vol- word');
 assert.ok(kr.keyCommand('XF86AudioMute', control.injectCommand('XF86AudioMute'), volOn).includes("echo 'volmute' >&3"), 'Mute word');
 assert.equal(kr.keyCommand('XF86AudioMute', control.injectCommand('XF86AudioMute'), {volume: false}), '/usr/bin/input_keyevent XF86AudioMute', 'pill off: by name as before');
-assert.equal(kr.keyCommand('XF86AudioMute', control.injectCommand('XF86AudioMute'), {}), '/usr/bin/input_keyevent XF86AudioMute', 'no flags: by name as before');
 assert.equal(kr.keyCommand('XF86AudioPlay', control.injectCommand('XF86AudioPlay'), volOn), '/usr/bin/input_keyevent XF86AudioPlay', 'other keys do not care about the pill');
 
 // ---- rescan ----

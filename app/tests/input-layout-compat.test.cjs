@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught the native input icon fallback changed for TVs it was not meant for (November 2026).
 const assert = require('assert').strict;
 const sources = require('../service/input-sources.js');
 const catalog = require('../service/dock-catalog.js');

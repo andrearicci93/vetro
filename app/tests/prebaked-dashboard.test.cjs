@@ -42,8 +42,6 @@ function baseDeps(extra) {
     assert.ok(!byName.has('service/dashboard.js'), 'build omits service/dashboard.js');
     assert.ok(!byName.has('service/tuner-page.js'), 'build omits service/tuner-page.js');
     const gz = byName.get('native/dashboard.html.gz');
-    assert.equal(gz[0], 0x1f);
-    assert.equal(gz[1], 0x8b);
     const html = zlib.gunzipSync(gz).toString('utf8');
     assert.ok(/^<!doctype html>/i.test(html) && html.includes('Vetro'), 'gunzipped asset is complete dashboard HTML');
 

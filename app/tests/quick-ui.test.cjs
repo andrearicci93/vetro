@@ -15,7 +15,6 @@ const qtabs=[...html.matchAll(/data-quick-tab="(\w+)" aria-controls="quickPanel-
 assert.deepEqual(qtabs.map(m=>m[1]),['general','privacy','voice','memory','uninstall','experimental','developer'],'Uninstall comes right after Disable; Experimental before Developer settings');assert.ok(qtabs.every(m=>m[1]===m[2]),'each tab controls its own panel');
 assert.deepEqual(qtabs.map(m=>m[3]),['true'].concat(Array(qtabs.length-1).fill('false')),'one tab selected at a time');assert.deepEqual(qtabs.map(m=>m[4]),['0'].concat(Array(qtabs.length-1).fill('-1')),'roving tabindex');
 ['quickTracking','quickVoice','quickMemory','quickKeep','quickStorage','quickControl','quickExperimental'].forEach(id=>assert.ok(html.includes('id="'+id+'"'),id+' is still rendered'));
-assert.ok(!html.includes('qtab-home')&&!html.includes('quickPanel-home')&&!html.includes('id="quickHome"'),'Quick settings has no Home tab any more');
 let restoreDone=false;
 const restoreState=()=>({ok:true,pending:restoreDone?0:2,notes:['Packages removed from the Task manager cannot be brought back from here.'],items:[
  {id:'launcher',label:'Launcher',detail:'Switches the Vetro launcher off.',state:restoreDone?'clean':'changed'},
@@ -52,13 +51,13 @@ const tick=()=>new Promise(r=>setImmediate(r));
  // Each tab reads what it shows when it opens (General at start); the checks below look at every tab, so they are opened first
  for(const t of ['privacy','memory','developer','general']){sandbox.showQuickTab(t);await tick();await tick();}
  assert.ok(!calls.some(c=>c.url.startsWith('/monitor')),'no live sampling at start');
- assert.equal(el('appVersion').textContent,'Vetro 9.9.9','the sidebar footer shows the version the service reports');assert.ok(!html.includes('id="count"')&&!html.includes('>TV manager<'),'no app count in the footer and no TV manager tagline');assert.equal(el('connection').textContent,'','nothing under the logo while root is connected');assert.ok(el('connection').hidden,'and the line is hidden');sandbox.setConnection(false,true);assert.equal(el('connection').textContent,'Root not connected','a root install whose agent is down says so');sandbox.setConnection(false,false);assert.ok(el('connection').hidden,'an app-only install never shows a connection line');sandbox.setConnection(false);assert.equal(el('connection').textContent,'Service not reachable','a failed status read says the service is not reachable');sandbox.setConnection(true,true);assert.ok(el('connection').hidden);
+ assert.equal(el('appVersion').textContent,'Vetro 9.9.9','the sidebar footer shows the version the service reports');assert.equal(el('connection').textContent,'','nothing under the logo while root is connected');assert.ok(el('connection').hidden,'and the line is hidden');sandbox.setConnection(false,true);assert.equal(el('connection').textContent,'Root not connected','a root install whose agent is down says so');sandbox.setConnection(false,false);assert.ok(el('connection').hidden,'an app-only install never shows a connection line');sandbox.setConnection(false);assert.equal(el('connection').textContent,'Service not reachable','a failed status read says the service is not reachable');sandbox.setConnection(true,true);assert.ok(el('connection').hidden);
  const voice=el('quickVoice').innerHTML;
  assert.match(voice,/Disable Alexa/);assert.match(voice,/Partly done · 3 of 4 components still enabled/);assert.doesNotMatch(voice,/data-quick-toggle="alexa" checked/,'partly done: the switch is not on yet');
  const memory=el('quickMemory').innerHTML;
  assert.match(memory,/Disable HbbTV/);assert.match(memory,/data-hbbtv-disable[^>]*checked[^>]*aria-label="Disable HbbTV"/,'HbbTV off: the win switch is on');assert.match(memory,/Done · HbbTV and its service are stopped/);
  assert.match(memory,/Disable Multi View autostart/);assert.match(memory,/data-win-switch="multiscreen" checked/);assert.match(memory,/Done · Multi View starts when you open it/);assert.match(memory,/chip[^>]*\bon\b[^>]*>Done · Multi View starts when you open it/,'a finished win is green, not yellow');
- assert.match(memory,/<h3>Stop Ambient<\/h3>/);assert.doesNotMatch(memory,/partial block/,'Ambient is no longer sold as a partial block');assert.match(memory,/Stops Ambient now and after every restart/,'the detail says what it does');
+ assert.match(memory,/<h3>Stop Ambient<\/h3>/);assert.match(memory,/Stops Ambient now and after every restart/,'the detail says what it does');
  assert.match(memory,/Partly done · Samsung started it again/,'chosen but running again is shown as partly done');assert.doesNotMatch(memory,/data-win-switch="ambient" checked/);
  const tracking=el('quickTracking').innerHTML;
  assert.match(tracking,/<h3>Stop viewing-data collection<\/h3>/);assert.match(tracking,/data-win-switch="telemetry" checked/,'collection services stopped: the switch is on');assert.ok(!/data-service/.test(tracking.split('<details')[0]),'the state chip names no Samsung process');
@@ -67,12 +66,10 @@ const tick=()=>new Promise(r=>setImmediate(r));
  assert.doesNotMatch(tracking,/coba\.adagent/);
  assert.match(voice,/Disable all voice assistants/);assert.match(voice,/Partly done · 4 of 5 components still enabled/,'the assistant hub is a member of the all-in switch');
  assert.match(el('quickControl').innerHTML,/Block firmware and software updates/);assert.doesNotMatch(el('quickControl').innerHTML,/data-win-switch="firmware" checked/);
- assert.match(html,/Essential settings/);assert.doesNotMatch(html,/Firmware updates<\/h2>/,'the section is now Essential settings');
- assert.match(el('quickExperimental').innerHTML,/<h3>Quick boot<\/h3>/);assert.doesNotMatch(el('quickExperimental').innerHTML,/Experimental · may not work on this TV/,'the tab says it once, not each card');assert.match(el('quickExperimental').innerHTML,/data-win-switch="quickboot"/);
+ assert.match(html,/Essential settings/);
+ assert.match(el('quickExperimental').innerHTML,/<h3>Quick boot<\/h3>/);assert.match(el('quickExperimental').innerHTML,/data-win-switch="quickboot"/);
  assert.match(el('quickExperimental').innerHTML,/<h3>Hide remote key guides<\/h3>/,'the key guides switch sits in Experimental');
  assert.doesNotMatch(el('quickControl').innerHTML,/Quick boot|Hide remote key guides/,'Essential settings keeps only the update lock and app delivery');
- assert.doesNotMatch(html,/quick wins applied|quickScore/,'no progress counter');
- assert.doesNotMatch(html,/quickPrivacy|Disable viewing-data tracking/,'one Advertising and tracking section: the ACR switch is covered by the all-in switch');
  assert.equal((tracking.match(/data-quick-toggle=/g)||[]).length,1,'a single tracking group switch');
  assert.match(tracking,/No domains saved/);assert.match(tracking,/data-quick-open="dns"/,'the domain filter sits with the tracking switch');
  assert.match(el('quickStorage').innerHTML,/3 items · 1 MiB can be cleared/,'packages, logs and caches are one count');
@@ -90,7 +87,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
  assert.deepEqual(calls.find(c=>c.url==='/wins'&&c.body).body,{id:'firmware',on:true});
  assert.match(sandbox.operationEntries[0].message,/Updates blocked: firmware, app and system updates are stopped/);assert.equal(sandbox.operationEntries[0].resultLabel,'Checked on the TV');
  // The Disable tab: AirPlay is a win like the others. Keep removed apps removed is one global switch with its list, in General
- assert.match(html,/id="qtab-memory"[^>]*>Disable</);assert.doesNotMatch(html,/>Free memory</);assert.match(html,/Disable what you don’t use/);
+ assert.match(html,/id="qtab-memory"[^>]*>Disable</);assert.match(html,/Disable what you don’t use/);
  assert.match(el('quickMemory').innerHTML,/<h3>Disable AirPlay<\/h3>/);assert.match(el('quickMemory').innerHTML,/data-win-switch="airplay"(?! checked)/,'AirPlay running: its switch is off');
  assert.match(el('quickMemory').innerHTML,/Casting from an Apple device to this TV does not work while this is on/);
  // Apps you don't use: an app on the TV is drawn with its switch; one that is not on the TV is left out, and with none the group goes

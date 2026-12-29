@@ -4,8 +4,9 @@ on:
   pull_request:
 permissions:
   contents: read
+# Side by side: no job needs another, and run one after the other they took the sum of all.
 jobs:
-  check:
+  app:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -14,10 +15,36 @@ jobs:
           persist-credentials: false
       - name: Application tests
         run: node app/tests/run.cjs
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: Integration fixtures
         run: node rooting/tests/run.cjs
       - name: Root Companion source checks
         run: python3 companion/verify.py --sources-only
+      - name: Diagnostic parser tests
+        run: python3 .github/scripts/test_parse_log.py
+      - name: Boot recorder tests
+        run: python3 app/tests/boot-test.test.py
+      - name: Release hygiene and architecture
+        run: python3 .github/scripts/audit_release.py
+  dotnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DOTNET_NOLOGO: 'true'
+      DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+      # The test projects have no packages: nothing to look up on nuget.org.
+      NuGetAudit: 'false'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
         with:
           dotnet-version: 10.0.x
@@ -25,7 +52,3 @@ jobs:
         run: dotnet run -c Release --project dock/tests
       - name: Tuner checks
         run: dotnet run -c Release --project tuner/tests
-      - name: Diagnostic parser tests
-        run: python3 .github/scripts/test_parse_log.py
-      - name: Release hygiene and architecture
-        run: python3 .github/scripts/audit_release.py

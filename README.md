@@ -237,7 +237,9 @@ From the repository root, run the remaining checks:
 ```sh
 node rooting/tests/run.cjs
 dotnet run -c Release --project dock/tests
+dotnet run -c Release --project tuner/tests
 python3 .github/scripts/test_parse_log.py
+python3 app/tests/boot-test.test.py
 python3 .github/scripts/audit_release.py
 python3 companion/verify.py --sources-only
 ```

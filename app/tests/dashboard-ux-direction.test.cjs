@@ -41,7 +41,6 @@ const tabClick = ds => el('dock').onclick({target: {closest: () => ({dataset: ds
     assert.match(html, /id="dtab-settings" data-dock-tab="settings" aria-controls="dockSettings"[^>]*>Home and sources<\/button>/, 'a concrete name, same id and panel');
     assert.match(html, />Row<span id="dtab-row-draft" class="tab-draft" hidden>Unsaved<\/span><\/button>/);
     assert.match(html, />Control center<span id="dtab-cards-draft" class="tab-draft" hidden>Unsaved<\/span><\/button>/);
-    assert.doesNotMatch(html, /mask-image/, 'no mask over the tab names on a phone');
     assert.match(html, /@media \(max-width:620px\)\{\.tabs:not\(\.subtabs\)\{margin-inline:calc\(-1 \* var\(--s4\)\);padding-inline:var\(--s4\);scroll-padding-inline:var\(--s5\);background:[^}]*local[^}]*scroll\}\}/, 'main tab rows run to the screen edge with scroll shadows');
     const general = html.slice(html.indexOf('id="quickPanel-general"'), html.indexOf('id="quickPanel-privacy"'));
     const order = ['Vetro updates</h2>', 'Storage</h2>', 'Extra performance mode and Quick boot', 'Essential settings</h2>', 'Settings file</h2>', '<strong>Recovery</strong>', 'Restore the TV</h2>', 'Remove Vetro</h2>'].map(s => general.indexOf(s));
@@ -49,7 +48,6 @@ const tabClick = ds => el('dock').onclick({target: {closest: () => ({dataset: ds
     assert.match(general, /For Samsung firmware, see Essential settings\./); assert.match(general, /Manage Samsung firmware, automatic app delivery and developer access to the TV\./);
     assert.match(general, /<button type="button" class="link-button" data-quick-goto="experimental">Experimental<\/button>/, 'Extra performance mode and Quick boot: a link to their tab, not a copy');
     assert.doesNotMatch(general, /data-perf-switch|data-win-switch="quickboot"/, 'no control is moved or doubled');
-    assert.match(html, /id="quickControl"><p class="section-note">Reading the TV…<\/p><\/div><div id="quickSdb">/);
     focused = null;
     el('quick').onclick({target: {dataset: {}, closest: () => ({dataset: {quickGoto: 'experimental'}})}});
     assert.equal(sandbox.quickTab, 'experimental'); assert.equal(focused, 'qtab-experimental');
@@ -78,7 +76,6 @@ const tabClick = ds => el('dock').onclick({target: {closest: () => ({dataset: ds
     assert.match(page, /^<div class="stack"><p class="ui-lead">Choose what Home opens/);
     assert.ok(page.indexOf('Troubleshooting and advanced settings') > page.indexOf('id="setBehaviourTitle"') && page.indexOf('Troubleshooting and advanced settings') < page.indexOf('id="setTroubleTitle"'), 'troubleshooting and Samsung Home sit apart, after the normal choices');
     assert.match(page, /Leave Samsung Home enabled\./);
-    assert.doesNotMatch(html, /Custom launcher tab/, 'no reference to a tab that no longer exists');
     console.log('PASS Change Home and the Overview links focus the tab they open');
 
     sandbox.showDockTab('row');

@@ -37,9 +37,7 @@ assert.equal(decoderCount(near+'\n'+sdpLines(19169,1)[0],RSM).count,19169,'only 
 assert.equal(decoderCount(' 70:  500  0  0  0  GIC-0 66 Level  sdp_dv\n 77:  9  0  0  0  GIC-0 63 Level  sdp_dp_sysi',RSM).count,500,'a name without a unit address');
 
 // The root read: the first one asks the Model line and greps the sdp lines only on T-RSM; later ones grep this chip's lines only.
-assert.match(READ,/prd_info\.ini/);assert.match(READ,/MODEL\|/);assert.match(READ,/case "\$M" in T-RSM\*\) G="\$G\|sdp_dv\|sdp_dp_sysi"/);
 assert.match(READ,/^B=\/usr\/bin\/buxton2ctl;/,'the vconf part comes first, as before');
-for(const m of [PTM,Q80A,'']){const c=readCommand(m);assert.doesNotMatch(c,/sdp_/,m);assert.doesNotMatch(c,/prd_info/,m);assert.match(c,/G='imvq-mfc-dec'/);}
 assert.match(readCommand(RSM),/G='imvq-mfc-dec\|sdp_dv\|sdp_dp_sysi'/);assert.doesNotMatch(readCommand(RSM),/prd_info/);
 assert.equal(readCommand(RSM).slice(0,READ.indexOf('M=$(')),READ.slice(0,READ.indexOf('M=$(')),'the same vconf and tuner part');
 

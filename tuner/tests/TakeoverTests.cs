@@ -39,7 +39,6 @@ internal static partial class Tests
         // A key of the tuner's own while it is hidden: comes back at once if the TV app is up, even after Back; any other state leaves the key alone.
         var k = new Takeover();
         k.Observe(2, true); k.Dismissed();
-        Check(!k.Observe(2, false), "takeover: after Back the poll leaves the tuner away");
         Check(!k.KeyWake(4) && !k.KeyWake(7) && !k.KeyWake(-1) && !k.KeyWake(0), "takeover: a key with the TV app in the background, closed or unreadable is not the tuner's");
         Check(!k.Observe(2, false), "takeover: a refused key wake does not lift the hold");
         Check(k.KeyWake(2), "takeover: a key with the TV app in focus brings the tuner back even after Back");

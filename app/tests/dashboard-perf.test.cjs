@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught tile markup built again on every focus move, and a hidden app table built on Quick settings (December 2026).
 // The two web pages do no work that changes nothing: the dashboard reads only what the Quick settings tab on screen shows (and
 // not twice in 30 s), writes a section only when its markup changed, keeps the launcher's preview while its switches redraw,
 // and its timers stop while their page is not shown; the TV page moves the focus by changing two tile classes.

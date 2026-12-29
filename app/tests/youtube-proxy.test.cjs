@@ -167,7 +167,7 @@ const leaf = { key: fs.readFileSync(path.join(tmp, 'leaf.key')), cert: fs.readFi
   { const c = await open('www.youtube.com:443'); const t = appTls({ socket: c.s, servername: 'www.youtube.com', ca: CA }); await new Promise(res => t.on('secureConnect', res)); t.write('GET /hang HTTP/1.1\r\nHost: www.youtube.com\r\n\r\n'); await sleep(80); t.destroy(); }
   { const c = await open('www.youtube.com:443'); const t = appTls({ socket: c.s, servername: 'www.youtube.com', ca: CA }); await new Promise(res => t.on('secureConnect', res)); t.write('POST /x HTTP/1.1\r\nHost: www.youtube.com\r\nContent-Length: 100\r\n\r\nabc'); await sleep(80); t.destroy(); }
   // a request line the HTTP parser refuses, and a Host that is not YouTube
-  { const out2 = await viaProxy('NOT HTTP\r\n\r\n'); assert.ok(typeof out2 === 'string'); }
+  await viaProxy('NOT HTTP\r\n\r\n');   // must answer or close, never hang
   assert.match(await viaProxy('GET /tv HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n'), /^HTTP\/1\.1 421/);
   // a tunnel to a host that does not exist: the client's connection is closed, nothing throws
   { const c = await open('nonexistent.invalid:443').catch(() => null); assert.equal(c && c.head, '', 'no answer, the connection is closed'); }

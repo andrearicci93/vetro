@@ -32,7 +32,6 @@ server.listen(0, '127.0.0.1', async () => {
     const external = await request('GET', '/probe', 'https://example.com');
     assert.equal(external.headers['access-control-allow-origin'], undefined);
     const inventory = {apps: Array.from({length: 700}, (_, i) => ({id: 'app' + i, name: 'x'.repeat(100)}))};
-    assert.ok(Buffer.byteLength(JSON.stringify(inventory)) > 65536);
     const large = await request('POST', '/probe', 'null', inventory);
     assert.equal(large.status, 200);
     assert.equal(JSON.parse((await request('GET', '/probe', 'null')).text).apps.length, 700);

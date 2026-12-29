@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught a new launcher setting missing from the Settings file (December 2026).
 // Two promises about user choices, checked here so they cannot drift:
 // 1. Every choice the Settings file saves (settings-backup.js build()) also shows up in the diagnostic report's `choices`
 //    section, cut down to a yes/no, a count or a fixed word: no names, hosts, ids or other free text.

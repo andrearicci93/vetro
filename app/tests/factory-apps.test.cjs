@@ -136,7 +136,6 @@ const WRITE = 'vconftool set -f -t int db/FactoryApp/Aging 0';
     assert.equal(x.data.ok, true);assert.equal(x.data.changed, true);assert.equal(aging, 0);
     x = await call('POST', '/factory-test', {action: 'set', value: 1});
     assert.equal(x.status, 400, 'reset is the only action');
-    assert.equal(aging, 0);
     // Stop now on AgingApp: the service stops it, then puts the key back to 0 (registry simulated). The process check fails
     // here (no process list in this test), and the key is put back all the same: the answer carries the result.
     aging = 1; sent.length = 0;

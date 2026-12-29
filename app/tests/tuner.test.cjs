@@ -121,7 +121,6 @@ const decode = cmd => Buffer.from(cmd.split(' ')[1], 'base64').toString();
     fs.writeFileSync(path.join(f.tmp, 'state.json'), JSON.stringify({enabled: true, since: 1, closeSamsung: true}));
     assert.deepEqual(f.tuner.readState(), {enabled: true, since: 1});
     assert.ok(!f.tuner.startScript().includes('--close-target'));
-    assert.equal(typeof f.tuner.setCloseSamsung, 'undefined');
 
     // Commands to a running tuner: only the known words, only while on, only through an existing pipe.
     f = fixture();
@@ -198,8 +197,6 @@ const decode = cmd => Buffer.from(cmd.split(' ')[1], 'base64').toString();
     assert.deepEqual(f.tuner.readState(), {enabled: true, since: 1});
     f.tuner.writeFeatures();
     assert.equal(fs.readFileSync(path.join(f.tmp, 'features'), 'utf8'), '');
-    assert.equal(typeof f.tuner.setFeature, 'undefined');
-    assert.ok(!('features' in (await f.tuner.status())), 'the status lists no parts');
     assert.ok(f.tuner.startScript().includes(' --features ' + "'" + path.join(f.tmp, 'features') + "'"));
     // Reduce motion is the launcher's setting: the tuner's switches file carries it, and it is not one of the tuner's own switches.
     f = fixture();

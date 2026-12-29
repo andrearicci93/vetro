@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught a saved "off" for Samsung's HDMI pictures lost when the default changed (November-December 2026).
 const assert = require('assert').strict;
 const fs = require('fs');
 const os = require('os');

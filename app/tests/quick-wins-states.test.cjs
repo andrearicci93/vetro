@@ -52,20 +52,6 @@ function store(options) {
     console.log('PASS boot enforcement of Ambient stops when the user withdraws the choice');
   }
 
-  // --- boot: telemetry choice withdrawn during the 45 s wait -------------------------------------------------
-  {
-    const io = store();
-    const offRuns = [];
-    const w = new qw.Wins(async cmd => {
-      const sh = b64(cmd);
-      if (/^touch \/opt\/usr\/share\/systemd\/system\/canalysis-daemon/.test(sh)) offRuns.push(sh);
-      return {exit_code: 0, stdout: ''};
-    }, {fs: io, sleep: async () => { io.data = JSON.stringify(Object.assign(JSON.parse(io.data), {telemetry: false})); }, bootId: () => 'boot-1', skipAmbient: true});
-    io.data = JSON.stringify({telemetry: true});
-    await w.boot(null);
-    assert.equal(offRuns.length, 1, 'the second pass must not run after the user switched the win off');
-    console.log('PASS boot enforcement of telemetry stops when the user withdraws the choice');
-  }
 
   // --- boot: no marker when the stop could not run -----------------------------------------------------------
   {

@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught a conflict warning worked out from the wrong list of rules (December 2026).
 // The Remapper page and Double press / Hold: the Press choice shows only for the app keys, a save adds or replaces that one gesture and
 // keeps the others, the list names each gesture right after its key's Single press and says where a press waits, and deleting a
 // Single press that gestures need asks first and takes them along.

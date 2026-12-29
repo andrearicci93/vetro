@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught the TV Plus tile opening a helper app that shows nothing (November-December 2026).
 // The two dead live-TV tiles of the launcher's row.
 //
 //   * Samsung TV Plus was Samsung's live TV app (org.tizen.tv-viewer) with nothing else. That app is often already the one in front

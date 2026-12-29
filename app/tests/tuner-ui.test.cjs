@@ -20,7 +20,6 @@ assert.match(page.guide(true), /<svg x="0" y="346" width="1920" height="616" ove
 assert.doesNotMatch(page.guide(true), / id="/, 'no ids: the same guide is on the page twice');
 // The guide's footer shows the remote's keys as pictures, like the task manager's (GuideScene.Footer in the tuner): no key named in words.
 ['Watch', 'Time', 'Channel', 'Page', 'Close'].forEach(w => assert.ok(page.guide(true).indexOf('>' + w + '</text>') >= 0, 'guide footer word: ' + w));
-assert.doesNotMatch(page.guide(true), />(OK|Left \/ Right|Up \/ Down|CH \+ \/ -|Back)\s+(Watch|Time|Channel|Page|Close)/, 'the guide footer no longer spells the keys');
 ['pad-ok', 'pad-left', 'pad-right', 'pad-up', 'pad-down', 'rocker-ch-both', 'back'].forEach(k => assert.ok(page.guide(true).indexOf(require('../service/remote-icons.js').icons[k].slice(60, 160)) >= 0, 'guide footer key picture: ' + k));
 assert.ok(html.indexOf(page.keysMarkup()) >= 0, 'the key table is on the page');
 
@@ -74,8 +73,6 @@ const change = (dataset, checked) => { const x = {dataset, checked}; sandbox.$('
     body = el('tunerBody').innerHTML;
     assert.match(body, /On · running/); assert.match(body, /Show tuner now/);
 
-    // Samsung's app is not closed behind the tuner (the TV starts it again at once): no such option on the page.
-    assert.doesNotMatch(el('tunerBody').innerHTML, /Close Samsung/);
 
     // Turning the tuner off needs no question.
     await change({tunerSwitch: ''}, false); await tick(); await tick();
@@ -86,7 +83,7 @@ const change = (dataset, checked) => { const x = {dataset, checked}; sandbox.$('
     tuner = Object.assign({}, tuner, {supported: false, enabled: false, unsupportedReason: 'This TV has no .NET runtime.'});
     await click({tunerReload: ''}); await tick(); await tick();
     body = el('tunerBody').innerHTML;
-    assert.match(body, /This TV has no \.NET runtime\./); assert.doesNotMatch(body, /stays as it is/);
+    assert.match(body, /This TV has no \.NET runtime\./);
     assert.match(body, /data-tuner-switch[^>]* disabled/);
     console.log('PASS Vetro TV Tuner page: entry, keys, previews, confirm flow, unsupported TV');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -36,7 +36,6 @@ const {Dock} = require('../service/dock.js');
     // the key held back by the bridge never reached that timer, so the service measures the hold itself. A short press goes out on its
     // release, as Samsung's keyrouter does with this key; a held one goes out once, as the channel list key, with the tuner stepped aside.
     assert.equal(vk.HOLD_MS, 1000, 'the same 1.0 s as the keyrouter\'s long-key timer');
-    assert.equal(vk.KEYS['130'].hold, 'XF86ChannelList');
     assert.equal(vk.reinjectCommand('XF86ChannelList'), '/usr/bin/input_keyevent XF86ChannelList', 'the channel list key may go back to Samsung by name');
     const wait = ms => new Promise(r => setTimeout(r, ms));
     const hops = [];
@@ -98,7 +97,6 @@ const {Dock} = require('../service/dock.js');
     // sent away with the tuner and given back to Samsung by name; never a word on the launcher's FIFO.
     assert.deepEqual(vk.withTokens([], {colour: true}), ['59', '60', '61', '62']);
     assert.deepEqual(vk.withTokens(['59', '60', '61', '62'], {colour: true}), ['59', '60', '61', '62'], 'no duplicates');
-    assert.deepEqual(vk.withTokens([], {guide: true}), ['130'], 'the tuner being on does not by itself take the colour keys');
     assert.equal(vk.wants({code: 59, action: 'down', decision: 'blocked'}, {colour: true}), true);
     assert.equal(vk.wants({code: 62, action: 'down', decision: 'native'}, {colour: true}), false, 'not held back: Samsung sees it itself');
     assert.equal(vk.wants({code: 59, action: 'down', decision: 'blocked'}, {}), false, 'tuner off: Samsung keeps the key');

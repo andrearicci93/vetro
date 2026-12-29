@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught a service file Node 4 could not parse, in the 0.7.4 release commit (December 2026).
 // Tizen 4 and 5.5 run the web service on Node.js 4.4 (V8 4.5). One
 // destructuring pattern, default parameter or for...of in a packaged service
 // file is a SyntaxError while loading, and the service never listens: that is

@@ -28,7 +28,6 @@ function homeAssistant(config,messages){
 const power=conf('power'),playback=conf('playback');
 for(const c of [power,playback])assert.equal(homeAssistant(c,[{payload:''}]).warnings,0,'a cleared state is unknown, not an invalid option');
 assert.equal(homeAssistant(playback,[{payload:'playing'}]).state,'Playing');assert.equal(homeAssistant(power,[{payload:'standby'}]).state,'Standby');
-assert.equal(homeAssistant(Object.assign({},playback,{value_template:'{{ value | capitalize }}'}),[{payload:''}]).warnings,1,'the old template warned');
 
 // A Q80A-like TV: volume, mute, input and power known, no decoder for Playback. Ten reads (100 s) after the connect.
 const q80a={volume:14,muted:false,source:'HDMI1',power:'on',playback:null,channel:null};

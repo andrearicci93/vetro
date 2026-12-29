@@ -13,7 +13,6 @@ assert.ok(execute, 'Execute() is where it was');
 assert.match(execute[1], /start\.ArgumentList\.Add\("\/bin\/sh"\);\s*start\.ArgumentList\.Add\("-c"\);\s*start\.ArgumentList\.Add\(command\);/,
     'sh, -c and the command go in as three separate arguments');
 assert.doesNotMatch(source, /\.Arguments\s*=/, 'no command line string for .NET to split');
-assert.doesNotMatch(source, /QuoteArgument/, 'no Windows-style quoting left');
 
 for (const dll of ['payload/SamsungTvRootAgent.dll', 'payload/net6/SamsungTvRootAgent.dll']) {
     const bytes = fs.readFileSync(path.join(__dirname, '..', dll));

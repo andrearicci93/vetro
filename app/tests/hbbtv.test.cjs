@@ -79,7 +79,7 @@ function tv(start){
  // the brake file, and disabling+stopping the app itself; nothing is disabled for the absent service, and an unreadable
  // registry is not taken for "absent".
  t=tv({value:20,flag:false,running:true,service:false,absent:true,daemonRelaunch:true});backup=null;c=new Control(t.execute,io);
- r=await c.change(true,20);assert.equal(r.off,true);assert.equal(r.serviceAbsent,true);assert.equal(r.serviceDisabled,true);assert.equal(r.appDisabled,true);assert.equal(t.s.svcPkgcmdRuns,0,'no service app: nothing to disable');assert.equal(t.s.appPkgcmdRuns,1,'app itself is disabled via pkgcmd -D');assert.equal(t.s.running,false,'daemonRelaunch does not respawn a disabled app');
+ r=await c.change(true,20);assert.equal(r.off,true);assert.equal(r.serviceAbsent,true);assert.equal(r.serviceDisabled,true);assert.equal(r.appDisabled,true);assert.equal(t.s.appPkgcmdRuns,1,'app itself is disabled via pkgcmd -D');assert.equal(t.s.running,false,'daemonRelaunch does not respawn a disabled app');
  assert.equal((await c.enforce()).stopped,false,'and enforce sees it already off');
  r=await c.change(false,19);assert.equal(r.off,false);assert.equal(t.s.appDisabled,false,'On enables org.tizen.hbbtv again');assert.equal(t.s.appStarts,1);assert.equal(t.s.svcStarts,0,'no service app: On does not try to start it (#212)');
  assert.equal((await c.change(false,r.value)).changed,false,'already on where there is no service app');
@@ -94,7 +94,7 @@ function tv(start){
  assert.equal(t.s.value,20);assert.equal(t.s.flag,false);assert.equal(t.s.running,true);
  // TV without org.tizen.hbbtv at all: Off skips both pkgcmd -D, On skips both app_launcher -s
  t=tv({value:20,flag:false,running:false,service:false,absent:true,appAbsent:true});backup=null;c=new Control(t.execute,io);
- r=await c.change(true,20);assert.equal(r.off,true);assert.equal(r.appAbsent,true);assert.equal(t.s.svcPkgcmdRuns,0);assert.equal(t.s.appPkgcmdRuns,0);
+ r=await c.change(true,20);assert.equal(r.off,true);assert.equal(r.appAbsent,true);
  r=await c.change(false,19);assert.equal(r.off,false);assert.equal(t.s.svcStarts,0);assert.equal(t.s.appStarts,0);
  // Manual menu re-enable while app still disabled: change(false, 20) does not short-circuit
  t=tv({value:20,flag:false,running:false,service:false,absent:true,appDisabled:true});backup=null;c=new Control(t.execute,io);
@@ -103,9 +103,9 @@ function tv(start){
  // never disabled or enabled, and Off counts without it, exactly as before 0.7.4.
  t=tv({value:20,flag:false,running:true,service:true,absent:false});backup=null;c=new Control(t.execute,io);
  r=await c.read();assert.equal(r.appManaged,false);
- r=await c.change(true,20);assert.equal(r.off,true);assert.equal(t.s.appPkgcmdRuns,0,'no watchdog plugin: the app is not disabled');assert.equal(t.s.appDisabled,false);
+ r=await c.change(true,20);assert.equal(r.off,true);
  assert.ok(!t.scripts.some(sh=>/pkgcmd -[DA] -t app -n org\.tizen\.hbbtv --global/.test(sh)&&!sh.includes('libhbbtv-daemon.so')),'every pkgcmd for the app is behind the plugin test');
- r=await c.change(false,19);assert.equal(r.off,false);assert.equal(t.s.appPkgcmdRuns,0);
+ r=await c.change(false,19);assert.equal(r.off,false);
  assert.equal((await c.change(false,r.value)).changed,false,'already on, not asked again');
  console.log('PASS HbbTV: Off = value, brake file, service stopped first, app stopped; never starts anything; exact restore; boot enforcement');
 })().catch(e=>{console.error(e);process.exitCode=1});

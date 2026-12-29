@@ -1,4 +1,5 @@
 'use strict';
+// Good test: caught a new icon without its copy in design/assets (December 2026).
 // Every picture the TV screens draw (dock/res, tuner/res) has a byte-identical copy in design/assets/<dock|tuner>/, which the
 // mock-ups in design/ use: a new or changed asset that skips the design folder fails here instead of drifting apart.
 const assert = require('assert').strict;

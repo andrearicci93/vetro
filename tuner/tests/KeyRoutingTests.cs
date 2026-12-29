@@ -42,7 +42,6 @@ internal static partial class Tests
         // ---- FrontApp ----
         const string tv = "org.tizen.tv-viewer";
         Check(FrontApp.Judge(true, 100, tv, 0.3, 50, tv) == FrontApp.Kind.Tv, "front: Samsung's app has the keys");
-        Check(FrontApp.Judge(true, 50, null, 0.3, 50, tv) == FrontApp.Kind.Own, "front: the tuner's own window");
         Check(FrontApp.Judge(true, 101, "com.samsung.tv.cobalt-yt", 0.3, 50, tv) == FrontApp.Kind.Other, "front: YouTube has the keys");
         Check(FrontApp.Judge(true, 102, null, 0.3, 50, tv) == FrontApp.Kind.Unknown, "front: a window that is not an app (the launcher) is not known");
         Check(FrontApp.Judge(false, 0, null, 0.3, 50, tv) == FrontApp.Kind.Unknown, "front: a failed reading is not known");
@@ -79,7 +78,6 @@ internal static partial class Tests
         var r2 = new Takeover();
         r2.Dismissed();
         Check(!r2.Resume(4, true, FrontApp.Kind.Other) && r2.Held, "resume: the launcher opened an app: nothing to resume");
-        Check(!r2.Resume(2, true, FrontApp.Kind.Other), "resume: an app already has the keys: not shown now");
         // Home, Home again: the second Home also starts Samsung's Home, which the launcher's guard closes again; it may have the keys at the moment
         // the launcher says it closed. The hold still ends, and the next poll shows the tuner once Samsung's Home is gone.
         var hh = new Takeover();

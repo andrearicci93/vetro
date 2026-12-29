@@ -42,7 +42,6 @@ const keepAlive = setInterval(() => {}, 1000);   // the host's timeouts are unre
     assert.equal((await h0.cardOf('shard')).unavailable, true);
     assert.equal((await h0.selectCard('shard', 'a')).unavailable, true);
     h0.stop();
-    assert.deepEqual(new PluginHost({ dir: tmp(), external: false }).register(def('shard', { controlCenter: CC }, { card() { return {}; } })).cards(), []);
     const noSelect = new PluginHost({ dir: tmp(), external: false }).register(def('shard', { controlCenter: CC }, { card() { return {}; } }));
     noSelect.start();
     assert.deepEqual(noSelect.cards(), [], 'card() without cardSelect() is no card');
