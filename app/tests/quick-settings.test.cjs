@@ -155,3 +155,57 @@ function harness(opts){
  ['com.samsung.tv.visionairow','com.samsung.tv.ai-interpreter-service','org.tizen.aitech_daemon_service','com.samsung.tv.coba.setting.aitech'].forEach(id=>assert.ok(!g.ids.includes(id),id));
  assert.equal(quick.state(g,[{appId:'org.tizen.tv-viewer',disabled:false}]).status,'unavailable','a TV without the apps');
  assert.equal(quick.state(g,g.ids.slice(0,3).map(id=>({appId:id,disabled:true,onboot:false,autorestart:false}))).status,'off');}
+// Tizen 9 voice additions (wakeupless, aov-service, passthru-service, utterance-recommender-*), AI Sound, Smart View/DLNA, and MDE
+{const voice=quick.find('voice'),voiceAll=quick.find('voice-all'),catalog=require('../service/app-catalog.js'),debloat=require('../service/debloat.js'),dashHtml=require('../service/dashboard.js')();
+ ['com.samsung.tv.wakeupless','com.samsung.tv.aov-service','com.samsung.tv.passthru-service','com.samsung.tv.utterance-recommender-app','com.samsung.tv.utterance-recommender-core'].forEach(id=>{
+  assert.ok(voice.ids.includes(id),id+' in voice.ids');
+  assert.ok(quick.ALLOWED_IDS.includes(id),id+' in ALLOWED_IDS');
+ });
+ assert.ok(voice.markerUnits.includes('com.samsung.tv.wakeupless.service'));
+ assert.ok(voiceAll.markerUnits.includes('com.samsung.tv.wakeupless.service'));
+ assert.ok(voice.markerUnits.includes('com.samsung.tv.passthru-service.service'));
+ assert.ok(voiceAll.markerUnits.includes('com.samsung.tv.passthru-service.service'));
+ const voiceRows=[
+  {appId:'com.samsung.tv.wakeupless',packageId:'com.samsung.tv.wakeupless',disabled:false},
+  {appId:'com.samsung.tv.aov-service',packageId:'com.samsung.tv.aov-service',disabled:false},
+  {appId:'com.samsung.tv.passthru-service',packageId:'com.samsung.tv.passthru-service',disabled:false},
+  {appId:'com.samsung.tv.utterance-recommender-app',packageId:'com.samsung.tv.utterance-recommender-service',disabled:false},
+  {appId:'com.samsung.tv.utterance-recommender-core',packageId:'com.samsung.tv.utterance-recommender-service',disabled:false}
+ ].map(r=>Object.assign(r,catalog.describe(r)));
+ assert.deepEqual(quick.state(voiceAll,voiceRows).installed.sort(),voiceRows.map(r=>r.appId).sort(),'voice-all includes wakeupless, aov-service, passthru-service and utterance-recommender-*');
+
+ const ai=quick.find('ai-sound');
+ assert.ok(ai,'ai-sound group exists');
+ assert.equal(ai.section,'memory');assert.equal(ai.onlyInstalled,true);assert.ok(!ai.confirm&&!ai.microphone);
+ assert.deepEqual(ai.ids,['com.samsung.tv.aisound-app','com.samsung.tv.aisound-app-engine']);
+ ai.ids.forEach(id=>{assert.ok(quick.ALLOWED_IDS.includes(id),id);assert.ok(!debloat.isProtected(id),id);});
+ assert.equal(quick.state(ai,[{appId:'org.tizen.tv-viewer',disabled:false}]).status,'unavailable');
+ assert.equal(quick.state(ai,ai.ids.map(id=>({appId:id,disabled:false}))).status,'on');
+ assert.equal(quick.state(ai,[{appId:ai.ids[0],disabled:true,onboot:false,autorestart:false},{appId:ai.ids[1],disabled:false}]).status,'partial');
+ assert.equal(quick.state(ai,[{appId:ai.ids[0],disabled:true,onboot:true,autorestart:false},{appId:ai.ids[1],disabled:true,onboot:false,autorestart:false}]).status,'partial');
+ assert.equal(quick.state(ai,ai.ids.map(id=>({appId:id,disabled:true,onboot:false,autorestart:false}))).status,'off');
+ assert.match(dashHtml,/"id":"ai-sound"/,'dashboard embeds ai-sound automatically');
+
+ const sv=quick.find('smart-view');
+ assert.ok(sv,'smart-view group exists');
+ assert.equal(sv.section,'memory');assert.equal(sv.onlyInstalled,true);assert.ok(!sv.confirm&&!sv.microphone);
+ assert.deepEqual(sv.ids,['org.tizen.ScreenMirroring-app-tv','dmr_service_app']);
+ sv.ids.forEach(id=>{assert.ok(quick.ALLOWED_IDS.includes(id),id);assert.ok(!debloat.isProtected(id),id);});
+ ['screen_sharing','allshare-svc'].forEach(id=>assert.ok(!sv.ids.includes(id)&&!quick.ALLOWED_IDS.includes(id),id+' native Restart=always daemon excluded'));
+ assert.equal(quick.state(sv,[{appId:'org.tizen.tv-viewer',disabled:false}]).status,'unavailable');
+ assert.equal(quick.state(sv,sv.ids.map(id=>({appId:id,disabled:false}))).status,'on');
+ assert.equal(quick.state(sv,[{appId:sv.ids[0],disabled:true,onboot:false,autorestart:false},{appId:sv.ids[1],disabled:false}]).status,'partial');
+ assert.equal(quick.state(sv,sv.ids.map(id=>({appId:id,disabled:true,onboot:false,autorestart:false}))).status,'off');
+ assert.match(dashHtml,/"id":"smart-view"/,'dashboard embeds smart-view automatically');
+
+ const mde=quick.find('multi-device');
+ assert.ok(mde,'multi-device group exists');
+ assert.equal(mde.section,'memory');assert.equal(mde.onlyInstalled,true);assert.equal(mde.confirm,true);assert.ok(mde.confirmText&&!mde.microphone);
+ assert.deepEqual(mde.ids,['com.samsung.tv.mde-framework']);
+ mde.ids.forEach(id=>{assert.ok(quick.ALLOWED_IDS.includes(id),id);assert.ok(!debloat.isProtected(id),id);});
+ assert.ok(!mde.ids.includes('org.tizen.easysetup-daemon')&&!quick.ALLOWED_IDS.includes('org.tizen.easysetup-daemon'),'easysetup-daemon excluded (Restart=on-failure without marker)');
+ assert.equal(quick.state(mde,[{appId:'org.tizen.tv-viewer',disabled:false}]).status,'unavailable');
+ assert.equal(quick.state(mde,[{appId:'com.samsung.tv.mde-framework',disabled:false}]).status,'on');
+ assert.equal(quick.state(mde,[{appId:'com.samsung.tv.mde-framework',disabled:true,onboot:true,autorestart:false}]).status,'partial');
+ assert.equal(quick.state(mde,[{appId:'com.samsung.tv.mde-framework',disabled:true,onboot:false,autorestart:false}]).status,'off');
+ assert.match(dashHtml,/"id":"multi-device"/,'dashboard embeds multi-device automatically');}
