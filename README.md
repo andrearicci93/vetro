@@ -242,7 +242,7 @@ python3 .github/scripts/audit_release.py
 python3 companion/verify.py --sources-only
 ```
 
-The launcher (`dock/`) and the tuner (`tuner/`) are .NET programs that run on the TV's own runtime; `sh dock/build.sh` rebuilds the launcher into `app/native/dock/`. The companion (`companion/`) is the .NET TPK for firmware that refuses the archive root: `cd companion && python3 package.py` builds both variants into `companion/dist/`, and its 286 checks are described in [companion/README.md](companion/README.md).
+The launcher (`dock/`) and the tuner (`tuner/`) are .NET programs that run on the TV's own runtime; `sh dock/build.sh` rebuilds the launcher into `app/native/dock/`. The companion (`companion/`) is the .NET TPK for firmware that refuses the archive root: `cd companion && python3 package.py` builds both variants into `companion/dist/`, and its 297 checks are described in [companion/README.md](companion/README.md).
 
 [Repository map](docs/README.md) · [Release checklist](docs/RELEASING.md) · [App & platform contract](app/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 

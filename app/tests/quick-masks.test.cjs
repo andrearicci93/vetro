@@ -112,7 +112,6 @@ const noWait = () => Promise.resolve();
     assert.ok(!masks[0].includes('remote-management.service'), 'a switch that is off is not masked');
     assert.ok(lines.findIndex(l => /^mask/.test(l)) < lines.findIndex(l => /^stop/.test(l)), 'masked before the stops');
     assert.ok(lines.some(l => /^stop --no-block .*wifi-presence\.service/.test(l)));
-    assert.equal(fs.readFileSync(path.join(root, 'tv'), 'utf8').trim(), '__T-TEST__QTEST', 'the vendor write still happens');
     // #308: with the lock, the standalone guard's files are written before the mask call and the guard is started after it.
     assert.equal(fs.readFileSync(path.join(root, qw.FW_GUARD + '.path'), 'utf8'), qw.FW_GUARD_FILES.path);
     assert.equal(fs.readFileSync(path.join(root, qw.FW_GUARD + '.service'), 'utf8'), qw.FW_GUARD_FILES.service.split('/bin/rm').join('true'));
@@ -123,6 +122,24 @@ const noWait = () => Promise.resolve();
     assert.ok(!fs.existsSync(path.join(root, qw.FW_GUARD + '.path')), 'no guard without the lock');
     lines = boot({remotesupport: true}, true);
     assert.equal(lines.filter(l => /^mask --runtime remote-management\.service samsung-easy-support\.service remote-shop-care-hub\.service$/.test(l.split(' >')[0])).length, 1);
+    // the shared dispatcher, for real: it writes the vendor target_version first, then runs the hook file from root-hooks.d in the background
+    const hookDir = path.join(root, 'root-hooks.d'), dispTv = path.join(root, 'tv'), dispLog = path.join(root, 'root-hooks.log');
+    fs.mkdirSync(hookDir, {recursive: true});
+    fs.writeFileSync(path.join(hookDir, '40-vetro.sh'), hook);
+    const disp = qw.fwDispatcherScript().split(qw.FW_HOOK_DIR).join(hookDir).split('/tmp/root-hooks.log').join(dispLog)
+        .split('/proc/target_version').join(dispTv).split('/etc/prd_info.ini').join(path.join(root, 'prd'))
+        .split('/usr/bin/awk').join('awk').split('/bin/sh').join('sh');
+    fs.writeFileSync(path.join(root, 'dispatcher.awk'), disp);
+    fs.writeFileSync(file, JSON.stringify({firmware: true}) + '\n');
+    fs.mkdirSync(app, {recursive: true});
+    try { fs.unlinkSync(log); } catch (e) { /* first */ }
+    const rrd = cp.spawnSync('awk', ['-f', path.join(root, 'dispatcher.awk')], {encoding: 'utf8'});
+    assert.equal(rrd.status, 0, rrd.stderr);
+    const nap = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    for (let n = 0; n < 100 && !(fs.existsSync(dispTv) && fs.existsSync(log) && /mask --runtime/.test(fs.readFileSync(log, 'utf8'))); n++) nap(50);
+    assert.equal(fs.readFileSync(dispTv, 'utf8').trim(), '__T-TEST__QTEST', 'the dispatcher does the vendor write');
+    assert.ok(/mask --runtime/.test(fs.readFileSync(log, 'utf8')), 'the dispatcher runs the hook file in root-hooks.d');
+    assert.ok(fs.existsSync(dispLog), 'the dispatcher log file is created');
     fs.rmSync(root, {recursive: true, force: true});
     console.log('PASS mask switches: unavailable without their units, on/off with readback, units the lock shares kept masked, delivery apps put back only if Vetro disabled them, ' +
         'boot pass, and the AT-HUB hook run for real with one mask call');
