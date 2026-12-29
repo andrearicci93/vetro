@@ -11,6 +11,7 @@ namespace Tuner.Core
         public string Name;
         public bool Hidden;     // not shown in the list and skipped by CH+/-
         public bool Virtual;    // a Samsung TV Plus channel (TVS channel type Virtual): streamed and drawn by Samsung, not the antenna
+        public string TvPlusLogo = "";   // a TV Plus channel's logo address (logo_url of the OnTVJsonMeta column); empty for other channels
         public int Onid = -1, Tsid = -1, Sid = -1;   // the DVB triplet when the daemon gave it (-1: not known); only the logo lookup uses it
     }
 

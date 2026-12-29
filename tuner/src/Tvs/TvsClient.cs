@@ -127,12 +127,22 @@ namespace Tuner.Tvs
 
         private static Channel ToChannel(ServiceData d)
         {
-            return new Channel
+            var c = new Channel
             {
                 Id = d.GetServiceId(), Major = d.GetMajor(), Name = d.Get(ServiceDataTag.ServiceName) as string ?? "",
                 Onid = Number(d, ServiceDataTag.OriginalNetworkID), Tsid = Number(d, ServiceDataTag.TransportStreamID), Sid = Number(d, ServiceDataTag.ProgramNumber),
                 Virtual = Number(d, ServiceDataTag.ChannelType) == (int)ChannelType.Virtual
             };
+            // A TV Plus channel's logo address comes in the OnTVJsonMeta column (its JSON text); the file name follows from it (Core/TvPlusLogo).
+            if (c.Virtual) c.TvPlusLogo = TvPlusLogo.LogoUrl(Text(d, ServiceDataTag.OnTVJsonMeta));
+            return c;
+        }
+
+        /// <summary>A string column of a service, "" when the daemon did not give it (Get throws for a column that was not fetched).</summary>
+        private static string Text(ServiceData d, ServiceDataTag tag)
+        {
+            try { object v = d.Get(tag); return v as string ?? ""; }
+            catch (Exception) { return ""; }
         }
 
         /// <summary>A numeric column of a service as an int, -1 when the daemon did not give it (the DVB triplet is only used to find a logo).</summary>
@@ -484,6 +494,7 @@ namespace Tuner.Tvs
             c.Fetch((int)ServiceDataTag.TransportStreamID);
             c.Fetch((int)ServiceDataTag.ProgramNumber);
             c.Fetch((int)ServiceDataTag.ChannelType);            // Virtual = a Samsung TV Plus channel
+            c.Fetch((int)ServiceDataTag.OnTVJsonMeta);           // a TV Plus channel's logo address (JSON text, see Core/TvPlusLogo)
             return c;
         }
     }

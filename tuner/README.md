@@ -226,6 +226,12 @@ title, description, raw descriptor, source name, guidance. `Core/GuideText.cs` r
   Not verified on the TV yet: that the tables are readable from the tuner's process and filled, that the service id equals the tvs channel id, and
   which tag carries the DVB service number (the probe's `logos` mode prints the triplet for the first channels). The start log has a `logos:` line with
   the counts (channels, matched, with a file). Downloading the missing pictures is a separate step, not done.
+  **TV Plus (virtual) channels** are not in the gallery tables (they have no DVB triplet): their logo address comes in the channel list itself,
+  the `OnTVJsonMeta` column (`"logo_url":"…/sourcelogo/vc/%02d/<SERVICEID>_<stamp>.png"`), and the slive daemon saves those pictures in its
+  `logos/tvplus` folder as `<size>_<file>` (180x180, 200x72, 70). `Core/TvPlusLogo.cs` takes the address out of the column and builds the
+  square file name (`180x180_<file>`), `Tvs/LogoSource.cs` looks for it in that folder and the start log's `logos:` line counts them
+  (`tvplus N with a file M`). Tried on a GQ75Q72B (Tizen 6.5, 222 TV Plus channels, 2026-12-29): `tvplus 222 with a file 222`, the channel list
+  and the guide show the logos.
 
 ## Open questions (in order)
 
