@@ -119,6 +119,7 @@ Restore.prototype.plan = function () {
         attempt(function () { return d.factoryTest ? d.factoryTest.read() : {present: false, active: false}; }),
         attempt(function () { return d.keepRemoved ? d.keepRemoved.state() : null; }),
         attempt(function () { return d.tuner ? d.tuner.readState() : null; }),
+        attempt(function () { return d.serviceKeeper ? d.serviceKeeper.read() : null; }),
         attempt(function () { return d.execute(wrap(quickSettings.LEFTOVERS_READ), 8000).then(function (r) { return quickSettings.parseLeftovers(out(r, 'Startup blocks check')) || {markers: 0, settings: 0}; }); })
     ]).then(function (x) {
         var apps = x[0], wins = x[1], hb = x[2], dns = x[3], home = x[4], flags = x[5], led = x[6], plug = x[7], dock = x[8], input = x[9], mqtt = x[10], factory = x[13], keep = x[14];
@@ -160,7 +161,7 @@ Restore.prototype.plan = function () {
             if (!x[12].error) flag(it, x[12].value.disabled);
         }
 
-        var groupIds = apps.error ? [] : groupMembers(apps.value), left = x[16].error ? null : x[16].value;
+        var groupIds = apps.error ? [] : groupMembers(apps.value), left = x[17].error ? null : x[17].value;
         it = add('groups', 'Quick settings groups', 'Switches on the components of the advertising, tracking and voice groups, with their start at boot and restart as they were, removes the “do not start” files Vetro put down for their background services and puts back the TV Plus power-on setting. A group is Vetro’s own, so its components are switched on even if the firmware had them off.', apps);
         if (!apps.error) flag(it, groupIds.length > 0 || !!(left && (left.markers || left.settings)), groupIds.length);
 
@@ -192,6 +193,11 @@ Restore.prototype.plan = function () {
             if (!wins.error && (!win || win.status === 'unknown')) { item.state = 'unknown'; item.error = 'Quick win state unavailable'; }
             else if (!wins.error) flag(item, !!c[2]);
         });
+
+        if (d.serviceKeeper) {
+            it = add('service-keeper', 'Start Vetro again when it stops', 'Stops the small loop that starts Vetro\u2019s service again. Nothing else of the TV was changed by it.', x[16]);
+            if (!x[16].error) flag(it, x[16].value.chosen || x[16].value.running);
+        }
 
         if (d.keepRemoved) {
             it = add('keep-removed', 'Keep removed apps removed', 'Takes the store ids Vetro added out of Samsung’s list of removed apps, so Samsung may install them again. The list of apps stays saved; Samsung’s own entries are not touched.', keep);
@@ -283,6 +289,7 @@ Restore.prototype.run = function () {
             ['win-remotesupport', function () { return self.runWin('remotesupport', 'Samsung’s remote support services can start again.'); }],
             ['win-delivery', function () { return self.runWin('delivery', 'Background app delivery can run again.'); }],
             ['win-wifipresence', function () { return self.runWin('wifipresence', 'Wi-Fi presence is back.'); }],
+            ['service-keeper', function () { return d.serviceKeeper.apply(false).then(function (s) { if (s.running) throw new Error('The loop is still running'); return 'The loop is stopped.'; }); }],
             ['keep-removed', function () { return self.runKeepRemoved(); }],
             ['hbbtv', function () { return self.runHbbtv(); }],
             ['dns', function () {

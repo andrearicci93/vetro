@@ -144,10 +144,15 @@ var keyGuides=(function(){
 // Keep TV-Store's service starting with the TV (Quick settings, Experimental; tvstore-onboot.js): puts the start-at-boot flag of
 // A2STVStore.sdbservice back where the firmware dropped it, at every start of Vetro and every half hour while it is on.
 var tvStoreBoot = new (require('./tvstore-onboot.js').TvStoreOnboot)({execute: agentExecute});
-// The two switches kept outside quick-wins.js, added to what /wins and the report give out (each one is 'unknown' when it cannot be read).
+// Start Vetro again when it stops (Quick settings, Experimental; service-keeper.js): a small loop beside the service. PORT is set further down.
+var serviceKeeperObject = null;
+function serviceKeeper() { return serviceKeeperObject || (serviceKeeperObject = new (require('./service-keeper.js').ServiceKeeper)({execute: agentExecute, port: PORT})); }
+// The three switches kept outside quick-wins.js, added to what /wins and the report give out (each one is 'unknown' when it cannot be read).
 function withExtraWins(d) {
     return keyGuides.read().then(function (k) { d.wins.keyguides = k; }, function () { d.wins.keyguides = {status: 'unknown'}; }).then(function () {
         return tvStoreBoot.read().then(function (t) { d.wins.tvstoreboot = t; }, function () { d.wins.tvstoreboot = {status: 'unknown'}; });
+    }).then(function () {
+        return serviceKeeper().read().then(function (k) { d.wins.servicekeeper = k; }, function () { d.wins.servicekeeper = {status: 'unknown'}; });
     }).then(function () { return d; });
 }
 // Apps removed through Vetro stay removed (keep-removed.js; idea and mechanism by zabique, github.com/zabique/vetro).
@@ -416,7 +421,7 @@ function downloadDiagnostics(res, withComponents, keyHash, keyRaw, full) {
     if (diagnosticPending && diagnosticSig !== sig) return diagnosticPending.then(function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw, full); }, function () { return downloadDiagnostics(res, withComponents, keyHash, keyRaw, full); });
     diagnosticSig = sig;
     if (!diagnosticPending) diagnosticPending = require('./diagnostic-report.js').collect({
-        platform: function () { return Object.assign({}, platform.status(), {serviceMetadata: serviceMetadataState}); },
+        platform: function () { return Object.assign({}, platform.status(), {serviceMetadata: serviceMetadataState, lastEnd: serviceEnd.last}); },
         // The user's choices as the Settings file would save them, from Vetro's own files only (Quick settings and DNS are in their own sections).
         choices: function () { return settingsBackup.build(settingsSource()).sections; },
         // The widget's probe wins. The service adds the firmware and Tizen version it reads itself; that read starts at once
@@ -1101,7 +1106,7 @@ function handleSdbAccess(req,res) {
 }
 function handleWins(req,res) {readJsonBody(req,res,function(p){
     if(debloatBusy)return serveJson(res,{ok:false,error:'App change already in progress'},409);debloatBusy=true;
-    Promise.resolve().then(function(){if(p.id==='keyguides'||p.id==='tvstoreboot'){if(typeof p.on!=='boolean')throw Error('Invalid state');return (p.id==='keyguides'?keyGuides:tvStoreBoot).apply(p.on);}return wins.apply(p.id,p.on);}).then(function(d){debloatBusy=false;serveJson(res,d);}).catch(function(e){debloatBusy=false;serveJson(res,{ok:false,error:e.message},409);});
+    Promise.resolve().then(function(){if(p.id==='keyguides'||p.id==='tvstoreboot'||p.id==='servicekeeper'){if(typeof p.on!=='boolean')throw Error('Invalid state');return (p.id==='keyguides'?keyGuides:p.id==='tvstoreboot'?tvStoreBoot:serviceKeeper()).apply(p.on);}return wins.apply(p.id,p.on);}).then(function(d){debloatBusy=false;serveJson(res,d);}).catch(function(e){debloatBusy=false;serveJson(res,{ok:false,error:e.message},409);});
 });}
 // Keep removed apps removed: {action:'enable'|'disable'} is the global switch, {action:'allow', packages:[...]} takes apps off the
 // list. Each answer says whether Samsung's list was brought in line; the switch is saved either way.
@@ -1123,7 +1128,7 @@ var restoreTvObject = null;
 function restoreTv() { return restoreTvObject || (restoreTvObject = new (require('./restore.js').Restore)(restoreOptions())); }
 function restoreOptions() { return {
     execute: agentExecute, inventory: inventory, invalidate: function(){invalidateInventory();},
-    wins: wins, keepRemoved: keepRemoved, hbbtv: hbbtv, dns: dnsFilter, homeOrder: homeOrder, dock: dock, tuner: tuner, performance: perfMode,
+    wins: wins, serviceKeeper: serviceKeeper(), keepRemoved: keepRemoved, hbbtv: hbbtv, dns: dnsFilter, homeOrder: homeOrder, dock: dock, tuner: tuner, performance: perfMode,
     plugins: {list: function(){return plugins.list();}, setEnabled: function(id,on){return plugins.setEnabled(id,on);}},
     input: {active: function(){return inputPreference().enabled===true||inputObservers.length>0;},
         off: function(){stopInput('quick');inputPaused=false;saveInputPreference({enabled:false});}},
@@ -1456,11 +1461,15 @@ function inputRetryFailed(){if(++inputFailures>=INPUT_RETRY_FAST)inputRetryAt=Da
 function stopHelpers(){extraInputs.forEach(function(b){b.stop();});extraInputs=[];physical.stop();}
 function pauseInputFault(message){inputError=message;inputFaultUntil=Date.now()+INPUT_FAULT_PAUSE_MS;stopHelpers();}
 var inputLifecycleActive=true, inputGeneration=0;
+// How this service ends and how the run before it ended (service-end.js).
+var serviceEndModule=require('./service-end.js'), serviceEnd=new serviceEndModule.ServiceEnd();
+var serviceBeatTimer=setInterval(function(){serviceEnd.beat();},serviceEndModule.BEAT_MS);if(serviceBeatTimer.unref)serviceBeatTimer.unref();
 function startInputLifecycle(){inputLifecycleActive=true;}
 function stopInputLifecycle(){inputLifecycleActive=false;stopInput('lifecycle');if(keyObserver)keyObserver.stop();}
+function stopFromRuntime(){serviceEnd.note('stopped');stopInputLifecycle();}
 if(typeof module!=='undefined'){
     module.exports.onStart=startInputLifecycle;module.exports.onRequest=startInputLifecycle;
-    module.exports.onStop=stopInputLifecycle;module.exports.onExit=stopInputLifecycle;
+    module.exports.onStop=stopFromRuntime;module.exports.onExit=stopFromRuntime;
 }
 function inputPreference(){var p=remapStore.input;return p&&p.enabled===true&&typeof p.device==='string'?p:{enabled:false};}
 // The interception holds every remote: saved as all:true, with one of the remotes in device and node as well. An older Vetro
@@ -1871,6 +1880,7 @@ function becomeOwner() {
     if (serviceOwner) return;
     serviceOwner = true;
     updater.notePid(process.pid);
+    serviceEnd.start();
     startBridge();
     platform.start();
     plugins.start();
@@ -2021,13 +2031,13 @@ dock.setShards(plugins);       // plugins that take over an app's launcher tile 
 plugins.register(require('./plugin-tuner.js').definition(tuner));
 // A plugin's timer or socket callback throws outside every guard the host has. Without this the whole service ended with it
 // (and, past the first minute after a boot, came back with the plugin enabled and ended again). Plugin code is stopped and the
-// service goes on; an error from anywhere else is printed and ends the process, as it always did.
+// service goes on; an error from anywhere else is printed and ends the service in a way the TV starts it again after (service-end.js).
 process.on('uncaughtException', function (e) {
     var handled = false;
     try { handled = plugins.handleCrash(e); } catch (x) { handled = false; }
     if (handled) { try { console.error('plugin stopped after an uncaught error: ' + (e && e.message)); } catch (x) { /* none */ } return; }
     try { console.error(e && e.stack || e); } catch (x) { /* none */ }
-    process.exit(1);
+    serviceEnd.leave(e);
 });
 // A deliberate stop is not a crash: close the boot marker so the next start is not put in safe mode.
 // Plugins with an async stop() (e.g. restoring YouTube's DB row) get a short bounded grace window before exit.
@@ -2036,6 +2046,7 @@ var shuttingDown = false;
     process.on(sig, function () {
         if (shuttingDown) return;
         shuttingDown = true;
+        serviceEnd.note('signal');
         stopInputLifecycle();
         var done = false;
         function leave() { if (!done) { done = true; process.exit(0); } }
@@ -2087,9 +2098,12 @@ var dnsRestoreAttempts=0;var dnsRestoreTimer=setInterval(function(){if(++dnsRest
 var lockBootAttempts=0;var lockBootTimer=setInterval(function(){if(++lockBootAttempts>BOOT_RETRIES){clearInterval(lockBootTimer);return}if(platform.status().agent.connected){clearInterval(lockBootTimer);wins.bootLock().catch(function(){})}},5000);if(lockBootTimer.unref)lockBootTimer.unref();
 // Quick wins that need a task after every boot (HbbTV's flag lives in /tmp, AmbientApp is started by the firmware
 // 15 s after boot). Runs once the adapter is connected; the choice was saved by Vetro when the win was switched on.
-var winsBootAttempts=0;var winsBootTimer=setInterval(function(){if(++winsBootAttempts>BOOT_RETRIES){clearInterval(winsBootTimer);return}if(platform.status().agent.connected&&dock.bootSettled()){clearInterval(winsBootTimer);wins.boot(hbbtv).catch(function(){});keyGuides.boot().catch(function(){});tvStoreBoot.tick()}},5000);if(winsBootTimer.unref)winsBootTimer.unref();
+var winsBootAttempts=0;var winsBootTimer=setInterval(function(){if(++winsBootAttempts>BOOT_RETRIES){clearInterval(winsBootTimer);return}if(platform.status().agent.connected&&dock.bootSettled()){clearInterval(winsBootTimer);wins.boot(hbbtv).catch(function(){});keyGuides.boot().catch(function(){});tvStoreBoot.tick();serviceKeeper().tick()}},5000);if(winsBootTimer.unref)winsBootTimer.unref();
 // TV-Store's start-at-boot flag is dropped again at every install of TV-Store: looked at again while the switch is on (a read when it is off costs nothing: no TV call).
 var tvStoreBootTimer=setInterval(function(){if(platform.status().agent.connected&&dock.bootSettled())tvStoreBoot.tick();},require('./tvstore-onboot.js').CHECK_MS);if(tvStoreBootTimer.unref)tvStoreBootTimer.unref();
+
+// The loop that starts Vetro again when it stops: put back if it is gone while its switch is on (off costs nothing: no TV call).
+var serviceKeeperTimer=setInterval(function(){if(platform.status().agent.connected&&dock.bootSettled())serviceKeeper().tick();},require('./service-keeper.js').CHECK_MS);if(serviceKeeperTimer.unref)serviceKeeperTimer.unref();
 
 // Keep removed apps removed: the source fix is written on every change; this is only the safety net, slow, and only
 // while the switch is on. It also runs once when the adapter is up, and once more to take Vetro's ids out if the

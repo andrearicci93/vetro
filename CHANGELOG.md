@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Restart after an error on Tizen 6.5 to 9.** There the service is a thread in Samsung's shared web-service process, and ending it after an uncaught error ended only that thread: by Tizen's public source the TV then sees nothing to restart. Vetro now asks the TV's web runtime to end the service, so that auto-restart applies. Tested with a model of that runtime in Node, not on a TV.
+
+- **Start Vetro again when it stops (experimental, off by default).** Quick settings, Experimental. A small loop beside Vetro looks once a minute whether Vetro's port is open and starts the background service, never the app, when it is gone: after a pause that grows with every try, at most six times in a row; a run of ten minutes clears the count. It leaves updates alone and ends with the switch, an uninstall or a restart of the TV. Restore the TV turns it off. Not tried on a TV.
+
+- **Diagnostic report.** `platform.lastEnd` says how the previous run of the service ended (an error and where, a stop by the TV, or ended from outside), how long it ran, and the memory available at its last look.
+
 ## 0.7.9 — 2026-12-23
 
 ### Highlights
