@@ -193,7 +193,7 @@ assert.deepEqual(backToVetro, ['disableCustom', 'enable']);
     assert.ok(volStep(p, 'receiverVolume') && p.steps.every(s => !s.root), 'it loads without root');
     // The same with the edge hidden and the opt-in already saved on this TV.
     p = volPlan({volumeEdge: 'hidden', receiverVolume: false}, {volumeEdge: 'hidden', receiverVolume: true});
-    assert.ok(volStep(p, 'receiverVolume').root === false, 'the edge is hidden: no argument, no restart');
+    assert.ok(volStep(p, 'receiverVolume').root === true, 'the edge is hidden: the launcher may still drive the receiver, so the argument appears');
     // With the bar on and a visible edge the argument appears: the restart needs root, as before.
     p = volPlan({receiverVolume: true}, {});
     assert.ok(volStep(p, 'receiverVolume').root === true, 'the argument appears: the restart needs root');

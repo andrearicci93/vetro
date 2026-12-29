@@ -123,7 +123,7 @@ function fixture(options) {
     assert.ok(!f.tv.started.includes('--no-sources'));
 
     // Receiver volume (experimental): an opt-in, off by default and never switched on from other data. The launcher gets --receiver-volume
-    // only while the bar is on and not hidden; a change that adds or drops the argument restarts a running launcher, any other does not.
+    // only while the bar is on (hidden too: it may drive the receiver itself); a change that adds or drops the argument restarts a running launcher, any other does not.
     const notes = [], receiverRoutes = [];
     f.dock.onReceiverChange = () => receiverRoutes.push(Dock.receiverActive(f.dock.readState()));
     f.dock.onVolumeChange = on => { notes.push(on); };
@@ -137,6 +137,17 @@ function fixture(options) {
         require('child_process').execFileSync('sh', ['-e', '-c', script], {cwd: f.dock.dir});
         return fs.existsSync(path.join(f.dock.dir, 'pending'));
     };
+    // Receiver volume's restore runs the launcher itself: only with its mark, and never a DLL without the option (Go back to an older version).
+    const mark = path.join(f.dock.dir, 'mark'), dll = path.join(f.dock.dir, 'fake.dll'), ran = path.join(f.dock.dir, 'ran');
+    const restore = stop.slice(stop.search(/if \[ -f \S*tvlauncher\.volumebanner/)).replace(/\S*tvlauncher\.volumebanner/, mark).replace(/< \S+/, '< ' + dll).replace(/\/usr\/bin\/env .*? >\/dev\/null 2>&1/, 'echo ran > ' + ran);
+    const restores = (marked, text) => {
+        for (const p of [mark, dll, ran]) fs.rmSync(p, {force: true});
+        if (marked) fs.writeFileSync(mark, 'off\n');
+        fs.writeFileSync(dll, Buffer.from(text, 'utf16le'));
+        require('child_process').execFileSync('sh', ['-e', '-c', restore]);
+        return fs.existsSync(ran);
+    };
+    assert.deepEqual([restores(true, 'x --restore-volume-banner y'), restores(true, 'an older launcher'), restores(false, 'x --restore-volume-banner y')], [true, false, false]);
     recover(0);
     assert.ok(!fs.existsSync(path.join(f.dock.dir, 'calls')), 'no dispatch without marker');
     fs.writeFileSync(path.join(f.dock.dir, 'pending'), '');
@@ -160,7 +171,7 @@ function fixture(options) {
     step = await startedBy(() => f.dock.setReceiverVolume(true));
     assert.equal(step.restarted, false, 'already on: not restarted again');
     step = await startedBy(() => f.dock.setVolumeEdge('hidden'));
-    assert.equal(step.restarted, true); assert.equal(step.argument, false, 'no bar drawn: no argument'); assert.equal(step.r.receiverVolume, true, 'the choice is kept'); assert.equal(step.r.receiverVolumeActive, false);
+    assert.equal(step.restarted, true); assert.equal(step.argument, true, 'no bar drawn: the launcher may still drive the receiver'); assert.equal(step.r.receiverVolume, true, 'the choice is kept'); assert.equal(step.r.receiverVolumeActive, false);
     step = await startedBy(() => f.dock.setVolumeEdge('top'));
     assert.equal(step.argument, true, 'shown again: the argument is back');
     step = await startedBy(() => f.dock.setVolumeEdge('right'));
@@ -175,10 +186,17 @@ function fixture(options) {
     // The command line, for every combination of the three.
     for (const r of [false, true]) for (const p of [false, true]) for (const e of ['left', 'hidden']) {
         f.dock.patchState({receiverVolume: r, volumePill: p, volumeEdge: e});
-        assert.equal(/ --receiver-volume( |$)/.test(f.dock.startScript()), r && p && e !== 'hidden', 'receiver ' + r + ' bar ' + p + ' edge ' + e);
+        assert.equal(/ --receiver-volume( |$)/.test(f.dock.startScript()), r && p, 'receiver ' + r + ' bar ' + p + ' edge ' + e);
         assert.equal(Dock.receiverActive(f.dock.readState()), r && p && e !== 'hidden');
     }
     f.dock.patchState({receiverVolume: false, volumePill: false, volumeEdge: 'left'});
+    // The switch was called Soundbar level in test builds: a TV that had it on keeps it, under the one name, and can turn it off.
+    const statePath = f.dock.stateFile, raw = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    delete raw.receiverVolume; raw.soundbarLevel = true; fs.writeFileSync(statePath, JSON.stringify(raw));
+    assert.equal(f.dock.readState().receiverVolume, true, 'carried over');
+    assert.equal((await f.dock.setReceiverVolume(false)).receiverVolume, false);
+    assert.equal(f.dock.readState().receiverVolume, false, 'off stays off'); assert.ok(!/soundbarLevel/.test(fs.readFileSync(statePath, 'utf8')), 'the old name is gone');
+    receiverRoutes.length = 0; notes.length = 0;
     // A change that is only made while another one runs is refused before anything is saved.
     f.dock.patchState({receiverVolume: true, volumePill: true});
     f.dock.busy = true;
@@ -213,7 +231,7 @@ function fixture(options) {
     let script = await startedCu(() => cu.dock.setReceiverVolume(true));
     assert.ok(script && script.includes('--home-launch org.example.home') && script.includes(' --receiver-volume'), 'the custom launcher restarts with the argument: ' + script);
     script = await startedCu(() => cu.dock.setVolumeEdge('hidden'));
-    assert.ok(script && !script.includes('--receiver-volume'), 'hiding the bar drops it');
+    assert.ok(script && script.includes(' --receiver-volume'), 'hiding the bar keeps it');
     script = await startedCu(() => cu.dock.setVolumeEdge('hidden'));
     assert.equal(script, null, 'nothing changed for the receiver: the custom process is left alone');
     script = await startedCu(() => cu.dock.setVolumeEdge('right'));
@@ -251,7 +269,7 @@ function fixture(options) {
     step = await launched(() => f.dock.setNumberPad(true));
     assert.equal(step.restarted, false, 'the number pad has nothing to do with either');
     step = await launched(() => f.dock.setVolumeEdge('hidden'));
-    assert.deepEqual([step.restarted, step.bluetooth, step.receiver], [true, false, false], 'no bar drawn: neither argument'); assert.deepEqual([step.r.bluetoothVolume, step.r.receiverVolume], [true, true], 'both choices are kept');
+    assert.deepEqual([step.restarted, step.bluetooth, step.receiver], [true, false, true], 'no bar drawn: only the receiver, which the launcher may still drive'); assert.deepEqual([step.r.bluetoothVolume, step.r.receiverVolume], [true, true], 'both choices are kept');
     assert.deepEqual([step.r.bluetoothVolumeActive, step.r.receiverVolumeActive], [false, false]);
     step = await launched(() => f.dock.setVolumeEdge('top'));
     assert.deepEqual([step.bluetooth, step.receiver], [true, true], 'shown again: both arguments are back');
@@ -263,7 +281,7 @@ function fixture(options) {
     for (const r of [false, true]) for (const b of [false, true]) for (const p of [false, true]) for (const e of ['left', 'hidden']) {
         f.dock.patchState({receiverVolume: r, bluetoothVolume: b, volumePill: p, volumeEdge: e});
         const script = f.dock.startScript(), label = 'receiver ' + r + ' bluetooth ' + b + ' bar ' + p + ' edge ' + e;
-        assert.equal(/ --receiver-volume( |$)/.test(script), r && p && e !== 'hidden', label); assert.equal(/ --bluetooth-volume( |$)/.test(script), b && p && e !== 'hidden', label);
+        assert.equal(/ --receiver-volume( |$)/.test(script), r && p, label); assert.equal(/ --bluetooth-volume( |$)/.test(script), b && p && e !== 'hidden', label);
         assert.equal(Dock.receiverActive(f.dock.readState()), r && p && e !== 'hidden'); assert.equal(Dock.bluetoothActive(f.dock.readState()), b && p && e !== 'hidden');
     }
     // A change made while another one runs is refused before anything is saved.
@@ -373,10 +391,10 @@ function fixture(options) {
     assert.ok(cscript.includes('--volume-edge bottom') && cscript.includes('--home-launch org.example.home'), 'move the bar on the running custom launcher');
     assert.equal(await startedCb(() => cb.dock.setVolumeEdge('bottom')), null, 'no change to the edge');
     cscript = await startedCb(() => cb.dock.setVolumeEdge('hidden'));
-    assert.equal(customFlags(cscript), '', 'both go with the bar');
+    assert.equal(customFlags(cscript), '--receiver-volume', 'only the receiver one stays with the bar hidden');
     assert.equal(await startedCb(() => cb.dock.setBluetoothVolume(false)), null, 'not active while hidden: nothing to restart');
     cscript = await startedCb(() => cb.dock.setVolumeEdge('left'));
-    assert.equal(customFlags(cscript), '--receiver-volume', 'only the receiver one comes back');
+    assert.equal(customFlags(cscript), '--receiver-volume', 'Bluetooth was turned off meanwhile');
     cscript = await startedCb(() => cb.dock.setReceiverVolume(false));
     assert.equal(customFlags(cscript), '');
     cscript = await startedCb(() => cb.dock.setVolumeEdge('right'));
@@ -1116,6 +1134,7 @@ console.log('PASS dock service: on, off, boot start, crash restart, back-off tha
 (async () => {
     const {Dock, parseAudio} = require('../service/dock.js');
     assert.deepEqual(parseAudio('S|1\nE|1\nM|1\n'), {selection: 1, extVolume: 1, mbr: true});
+    assert.deepEqual(parseAudio('S|2\nE|0\nM|0\nR|1\n'), {selection: 2, extVolume: 0, mbr: false, receiverDirect: true}, 'the launcher drives the receiver');
     assert.deepEqual(parseAudio('S|0\nE|False\nM|0\n'), {selection: 0, extVolume: false, mbr: false});
     assert.equal(parseAudio('S|\nE|\nM|0\n'), null, 'no speaker selection: nothing to say');
     assert.equal(parseAudio('S|1; rm\n'), null);

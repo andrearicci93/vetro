@@ -56,7 +56,8 @@ function fixture(cli) {
             now: () => tv.clock, uptime: () => 600, sleep: async ms => { tv.clock += ms; }});
         assert.equal((await dock.launch(true)).pid, 4242);
         const command = cli ? '/usr/bin/dotnet' : '/usr/bin/dotnet-launcher --standalone';
-        assert.equal(tv.start.split(command + ' tvlauncher-dotnet.dll').length, 3, 'both launch paths');
+        assert.equal(tv.start.split(command + ' tvlauncher-dotnet.dll --apps').length, 3, 'both launch paths');
+        assert.equal(tv.start.split(command + ' tvlauncher-dotnet.dll --restore-volume-banner').length, 2, 'the stop step puts Samsung\'s volume bar back with the same host');
         assert.equal(tv.host.facts().route, cli ? 'cli' : 'launcher');
         await tv.host.confirmCli(tv.execute);
         assert.equal(tv.checks, 1, 'a conclusive answer avoids checks on each TV state read');
