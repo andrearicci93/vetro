@@ -64,8 +64,11 @@ namespace Tuner.Core
             return null;
         }
 
+        /// <summary>Channels of the list that have a TV Plus logo address (their pictures live in the slive daemon's tvplus folder).</summary>
+        public int TvPlus;
+
         /// <summary>True when there is anything to look up: the views reserve room for a logo only then, so without the TV's data they draw as they always did.</summary>
-        public bool Any { get { return _byService.Count > 0 || _byTriplet.Count > 0; } }
+        public bool Any { get { return _byService.Count > 0 || _byTriplet.Count > 0 || TvPlus > 0; } }
     }
 
     internal static class LogoNames

@@ -16,6 +16,8 @@ namespace Tuner.Tvs
     {
         private const string DaemonDir = "/opt/usr/home/owner/apps_rw/com.samsung.tv.slive-daemon";
         private const string DbDir = DaemonDir + "/data", PictureDir = DaemonDir + "/shared/slive/data/logos/rf";
+        // TV Plus (virtual) channels' logos: not in the gallery tables, the TV saves them here under its own name (Core/TvPlusLogo).
+        private const string PictureDirTvPlus = DaemonDir + "/shared/slive/data/logos/tvplus";
         private const long RecheckMs = 30000;       // a picture that was not on disk is looked for again after this long (the daemon may have saved it since)
 
         private LogoIndex _index;
@@ -40,17 +42,27 @@ namespace Tuner.Tvs
                 catch (Exception ex) { problems += " " + n + "=" + ex.Message; }
             }
             var index = new LogoIndex(gallery, tunable);
-            int found = 0, withFile = 0;
+            int found = 0, withFile = 0, tvplus = 0, tvplusFile = 0;
             if (channels != null)
                 foreach (Channel c in channels)
                 {
+                    if (c.Virtual)
+                    {
+                        // A TV Plus channel carries its logo address in the channel list (OnTVJsonMeta); the file is in the tvplus folder.
+                        string plus = TvPlusLogo.CacheFile(c.TvPlusLogo);
+                        if (plus == null) continue;
+                        tvplus++;
+                        if (File.Exists(PictureDirTvPlus + "/" + plus)) tvplusFile++;
+                        continue;
+                    }
                     string url = index.UrlFor(c);
                     if (url == null) continue;
                     found++;
                     string name = LogoNames.CacheFile(url);
                     if (name != null && File.Exists(PictureDir + "/" + name)) withFile++;
                 }
-            status = "logos: " + files + " db, " + index.Rows + " gallery rows, " + tunable.Count + " tunable, channels " + (channels == null ? 0 : channels.Count) + " matched " + found + " with a file " + withFile + (problems.Length > 0 ? ", problems:" + problems : "");
+            index.TvPlus = tvplus;
+            status = "logos: " + files + " db, " + index.Rows + " gallery rows, " + tunable.Count + " tunable, channels " + (channels == null ? 0 : channels.Count) + " matched " + found + " with a file " + withFile + ", tvplus " + tvplus + " with a file " + tvplusFile + (problems.Length > 0 ? ", problems:" + problems : "");
             return index.Any ? index : null;
         }
 
@@ -104,11 +116,20 @@ namespace Tuner.Tvs
             KeyValuePair<string, long> memo;
             if (_seen.TryGetValue(c.Id, out memo) && (memo.Key != null || now - memo.Value < RecheckMs)) return memo.Key;
             string path = null;
-            string name = LogoNames.CacheFile(index.UrlFor(c));
-            if (name != null)
+            if (c.Virtual)
             {
-                string file = PictureDir + "/" + name;
-                if (File.Exists(file)) path = file;
+                // TV Plus: the file name follows from the channel's own logo address, the picture is in the tvplus folder.
+                string plus = TvPlusLogo.CacheFile(c.TvPlusLogo);
+                if (plus != null && File.Exists(PictureDirTvPlus + "/" + plus)) path = PictureDirTvPlus + "/" + plus;
+            }
+            else
+            {
+                string name = LogoNames.CacheFile(index.UrlFor(c));
+                if (name != null)
+                {
+                    string file = PictureDir + "/" + name;
+                    if (File.Exists(file)) path = file;
+                }
             }
             _seen[c.Id] = new KeyValuePair<string, long>(path, now);
             return path;
