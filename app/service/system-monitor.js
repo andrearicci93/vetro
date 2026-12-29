@@ -1,4 +1,5 @@
 'use strict';
+var fs = require('fs');
 var execError = require('./exec-error.js');
 // Regular expressions compiled once at module load, not on every call.
 var SECTIONS_RE = /^__(\w+)__$/;
@@ -22,7 +23,7 @@ var STORAGE = "echo '__DISK__'; df -k /opt";
 var UNITS_RUNNING = 'systemctl list-units --all --type=service --no-legend --plain --no-pager';
 var UNITS_FILES = 'systemctl list-unit-files --type=service --no-legend --no-pager';
 var MAX_DELTA_MS = 60000;
-function sections(text) {var out={},key=null;String(text||'').split('\n').forEach(function(l){var m=SECTIONS_RE.exec(l);if(m){key=m[1];out[key]=[];}else if(key)out[key].push(l);});return out;}
+function sections(text) {var out={},key=null;String(text||'').split('\n').forEach(function(l){var m=SECTIONS_RE.exec(l);if(m){key=m[1];if(!out[key])out[key]=[];}else if(key)out[key].push(l);});return out;}
 function processStat(line,page) {
     var m=PROCESS_STAT_RE.exec(line);if(!m)return null;
     var f=m[4].trim().split(WHITESPACE_RE);if(f.length<21)return null;
@@ -54,19 +55,75 @@ function parse(text,previous,now) {
     return {sample:{ts:now,bootId:boot,vm:vm,block:block,cpu:cpu,net:net,processes:byPid},data:{ts:now,bootId:boot,paging:paging,io:io,intervalSeconds:elapsed||null,cpu:{percent:(metrics.find(function(c){return c.name==='cpu';})||{}).percent,cores:metrics.filter(function(c){return c.name!=='cpu';})},memory:{totalBytes:mem.MemTotal||null,availableBytes:mem.MemAvailable===undefined?null:mem.MemAvailable,freeBytes:mem.MemFree===undefined?null:mem.MemFree,swapTotalBytes:mem.SwapTotal||null,swapFreeBytes:mem.SwapFree===undefined?null:mem.SwapFree},zram:z.length>=3?{logicalBytes:z[0],compressedBytes:z[1],physicalBytes:z[2]}:null,storage:disk,network:interfaces,uptimeSeconds:parseFloat((s.UPTIME||[]).join(' '))||null,processes:processes,processCount:processes.length}};
 }
 function parseUnits(text){var split=String(text||'').split('__FILES__'),units={},states={};(split[1]||'').split('\n').forEach(function(l){var m=UNIT_FILE_RE.exec(l);if(m)states[m[1]]=m[2];});(split[0]||'').split('\n').forEach(function(l){var m=UNIT_LINE_RE.exec(l);if(m)units[m[1]]={name:m[1],load:m[2],active:m[3],sub:m[4],description:m[5],bootState:states[m[1]]||null};});Object.keys(states).forEach(function(k){if(!units[k])units[k]={name:k,active:'not-loaded',sub:null,description:'',bootState:states[k]};});return Object.keys(units).sort().map(function(k){return units[k];});}
-function Monitor(execute){this.execute=execute;this.streams={};this.storage=null;this.storageAt=0;this.unitsAt=0;this.units=null;this.unitsPending=null;}
+var SUMMARY_FILES = [
+    {section: 'BOOT', path: '/proc/sys/kernel/random/boot_id', required: true, cmd: "echo '__BOOT__'; cat /proc/sys/kernel/random/boot_id"},
+    {section: 'CPU', path: '/proc/stat', required: true, cmd: "echo '__CPU__'; cat /proc/stat"},
+    {section: 'MEM', path: '/proc/meminfo', required: true, cmd: "echo '__MEM__'; cat /proc/meminfo"},
+    {section: 'NET', path: '/proc/net/dev', required: true, cmd: "echo '__NET__'; cat /proc/net/dev"},
+    {section: 'VM', path: '/proc/vmstat', required: true, cmd: "echo '__VM__'; cat /proc/vmstat"},
+    {section: 'ZRAM', path: '/sys/block/zram0/mm_stat', required: false, cmd: "echo '__ZRAM__'; cat /sys/block/zram0/mm_stat 2>/dev/null || true"},
+    {section: 'BLOCK', prefix: 'mmcblk0 ', path: '/sys/block/mmcblk0/stat', required: false, cmd: "echo '__BLOCK__'; if test -r /sys/block/mmcblk0/stat; then printf 'mmcblk0 '; cat /sys/block/mmcblk0/stat; fi"},
+    {section: 'BLOCK', prefix: 'zram0 ', path: '/sys/block/zram0/stat', required: false, cmd: "echo '__BLOCK__'; if test -r /sys/block/zram0/stat; then printf 'zram0 '; cat /sys/block/zram0/stat; fi"},
+    {section: 'UPTIME', path: '/proc/uptime', required: true, cmd: "echo '__UPTIME__'; cat /proc/uptime"}
+];
+function Monitor(execute, options){
+    options = options || {};
+    this.execute=execute;this.directProc=options.directProc===true;this.fs=options.fs||fs;this.deniedPaths={};
+    this.streams={};this.storage=null;this.storageAt=0;this.unitsAt=0;this.units=null;this.unitsPending=null;this.unitsTimer=null;
+}
+Monitor.prototype._readLocalLight=function(){
+    if(!this.directProc||!this.fs||typeof this.fs.readFileSync!=='function')return null;
+    var parts=[],fallback=[];
+    for(var i=0;i<SUMMARY_FILES.length;i++){
+        var spec=SUMMARY_FILES[i];
+        if(this.deniedPaths[spec.path]){fallback.push(spec.cmd);continue;}
+        try{
+            var text=String(this.fs.readFileSync(spec.path,'utf8'));
+            parts.push('__'+spec.section+'__\n'+(spec.prefix?spec.prefix:'')+text);
+        }catch(e){
+            if(e&&(e.code==='EACCES'||e.code==='EPERM')){this.deniedPaths[spec.path]=true;fallback.push(spec.cmd);}
+            else if(spec.required){return null;}
+        }
+    }
+    return {stdout:parts.join('\n'),fallback:fallback};
+};
+function armStreamEvict(stream){
+ if(stream.evictTimer)clearTimeout(stream.evictTimer);
+ stream.evictTimer=setTimeout(function(){stream.evictTimer=null;stream.cached=null;stream.previous=null;},MAX_DELTA_MS+5000);
+ if(stream.evictTimer&&stream.evictTimer.unref)stream.evictTimer.unref();
+}
 // Separate deltas and in-flight requests prevent summary reads from corrupting
 // per-process rates. Default full preserves the existing diagnostic API.
 Monitor.prototype.snapshot=function(scope,force){var self=this;scope=scope||'full';if(scope!=='full'&&scope!=='summary')return Promise.reject(Error('Unsupported monitor scope'));var stream=this.streams[scope]||(this.streams[scope]={});if(force){if(stream.pending){
  if(!stream.refreshPending)stream.refreshPending=stream.pending.catch(function(){}).then(function(){stream.refreshPending=null;return self.snapshot(scope,true)});
  return stream.refreshPending;
 }stream.cached=null;}if(stream.cached&&Date.now()-stream.cached.ts<2000)return Promise.resolve(stream.cached);if(stream.pending)return stream.pending;
-var withStorage=!this.storage||Date.now()-this.storageAt>=30000,cmd=LIGHT+(scope==='full'?'; '+DETAILS:'')+(withStorage?'; '+STORAGE:'');
-stream.pending=this.execute(cmd,15000).then(function(r){if(r.exit_code||r.timed_out)throw execError.failed(r,'snapshot unavailable');var result=parse(r.stdout,stream.previous,Date.now());if(!result.sample.cpu.cpu||!result.data.memory.totalBytes||(scope==='full'&&!result.data.processCount))throw execError.coded('incomplete','incomplete system snapshot');
+var withStorage=!this.storage||Date.now()-this.storageAt>=30000;
+var rawPromise;
+if(scope==='summary'){
+ var local=this._readLocalLight();
+ if(local){
+  var extra=local.fallback.slice();
+  if(withStorage)extra.push(STORAGE);
+  if(!extra.length){
+   rawPromise=Promise.resolve({exit_code:0,timed_out:false,stdout:local.stdout});
+  }else{
+   rawPromise=this.execute(extra.join('; '),15000).then(function(r){
+    if(r.exit_code||r.timed_out)throw execError.failed(r,'snapshot unavailable');
+    return {exit_code:0,timed_out:false,stdout:local.stdout+'\n'+String(r.stdout||'')};
+   });
+  }
+ }
+}
+if(!rawPromise){
+ var cmd=LIGHT+(scope==='full'?'; '+DETAILS:'')+(withStorage?'; '+STORAGE:'');
+ rawPromise=this.execute(cmd,15000);
+}
+stream.pending=rawPromise.then(function(r){if(r.exit_code||r.timed_out)throw execError.failed(r,'snapshot unavailable');var result=parse(r.stdout,stream.previous,Date.now());if(!result.sample.cpu.cpu||!result.data.memory.totalBytes||(scope==='full'&&!result.data.processCount))throw execError.coded('incomplete','incomplete system snapshot');
  if(withStorage&&result.data.storage){self.storage=result.data.storage;self.storageAt=result.data.ts;}if(result.data.bootId&&self.storageBoot&&self.storageBoot!==result.data.bootId&&!withStorage){self.storage=null;self.storageAt=0;}self.storageBoot=result.data.bootId;
  result.data.storage=self.storage;result.data.storageTs=self.storage?self.storageAt:null;result.data.scope=scope;
  if(scope==='summary'){delete result.data.processes;delete result.data.processCount;}
- stream.previous=result.sample;stream.cached=result.data;return result.data;
+ stream.previous=result.sample;stream.cached=result.data;armStreamEvict(stream);return result.data;
 }).finally(function(){stream.pending=null;});return stream.pending;};
 // The boot-state read (list-unit-files) takes 12-17 s on a Q80A, and the root agent runs one command at a time: done in the
 // agent it held up every other TV command (remote rules, switches) for that long each time the Startup tab or the diagnostic
@@ -93,7 +150,11 @@ Monitor.prototype.startup=function(options){var self=this,wait=options&&options.
    return self.execute(UNITS_READ,10000).then(function(f){return f.exit_code||f.timed_out?'':String(f.stdout||'');},function(){return '';}).then(function(out){
     var lines=out.split('\n'),m=UNITS_AGE_RE.exec(lines[0]||''),files=m?lines.slice(1).join('\n'):'';
     if(!files.trim()&&Date.now()<deadline)return sleep(3000).then(read);
-    self.units=parseUnits(r.stdout+'\n__FILES__\n'+files);self.unitsAt=Date.now();self.unitsComplete=!!files.trim();return self.units;});
+    self.units=parseUnits(r.stdout+'\n__FILES__\n'+files);self.unitsAt=Date.now();self.unitsComplete=!!files.trim();
+    if(self.unitsTimer)clearTimeout(self.unitsTimer);
+    self.unitsTimer=setTimeout(function(){self.unitsTimer=null;self.units=null;self.unitsAt=0;self.unitsComplete=false;},self.unitsComplete?65000:10000);
+    if(self.unitsTimer&&self.unitsTimer.unref)self.unitsTimer.unref();
+    return self.units;});
   }
   return read();
  }).finally(function(){self.unitsPending=null;});return this.unitsPending;};
