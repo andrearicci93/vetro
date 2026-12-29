@@ -31,6 +31,13 @@ namespace Tuner.Core
         public Channel Current { get { return _current < 0 ? null : _items[_current]; } }
         public Channel this[int i] { get { return _items[i]; } }
 
+        /// <summary>The channel with this service id, or null when it is not in the list.</summary>
+        public Channel ById(ulong id)
+        {
+            for (int i = 0; i < _items.Count; i++) if (_items[i].Id == id) return _items[i];
+            return null;
+        }
+
         /// <summary>Makes the channel with this service id the current one. False when it is not in the list.</summary>
         public bool SetCurrent(ulong id)
         {

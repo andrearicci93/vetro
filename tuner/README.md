@@ -178,6 +178,21 @@ see the programmes of the multiplex the daemon was tuned to (`GetPresentProgram`
 * Keys while it is open: Up/Down channel, Left/Right programme, CH+/- page, OK watch (tunes the focused channel and closes), Back or the guide key closes; it closes itself after 60 s without keys.
 * Loading (`Program.cs`): when it opens, the rows on screen are read first (focus first), then the page below and above, in cancelable 100 ms slices on the worker; the grid is redrawn after each row. A channel whose read fails is recorded as empty (`GuideStore.PutFailed`), so its row says "No information" instead of "Loading…" for ever, and it is asked again after 20 s; a schedule already known is kept. The long text is not kept in the store (saves memory): the focused programme's window is read again with the texts on (6 h from its start, the same call as the bulk read).
 
+### TV Plus channels: their schedule comes from the TV Plus service
+
+Samsung TV Plus channels (`Channel.Virtual`) are in the list from tvs-daemon, but the daemon has no programme tables for them: `IServiceGuide.GetProgramList` answers with an empty reply (result 0, empty map). Their programmes come from Samsung's TV Plus service over the internet, which the TV's **slive provider daemon** (`slive-provider-daemon`, `libslive-dbus-proxy.so.0`) serves to Samsung's own live TV app.
+
+The tuner reads the same source: `Tvs/TvPlus.cs` P/Invokes the C entry points of `libslive-dbus-proxy.so.0` (`Call(method, requestJson)` returns `{ char *data; unsigned int len; bool ok; }`, freed with `DisposeCallResult`) and asks `GetProgramList` for a window of the channel:
+
+```
+{"TCServiceId":"<the tvs service id as text>","start_time":<unix seconds>,"duration":<seconds>}
+→ {"ret":true,"virtual_program_map":[{"key":<start>,"duration":<seconds>,"title":"…","short_desc":"…", …}]}
+```
+
+`TCServiceId` is the u64 the channel list gives for a virtual channel (`Channel.Id`); `Core/TvPlusReply.cs` holds the request text and the reply parser (pure logic, `tests/TvPlusGuideTests.cs`) and `Program.cs` routes `ReadSchedule`/`ReadPresent` and the Info panel's text for a `Virtual` channel to it (`IsTvPlus`). Times are already Unix UTC, so the daemon's `EpgClock` offsets are not applied. The whole 72 h horizon is one call (~30-50 KB per channel).
+
+Tried on a **GQ75Q72B (Tizen 6.5, all 222 channels TV Plus, 2026-12-29)**: after a zap the banner shows the programme and its progress (`programme try 0: 11:00 - 11:30 "FailFactory - S9 E08" 45%`), and the guide shows the schedule of the seven rows with the focused programme's title, times and description; before this, every row said "Guide in Samsung TV Plus". Where the call fails the old placeholder stays.
+
 ### Proven on the TV (read-only, 2026-11-07, Q80A)
 
 `GetProgramList` request and reply for several channels, including other multiplexes and a channel with no data (probe `schedule`); timings; the reply layout above (six replies saved as `tests/fixtures/sched_*.bin` and parsed by the tests).

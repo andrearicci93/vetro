@@ -152,6 +152,7 @@ internal static partial class Tests
         Check(GuideText.Texts(cut).Length == 0, "a truncated reply gives no texts");
         TakeoverTests();
         TvPlusTests();
+        TvPlusGuideTests();
         ChannelFileTests();
         KeyRoutingTests();
         KeyRoutingTests2();
