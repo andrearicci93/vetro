@@ -582,7 +582,13 @@ namespace Tuner
                 GuideEvent e = Store.Current(c.Id, now);
                 if (e != null) { ok = true; start = e.Start; duration = e.Duration; title = e.Title; }
             }
-            if (!ok)
+            if (!ok && c.Virtual)
+            {
+                // A Samsung TV Plus channel has no programme in the daemon: the schedule comes from the TV Plus service (TvPlus).
+                try { string desc; ok = TvPlus.ReadPresent(c.Id, now, out start, out duration, out title, out desc); }
+                catch (Exception ex) { Log("present: " + ex.Message); start = duration = 0; }
+            }
+            if (!ok && !c.Virtual)
             {
                 try { ok = ReadPresent(c.Id, out start, out duration); } catch (Exception ex) { Log("present: " + ex.Message); start = duration = 0; }
                 if (ok) try { title = GuideText.Title(Tvs.ReadPresentTexts(c.Id)); } catch (Exception ex) { Log("present text: " + ex.Message); }
@@ -592,14 +598,28 @@ namespace Tuner
 
         // The daemon's guide in true UTC (EpgClock): every read of a programme or a schedule goes through these two.
         private static bool _epgLocal;
+        /// <summary>Whether this service id is a Samsung TV Plus channel: its schedule does not come from the daemon (see <see cref="TvPlus"/>).</summary>
+        private static bool IsTvPlus(ulong id)
+        {
+            ChannelList list = _list;
+            Channel c = list != null ? list.ById(id) : null;
+            return c != null && c.Virtual;
+        }
         private static bool ReadPresent(ulong id, out long start, out long duration)
         {
+            if (IsTvPlus(id))
+            {
+                string title, desc;
+                return TvPlus.ReadPresent(id, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), out start, out duration, out title, out desc);
+            }
             bool ok = Tvs.ReadPresent(id, out start, out duration);
             start = EpgClock.FromDaemon(start, _epgLocal, _utcOffset);
             return ok;
         }
         private static bool ReadSchedule(ulong id, long start, long seconds, bool keepDescription, out List<GuideEvent> events)
         {
+            // TV Plus times are already Unix UTC (the daemon's clock quirks, EpgClock, do not apply).
+            if (IsTvPlus(id)) return TvPlus.ReadSchedule(id, start, seconds, keepDescription, out events);
             TimeSpan offset = _utcOffset;
             bool ok = Tvs.ReadSchedule(id, EpgClock.ToDaemon(start, _epgLocal, offset), seconds, keepDescription, out events);
             EpgClock.FromDaemon(events, _epgLocal, offset);
@@ -1038,7 +1058,16 @@ namespace Tuner
             if (e == null && ReadIntoStore(c.Id, now)) e = Store.Current(c.Id, now);
             GuideEvent next = Store.Next(c.Id, now);                    // the same schedule holds it: no other read
             string desc = "", audio = "", source = "";
-            try { desc = GuideText.Description(Tvs.ReadPresentTexts(c.Id)); } catch (Exception ex) { Log("info text: " + ex.Message); }
+            try
+            {
+                if (c.Virtual)
+                {
+                    long ps, pd; string pt;
+                    TvPlus.ReadPresent(c.Id, now, out ps, out pd, out pt, out desc);
+                }
+                else desc = GuideText.Description(Tvs.ReadPresentTexts(c.Id));
+            }
+            catch (Exception ex) { Log("info text: " + ex.Message); }
             try { int idx; string code = Tvs.ReadAudio(out idx); audio = InfoText.Audio(code, idx); } catch (Exception ex) { Log("info audio: " + ex.Message); }
             try { source = Tvs.ReadSource(); } catch (Exception ex) { Log("info source: " + ex.Message); }
             Log("info: " + (e != null ? "\"" + e.Title + "\"" : "no programme") + (next != null ? ", next " + ProgramClock.Clock(next.Start, _utcOffset) + " \"" + next.Title + "\"" : "") + ", text " + desc.Length + " chars, audio " + audio + ", source " + source);
