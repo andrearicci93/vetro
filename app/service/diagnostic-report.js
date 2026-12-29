@@ -255,6 +255,7 @@ function channel(d){var c=d.channel||{},secs=function(ms){return typeof ms==='nu
 // becomes how many it has, any other value (a name, a host, an id, a port) becomes only whether it is set. So a switch added to the Settings
 // file shows up here by itself, and no free text leaves (app/tests/settings-diagnostics.test.cjs).
 var CHOICE_WORDS={'launcher.mode':['off','vetro','custom'],'launcher.volumeEdge':['left','right','top','bottom','hidden'],'launcher.appStore':['tvstore','samsung'],
+    'language.tv':require('./tv-language.js').CHOICES,
     'mqtt.keyEvents.mode':['off','selected','all']};
 // How many tiles have a name (or a picture) of the user's own (dock.js looks): a count, nothing of what they are.
 function looksCount(o,f){return o&&typeof o==='object'?Object.keys(o).filter(function(k){return o[k]&&typeof o[k]==='object'&&!!o[k][f];}).length:null;}

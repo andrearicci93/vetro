@@ -97,23 +97,23 @@ namespace Tuner.Core
 
         private static string Plain(SubtitleTrack t, int i)
         {
-            string name = string.IsNullOrEmpty(t.Language) ? "Track " + (i + 1) : Languages.Name(t.Language);
-            return t.HardOfHearing ? name + " (hard of hearing)" : name;
+            string name = string.IsNullOrEmpty(t.Language) ? Lang.F("Track {0}", i + 1) : Languages.Name(t.Language);
+            return t.HardOfHearing ? Lang.F("{0} (hard of hearing)", name) : name;
         }
 
         /// <summary>The Subtitles line's value. <paramref name="tracks"/> null with <paramref name="failed"/> false: still being read (empty, the line keeps its place).</summary>
         public static string Value(IList<SubtitleTrack> tracks, bool failed, int selected)
         {
-            if (failed) return UnavailableText;
+            if (failed) return Lang.T(UnavailableText);
             if (tracks == null) return "";
-            if (tracks.Count == 0) return NoneText;
-            return selected < 0 ? OffText : Label(tracks, selected);
+            if (tracks.Count == 0) return Lang.T(NoneText);
+            return selected < 0 ? Lang.T(OffText) : Label(tracks, selected);
         }
 
         /// <summary>The Audio line's value: the language of the track ("Italian"), its number when it is not the first ("English (2)"); "Not available" when it cannot be read.</summary>
         public static string AudioValue(string languageCode, int index)
         {
-            if (index < 0) return UnavailableText;
+            if (index < 0) return Lang.T(UnavailableText);
             return Languages.Name(languageCode) + (index > 0 ? " (" + (index + 1) + ")" : "");
         }
     }

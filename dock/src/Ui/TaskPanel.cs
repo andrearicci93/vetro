@@ -42,12 +42,12 @@ namespace Launcher.Ui
 
         public void Build()
         {
-            BuildChrome("Running apps");
+            BuildChrome(Lang.T("Running apps"));
             // OK open · Hold OK close · Up Back return
             Foot("key_ok", true, FootInner); Foot("open", false, FootGroup);
             Foot("Hold", false, FootInner); Foot("key_ok", true, FootInner); Foot("close", false, FootGroup);
             Foot("key_up", true, 2); Foot("key_back", true, FootInner); Foot("return", false, 0);
-            SetEmpty("Looking for running apps…");
+            SetEmpty(Lang.T("Looking for running apps…"));
             SetVisible(false);
         }
 
@@ -90,9 +90,9 @@ namespace Launcher.Ui
                 if (rebuild) _rows.Add(r);
                 if (UpdateRowText(r)) changed = true;
             }
-            string subtitle = availableKb >= 0 ? Tasks.FormatMemory(availableKb) + " of memory free" : _subText ?? "";
+            string subtitle = availableKb >= 0 ? Lang.F("{0} of memory free", Tasks.FormatMemory(availableKb)) : _subText ?? "";
             if (subtitle != _subText) { _subText = subtitle; SetSub(subtitle); }
-            if (!_loaded) { _loaded = true; SetEmpty("No apps are running"); }
+            if (!_loaded) { _loaded = true; SetEmpty(Lang.T("No apps are running")); }
             if (changed) Changed();   // the rows changed order, came, went or changed size: placed again on the next frame
         }
 
@@ -144,7 +144,7 @@ namespace Launcher.Ui
         private bool UpdateRowText(Row r)
         {
             string cpu = r.App.Closing ? "" : Tasks.FormatCpu(r.App.CpuPercent);
-            string mem = r.App.Closing ? "closing…" : Tasks.FormatMemory(r.App.MemoryKb);
+            string mem = r.App.Closing ? Lang.T("closing…") : Tasks.FormatMemory(r.App.MemoryKb);
             bool changed = false;
             if (cpu != r.CpuText)
             {

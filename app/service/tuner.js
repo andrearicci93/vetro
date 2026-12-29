@@ -84,6 +84,7 @@ function Tuner(options) {
     this.nextTry = 0;
     this.lastError = null;
     this.build = options.build || null;         // this Vetro build: a tuner started by another one is restarted (supervise)
+    this.language = options.language || null;   // the language of the texts on the TV (tv-language.js)
     this.noMotion = options.noMotion || null;   // the launcher's Reduce motion setting: the tuner follows it
     this.localSet = options.localSet || null;   // the TV's local set (Vetro page probe): guide times in local time for some (epgLocalTime)
     this.epgStarted = null;                     // whether this run started the tuner with --epg-local-time
@@ -265,7 +266,7 @@ Tuner.prototype.startScript = function (quiet) {
     var state = this.readState();
     var run = dotnet.command();
     var args = DLL + ' --resident --notif --control ' + CONTROL + ' --log ' + LOG_FILE + ' --pid-file ' + PID_FILE +
-        ' --takeover ' + TARGET_APP + ' --features ' + q(this.featuresFile) + (quiet ? ' --quiet' : '') + (this.epgLocal() ? ' --epg-local-time' : '');
+        ' --takeover ' + TARGET_APP + ' --features ' + q(this.featuresFile) + (this.language ? this.language.arg() : '') + (quiet ? ' --quiet' : '') + (this.epgLocal() ? ' --epg-local-time' : '');
     return [
         this.stopLines(),
         'cd ' + q(this.dir),

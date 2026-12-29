@@ -30,7 +30,7 @@ namespace Tuner.Core
             if (Fraction(start, duration, now) == null) return "";
             long left = (start + duration - now + 30) / 60;   // minutes, rounded
             if (left <= 0) return "";
-            return left >= 60 ? (left / 60) + " h " + (left % 60) + " min left" : left + " min left";
+            return left >= 60 ? Lang.F("{0} h {1} min left", left / 60, left % 60) : Lang.F("{0} min left", left);
         }
     }
 }

@@ -9,7 +9,7 @@ const dock = {enabled: true, customApp: null, fixTizenTube: true, noMotion: true
     cards: ['tasks', 'shard:clock'], useSourceImages: false, appStore: 'samsung', clock: '24',
     // recorded about this TV: never in the file
     autorunWas: 1, customHomeDisabled: true, since: 123, build: 'x', row: {order: ['app:secret.row'], hidden: [], labels: {}}, lastCards: ['audio']};
-const src = {appVersion: '0.7.1', now: '2026-11-23T10:00:00.000Z', root: true, dock, tuner: {enabled: true, since: 5, buildPid: 9},
+const src = {appVersion: '0.7.1', now: '2026-11-23T10:00:00.000Z', root: true, tvLanguage: 'cs', dock, tuner: {enabled: true, since: 5, buildPid: 9},
     rules: [{id: 'r1', enabled: true, trigger: {type: 'key', value: 'KEY_RED'}, actions: [{type: 'launch', appId: 'org.example.app'}]}],
     wins: {firmware: true, quickboot: false, ambient: true, telemetry: false, hbbtv: true, autoupdatePrevious: 7, deliveryApps: ['ledger.app'], firmwareBoot: 'b'},
     multiscreen: false, keyGuides: true, perf: {on: false, keepOpen: ['org.keep'], owned: {motion: true, idleHome: false, wins: ['ambient']}},
@@ -68,7 +68,7 @@ assert.equal(same.steps.length, 0); assert.equal(same.blocked.length + same.skip
 }
 
 // 4. A fresh TV (defaults, Shard not installed yet), with root
-const fresh = {appVersion: '0.7.1', root: true, dock: {enabled: false, closeIdleHome: true, volumeEdge: 'left', appStore: 'tvstore', cards: []}, tuner: {enabled: false}, rules: [],
+const fresh = {appVersion: '0.7.1', root: true, tvLanguage: 'auto', dock: {enabled: false, closeIdleHome: true, volumeEdge: 'left', appStore: 'tvstore', cards: []}, tuner: {enabled: false}, rules: [],
     wins: {}, multiscreen: true, keyGuides: false, perf: {on: true, keepOpen: []}, keepRemoved: true, quickOff: [], dns: {enabled: false, domains: []},
     mqtt: {enabled: false, host: '', port: 1883, tls: false, ca: '', username: '', topicPrefix: 'vetro', deviceName: '', hasPassword: false}, shards: {developer: false, list: []}};
 const withSamsungHome = JSON.parse(text); withSamsungHome.sections.quickSettings.off.push('samsung-home', 'gone', 'renamed');
@@ -84,6 +84,13 @@ assert.deepEqual(p.steps.find(s => s.label === 'Clock: 24-hour').body, {action: 
 assert.equal(b.build(Object.assign({}, src, {dock: Object.assign({}, dock, {clock: 'sundial'})})).sections.launcher.clock, 'off', 'an unknown clock is saved as off');
 { const bad = JSON.parse(text); bad.sections.launcher.clock = '13'; assert.ok(!b.parse(bad).launcher, 'a file with an unknown clock drops the launcher section'); }
 assert.ok(at('Turn on Vetro TV Tuner') > at('Turn on the Vetro launcher'));
+// The language of the texts on the TV (#409)
+assert.deepEqual(p.steps[at('Language on the TV: Čeština')].body, {language: 'cs'});
+assert.ok(at('Language on the TV: Čeština') < at('Turn on the Vetro launcher'), 'the launcher starts with the language');
+{ const none = JSON.parse(text); delete none.sections.language; assert.ok(!b.plan(b.parse(none), curOf(fresh)).steps.some(s => s.section === 'language'), 'a file from before the setting leaves it alone');
+  const bad = JSON.parse(text); bad.sections.language.tv = 'xx'; assert.deepEqual(b.parse(bad).dropped, ['language'], 'a language this Vetro does not have is left out');
+  const auto = JSON.parse(text); auto.sections.language.tv = 'auto';
+  assert.deepEqual(b.plan(b.parse(auto), curOf(src)).steps.map(s => [s.label, s.body, s.root]), [['Language on the TV: the same as the TV’s menu', {language: 'auto'}, true]], 'a launcher that is on starts again, which needs root'); }
 assert.deepEqual(p.steps.filter(s => s.section === 'quickSettings').map(s => [s.body.id, s.confirm]), [['alexa', true], ['tvplus', true]], 'partial groups are switched off again, each needs the confirmation');
 assert.ok(!p.steps.some(s => s.path === '/quick' && s.body.off !== true), 'loading never switches a group back on');
 const reasons = Object.fromEntries(p.skipped.map(s => [s.label, s.reason]));
@@ -93,7 +100,7 @@ assert.match(reasons['MQTT password'], /type it again/);
 const mqtt = p.steps.find(s => s.path === '/mqtt'); assert.ok(!('password' in mqtt.body) && !('clientId' in mqtt.body), 'the TV keeps its own password and client id');
 assert.deepEqual(p.steps.find(s => s.path === '/hbbtv').body, {off: true, expected: 0}, 'HbbTV carries the value it expects to change');
 assert.deepEqual(p.steps.find(s => s.label === 'Disable Multi View autostart off').body, {id: 'multiscreen', on: false});
-assert.ok(p.steps.every(s => ['/plugins/clock/enable', '/mqtt', '/remap', '/dock', '/tuner', '/wins', '/hbbtv', '/quick', '/dns', '/keep-removed', '/performance'].indexOf(s.path) >= 0));
+assert.ok(p.steps.every(s => ['/plugins/clock/enable', '/mqtt', '/remap', '/tv-language', '/dock', '/tuner', '/wins', '/hbbtv', '/quick', '/dns', '/keep-removed', '/performance'].indexOf(s.path) >= 0));
 
 // The two launchers exclude each other: the one that is on is turned off first
 const toCustom = JSON.parse(text); Object.assign(toCustom.sections.launcher, {mode: 'custom', customApp: 'org.example.home'});

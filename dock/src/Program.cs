@@ -1395,8 +1395,8 @@ namespace Launcher
         private static void BuildAppsPage()
         {
             // Sources off (--no-sources): no "Source" word, but the hint stays, empty, for the words said while a tile moves.
-            _appsDock = new Dock(_win, _appsLayout, _apps, _res, Log, _noSources ? "" : Design.HintText, true, _noCardsHint ? "" : ControlCenter.HintText(_cards));
-            _appsDock.MoveHint = RowEdit.MoveKeys;
+            _appsDock = new Dock(_win, _appsLayout, _apps, _res, Log, _noSources ? "" : Lang.T(Design.HintText), true, _noCardsHint ? "" : ControlCenter.HintText(_cards));
+            _appsDock.MoveHint = Array.ConvertAll(RowEdit.MoveKeys, Lang.T);
             _appsDock.Build();
         }
 
@@ -1653,7 +1653,7 @@ namespace Launcher
             // A hint left on the other page by a hold a moment ago goes back to its own words now.
             if (_hintTimer != IntPtr.Zero) { Efl.ecore_timer_del(_hintTimer); _hintTimer = IntPtr.Zero; HintDock(_hintOnSources).SetHints(null, null, true); }
             _hintOnSources = sources;
-            HintDock(sources).SetHints(added ? "Added to the row" : "Taken out of the row", null, false);
+            HintDock(sources).SetHints(Lang.T(added ? "Added to the row" : "Taken out of the row"), null, false);
             _hintTimer = Efl.ecore_timer_add(2.5, HintBackCb, IntPtr.Zero);
             SendRow();
         }
@@ -2164,7 +2164,7 @@ namespace Launcher
             if (!Sound.TryGetSpeakerSelection(out selection)) selection = -1;
             bool optical = Sound.HasOpticalOutput();
             List<OutputEntry> entries = OutputPickerModel.Build(paired, selection, true, LastExternal(selection), optical);
-            string note = !listed ? "Bluetooth is off" : !OutputPickerModel.HasDevices(entries) ? "No paired speakers" : "";
+            string note = Lang.T(!listed ? "Bluetooth is off" : !OutputPickerModel.HasDevices(entries) ? "No paired speakers" : "");
             _audioCard.SetEntries(entries, note);
             _audioCtl.SetCount(entries.Count);
             if (!keepSelection) _audioCtl.Select(_audioCard.ActiveRow);
@@ -2204,7 +2204,7 @@ namespace Launcher
             if (what == OutputAction.ScreenOff) { TurnScreenOff(); return; }
             bool ok = false;
             try { ok = OutputAction_(what, e); } catch (Exception ex) { Log("outputs: " + ex.Message); }
-            _audioCard.SetBusy(_audioCtl.Selected, ok ? (what == OutputAction.Connect ? "Connecting…" : "Switching…") : "Not available");
+            _audioCard.SetBusy(_audioCtl.Selected, Lang.T(ok ? (what == OutputAction.Connect ? "Connecting…" : "Switching…") : "Not available"));
             ApplyCards();
             CancelAudioReread();
             // A switch shows at once; a connection takes a few seconds more (the device is selected 2.5 s after it, see OnSelectBluetooth).
@@ -2293,7 +2293,7 @@ namespace Launcher
             if (row == null || !card.Choosable || row.Active) return;
             if (!_choiceSrcs[i].Request(row)) return;
             Log(_choiceSrcs[i].Name + ": " + row.Label + " (" + (row.Id ?? row.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)) + ")");
-            card.SetBusy(ctl.Selected, "Switching…");
+            card.SetBusy(ctl.Selected, Lang.T("Switching…"));
             ApplyCards();
             StartChoicePoll();
         }
@@ -3218,6 +3218,7 @@ namespace Launcher
                 _allApps = LoadList(_allAppsPath, Catalog.BuiltInAllApps);
                 _screenW = screenW; _screenH = screenH;
                 _res = Path.Combine(AppContext.BaseDirectory, "res");
+                Lang.Load(_res, Arg(args, "--lang"), Log);   // before the first text is made
                 DockLayout layout = PageLayouts();
                 int band = layout.BelowBand ? DockLayout.HintH : 0;
                 _taskLayout = new TaskLayout(screenW, screenH, layout.WinW, band, Math.Max(1, _cards.Length), 0);
@@ -3291,7 +3292,7 @@ namespace Launcher
                     if (spec.Kind != CardKind.Picture && spec.Kind != CardKind.Sleep && spec.Kind != CardKind.Shard) continue;
                     string tag = spec.Kind == CardKind.Picture ? "picture" : spec.Kind == CardKind.Sleep ? "sleep" : "shard " + spec.ShardId;
                     string reading = spec.Kind == CardKind.Picture ? "Reading the picture modes…" : spec.Kind == CardKind.Sleep ? "Reading the sleep timer…" : "Reading…";
-                    _choiceCards[i] = new ChoiceCard(_win, new TaskLayout(screenW, screenH, layout.WinW, band, cardsN, i), res, Log, tag, ControlCenter.Title(spec), reading);
+                    _choiceCards[i] = new ChoiceCard(_win, new TaskLayout(screenW, screenH, layout.WinW, band, cardsN, i), res, Log, tag, ControlCenter.Title(spec), Lang.T(reading));
                     _choiceCards[i].Build();
                 }
                 if (_cards.Length > TaskLayout.VisibleCards)

@@ -138,12 +138,12 @@ namespace Launcher.Core
             // on optical showed "TV speakers" ticked). Once the sound has gone to the TV speakers or a device, that output keeps its row,
             // not ticked, so it can be chosen again (the same S95C lost its Optical row after choosing TV speakers).
             string external = ExternalName(selection);
-            rows.Add(new OutputEntry { Kind = OutputKind.TvSpeaker, Label = TvLabel, Active = !onBluetooth && external == null });
-            if (external != null) rows.Add(new OutputEntry { Kind = OutputKind.External, Label = external, Active = true, Selection = selection });
-            else if (selection >= 0 && CanChooseAgain(lastExternal)) rows.Add(new OutputEntry { Kind = OutputKind.External, Label = ExternalName(lastExternal), Selection = lastExternal });
+            rows.Add(new OutputEntry { Kind = OutputKind.TvSpeaker, Label = Lang.T(TvLabel), Active = !onBluetooth && external == null });
+            if (external != null) rows.Add(new OutputEntry { Kind = OutputKind.External, Label = Lang.T(external), Active = true, Selection = selection });
+            else if (selection >= 0 && CanChooseAgain(lastExternal)) rows.Add(new OutputEntry { Kind = OutputKind.External, Label = Lang.T(ExternalName(lastExternal)), Selection = lastExternal });
             // Optical once: not again when the row already there is an optical one (optical, TV + optical, the optical centre mode).
             if (opticalPort && selection >= 0 && !rows.Exists(r => r.Kind == OutputKind.External && IsOpticalSelection(r.Selection)))
-                rows.Add(new OutputEntry { Kind = OutputKind.External, Label = ExternalName(1), Selection = 1 });
+                rows.Add(new OutputEntry { Kind = OutputKind.External, Label = Lang.T(ExternalName(1)), Selection = 1 });
             bool first = true;
             foreach (BondedDevice d in devices)
             {
@@ -152,7 +152,7 @@ namespace Launcher.Core
                 if (d.Connected) first = false;
                 rows.Add(new OutputEntry { Kind = OutputKind.Bluetooth, Label = string.IsNullOrEmpty(d.Name) ? d.Address : d.Name, Address = d.Address, Active = plays, Connected = d.Connected });
             }
-            if (screenOff) rows.Add(new OutputEntry { Kind = OutputKind.ScreenOff, Label = ScreenOffLabel });
+            if (screenOff) rows.Add(new OutputEntry { Kind = OutputKind.ScreenOff, Label = Lang.T(ScreenOffLabel) });
             return rows;
         }
 

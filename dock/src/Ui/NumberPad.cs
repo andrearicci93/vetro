@@ -204,7 +204,7 @@ namespace Launcher.Ui
                         _slots[p][i] = s;
                     }
                 }
-                _doneText = Text(evas, "Done", 26);
+                _doneText = Text(evas, Lang.T("Done"), 26);
                 _tipText = Text(evas, "", 26);
                 _typed = Text(evas, "", TypedSize);
                 Efl.evas_object_event_callback_add(_win, Efl.EvasCallbackKeyDown, _keyCb, IntPtr.Zero);
@@ -326,7 +326,7 @@ namespace Launcher.Ui
             SetShown(_tipBg, tip); SetShown(_tipText, tip);
             if (tip)
             {
-                Efl.evas_object_text_text_set(_tipText, c.Tip);
+                Efl.evas_object_text_text_set(_tipText, Lang.T(c.Tip));
                 int w = Efl.evas_object_text_horiz_advance_get(_tipText) + 44;
                 int cx = _slots[_model.Page][_model.Focus].X + c.Width / 2;
                 int x = Math.Max(_bodyX, Math.Min(_bodyX + _bodyW - w, cx - w / 2));

@@ -64,7 +64,7 @@ namespace Launcher.Core
         public static string HintText(CardSpec[] cards)
         {
             if (cards == null || cards.Length == 0) return null;
-            if (cards.Length > 1) return "Control center";
+            if (cards.Length > 1) return Lang.T("Control center");
             return Title(cards[0]);
         }
 
@@ -83,11 +83,11 @@ namespace Launcher.Core
         {
             switch (card)
             {
-                case CardKind.Audio: return "Audio output";
-                case CardKind.Picture: return "Picture mode";
-                case CardKind.Sleep: return "Sleep timer";
+                case CardKind.Audio: return Lang.T("Audio output");
+                case CardKind.Picture: return Lang.T("Picture mode");
+                case CardKind.Sleep: return Lang.T("Sleep timer");
                 case CardKind.Shard: return "Shard";
-                default: return Design.TasksHintText;
+                default: return Lang.T(Design.TasksHintText);
             }
         }
 

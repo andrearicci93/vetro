@@ -37,11 +37,11 @@ namespace Launcher.Ui
 
         public void Build()
         {
-            BuildChrome("Audio output");
+            BuildChrome(Lang.T("Audio output"));
             // OK play here · Up Back return
             Foot("key_ok", true, FootInner); Foot("play here", false, FootGroup);
             Foot("key_up", true, 2); Foot("key_back", true, FootInner); Foot("return", false, 0);
-            SetEmpty("Reading the sound outputs…");
+            SetEmpty(Lang.T("Reading the sound outputs…"));
             SetVisible(false);
         }
 

@@ -244,8 +244,8 @@ namespace Launcher.Ui
         public static string[] KeyHint(bool canAdd)
         {
             return canAdd
-                ? new[] { "Hold", "key_ok", "add or take out" }
-                : new[] { "key_down", "key_back", "return" };
+                ? new[] { Lang.T("Hold"), "key_ok", Lang.T("add or take out") }
+                : new[] { "key_down", "key_back", Lang.T("return") };
         }
 
         /// <summary>One part of a hint: a word, or a key's picture, and the space after it.</summary>
@@ -938,7 +938,7 @@ namespace Launcher.Ui
                 if (((_fader.Dirty & (1 << k)) != 0 || box) && idx >= 0)
                 {
                     // A pill carries its own name; nothing is written under it.
-                    string text = _layout.IsPinned(idx) ? "" : idx == _moving ? "\u2039  " + _items[idx].Label + "  \u203a" : idx == _current ? _items[idx].Label + "  \u00b7  current" : _marked != null && _marked.Contains(idx) ? _items[idx].Label + "  \u00b7  in the row" : _items[idx].Label;
+                    string text = _layout.IsPinned(idx) ? "" : idx == _moving ? "\u2039  " + _items[idx].Name + "  \u203a" : idx == _current ? _items[idx].Name + "  \u00b7  " + Lang.T("current") : _marked != null && _marked.Contains(idx) ? _items[idx].Name + "  \u00b7  " + Lang.T("in the row") : _items[idx].Name;
                     Efl.evas_object_text_text_set(_label[k], text);
                     // The box keeps the bar's inner width: an ellipsised text is cut at its box, and Evas sizes a text object to its text on every
                     // set, so without this the next, longer name was cut to the last one's width (Q80A, 2026-12-04). Set again after each text, like

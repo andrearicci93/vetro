@@ -171,21 +171,21 @@ namespace Launcher.Core
                 int id = Candidates[k++];
                 List<int> n = Numbers(lines[i]);
                 bool offered = n.Count == 1 && n[0] == 1;
-                string name = Name(id);
+                string name = Lang.T(Name(id));
                 if (!offered || name == null || seen.Contains(name)) { if (id == current && name != null && seen.Contains(name)) MarkActive(st, name); continue; }
                 seen.Add(name);
                 st.Rows.Add(new ChoiceRow { Label = name, Value = id, Active = id == current });
             }
-            if (current < 0) { st.Note = "Not available"; st.Choosable = false; st.Rows.Clear(); return st; }
-            if (st.Rows.Count == 0) { st.Note = "Not available"; st.Choosable = false; return st; }
+            if (current < 0) { st.Note = Lang.T("Not available"); st.Choosable = false; st.Rows.Clear(); return st; }
+            if (st.Rows.Count == 0) { st.Note = Lang.T("Not available"); st.Choosable = false; return st; }
             if (current == NewHome) return st;   // Samsung's Home picture: nothing ticked, any offered mode can be chosen
             if (!st.Rows.Exists(r => r.Active))
             {
                 // Game, See colours, a mode this TV dims (Adaptive Picture on 2021 firmware): Samsung's own menu shows only that mode and asks
                 // to turn it off first.
                 st.Rows.Clear();
-                st.Rows.Add(new ChoiceRow { Label = Name(current) ?? "Another mode", Value = current, Active = true });
-                st.Note = "Set in Samsung's menu";   // short: it shares the header's line with the title, on a card that may be 520 px wide
+                st.Rows.Add(new ChoiceRow { Label = Lang.T(Name(current) ?? "Another mode"), Value = current, Active = true });
+                st.Note = Lang.T("Set in Samsung's menu");   // short: it shares the header's line with the title, on a card that may be 520 px wide
                 st.Choosable = false;
                 return st;
             }
@@ -241,10 +241,10 @@ namespace Launcher.Core
             int index, left;
             bool known = int.TryParse(Value(read, IndexKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out index) && index >= 0 && index < Minutes.Length;
             for (int i = 0; i < Minutes.Length; i++)
-                st.Rows.Add(new ChoiceRow { Label = i == 0 ? "Off" : Minutes[i] + " min", Value = i, Active = known && i == index });
-            if (!known) { st.Note = "Not available"; st.Choosable = false; return st; }
+                st.Rows.Add(new ChoiceRow { Label = i == 0 ? Lang.T("Off") : Lang.F("{0} min", Minutes[i]), Value = i, Active = known && i == index });
+            if (!known) { st.Note = Lang.T("Not available"); st.Choosable = false; return st; }
             if (index > 0 && int.TryParse(Value(read, LeftKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out left) && left > 0)
-                st.Note = "TV off in " + left + " min";
+                st.Note = Lang.F("TV off in {0} min", left);
             return st;
         }
     }
