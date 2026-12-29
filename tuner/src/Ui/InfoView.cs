@@ -8,17 +8,17 @@ namespace Tuner.Ui
     /// <summary>
     /// The info panel (Info key, or "info" on the control pipe): the Banner's corner grown up and to the right, on the veil (no card), in a block
     /// x 96..1296. Left column (96..936): the channel number and name, the logo at the right end of the block, the programme on air in large, its
-    /// progress row, what it is about (up to two lines) and, on the third line's baseline, the Next line ("Next", the start and the title of
+    /// progress row, what it is about (up to four lines) and, on the fifth line's baseline, the Next line ("Next", the start and the title of
     /// the programme after it; empty while the schedule is not known and when there is none). Right column, right-aligned to 1296: the clock,
     /// the date, the tuner and the audio track. Every text has the halo. Pooled: nothing is created after the constructor. Replaces what Samsung's tuner draws in the same place.
     /// </summary>
     internal sealed class InfoView : IStage
     {
-        public const int DescriptionLines = 2;
-        private const int X0 = 96, Right = 1296, Col = 936, LogoSize = 72, LogoX = Right - LogoSize, LogoY = 584, LogoGap = 32, NumGap = 20;
-        private const int NumSize = 64, NameSize = 36, NameTop = 606, TitleSize = 72, TitleTop = 672, NoneSize = 56;
-        private const int TimesTop = 780, LineY = 826, DescSize = 30, DescTop = 866, LineH = 42;
-        private const int NextTop = DescTop + 2 * LineH, NextGap = 20;   // the Next line: where the description's third line was; 20 px between its parts
+        public const int DescriptionLines = 4;
+        private const int X0 = 96, Right = 1296, Col = 936, LogoSize = 72, LogoX = Right - LogoSize, LogoY = 500, LogoGap = 32, NumGap = 20;
+        private const int NumSize = 64, NameSize = 36, NameTop = 522, TitleSize = 72, TitleTop = 588, NoneSize = 56;
+        private const int TimesTop = 696, LineY = 742, DescSize = 30, DescTop = 782, LineH = 42;
+        private const int NextTop = DescTop + DescriptionLines * LineH, NextGap = 20;   // the Next line: under the description's last line; 20 px between its parts
         private const int ClockSize = 88, ClockTop = 776, ClockRight = Right + 4, SideSize = 26, DateTop = 878, SourceTop = 918, AudioTop = 958;
         private readonly Surface _s;
         private readonly Veil _veil;

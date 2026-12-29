@@ -328,6 +328,7 @@ namespace Tuner
             // Back on screen by any way (a TV key, the osd 123's "tune", the launcher's "show"): the subtitle handoff is over, or the next poll
             // would hide the tuner again while the subtitles stay on (they own no key the tuner needs).
             _subtitleHandoff = null;
+            lock (FrontLock) Cast.Dismiss();                            // the same for a casting screen: the viewer wants live TV now
             long perfAt = Perf.On ? Perf.Now() : 0;
             _active = true;
             MarkShown(true);
@@ -1369,6 +1370,7 @@ namespace Tuner
             if (_active || !_resident || _takeoverApp == null || _takeoverBroken) return;
             if (TeletextOn()) return; // Closing the launcher's pad must not cover an open teletext page.
             if (SubtitleHandoffOn()) return; // Closing the launcher must not bring the tuner back over the subtitles it stepped aside for.
+            if (CastOn()) return; // Nor over AirPlay's code or a mirrored phone.
             if (LauncherOpen()) { Log("resume: a launcher window is still open"); return; }
             int status = ReadTargetStatus();
             FrontApp.Kind front = CurrentFront();
@@ -2012,6 +2014,14 @@ namespace Tuner
                 MarkTvUp(false);
                 return; // Neither automatic takeover nor focus reclaim may cover the page.
             }
+            if (CastOn())
+            {
+                // AirPlay's code or picture, or a mirrored phone, is on screen over live TV: the tuner would hide it (CastScreen). Not held:
+                // when the cast is over the poll below shows the tuner again.
+                if (_active) { Log("cast: a casting screen is up, hiding the tuner"); Deactivate(false); }
+                MarkTvUp(false);
+                return;
+            }
             if (_subtitleHandoff != null)
             {
                 // The tuner stepped aside for the remote's subtitle key: keep the screen clear while the TV's own subtitles are on, and come
@@ -2254,17 +2264,40 @@ namespace Tuner
         private static long _frontAt;                   // Environment.TickCount64 of the last reading; 0 = none yet
         private static string _frontLogged;
 
+        // The TV's casting screens (AirPlay, screen mirroring), read on the same thread every other round, so once a second. Guarded by FrontLock.
+        private static readonly CastScreen Cast = new CastScreen();
+        private static readonly int[] CastStatus = new int[CastScreen.Apps.Length];
+        private static bool _castRead;
+
+        private static bool CastOn() { if (_frontBroken) return false; lock (FrontLock) return Cast.On; }
+
+        /// <summary>Asks the application manager about each casting app. Logs every change, so a TV run shows which app draws what.</summary>
+        private static void ReadCast()
+        {
+            for (int i = 0; i < CastScreen.Apps.Length; i++)
+            {
+                int status = Efl.aul_app_get_status(CastScreen.Apps[i]);
+                lock (FrontLock) Cast.Read(i, status);
+                if (!_castRead || status != CastStatus[i]) Log("cast: " + CastScreen.Apps[i] + " status " + (_castRead ? CastStatus[i].ToString() : "first") + " -> " + status);
+                CastStatus[i] = status;
+            }
+            _castRead = true;
+        }
+
         private static void FrontMain()
         {
             Libc.NameThread("vetro-front");
             var buf = new byte[256];
             var memo = new FrontApp.AppIdMemo();
+            bool castTurn = false;
             while (true)
             {
                 Thread.Sleep(500);
                 bool ok = false; int pid = 0; string app = null;
                 try
                 {
+                    castTurn = !castTurn;
+                    if (castTurn) ReadCast();
                     ok = Efl.aul_window_get_focused_pid(out pid) == 0 && pid > 0;
                     // The app id of the process in front is asked of the application manager only when it can have changed (FrontApp.AppIdMemo):
                     // not for the tuner's own window (Judge decides "Own" before looking at it), not again for the same process every half second.

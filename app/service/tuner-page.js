@@ -180,16 +180,18 @@ function guide() {
 }
 
 // Info: the Banner's corner grown up and to the right, a block x 96..1296. Left column: number (64, 200) and name, the programme (72, 600), the
-// progress row (track at y 826) and up to three lines of description; right column, right-aligned at 1296: clock (88, 200), date, tuner, audio.
+// progress row (track at y 742), up to four lines of description and the Next line; right column, right-aligned at 1296: clock (88, 200), date, tuner, audio.
 function info() {
     return screen('Info at the bottom left of the screen: channel 9, the film on air in large, its progress and description, what is on next, and on the right the clock, date, tuner and audio track.', [
         veil(2500, 1000, 0.66),
-        text(96, 636, 64, 200, 1, '9'), text(150, 636, 36, 600, 0.76, 'Cinema HD'), logo('Cinema HD', 1224, 584, 72),
-        text(96, 732, 72, 600, 1, 'Evening Film'),
-        progress(96, 936, 826, '21:20', '23:05', '1 h 17 min left', ON_AIR),
-        text(96, 891, 30, 500, 0.76, 'A retired pilot takes a last flight over the coast and meets'),
-        text(96, 933, 30, 500, 0.76, 'an old friend, who keeps a secret about the plane.'),
-        // the Next line, on the baseline of a third line of description: x as the TV puts them ("Next" 63 px wide, the time 74, 20 px apart)
+        text(96, 552, 64, 200, 1, '9'), text(150, 552, 36, 600, 0.76, 'Cinema HD'), logo('Cinema HD', 1224, 500, 72),
+        text(96, 648, 72, 600, 1, 'Evening Film'),
+        progress(96, 936, 742, '21:20', '23:05', '1 h 17 min left', ON_AIR),
+        text(96, 807, 30, 500, 0.76, 'A retired pilot takes a last flight over the coast and meets'),
+        text(96, 849, 30, 500, 0.76, 'an old friend, who keeps a secret about the plane. When the'),
+        text(96, 891, 30, 500, 0.76, 'weather turns, the two have to trust each other again and'),
+        text(96, 933, 30, 500, 0.76, 'find the way home before night.'),
+        // the Next line, on the baseline of a fifth line of description: x as the TV puts them ("Next" 63 px wide, the time 74, 20 px apart)
         text(96, 975, 30, 500, 0.64, 'Next'), text(179, 975, 30, 500, 0.76, '23:05'), text(273, 975, 30, 500, 0.76, 'Late Show'),
         text(1300, 849, 88, 200, 1, '21:48', 'end'), text(1296, 900, 26, 500, 0.76, 'Saturday 7 November', 'end'),
         text(1296, 940, 26, 500, 0.76, 'Antenna', 'end'), text(1296, 980, 26, 500, 0.76, 'Audio: Italian', 'end')
