@@ -13,7 +13,7 @@ const report = require('../service/diagnostic-report.js');
 
 const SECRET = 'S3cr3tValue';
 const src = {appVersion: '0.7.6', now: '2026-12-09T00:00:00.000Z', root: true,
-    dock: {enabled: true, customApp: null, fixTizenTube: true, closeIdleHome: false, volumePill: true, numberPad: true, noMotion: true, nameLabels: true,
+    dock: {doubleHome: {enabled: true, mode: 'app', appId: 'app.' + SECRET}, enabled: true, customApp: null, fixTizenTube: true, closeIdleHome: false, volumePill: true, numberPad: true, noMotion: true, nameLabels: true,
         showHomeSources: true, useSourceImages: true, connectedSourcesOnly: true, hideTvSource: true, volumeEdge: 'right', appStore: 'samsung', cards: ['tasks', 'audio']},
     tuner: {enabled: true},
     rules: [{id: 'rule-' + SECRET, enabled: true, name: SECRET}],
@@ -46,6 +46,7 @@ assert.ok(!JSON.stringify(out).includes(SECRET), 'no name, host, id or other fre
 assert.ok(!JSON.stringify(out).includes('1883'), 'the MQTT port is configuration, not a choice to report');
 // Fixed words and counts keep their meaning.
 assert.equal(out.launcher.mode, 'vetro');
+assert.deepEqual(out.launcher.doubleHome, {enabled: true, mode: 'app', appId: true});
 assert.equal(out.launcher.volumeEdge, 'right');
 assert.equal(out.launcher.appStore, 'samsung');
 assert.equal(out.launcher.cards, 2);
