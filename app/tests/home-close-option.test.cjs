@@ -1,0 +1,48 @@
+'use strict';
+const assert = require('assert').strict, fs = require('fs'), os = require('os'), path = require('path');
+const {Dock} = require('../service/dock.js');
+(async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'home-close-option-'));
+    try {
+        const stateFile = path.join(dir, 'dock.json');
+        const dock = new Dock({stateFile, dir, build: '0.7.3+test', execute: () => Promise.reject(Error('unexpected command'))});
+        dock.status = () => Promise.resolve(dock.readState());
+        assert.equal(dock.readState().closeHomeOnPress, true, 'existing installations retain the guard');
+        dock.patchState({enabled: true, closeIdleHome: false, nameLabels: true});
+        let starts = [];
+        dock.launch = async () => { starts.push(dock.startScript()); };
+        assert.match(dock.startScript(), /--kill-on-home/);
+        await dock.setCloseHomeOnPress(false);
+        assert.equal(starts.length, 1);
+        assert.match(starts[0], /--claim-home/);
+        assert.doesNotMatch(starts[0], /--kill-on-home/);
+        assert.match(starts[0], /--name-labels/, 'changing Home closing preserves icon labels');
+        assert.equal(dock.readState().nameLabels, true);
+        assert.equal(dock.readState().closeIdleHome, false);
+        await dock.setCloseIdleHome(true);
+        assert.equal(dock.readState().closeHomeOnPress, false, 'idle cleanup remains independent');
+        await dock.setCloseHomeOnPress(false);
+        assert.equal(starts.length, 1, 'unchanged preference does not restart');
+        await assert.rejects(dock.setCloseHomeOnPress('false'), /must be on or off/);
+        dock.busy = true;
+        await assert.rejects(dock.setCloseHomeOnPress(true), /in progress/);
+        dock.busy = false;
+        dock.launch = async () => { starts.push(dock.startScript()); if (dock.readState().closeHomeOnPress) throw Error('start failed'); };
+        await assert.rejects(dock.setCloseHomeOnPress(true), /start failed/);
+        assert.equal(dock.readState().closeHomeOnPress, false);
+        assert.doesNotMatch(starts.at(-1), /--kill-on-home/, 'failure restores previous runtime arguments');
+        assert.match(starts.at(-1), /--name-labels/, 'rollback retains icon labels');
+        assert.equal(dock.busy, false);
+        dock.patchState({enabled: false});
+        dock.launch = async () => { throw Error('disabled launcher must not start'); };
+        await dock.setCloseHomeOnPress(true);
+        dock.patchState({customApp: 'org.example.Home'});
+        await dock.setCloseHomeOnPress(false);
+        assert.match(dock.startScript(), /--claim-home/);
+        assert.match(dock.startScript(), /--kill-on-home/, 'custom launcher guard remains unchanged');
+        fs.writeFileSync(stateFile, '{broken');
+        await assert.rejects(dock.setCloseHomeOnPress(false), /Cannot read launcher preferences/);
+        assert.equal(fs.readFileSync(stateFile, 'utf8'), '{broken');
+        console.log('PASS Home close option: native claim retained, independent preferences, restart/rollback');
+    } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+})().catch(e => { console.error(e); process.exitCode = 1; });
