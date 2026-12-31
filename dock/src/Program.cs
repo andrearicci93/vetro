@@ -120,6 +120,11 @@ namespace Launcher
         private static int _guardGen;
         private static string _guardFile;
         private static int _homeCode = -1;
+        private static bool _g8Home;
+        private static EvdevReader RemoteReader()
+        {
+            return new EvdevReader(IntPtr.Size == 4 ? 16 : 24, _g8Home ? _homeCode : -1);
+        }
         // --claim-home (#184; idea and first version by chemicalsno, tried on a QN90D): the window claims XF86Home at the compositor
         // (Tizen keyrouter, exclusive grab), so the key no longer reaches Samsung's Home (csfs registers it in its manifest), which came
         // up for a moment before the dock on every press until the guard closed it. On the Q80A the claimed key reaches this process while
@@ -333,6 +338,7 @@ namespace Launcher
             int code;
             string want = Arg(args, "--home-code") ?? Environment.GetEnvironmentVariable("TVLAUNCHER_HOME_CODE");
             if (want != null && int.TryParse(want, out code) && code > 0 && code < 768) _homeCode = code;
+            _g8Home = _homeLaunch == null && Flag(args, "--g8-home-123");
             _learn = Flag(args, "--learn");
             if (_homeCode < 0 && !_learn) return;
 
@@ -421,8 +427,8 @@ namespace Launcher
                 if (!reuse) index = _inputFds.Count;
                 IntPtr handler = Efl.ecore_main_fd_handler_add(fd, Efl.EcoreFdRead, InputCb, (IntPtr)index, IntPtr.Zero, IntPtr.Zero);
                 if (handler == IntPtr.Zero) { Libc.close(fd); Log("input: cannot watch " + node); continue; }
-                if (reuse) { _inputFds[index] = fd; _inputReaders[index] = new EvdevReader(); _inputPaths[index] = node; _inputHandlers[index] = handler; }
-                else { _inputFds.Add(fd); _inputReaders.Add(new EvdevReader()); _inputPaths.Add(node); _inputHandlers.Add(handler); }
+                if (reuse) { _inputFds[index] = fd; _inputReaders[index] = RemoteReader(); _inputPaths[index] = node; _inputHandlers[index] = handler; }
+                else { _inputFds.Add(fd); _inputReaders.Add(RemoteReader()); _inputPaths.Add(node); _inputHandlers.Add(handler); }
                 added++;
                 Log("input: watching " + node);
             }
@@ -1958,6 +1964,7 @@ namespace Launcher
                 if (_pad != null && _pad.IsOnScreen) return;
                 // Evas_Event_Key_Down starts with `const char *keyname`.
                 string key = Marshal.PtrToStringAnsi(Marshal.ReadIntPtr(eventInfo));
+                if (key == "XF86Home" && PendingHome()) return;
                 if (key == "XF86Home" && _homeClaimed && !DockActive) { WindowHome(); return; }
                 if (Navigation.IsEcho(key, Efl.ecore_time_get())) return;
                 HandleKey(key);
@@ -2518,7 +2525,7 @@ namespace Launcher
                     if (n <= 0) break;
                     InputPresses.Clear();
                     InputReleases.Clear();
-                    _inputReaders[index].Feed(InputBuf, (int)n, InputPresses, InputReleases);
+                    ReadRemote(index, (int)n);
                     for (int k = 0; k < InputPresses.Count; k++)
                     {
                         int code = InputPresses[k];
@@ -2532,8 +2539,7 @@ namespace Launcher
                             {
                                 // Samsung's own 123 pad opens and takes the keys: two panels answering the arrows is worse than one.
                                 Log("123 reached the TV (Samsung's own pad opens): the dock steps aside");
-                                _hideFor123 = true;
-                                HideDock();
+                                StepAsideFor123();
                                 continue;
                             }
                             NavFromInput(code);
@@ -2572,6 +2578,49 @@ namespace Launcher
         /// <summary>The Home key read from the input device: the dock opens or closes (or the custom launcher's app opens), and the guard is armed.</summary>
         private static void RawHome() { HomePress(true); }
 
+        private static void ReadRemote(int index, int count)
+        {
+            var reader = _inputReaders[index];
+            reader.Feed(InputBuf, count, InputPresses, InputReleases);
+            if (!_g8Home) return;
+            // The claimed window receives a second copy of Home. Silence it through release,
+            // including holds longer than the usual echo interval.
+            if (reader.HomeStarted || reader.HomeEnded) _lastRawHome = Efl.ecore_time_get();
+            if (reader.HomeHeld) StepAsideFor123();
+            // If the bar was already open, take it down before Samsung shows the panel.
+            if (reader.HomeStarted && reader.HomePending && DockActive && _homeWait == IntPtr.Zero)
+                _homeWait = Efl.ecore_timer_add(0.8, HomeWaitCb, IntPtr.Zero);
+            if (reader.HomeEnded && _homeWait != IntPtr.Zero && !PendingHome())
+            {
+                Efl.ecore_timer_del(_homeWait);
+                _homeWait = IntPtr.Zero;
+            }
+        }
+
+        private static IntPtr _homeWait;
+        private static readonly Efl.TaskCb HomeWaitCb = OnHomeWait;
+        private static byte OnHomeWait(IntPtr data)
+        {
+            _homeWait = IntPtr.Zero;
+            if (PendingHome()) StepAsideFor123();
+            return 0;
+        }
+
+        private static void StepAsideFor123()
+        {
+            if (!DockActive) return;
+            _hideFor123 = true;
+            HideDock();
+        }
+
+        private static bool PendingHome()
+        {
+            if (!_g8Home) return false;
+            for (int i = 0; i < _inputFds.Count; i++)
+                if (_inputFds[i] >= 0 && _inputReaders[i].HomePending) return true;
+            return false;
+        }
+
         /// <summary>
         /// XF86Home on the window while the dock is hidden, which only the claim brings there. Within <see cref="HomeEchoSeconds"/> of a
         /// press the input reader answered it is that press again; otherwise it is a press the reader did not see (a Home sent by name,
@@ -2581,7 +2630,7 @@ namespace Launcher
         {
             double now = Efl.ecore_time_get();
             // The echo of a press the reader answered, or the same press the window's evas already answered.
-            if (now - _lastRawHome < HomeEchoSeconds || now - _lastHome < HomeDebounceSeconds) return;
+            if (PendingHome() || now - _lastRawHome < HomeEchoSeconds || now - _lastHome < HomeDebounceSeconds) return;
             Log("home: claimed press from the window");
             HomePress(false);
         }
@@ -2627,7 +2676,7 @@ namespace Launcher
                     if (n <= 0) break;
                     InputPresses.Clear();
                     InputReleases.Clear();
-                    _inputReaders[index].Feed(InputBuf, (int)n, InputPresses, InputReleases);
+                    ReadRemote(index, (int)n);
                     if (InputPresses.Contains(_homeCode)) home = true;
                 }
             }

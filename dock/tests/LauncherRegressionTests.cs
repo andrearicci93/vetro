@@ -22,6 +22,36 @@ namespace Launcher.Tests
 
         public static void Run()
         {
+            T.Run("G85SB: Home taps on release and holds stay with Samsung", () =>
+            {
+                foreach (int size in new[] {16, 24})
+                {
+                    byte[] Key(int ms, byte value)
+                    {
+                        var b = new byte[size];
+                        BitConverter.GetBytes(ms / 1000).CopyTo(b, 0);
+                        BitConverter.GetBytes(ms % 1000 * 1000).CopyTo(b, (size - 8) / 2);
+                        b[size - 8] = 1; b[size - 6] = 63; b[size - 4] = value;
+                        return b;
+                    }
+                    var normal = new EvdevReader(size);
+                    T.Eq(normal.Feed(Key(900, 1), size).Count, 1, "ordinary Home remains immediate");
+                    var g8 = new EvdevReader(size, 63);
+                    T.Eq(g8.Feed(Key(900, 1), size).Count, 0, "wait for release");
+                    T.Eq(g8.Feed(Key(1050, 0), size)[0], 63, "tap across a second boundary");
+                    g8.Feed(Key(1500, 1), size);
+                    g8.Feed(Key(2450, 2), size);
+                    T.Eq(g8.Feed(Key(2500, 0), size).Count, 0, "repeat does not restart a hold");
+                    T.Eq(g8.Feed(Key(2600, 0), size).Count, 0, "stray release");
+                    var batch = new List<byte>(Key(3000, 1));
+                    batch.AddRange(Key(3800, 0));
+                    T.Eq(g8.Feed(batch.ToArray(), batch.Count).Count, 0, "batched hold");
+                    T.True(g8.HomeHeld && !g8.HomePending, "hold dismisses an open dock");
+                    g8.Feed(Key(4000, 1), size);
+                    g8.Feed(Key(4950, 2), size);
+                    T.Eq(g8.Feed(Key(5800, 0), size).Count, 0, "long hold does not reopen the bar");
+                }
+            });
             T.Run("raw navigation: immediate presses, delayed echoes, aliases, stale counts and hidden dock", () =>
             {
                 var nav = new NavigationInput();

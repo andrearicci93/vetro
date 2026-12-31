@@ -18,10 +18,28 @@ namespace Launcher.Core
         private readonly byte[] _carry;
         private int _carried;
 
+        // G85SB Home doubles as 123. Use the kernel timestamps even when startup or a busy
+        // frame batches both edges into one read. Each node owns its own pending press.
+        private readonly int _sharedHome;
+        private long _downUs = -1;
+        public bool HomeStarted { get; private set; }
+        public bool HomeEnded { get; private set; }
+        public bool HomePending { get { return _downUs >= 0; } }
+        public bool HomeHeld { get; private set; }
+        private const long HoldUs = 800000;
+
+        private long TimeUs(byte[] rec)
+        {
+            return _record == 16
+                ? BitConverter.ToUInt32(rec, 0) * 1000000L + BitConverter.ToUInt32(rec, 4)
+                : BitConverter.ToInt64(rec, 0) * 1000000L + BitConverter.ToInt64(rec, 8);
+        }
+
         public EvdevReader() : this(IntPtr.Size == 4 ? 16 : 24) { }
 
-        public EvdevReader(int recordSize)
+        public EvdevReader(int recordSize, int sharedHome = -1)
         {
+            _sharedHome = sharedHome;
             if (recordSize != 16 && recordSize != 24) throw new ArgumentOutOfRangeException("recordSize");
             _record = recordSize;
             _typeOffset = recordSize - 8;
@@ -41,6 +59,7 @@ namespace Launcher.Core
         /// <summary>Also appends the releases, in order, to <paramref name="releases"/> (null: not wanted).</summary>
         public void Feed(byte[] data, int count, List<int> presses, List<int> releases)
         {
+            HomeStarted = HomeEnded = HomeHeld = false;
             int i = 0;
             while (i < count)
             {
@@ -62,6 +81,19 @@ namespace Launcher.Core
             int code = rec[_typeOffset + 2] | (rec[_typeOffset + 3] << 8);
             int value = rec[_typeOffset + 4] | (rec[_typeOffset + 5] << 8) | (rec[_typeOffset + 6] << 16) | (rec[_typeOffset + 7] << 24);
             if (type != EvKey) return;
+            if (code == _sharedHome)
+            {
+                if (value == 1) { _downUs = TimeUs(rec); HomeStarted = true; }
+                if (value == 0 && HomePending)
+                {
+                    long elapsed = TimeUs(rec) - _downUs;
+                    _downUs = -1;
+                    HomeEnded = true;
+                    if (elapsed >= 0 && elapsed < HoldUs) into.Add(code);
+                    else HomeHeld = true;
+                }
+                return;
+            }
             if (value == 1) into.Add(code);
             else if (value == 0 && releases != null) releases.Add(code);
         }

@@ -19,6 +19,12 @@ To open the TV’s Settings menu from the browser, go to **Settings and controls
 For a physical shortcut, choose a button in **Remapper**, select **Send key → Settings**, save the shortcut and enable remote interception.
 The Home Assistant rule editor offers the same action. The saved key name is `KEY_QUICKSETTINGS`, which sends `XF86SysMenu` and opens the regular Settings menu.
 
+## Home and 123 on the Odyssey OLED G8 (G85SB)
+
+With the Vetro launcher selected, tap **Home** to toggle the bar on release. Hold **Home** to use Samsung’s **123** panel.
+At 800 ms Vetro gets out of the way and leaves the panel to Samsung. Releasing Home after a hold keeps the bar closed.
+This applies only when the TV reports a matching G85SB model. Other displays, unknown models and custom Home apps keep their usual Home behavior.
+
 ## What depends on what
 
 These rules are in `app/service/vetro-ui.js`, shared by the service and the page, and covered by `app/tests/vetro-ui.test.cjs`.
