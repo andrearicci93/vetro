@@ -26,6 +26,12 @@ function homeAssistant(config,messages){
  return {warnings,state};
 }
 const power=conf('power'),playback=conf('playback');
+// #550: a retained clear deletes the broker's copy but also reaches live JSON subscribers.
+for(const id of ['channel','programme']){
+ const sensor=conf(id);
+ assert.equal(sensor.json_attributes_topic,P+id+'-attrs');
+ assert.equal(sensor.json_attributes_template,"{{ '{}' if value == '' else value }}",id+' must render an empty payload as an object');
+}
 for(const c of [power,playback])assert.equal(homeAssistant(c,[{payload:''}]).warnings,0,'a cleared state is unknown, not an invalid option');
 assert.equal(homeAssistant(playback,[{payload:'playing'}]).state,'Playing');assert.equal(homeAssistant(power,[{payload:'standby'}]).state,'Standby');
 assert.equal(homeAssistant(Object.assign({},playback,{value_template:'{{ value | capitalize }}'}),[{payload:''}]).warnings,1,'the old template warned');
@@ -40,6 +46,9 @@ assert(sent.indexOf(on('playback/availability')[0])<sent.indexOf(on('playback')[
 assert.equal(homeAssistant(playback,on('playback')).warnings,0,'no warning in Home Assistant');
 assert.equal(on('power').length,10,'a known state still goes out with every read');assert.equal(on('power/availability').filter(x=>x.payload==='online').length,10);
 assert.equal(on('volume').length,10);
+for(const id of ['channel','programme']){
+ assert.deepEqual(on(id+'-attrs').map(x=>[x.payload,x.retain]),[['',true]],id+': still delete stale attributes on the broker');
+}
 
 // Power: known, unknown (the root read failed), unknown, known again.
 sent=[];bridge.publishTvState(null);

@@ -24,6 +24,8 @@ var PERCENT_RE = /%/g;
 // The Power and Playback sensors are enums: Home Assistant warns at every state outside their options. An empty state (the
 // retained state being cleared) renders as None, which it takes as unknown without a warning (#424).
 var ENUM_TEMPLATE = "{{ value | capitalize if value else 'None' }}";
+// Keep zero-byte retained deletes on the broker, but give Home Assistant's JSON parser an empty object (#550).
+var TUNER_ATTRS_TEMPLATE = "{{ '{}' if value == '' else value }}";
 var MEMINFO_LINE_RE = /^(\S+):\s*(\d+)/;
 
 // /tmp is tmpfs: a config written there dies with the TV reboot. The
@@ -182,6 +184,7 @@ MqttBridge.prototype._discover = function () {
     var channelTopic='homeassistant/sensor/'+client.identity+'/channel/config';
     client.publish(prefix+'/channel/availability','offline',{retain:true});
     client.publish(channelTopic,JSON.stringify({name:'Channel',state_topic:prefix+'/channel',json_attributes_topic:prefix+'/channel-attrs',
+        json_attributes_template:TUNER_ATTRS_TEMPLATE,
         unique_id:client.identity+'_channel',device:device,icon:'mdi:television-classic',
         availability:[{topic:client.availabilityTopic},{topic:prefix+'/channel/availability'}],availability_mode:'all',
         payload_available:'online',payload_not_available:'offline'}),{retain:true});client.discoveryTopics.push(channelTopic);
@@ -190,6 +193,7 @@ MqttBridge.prototype._discover = function () {
     var progTopic='homeassistant/sensor/'+client.identity+'/programme/config';
     client.publish(prefix+'/programme/availability','offline',{retain:true});
     client.publish(progTopic,JSON.stringify({name:'Programme',state_topic:prefix+'/programme',json_attributes_topic:prefix+'/programme-attrs',
+        json_attributes_template:TUNER_ATTRS_TEMPLATE,
         unique_id:client.identity+'_programme',device:device,icon:'mdi:television-guide',
         availability:[{topic:client.availabilityTopic},{topic:prefix+'/programme/availability'}],availability_mode:'all',
         payload_available:'online',payload_not_available:'offline'}),{retain:true});client.discoveryTopics.push(progTopic);
