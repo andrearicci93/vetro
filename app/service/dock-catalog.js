@@ -86,6 +86,18 @@ var PICTURE_PREFIX = '/opt/usr/home/owner/share/vetro-icon-';
 var PICTURE_HASH = /^[0-9a-f]{12}$/;
 function pictureName(key, hash) { return 'vetro-icon-' + String(key).replace(':', '_') + '-' + hash + '.png'; }
 function picturePath(key, hash) { return PICTURE_PREFIX.slice(0, PICTURE_PREFIX.length - 'vetro-icon-'.length) + pictureName(key, hash); }
+
+var HOME_APP = 'com.samsung.tv.csfs';
+var HOME_LABEL_MAX = 12;
+function homeShortcut(value) {
+    if (value == null) return null;
+    if (!value || typeof value.appId !== 'string' || !APP_ID.test(value.appId) || typeof value.label !== 'string') throw Error('Choose an installed app and a button label');
+    var label = value.label.trim();
+    if (!label || label.length > HOME_LABEL_MAX || /[\u0000-\u001f\u007f]/.test(label)) throw Error('Button label must contain 1–12 characters');
+    if (value.appId === HOME_APP) return null;
+    return {appId: value.appId, label: label};
+}
+
 var VIEWER = 'org.tizen.tv-viewer';
 // --- Samsung TV Plus, and the channel the TV source lands on (the two dead live-TV tiles) ---
 // The TV Plus tile used to be Samsung's live TV app with nothing else: on a TV where that app is already the one in front (it plays both the
@@ -169,7 +181,7 @@ var SAMSUNG_STORE_ROW = 'store\tApp store\tsys:' + SAMSUNG_STORE;
 var TV_STORE = 'A2STVStore.Store';
 var TV_STORE_ROW = 'tvstore\tTV-Store\tsys:' + TV_STORE + '\tcom.samsung.tv.store';
 var APP_STORES = ['tvstore', 'samsung'];
-var RESERVED_SLUGS = ['source', 'settings', 'allapps', 'samsunghome', 'store', 'tvstore', 'in-usb'];
+var RESERVED_SLUGS = ['source', 'settings', 'allapps', 'samsunghome', 'customhome', 'store', 'tvstore', 'in-usb'];
 // USB drives on Sources: Samsung's Source list opens a plugged-in drive in My Contents. The Sources list gets one "usb:" line naming
 // that app, only when the package list (read whole) holds it and it is not disabled; the dock puts a tile there for each drive the
 // TV has mounted when Sources opens (dock/src/Core/UsbSources.cs), so a TV with no drive, or without My Contents, keeps its Sources
@@ -617,7 +629,7 @@ function build(parsed, options) {
     var allAppsHidden = allPool.filter(function (e) { return offAll[e.key]; }).sort(byLabel);
     var usbDrives = parsed.installedCount >= MIN_PACKAGES && !!(parsed.installed && parsed.installed[MY_CONTENTS]) && !offApps[MY_CONTENTS];
     return {entries: entries, allApps: allApps, allAppsHidden: allAppsHidden, samsungKeys: samsungKeys, inputs: inputs, connectedSourcesOnly: options.connectedSourcesOnly === true, hideTvSource: options.hideTvSource === true, skipped: skipped, homeApp: parsed.homeApp || null,
-        tvStoreInstalled: tvStore, appStore: appStore, usbDrives: usbDrives};
+        homeShortcut: homeShortcut(options.homeShortcut), tvStoreInstalled: tvStore, appStore: appStore, usbDrives: usbDrives};
 }
 
 // Fourth column: the app the dock tries when the tile's own app will not start (the standalone Samsung TV Plus app falls back to
@@ -658,6 +670,7 @@ function tsv(built) {
         // The CoBA home launcher first, Samsung's older home app as the fallback the dock already knows.
         return built.homeApp ? row.replace('sys:com.samsung.tv.csfs', 'sys:' + built.homeApp + '\tcom.samsung.tv.csfs') : row;
     });
+    if (built.homeShortcut) system[1] = ['customhome', built.homeShortcut.label, 'sys:' + built.homeShortcut.appId, HOME_APP].join('\t');
     return lines.concat(system).join('\n') + '\n';
 }
 
@@ -708,5 +721,5 @@ function load(execute, options) {
     });
 }
 
-module.exports = {tvPlusState: tvPlusState, tvPlusStandalone: tvPlusStandalone, tvPlusViaTuner: tvPlusViaTuner, antennaSvcId: antennaSvcId, validSvcId: validSvcId, ATSC_DB: ATSC_DB, VIEWER: VIEWER, HIDDEN_PREFIX: HIDDEN_PREFIX, TILE_ID: TILE_ID, PICTURE_PREFIX: PICTURE_PREFIX, PICTURE_HASH: PICTURE_HASH, pictureName: pictureName, picturePath: picturePath, MY_CONTENTS: MY_CONTENTS, hbbtvLink: hbbtvLink, ROW_KEY: ROW_KEY, TV_STORE: TV_STORE, APP_STORES: APP_STORES, allAppsTsv: allAppsTsv, sourceEntries: sourceEntries, inputsTsv: inputsTsv, iconPathOk: iconOk, COBALT_YOUTUBE: COBALT_YOUTUBE, WRAPPER_YOUTUBE: WRAPPER_YOUTUBE, shardTargetAppId: shardTargetAppId, load: load, parse: parse, build: build, tsv: tsv, script: script, homeStoresScript: homeStoresScript, rowFromStores: rowFromStores, slugify: slugify, cleanLabel: cleanLabel};
+module.exports = {homeShortcut: homeShortcut, HOME_LABEL_MAX: HOME_LABEL_MAX, tvPlusState: tvPlusState, tvPlusStandalone: tvPlusStandalone, tvPlusViaTuner: tvPlusViaTuner, antennaSvcId: antennaSvcId, validSvcId: validSvcId, ATSC_DB: ATSC_DB, VIEWER: VIEWER, HIDDEN_PREFIX: HIDDEN_PREFIX, TILE_ID: TILE_ID, PICTURE_PREFIX: PICTURE_PREFIX, PICTURE_HASH: PICTURE_HASH, pictureName: pictureName, picturePath: picturePath, MY_CONTENTS: MY_CONTENTS, hbbtvLink: hbbtvLink, ROW_KEY: ROW_KEY, TV_STORE: TV_STORE, APP_STORES: APP_STORES, allAppsTsv: allAppsTsv, sourceEntries: sourceEntries, inputsTsv: inputsTsv, iconPathOk: iconOk, COBALT_YOUTUBE: COBALT_YOUTUBE, WRAPPER_YOUTUBE: WRAPPER_YOUTUBE, shardTargetAppId: shardTargetAppId, load: load, parse: parse, build: build, tsv: tsv, script: script, homeStoresScript: homeStoresScript, rowFromStores: rowFromStores, slugify: slugify, cleanLabel: cleanLabel};
 

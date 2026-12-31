@@ -14,6 +14,7 @@ const report = require('../service/diagnostic-report.js');
 const SECRET = 'S3cr3tValue';
 const src = {appVersion: '0.7.6', now: '2026-12-09T00:00:00.000Z', root: true,
     dock: {enabled: true, customApp: null, fixTizenTube: true, closeIdleHome: false, volumePill: true, numberPad: true, noMotion: true, nameLabels: true,
+        homeShortcut: {appId: 'app.' + SECRET, label: SECRET},
         showHomeSources: true, useSourceImages: true, connectedSourcesOnly: true, hideTvSource: true, volumeEdge: 'right', appStore: 'samsung', cards: ['tasks', 'audio']},
     tuner: {enabled: true},
     rules: [{id: 'rule-' + SECRET, enabled: true, name: SECRET}],
@@ -48,6 +49,7 @@ assert.ok(!JSON.stringify(out).includes('1883'), 'the MQTT port is configuration
 assert.equal(out.launcher.mode, 'vetro');
 assert.equal(out.launcher.volumeEdge, 'right');
 assert.equal(out.launcher.appStore, 'samsung');
+assert.deepEqual(out.launcher.homeShortcut, {appId: true, label: true});
 assert.equal(out.launcher.cards, 2);
 assert.equal(out.launcher.closeIdleHome, false);
 assert.equal(out.launcher.hideTvSource, true);
