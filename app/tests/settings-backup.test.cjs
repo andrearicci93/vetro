@@ -267,6 +267,22 @@ assert.ok(q.steps.some(s => s.path === '/remap') && q.steps.some(s => s.path ===
     assert.deepEqual(b.parse(JSON.stringify(tooManyCards)).dropped, ['launcher'], '5 cards must drop launcher section');
 }
 
+{
+    const tile = {appId: 'Example.Home', label: 'Home app'};
+    const changed = {...src, dock: {...dock, homeShortcut: tile}};
+    const saved = b.build(changed);
+    assert.deepEqual(saved.sections.launcher.homeShortcut, tile);
+    const plan = b.plan(b.parse(saved), curOf(src));
+    assert.deepEqual(plan.steps.find(s => s.body.action === 'homeShortcut').body, {action: 'homeShortcut', ...tile});
+    assert.ok(b.plan(b.parse(saved), curOf({...src, root: false})).blocked.some(s => /Home shortcut/.test(s.label)));
+    const reset = b.plan(b.parse(file), curOf(changed));
+    assert.deepEqual(reset.steps.find(s => s.body.action === 'homeShortcut').body, {action: 'homeShortcut', appId: null, label: null});
+    delete saved.sections.launcher.homeShortcut;
+    assert.ok(!b.plan(b.parse(saved), curOf(changed)).steps.some(s => s.body.action === 'homeShortcut'));
+    saved.sections.launcher.homeShortcut = {...tile, label: 'too long for the tile'};
+    assert.ok(!b.parse(saved).launcher);
+}
+
 // 6. The routes (service harness: no root agent, empty files)
 const {router} = require('./service-harness.cjs')(path.resolve(__dirname, '..'));
 function call(method, url, body) {

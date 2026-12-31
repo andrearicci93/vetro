@@ -9,6 +9,7 @@
 //   makes anyway (POST /dock, /wins, /quick ...), one at a time, so every check, lock, read-back and record of those routes
 //   still applies. A step that needs root is listed as blocked while the root agent is not connected; nothing waits.
 // - Loading switches off what the file has off; it never switches a Quick settings group back on.
+var homeShortcut = require('./dock-catalog.js').homeShortcut;
 var volumeArgs = require('./dock.js').Dock.volumeArgs;
 var FORMAT = 'vetro-settings', SCHEMA = 1, MAX_BYTES = 256 * 1024;
 var WIN_IDS = ['firmware', 'quickboot', 'multiscreen', 'ambient', 'telemetry', 'airplay', 'remotesupport', 'delivery', 'wifipresence'];
@@ -44,6 +45,7 @@ function build(src) {
     var s = {}, notRead = {};
     var d = src.dock;
     if (d) s.launcher = {mode: d.customApp ? 'custom' : d.enabled ? 'vetro' : 'off', customApp: d.customApp || null,
+        homeShortcut: homeShortcut(d.homeShortcut),
         fixTizenTube: bool(d.fixTizenTube), closeIdleHome: d.closeIdleHome !== false, volumePill: bool(d.volumePill), receiverVolume: bool(d.receiverVolume), bluetoothVolume: bool(d.bluetoothVolume), opticalVolume: bool(d.opticalVolume), numberPad: bool(d.numberPad),
         noMotion: bool(d.noMotion), nameLabels: bool(d.nameLabels), showOnWake: d.showOnWake !== false, sourcesPage: d.sourcesPage !== false, controlCenterHint: d.controlCenterHint !== false, useSourceImages: d.useSourceImages !== false, connectedSourcesOnly: bool(d.connectedSourcesOnly), hideTvSource: bool(d.hideTvSource),
         volumeEdge: EDGES.indexOf(d.volumeEdge) >= 0 ? d.volumeEdge : 'left', appStore: d.appStore === 'samsung' ? 'samsung' : 'tvstore', clock: CLOCKS.indexOf(d.clock) >= 0 ? d.clock : 'off',
@@ -91,8 +93,13 @@ function parse(file) {
     function take(name, ok) { if (src[name] === undefined) return; if (ok(src[name])) out[name] = src[name]; else dropped.push(name); }
     function obj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
     function isBool(v) { return v === true || v === false; }
+    function validShortcut(v) {
+        if (v == null) return true;
+        try { return !!homeShortcut(v); } catch (e) { return false; }
+    }
     take('launcher', function (v) {
         return obj(v) && ['vetro', 'custom', 'off'].indexOf(v.mode) >= 0 && (v.mode !== 'custom' || (typeof v.customApp === 'string' && ID_RE.test(v.customApp))) &&
+            validShortcut(v.homeShortcut) &&
             DOCK_SWITCHES.every(function (k) { return v[k] === undefined || isBool(v[k]); }) &&
             (v.volumeEdge === undefined || EDGES.indexOf(v.volumeEdge) >= 0) && (v.appStore === undefined || STORES.indexOf(v.appStore) >= 0) && (v.clock === undefined || CLOCKS.indexOf(v.clock) >= 0) &&
             (v.cards === undefined || (Array.isArray(v.cards) && v.cards.length <= 4 && v.cards.every(function (c) { return typeof c === 'string' && CARD_RE.test(c); })));
@@ -183,6 +190,11 @@ function plan(want, cur) {
             step('launcher', 'Volume bar position: ' + f.volumeEdge, '/dock', {action: 'volumeEdge', edge: f.volumeEdge}, restart);
         }
         if (f.clock && f.clock !== now.clock) step('launcher', 'Clock: ' + (f.clock === 'off' ? 'off' : f.clock + '-hour'), '/dock', {action: 'clock', clock: f.clock}, running);
+        if (f.homeShortcut !== undefined) {
+            var tile = homeShortcut(f.homeShortcut);
+            if (!same(tile, now.homeShortcut)) step('launcher', tile ? 'Home shortcut (' + tile.appId + ')' : 'Restore Samsung Home tile',
+                '/dock', {action: 'homeShortcut', appId: tile && tile.appId, label: tile && tile.label}, true);
+        }
         if (f.appStore && f.appStore !== now.appStore) step('launcher', 'Store in All apps: ' + (f.appStore === 'samsung' ? 'Samsung' : 'TV-Store'), '/dock', {action: 'appStore', store: f.appStore}, false);
         if (f.cards && !same(f.cards, now.cards)) {
             var missing = f.cards.filter(function (k) { var id = k.indexOf('shard:') === 0 ? k.slice(6) : null; return id && !((cur.shards || {})[id] && (cur.shards[id].enabled || (w.shards && w.shards.list.some(function (p) { return p.id === id && p.enabled === true; })))); });
