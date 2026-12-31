@@ -67,6 +67,24 @@ assert.equal(same.steps.length, 0); assert.equal(same.blocked.length + same.skip
     assert.ok(!b.plan(b.parse(withoutWake), curOf(src)).steps.some(s => s.body && s.body.action === 'showOnWake'), 'an older file without the key leaves it unchanged');
 }
 
+{
+    assert.equal(file.sections.launcher.closeHomeOnPress, true);
+    const saved = JSON.parse(text);
+    saved.sections.launcher.closeHomeOnPress = false;
+    const plan = b.plan(b.parse(saved), curOf(src));
+    const step = plan.steps.find(s => s.body.action === 'closeHomeOnPress');
+    assert.deepEqual(step.body, {action: 'closeHomeOnPress', on: false});
+    assert.equal(step.root, true, 'the active overlay restarts');
+    const offline = b.plan(b.parse(saved), curOf({...src, root: false}));
+    assert.ok(offline.blocked.some(s => s.label === step.label));
+    const custom = b.plan(b.parse(saved), curOf({...src, root: false, dock: {...dock, enabled: false, customApp: 'Other.App'}}));
+    assert.ok(custom.steps.some(s => s.body.action === 'closeHomeOnPress'), 'other launchers do not restart');
+    delete saved.sections.launcher.closeHomeOnPress;
+    assert.ok(!b.plan(b.parse(saved), curOf({...src, dock: {...dock, closeHomeOnPress: false}})).steps.some(s => s.body.action === 'closeHomeOnPress'));
+    saved.sections.launcher.closeHomeOnPress = 'off';
+    assert.ok(!b.parse(saved).launcher);
+}
+
 // 4. A fresh TV (defaults, Shard not installed yet), with root
 const fresh = {appVersion: '0.7.1', root: true, dock: {enabled: false, closeIdleHome: true, volumeEdge: 'left', appStore: 'tvstore', cards: []}, tuner: {enabled: false}, rules: [],
     wins: {}, multiscreen: true, keyGuides: false, perf: {on: true, keepOpen: []}, keepRemoved: true, quickOff: [], dns: {enabled: false, domains: []},
