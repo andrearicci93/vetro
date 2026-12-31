@@ -32,7 +32,7 @@ var TUNER_KEYS = {
 // The colour keys join them for a key sent by name and for the bridge's copy of a real press (#369): Red opens the broadcaster's HbbTV
 // page and Blue restarts the programme, both answered by Samsung's live TV app, which cannot see them while the tuner's window holds
 // the focus. Same order as the osd pad's colour keys (TUNER.md): away with the tuner, then the key.
-var TUNER_STEPS_ASIDE = {XF86Home: true, XF86Menu: true, XF86Red: true, XF86Green: true, XF86Yellow: true, XF86Blue: true};
+var TUNER_STEPS_ASIDE = {XF86Home: true, XF86Menu: true, XF86SysMenu: true, XF86Red: true, XF86Green: true, XF86Yellow: true, XF86Blue: true};
 var TUNER_WAITS = {XF86Red: true, XF86Green: true, XF86Yellow: true, XF86Blue: true};
 
 function alive(pidFile, pipe) {

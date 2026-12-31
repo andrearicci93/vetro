@@ -13,6 +13,12 @@ The page has four tabs:
 
 Old links still work: opening the former Launcher or Tuner page opens Vetro UI on the matching tab.
 
+## Open Samsung Settings
+
+To open the TV’s Settings menu from the browser, go to **Settings and controls → Remote keys → Settings**.
+For a physical shortcut, choose a button in **Remapper**, select **Send key → Settings**, save the shortcut and enable remote interception.
+The Home Assistant rule editor offers the same action. The saved key name is `KEY_QUICKSETTINGS`, which sends `XF86SysMenu` and opens the regular Settings menu.
+
 ## What depends on what
 
 These rules are in `app/service/vetro-ui.js`, shared by the service and the page, and covered by `app/tests/vetro-ui.test.cjs`.

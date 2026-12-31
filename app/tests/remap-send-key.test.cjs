@@ -14,6 +14,10 @@ assert.equal(control.injectCommand(control.nativeKey('KEY_POWER')), '/usr/bin/in
 assert.match(control.injectCommand(control.nativeKey('KEY_DISPLAYPORT')), /^\/usr\/bin\/app_launcher -s org\.tizen\.tv-viewer change_source 33 sourceType 33 /, 'DisplayPort is asked of tv-viewer, as the launcher does (#303)');
 assert.equal(control.nativeKey('KEY_PLAYPAUSE'), 'XF86PlayBack', 'Play/Pause is the remote\'s own toggle key (code 244)');
 assert.equal(control.nativeKey('KEY_FF'), 'XF86AudioForward');
+const settings = control.nativeKey('KEY_QUICKSETTINGS');
+assert.equal(settings, 'XF86SysMenu');
+assert.match(kr.keyCommand(settings, control.injectCommand(settings)), /echo 'hide'.*; fi; \/usr\/bin\/input_keyevent XF86SysMenu$/, 'Settings dismisses the tuner before opening the TV menu');
+assert.ok(html.split('id="settingsKeys"')[1].split('</section>')[0].includes(`<button onclick="k('XF86SysMenu')">Settings</button>`));
 // #390 by sSpeaker: the colour keys, e.g. for a box on an HDMI input that gets them over HDMI-CEC.
 ['KEY_RED', 'KEY_GREEN', 'KEY_YELLOW', 'KEY_BLUE'].forEach(k => assert.ok(offered.includes(k), k + ' is offered'));
 assert.equal(control.injectCommand(control.nativeKey('KEY_RED')), '/usr/bin/input_keyevent XF86Red', 'red is the 123 pad\'s A key; on an HDMI input the TV passes it on over HDMI-CEC');
@@ -56,6 +60,13 @@ const tick = () => new Promise(r => setImmediate(r));
     assert.deepEqual(remap.resolve(remap.validateRules(saved), 'physical', '615'), [{type: 'key', key: 'KEY_INPUT_41'}], 'the service accepts it as it is');
     sandbox.showRules();
     assert.match(el('rules').innerHTML, /Key <code>615<\/code> → USB-C input/, 'the list names the selected input');
+    assert.match(el('targetKey').innerHTML, /KEY_QUICKSETTINGS">Settings</);
+    el('targetKey').value = 'KEY_QUICKSETTINGS';
+    await el('saveRule').onclick.call(el('saveRule'));
+    for (let i = 0; i < 4; i++) await tick();
+    assert.deepEqual(remap.resolve(rules, 'physical', '615'), [{type: 'key', key: 'KEY_QUICKSETTINGS'}]);
+    sandbox.showRules();
+    assert.match(el('rules').innerHTML, /Key <code>615<\/code> → Settings/);
     // "Turn off screen" needs no target: the note replaces both lists, and the saved rule is a bare screenoff action.
     el('ruleAction').value = 'screenoff'; el('ruleAction').onchange.call(el('ruleAction'));
     assert.equal(el('targetKeyField').hidden, true); assert.equal(el('targetAppField').hidden, true); assert.equal(el('screenOffNote').hidden, false);
