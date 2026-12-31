@@ -2517,6 +2517,8 @@ namespace Launcher.Tests
 
             Console.WriteLine();
             LauncherRegressionTests.Run();
+            HomeGestureTests.Run();
+            DoubleHomeSettingsTests.Run();
             Console.WriteLine(T.Checks + " checks, " + T.Failures + " failures");
             return T.Failures == 0 ? 0 : 1;
         }

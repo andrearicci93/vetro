@@ -9,7 +9,7 @@
 // client changes. The same routes are also reachable as /plugins/launcher/api/<sub>.
 //
 //   GET  api/status   the launcher's state and the preview of its list      (was GET /dock)
-//   POST api/action   {action: enable|disable|refresh|fixTizenTube|noMotion|nameLabels|showOnWake|sourcesPage|controlCenterHint|receiverVolume|bluetoothVolume|opticalVolume|clock|cards|resetRow|row|allAppsHidden|appStore|enableCustom|disableCustom|customApi, on, cards, store, appId, row, keys}     (was POST /dock)
+//   POST api/action   {action: enable|disable|refresh|fixTizenTube|noMotion|nameLabels|doubleHome|showOnWake|sourcesPage|controlCenterHint|receiverVolume|bluetoothVolume|opticalVolume|clock|cards|resetRow|row|allAppsHidden|appStore|enableCustom|disableCustom|customApi, on, cards, store, appId, row, keys}     (was POST /dock)
 //   GET  api/icon     ?slug=<tile>  the PNG of a tile                       (was GET /dock/icon)
 //   GET  api/card        ?plugin=<id>  the Control center card of a Shard, as text lines (the launcher has no JSON parser): see dock.js shardCardText
 //   POST api/card-select ?plugin=<id>&row=<row id>  choose a row of that card; answers the card as it is after the choice
@@ -136,6 +136,7 @@ function definition(dock, options) {
             }
 
             function action(p) {
+                if (p.action === 'doubleHome') return dock.setDoubleHome(p.value);
                 if (p.action === 'enable') return dock.enable();
                 if (p.action === 'disable') return dock.disable();
                 if (p.action === 'refresh') return rebuild();

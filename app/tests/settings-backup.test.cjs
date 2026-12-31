@@ -236,6 +236,20 @@ assert.deepEqual(backToVetro, ['disableCustom', 'enable']);
     assert.ok(volStep(p, 'volumeEdge').root === true, 'the Vetro launcher restarts for any edge, even with the bar off');
 }
 
+{
+    const gesture = {enabled: true, mode: 'app', appId: 'Example.Home'};
+    const changed = {...src, dock: {...dock, doubleHome: gesture}};
+    const saved = b.build(changed);
+    assert.deepEqual(saved.sections.launcher.doubleHome, gesture);
+    const plan = b.plan(b.parse(saved), curOf(src));
+    assert.deepEqual(plan.steps.find(s => s.body.action === 'doubleHome').body, {action: 'doubleHome', value: gesture});
+    assert.ok(b.plan(b.parse(saved), curOf({...src, root: false})).blocked.some(s => /Double-press Home/.test(s.label)));
+    delete saved.sections.launcher.doubleHome;
+    assert.ok(!b.plan(b.parse(saved), curOf(changed)).steps.some(s => s.body.action === 'doubleHome'));
+    saved.sections.launcher.doubleHome = {...gesture, appId: 'bad id'};
+    assert.ok(!b.parse(saved).launcher);
+}
+
 // 5. Without root: what needs it is blocked, the rest still loads
 const q = b.plan(b.parse(text), Object.assign(curOf(Object.assign({}, fresh, {root: false, quickOff: undefined, dns: undefined, multiscreen: undefined})), {root: false, hbbtvValue: null}));
 assert.ok(q.steps.length && q.steps.every(s => !s.root));

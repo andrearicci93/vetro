@@ -1,4 +1,5 @@
 'use strict';
+var doubleHome = require('./home-double-press.js');
 // Runs the Vetro dock (dock/) on the TV and keeps it running while it is switched on.
 //
 // The dock is a .NET process that the TV's own `dotnet` runs from this package. It is not a
@@ -113,6 +114,7 @@ function Dock(options) {
     this.execute = options.execute;
     this.dir = options.dir || path.join(__dirname, '..', 'native', 'dock');
     this.stateFile = options.stateFile || STATE_FILE;
+    this.doubleHomeFile = path.join(RUN_DIR, 'tvlauncher-double-home.tsv');
     this.appsFile = options.appsFile || APPS_FILE;
     this.iconLibrary = options.iconLibrary || null;     // the icon library's base URL, for the dashboard (main.js ICON_LIBRARY)
     // Where the pictures the user uploads for tiles are kept (catalog.picturePath; tests: a temp folder).
@@ -123,6 +125,7 @@ function Dock(options) {
     // of the mode had disabled it (state flag customHomeDisabled, never set by this version).
     this.home = options.home || null;
     this.appCheck = options.appCheck || null;
+    this.shortcutCheck = options.shortcutCheck || null;
     this.onVolumeChange = options.onVolumeChange || null;
     this.onReceiverChange = options.onReceiverChange || null;
     this.port = options.port || null;                         // the service's port (a number or a function), for the launcher's own calls to Vetro
@@ -315,7 +318,8 @@ Dock.prototype.readStateFile = function () {
 Dock.prototype.readState = function () {
     try {
         var s = this.readStateFile();
-        return {enabled: s && s.enabled === true, since: typeof s.since === 'number' ? s.since : null, fixTizenTube: s && s.fixTizenTube === true,
+        var doublePress; try { doublePress = doubleHome.normalize(s && s.doubleHome); } catch (ignored) { doublePress = doubleHome.normalize(null); }
+        return {doubleHome: doublePress, enabled: s && s.enabled === true, since: typeof s.since === 'number' ? s.since : null, fixTizenTube: s && s.fixTizenTube === true,
             noMotion: s && s.noMotion === true, nameLabels: s && s.nameLabels === true, showOnWake: !(s && s.showOnWake === false), sourcesPage: !(s && s.sourcesPage === false), controlCenterHint: !(s && s.controlCenterHint === false), clock: s && CLOCKS.indexOf(s.clock) > 0 ? s.clock : 'off', volumePill: s && s.volumePill === true, receiverVolume: s && s.receiverVolume === true, bluetoothVolume: s && s.bluetoothVolume === true, opticalVolume: s && s.opticalVolume === true, volumeEdge: s && VOLUME_EDGES.indexOf(s.volumeEdge) >= 0 ? s.volumeEdge : 'left', appliedVolumeEdge: s && VOLUME_EDGES.indexOf(s.appliedVolumeEdge) >= 0 ? s.appliedVolumeEdge : null, numberPad: s && s.numberPad === true, taskManager: stateCards(s).indexOf('tasks') >= 0, cards: stateCards(s), closeIdleHome: s && typeof s.closeIdleHome === 'boolean' ? s.closeIdleHome : true, row: cleanRow(s && s.row), tiles: cleanTiles(s && s.tiles), looks: cleanLooks(s && s.looks), allAppsHidden: cleanKeys(s && s.allAppsHidden), autorunWas: s && s.autorunWas === 1 ? 1 : null,
             customApp: s && typeof s.customApp === 'string' && APP_ID_RE.test(s.customApp) ? s.customApp : null,
             customPackage: s && typeof s.customPackage === 'string' && SMACK_PKG_RE.test(s.customPackage) ? s.customPackage : null,   // its package id, for allowCustomApi
@@ -339,7 +343,7 @@ Dock.prototype.readState = function () {
             hideTvSource: s && s.hideTvSource === true,
             // The store pill of All apps: TV-Store when it is installed (the default), or Samsung's store.
             appStore: s && s.appStore === 'samsung' ? 'samsung' : 'tvstore'};
-    } catch (e) { return {enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, showOnWake: true, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, receiverVolume: false, bluetoothVolume: false, opticalVolume: false, volumeEdge: 'left', appliedVolumeEdge: null, numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customPackage: null, customApi: false, customApiGranted: null, customSince: null, customHomeDisabled: false,
+    } catch (e) { return {doubleHome: doubleHome.normalize(null), enabled: false, since: null, fixTizenTube: false, noMotion: false, nameLabels: false, showOnWake: true, sourcesPage: true, controlCenterHint: true, clock: 'off', volumePill: false, receiverVolume: false, bluetoothVolume: false, opticalVolume: false, volumeEdge: 'left', appliedVolumeEdge: null, numberPad: false, taskManager: false, cards: [], closeIdleHome: true, shownCards: null, row: null, tiles: [], looks: {}, allAppsHidden: [], autorunWas: null, customApp: null, customPackage: null, customApi: false, customApiGranted: null, customSince: null, customHomeDisabled: false,
         showHomeSources: true, useSourceImages: true, sourceImagesChosen: false, connectedSourcesOnly: false, hideTvSource: false, appStore: 'tvstore'}; }
 };
 
@@ -532,7 +536,7 @@ Dock.prototype.bootSettled = function () {
 
 Dock.prototype.statusNow = function () {
     var self = this, state = this.readState();
-    var base = {installed: this.installed(), enabled: state.enabled, since: state.since, busy: this.busy,
+    var base = {doubleHome: state.doubleHome, installed: this.installed(), enabled: state.enabled, since: state.since, busy: this.busy,
         error: this.lastError, failures: this.failures, homePictureClears: this.homePictureClears || 0, homePictureAgoSeconds: this.homePictureAt ? Math.round((this.now() - this.homePictureAt) / 1000) : null, apps: this.lastCatalog, fixTizenTube: state.fixTizenTube, noMotion: state.noMotion, nameLabels: state.nameLabels, showOnWake: state.showOnWake, sourcesPage: state.sourcesPage, controlCenterHint: state.controlCenterHint, clock: state.clock, volumePill: state.volumePill, receiverVolume: state.receiverVolume, receiverVolumeActive: receiverActive(state), bluetoothVolume: state.bluetoothVolume, bluetoothVolumeActive: bluetoothActive(state), opticalVolume: state.opticalVolume, opticalVolumeActive: opticalActive(state), volumeEdge: state.volumeEdge, numberPad: state.numberPad, taskManager: state.taskManager, cards: this.cardsEffective(state), cardChoices: this.cardChoices(), cardShards: this.cardShards(), cardsPaused: this.cardsPaused(state), maxCards: MAX_CARDS, visibleCards: 3, closeIdleHome: state.closeIdleHome, idleHomeClears: this.idleHomeClears || 0, idleHomeReturns: this.idleHomeReturns || 0, idleHomeStopped: !!this.idleHomeStopped, rowCustomised: !!state.row, showHomeSources: state.showHomeSources, useSourceImages: state.useSourceImages, connectedSourcesOnly: state.connectedSourcesOnly, hideTvSource: state.hideTvSource, appStore: state.appStore, autorunSwitchedOff: state.autorunWas === 1,
         mode: state.customApp ? 'custom' : state.enabled ? 'vetro' : 'off', customApp: state.customApp, customSince: state.customSince,
         customApi: state.customApi, customApiActive: !!(this.apiAccess || state.customApiGranted),
@@ -618,6 +622,8 @@ Dock.prototype.startScript = function () {
         ' --home-code ' + HOME_CODE + ' --kill-on-home ' + HOME_KILL.join(',') + (state.noMotion && !state.customApp ? ' --no-motion' : '') + (state.clock !== 'off' && !state.customApp ? ' --clock ' + state.clock : '') + (state.nameLabels && !state.customApp ? ' --name-labels' : '') + (state.showOnWake && !state.customApp ? ' --show-on-wake' : '') + (!state.sourcesPage && !state.customApp ? ' --no-sources' : '') + (!state.controlCenterHint && !state.customApp ? ' --no-cards-hint' : '') + ' --volume-edge ' + state.volumeEdge + volumeArgs(state) +
         // The Control center (Down from the apps row) is opt-in: without a card the dock looks and acts as before.
         (!state.customApp && this.cardsArg(state) ? ' --cards ' + this.cardsArg(state) : ' --no-tasks');
+    if (!state.customApp && state.doubleHome.enabled) args += state.doubleHome.mode === 'shortcut' ? ' --double-home-shortcut' : ' --double-home-app ' + state.doubleHome.appId;
+    args += ' --double-home-settings ' + q(this.doubleHomeFile);
     return [
         this.stopLines(),
         // The log survives upgrades. Remember the final timestamped line after the
@@ -1267,6 +1273,40 @@ Dock.prototype.setSourceOption = function (key, on) {
         }).then(function () { throw error; });
     }).finally(function () { self.busy = false; });
 };
+// Apply double-press settings to the running launcher before persisting them.
+Dock.prototype.setDoubleHome = function (value) {
+    var self = this, setting;
+    try { setting = doubleHome.normalize(value); this.validateSourcePreferenceState(); } catch (e) { return Promise.reject(e); }
+    if (this.busy) return Promise.reject(Error('Another launcher change is in progress'));
+    var previous = this.readState(), livePid = null, attempted = false, saved = false;
+    this.busy = true;
+    var needsCheck = setting.enabled && setting.mode === 'app' && setting.appId !== HOME_APP;
+    var check = needsCheck && this.shortcutCheck ? Promise.resolve().then(function () { return self.shortcutCheck(setting.appId, true); }) : Promise.resolve({ok: !needsCheck});
+    return check.then(function (result) {
+        if (!result.ok) throw Error('Choose an installed, enabled app for double press');
+        if (!previous.enabled || previous.customApp) return;
+        return self.probe().then(function (p) {
+            if (!p.running) throw Error('The launcher is not running. Wait for it to reconnect, then save again');
+            livePid = p.pid; attempted = true;
+            return self.applyDoubleHome(setting, livePid);
+        });
+    }).then(function () {
+        self.patchState({doubleHome: setting}); saved = true;
+        return self.status();
+    }).catch(function (error) {
+        if (saved) self.patchState({doubleHome: previous.doubleHome});
+        if (!attempted) throw error;
+        return self.applyDoubleHome(previous.doubleHome, livePid).then(function () { throw error; }, function (restore) {
+            throw Error(error.message + '; previous setting is saved, but the running launcher could not confirm recovery: ' + restore.message);
+        });
+    }).finally(function () { self.busy = false; });
+};
+
+Dock.prototype.applyDoubleHome = function (setting, pid) {
+    return doubleHome.apply(setting, {pid: pid, file: this.doubleHomeFile, runDir: RUN_DIR,
+        dll: path.join(this.dir, DLL), execute: this.execute});
+};
+
 // Turn the TizenTube fix on or off. It only changes the list, so a running dock is rebuilt.
 Dock.prototype.setFixTizenTube = function (on) {
     var self = this;
