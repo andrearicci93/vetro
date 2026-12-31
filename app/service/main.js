@@ -74,6 +74,7 @@ var nativeBuild = buildInfo.version + (buildInfo.sourceRevision ? '+' + buildInf
 // to the TV as an upload (api/picture), so the TV never fetches it. VETRO_ICON_LIBRARY points it elsewhere (the preview: a local copy).
 var ICON_LIBRARY = process.env.VETRO_ICON_LIBRARY || 'https://raw.githubusercontent.com/andrearicci93/vetro-icons/main/';
 var dock = new dockModule.Dock({execute: agentExecute, build: nativeBuild, port: function () { return PORT; }, iconLibrary: ICON_LIBRARY,
+    displayModel: function () { return state && state.settings && state.settings.realModel; },
     // Vol/123 switched, or the launcher mode changed: the bridge restarts with the new key list, and Vetro UI turns the
     // remote interception on (or back off, if it had turned it on itself) when its keys need it.
     onVolumeChange: function () { stopInput('keys'); return vetroUiInput(); },

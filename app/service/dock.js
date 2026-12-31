@@ -110,6 +110,7 @@ function sourceImagesOn(s) { return !(s && s.useSourceImages === false && s.sour
 
 function Dock(options) {
     options = options || {};
+    this.displayModel = options.displayModel;
     this.execute = options.execute;
     this.dir = options.dir || path.join(__dirname, '..', 'native', 'dock');
     this.stateFile = options.stateFile || STATE_FILE;
@@ -612,6 +613,8 @@ Dock.prototype.startScript = function () {
         (!state.customApp && fs.existsSync(this.allAppsFile) ? ' --all-apps ' + q(this.allAppsFile) : '') +
         // Claim the Home key at the compositor in both Vetro and custom launcher modes (#184), so Samsung's Home no longer
         // flashes or triggers its transition before the dock or custom Home app appears; the guard stays armed as fallback.
+        // G85SB: the G8 remote shares Home with Samsung's 123 panel. Match the product, never the port layout.
+        (!state.customApp && this.displayModel && /^LS34BG850S[A-Z0-9]{4}$/.test(this.displayModel()) ? ' --g8-home-123' : '') +
         ' --hidden --claim-home' + (state.customApp ? ' --no-premap --no-warmup --home-launch ' + state.customApp : '') +
         // The launcher calls Vetro for a tile a plugin took over and to save the row: on the port this build answers on.
         (servicePort(this.port) ? ' --service-port ' + servicePort(this.port) : '') +

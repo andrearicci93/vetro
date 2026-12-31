@@ -143,6 +143,11 @@ function fixture(options) {
     assert.ok(recover(0, 1) && recover(3) && recover('unknown'), 'keep marker after rejected or unconfirmed recovery');
     assert.equal(recover(4), false, 'clear after readback even if the key guide is disabled');
     assert.deepEqual(fs.readFileSync(path.join(f.dock.dir, 'calls'), 'utf8').trim().split('\n'), Array(4).fill('-s org.tizen.volume-app enable mute|volume called_app vetrotvapp.svc'));
+    for (const model of [null, undefined, 'G8', 'LS34BG850S', 'LS32BG750NNXZA', 'QN65S90CAFXZA', 'LS34BG850SNXZA']) {
+        f.dock.displayModel = () => model;
+        assert.equal(f.dock.startScript().includes(' --g8-home-123 '), model === 'LS34BG850SNXZA', String(model));
+    }
+    delete f.dock.displayModel;
     assert.ok(f.dock.startScript().startsWith(stop), 'a restart also recovers a killed instance before launching');
     assert.equal(f.dock.readState().receiverVolume, false, 'off by default');
     assert.equal(f.dock.readState().volumePill, false);
