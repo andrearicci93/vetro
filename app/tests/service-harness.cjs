@@ -9,7 +9,7 @@ module.exports = function loadService(root, options) {
   // "listens" once the whole file has run, as the real one does on a later tick.
   const serverEvents = {};
   const dependencies = {
-    fs: { readFileSync: function () { return ''; } },
+    fs: { readFileSync: function () { return ''; }, open: function (file, flags, cb) { cb(Object.assign(new Error('ENOENT'), {code: 'ENOENT'})); } },
     http: { createServer: function (fn) { router = fn; return { listen: function () {}, on: function (ev, cb) { serverEvents[ev] = cb; } }; } },
     './mqtt-bridge.js': Object.assign({},require('../service/mqtt-bridge.js'),{ MqttBridge: function (getTelemetry,onMessage) { this.onMessage=onMessage;this.event=function(){};this.connected=false; this.start = function () {};this.setTopics=function(){};this.channelCommandTopic=function(){return 'vetro/tv/channel/set'};this.backlightCommandTopic=function(){return 'vetro/tv/backlight/set'};this.status=function(){return {connected:false,state:'disabled',events:[]}};this.configure=function(){};this.publish=function(){throw Error('MQTT disconnected')}; } })
   };
