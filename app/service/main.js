@@ -1143,6 +1143,33 @@ function handleFactoryTest(req,res) {
         factoryTest.reset().then(function(d){serveJson(res,Object.assign({ok:true},d));}).catch(function(e){serveJson(res,{ok:false,error:e.message},e.message.indexOf('in progress')>=0?409:503);});
     });
 }
+// One app's own data: save, download, restore (app-backup.js). Under the same lock as the other app changes.
+var appBackup=new (require('./app-backup.js').AppBackup)({execute:agentExecute,inventory:inventory});
+function handleAppBackup(req,res) {
+    if(req.method==='GET')return appBackup.list().then(function(d){serveJson(res,d);}).catch(function(e){serveJson(res,{ok:false,error:e.message},e.statusCode||503);});
+    readJsonBody(req,res,function(p){
+        if(['create','restore','remove'].indexOf(p.action)<0)return serveJson(res,{ok:false,error:'action must be create, restore or remove'},400);
+        if(debloatBusy)return serveJson(res,{ok:false,error:'App change already in progress'},409);debloatBusy=true;
+        Promise.resolve().then(function(){return p.action==='create'?appBackup.create(p.packageId):appBackup[p.action](p.name);})
+            .then(function(d){debloatBusy=false;serveJson(res,d);})
+            .catch(function(e){debloatBusy=false;serveJson(res,{ok:false,error:e.message},e.statusCode||503);});
+    });
+}
+function downloadAppBackup(req,res) {
+    if(req.method!=='GET')return serveJson(res,{error:'Use GET to download a backup'},405);
+    var name=require('querystring').parse(String(req.url).split('?')[1]||'').name,file;
+    try{file=appBackup.file(name);}catch(e){return serveJson(res,{error:e.message},400);}
+    fs.open(file,'r',function(err,fd){
+        if(err)return serveJson(res,{error:'Backup not found, or not readable'},404);
+        fs.fstat(fd,function(err2,st){
+            if(err2||!st.isFile()){fs.close(fd,function(){});return serveJson(res,{error:'Backup not found'},404);}
+            res.writeHead(200,{'Content-Type':'application/gzip','Content-Length':st.size,'Content-Disposition':'attachment; filename="'+name+'"','Cache-Control':'no-store'});
+            var stream=fs.createReadStream(null,{fd:fd});
+            stream.on('error',function(){res.destroy();});res.on('close',function(){stream.destroy();});
+            stream.pipe(res);
+        });
+    });
+}
 function handleRestore(req,res) {
     if(req.method==='GET')return restoreTv().publicPlan().then(function(d){serveJson(res,d);}).catch(function(e){serveJson(res,{ok:false,error:e.message},503);});
     readJsonBody(req,res,function(p){
@@ -1736,6 +1763,7 @@ var server = http.createServer(function (req, res) {
         if (req.method !== 'GET') return serveJson(res, {error:'Use GET to save the settings'}, 405);
         return settingsNow(false).then(function (n) { serveJson(res, settingsBackup.build(n.src)); }, function (e) { serveJson(res, {error:'Settings unreadable: ' + e.message}, 503); });
     }
+    if (url === '/app-backup/download') return downloadAppBackup(req, res);
     if (url === '/settings-file/plan') {
         if (req.method !== 'POST') return serveJson(res, {error:'Use POST with the file'}, 405);
         return readJsonBody(req, res, function (p) {
@@ -1781,6 +1809,7 @@ var server = http.createServer(function (req, res) {
         });
         if (url === '/keep-removed') return handleKeepRemoved(req,res);
         if (url === '/restore') return handleRestore(req,res);
+        if (url === '/app-backup') return handleAppBackup(req,res);
         if (url === '/factory-test') return handleFactoryTest(req,res);
         if (url === '/hbbtv') return readJsonBody(req,res,function(p){hbbtv.change(p.off,p.expected).then(function(d){privacy.cached=null;try{wins.remember('hbbtv',d.off);}catch(e){}serveJson(res,d);}).catch(function(e){serveJson(res,{error:e.message},409);});});
         if (url === '/dock') return plugins.dispatch('launcher', req, res, 'action', serveJson);
@@ -1803,6 +1832,7 @@ var server = http.createServer(function (req, res) {
         if (url === '/remap/run') return handleRemapRun(req, res);
         return serveJson(res, { error: 'POST not supported here' }, 405);
     }
+    if (url === '/app-backup') return handleAppBackup(req, res);
     if (url === '/dns') return dnsFilter.status().then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});
     if (url === '/dock/icon') return plugins.dispatch('launcher', req, res, 'icon', serveJson);
     if (url === '/dock') return plugins.dispatch('launcher', req, res, 'status', serveJson);

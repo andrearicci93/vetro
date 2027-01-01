@@ -492,7 +492,7 @@ ${tunerPage.css}</style></head><body>
 <section id="rootNote" class="panel root-note" aria-live="polite" hidden><h2 id="rootNoteTitle"></h2><p id="rootNoteText"></p><div id="rootNoteSteps"></div></section>
 <div id="debloatModes" class="segmented" role="group" aria-label="Apps and processes views" hidden><button data-mode="apps" aria-pressed="true">Apps</button><button data-mode="processes" aria-pressed="false">Processes</button><button data-mode="startup" aria-pressed="false">Startup</button></div>
 <section id="quick"><div id="factoryTestBanner" class="inline-confirm" role="status" hidden></div><div id="quickTabs" class="tabs" role="tablist" aria-label="Quick settings"><button type="button" role="tab" id="qtab-general" data-quick-tab="general" aria-controls="quickPanel-general" aria-selected="true" tabindex="0">General</button><button type="button" role="tab" id="qtab-privacy" data-quick-tab="privacy" aria-controls="quickPanel-privacy" aria-selected="false" tabindex="-1">Privacy and ads</button><button type="button" role="tab" id="qtab-voice" data-quick-tab="voice" aria-controls="quickPanel-voice" aria-selected="false" tabindex="-1">Voice</button><button type="button" role="tab" id="qtab-memory" data-quick-tab="memory" aria-controls="quickPanel-memory" aria-selected="false" tabindex="-1">Disable</button><button type="button" role="tab" id="qtab-uninstall" data-quick-tab="uninstall" aria-controls="quickPanel-uninstall" aria-selected="false" tabindex="-1">Uninstall</button><button type="button" role="tab" id="qtab-experimental" data-quick-tab="experimental" aria-controls="quickPanel-experimental" aria-selected="false" tabindex="-1">Experimental</button><button type="button" role="tab" id="qtab-developer" data-quick-tab="developer" aria-controls="quickPanel-developer" aria-selected="false" tabindex="-1">Developer settings</button></div>
-<div id="quickPanel-general" class="stack" role="tabpanel" aria-labelledby="qtab-general"><div class="panel"><h2 class="section-title">${sectionIcon('update')}Vetro updates</h2><p id="updateVersion" class="notice">Reading…</p><p class="notice">Vetro installs signed updates from GitHub and restores the previous version if startup fails. For Samsung firmware, see Essential settings.</p><p class="notice">Vetro waits up to four minutes for the new version to confirm startup. Keep the TV on while it checks.</p><div class="row"><button id="checkUpdate" disabled>Check for update</button><button id="applyUpdate" class="primary" hidden>Update</button><button id="rollbackUpdate" hidden>Go back to the previous version</button></div><p id="updateStatus" class="notice" role="status" aria-live="polite"></p></div><section class="quick-group" aria-labelledby="quickStorageTitle"><h2 class="section-title" id="quickStorageTitle">${sectionIcon('storage')}Storage</h2><div id="quickStorage"><p class="section-note">Reading the TV…</p></div></section><p class="section-note general-wide">Find Extra performance mode and Quick boot in <button type="button" class="link-button" data-quick-goto="experimental">Experimental</button>.</p><section class="quick-group general-wide" aria-labelledby="quickControlTitle"><h2 class="section-title" id="quickControlTitle">${sectionIcon('firmware')}Essential settings</h2><p class="section-note">Manage Samsung firmware, automatic app delivery and developer access to the TV.</p><div id="quickControl"><p class="section-note">Reading the TV…</p></div><div id="quickSdb"></div><div id="quickReboot"></div></section><section class="quick-group general-wide" aria-labelledby="quickBackupTitle"><h2 class="section-title" id="quickBackupTitle">${sectionIcon('storage')}Settings file</h2><div id="quickBackup"></div></section><div class="zone-split general-wide"><p><strong>Recovery</strong> · put back what Vetro changed, or remove Vetro.</p></div><section class="quick-group general-wide" aria-labelledby="quickRestoreTitle"><h2 class="section-title" id="quickRestoreTitle">${sectionIcon('restore')}Restore the TV</h2><div id="quickRestore"></div></section><section class="quick-group general-wide" aria-labelledby="quickRemoveTitle"><h2 class="section-title" id="quickRemoveTitle">${sectionIcon('remove')}Remove Vetro</h2><div id="quickRemove"></div></section></div>
+<div id="quickPanel-general" class="stack" role="tabpanel" aria-labelledby="qtab-general"><div class="panel"><h2 class="section-title">${sectionIcon('update')}Vetro updates</h2><p id="updateVersion" class="notice">Reading…</p><p class="notice">Vetro installs signed updates from GitHub and restores the previous version if startup fails. For Samsung firmware, see Essential settings.</p><p class="notice">Vetro waits up to four minutes for the new version to confirm startup. Keep the TV on while it checks.</p><div class="row"><button id="checkUpdate" disabled>Check for update</button><button id="applyUpdate" class="primary" hidden>Update</button><button id="rollbackUpdate" hidden>Go back to the previous version</button></div><p id="updateStatus" class="notice" role="status" aria-live="polite"></p></div><section class="quick-group" aria-labelledby="quickStorageTitle"><h2 class="section-title" id="quickStorageTitle">${sectionIcon('storage')}Storage</h2><div id="quickStorage"><p class="section-note">Reading the TV…</p></div></section><p class="section-note general-wide">Find Extra performance mode and Quick boot in <button type="button" class="link-button" data-quick-goto="experimental">Experimental</button>.</p><section class="quick-group general-wide" aria-labelledby="quickControlTitle"><h2 class="section-title" id="quickControlTitle">${sectionIcon('firmware')}Essential settings</h2><p class="section-note">Manage Samsung firmware, automatic app delivery and developer access to the TV.</p><div id="quickControl"><p class="section-note">Reading the TV…</p></div><div id="quickSdb"></div><div id="quickReboot"></div></section><section class="quick-group general-wide" aria-labelledby="quickBackupTitle"><h2 class="section-title" id="quickBackupTitle">${sectionIcon('storage')}Settings file</h2><div id="quickBackup"></div></section><section class="quick-group general-wide" aria-labelledby="quickAppBackupTitle"><h2 class="section-title" id="quickAppBackupTitle">${sectionIcon('storage')}App data</h2><div id="quickAppBackup"></div></section><div class="zone-split general-wide"><p><strong>Recovery</strong> · put back what Vetro changed, or remove Vetro.</p></div><section class="quick-group general-wide" aria-labelledby="quickRestoreTitle"><h2 class="section-title" id="quickRestoreTitle">${sectionIcon('restore')}Restore the TV</h2><div id="quickRestore"></div></section><section class="quick-group general-wide" aria-labelledby="quickRemoveTitle"><h2 class="section-title" id="quickRemoveTitle">${sectionIcon('remove')}Remove Vetro</h2><div id="quickRemove"></div></section></div>
 <div id="quickPanel-privacy" class="stack" role="tabpanel" aria-labelledby="qtab-privacy" hidden><section class="quick-group" aria-labelledby="quickTrackingTitle"><h2 class="section-title" id="quickTrackingTitle">${sectionIcon('privacy')}Advertising and tracking</h2><div id="quickTracking"></div></section></div>
 <div id="quickPanel-voice" class="stack" role="tabpanel" aria-labelledby="qtab-voice" hidden><section class="quick-group" aria-labelledby="quickVoiceTitle"><h2 class="section-title" id="quickVoiceTitle">${sectionIcon('voice')}Voice assistants</h2><p class="quick-callout">Disabling one also turns off the remote’s microphone button and voice control.</p><div id="quickVoice"></div></section></div>
 <div id="quickPanel-memory" class="stack" role="tabpanel" aria-labelledby="qtab-memory" hidden><section class="quick-group" aria-labelledby="quickMemoryTitle"><h2 class="section-title" id="quickMemoryTitle">${sectionIcon('disable')}Disable what you don’t use</h2><p class="section-note">Each switch stops something that starts by itself.</p><div id="quickMemory"><p class="section-note">Reading the TV…</p></div></section><section id="quickAppsGroup" class="quick-group" aria-labelledby="quickAppsTitle" hidden><h2 class="section-title" id="quickAppsTitle">${sectionIcon('disable')}Apps you don’t use</h2><p class="section-note">A disabled app cannot start, from its tile or its button on the remote.</p>${quickPair('memory')}<div id="quickApps"></div></section></div>
@@ -541,7 +541,7 @@ function say(s){$('feedback').textContent=s;$('feedback').hidden=false;clearTime
 // A request that gets no answer is cancelled, so a half-open connection cannot leave a busy flag set until the page is reloaded.
 // The slowest honest answer is a package install or a quick win, a minute or so.
 var API_TIMEOUT_MS=120000;
-function api(url,body){var ac=typeof AbortController==='function'?new AbortController():null,timer=ac?setTimeout(function(){ac.abort()},API_TIMEOUT_MS):null,opts=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};if(ac)opts.signal=ac.signal;
+function api(url,body,ms){var ac=typeof AbortController==='function'?new AbortController():null,timer=ac?setTimeout(function(){ac.abort()},ms||API_TIMEOUT_MS):null,opts=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};if(ac)opts.signal=ac.signal;
  if(url==='/update')opts.cache='no-store';
  function done(){if(timer)clearTimeout(timer)}
  return fetch(url,opts).then(function(r){return r.json().then(function(d){if(!r.ok||d.ok===false){var e=Error(d.error||'Action failed');e.data=d;throw e}return d})}).then(function(d){done();return d},function(e){done();if(e&&e.name==='AbortError')throw Error('The TV did not answer in time');throw e})}
@@ -1388,6 +1388,7 @@ function renderQuick(){
  var states={},st=function(g){return states[g.id]||(states[g.id]=quickState(g,inventory,quickData.markers))};
  renderRestore();
  renderBackup();
+ renderAppBackup();
  var d=quickData.dns;
  var dnsOn=!!(d&&d.enabled),dnsNoDomains=!!d&&!d.domains.length;
  var dns=quickItem('dns','Enable DNS blocking','Blocks the saved ad and tracking domains. DNS servers stay unchanged.',
@@ -1593,6 +1594,7 @@ function clearLeftovers(){
 $('quick').onchange=function(e){var x=e.target,ds=x.dataset||{};
  if(ds.pairingEnabled!=null){if(pairingBusy)return;pairingConfirm=x.checked?'on':'off';pairingStep=null;pairingMsg='';x.checked=!x.checked;renderPairingMode();return}
  if(ds.sdbAccess!=null){if(sdbBusy)return;if(x.checked){x.checked=false;sdbConfirm=true;renderSdbAccess();return}return setSdbAccess(false);}
+ if(ds.appBackupPick!=null){appBackupView.picked=x.value;return}
  if(ds.backupFile!=null){var bf=x.files&&x.files[0];x.value='';if(bf)loadBackupFile(bf);return}
  if(ds.quickToggle!=null){var g=quickGroups.filter(function(y){return y.id===ds.quickToggle})[0];if(x.checked&&g&&(g.microphone||g.confirm)){x.checked=false;quickConfirm=g.id;renderQuick();var c=document.querySelector('[data-quick-confirm]');if(c)c.focus();return}return applyQuick(ds.quickToggle,x.checked);}
  if(ds.hbbtvDisable!=null)return setHbbtv(!x.checked);
@@ -1637,6 +1639,12 @@ $('quick').onclick=function(e){
  if(ds.eraseCancel!=null){restoreView.eraseConfirm=false;renderRestore();return}
  if(ds.eraseConfirm!=null)return eraseVetroData();
  if(ds.backupSave!=null)return saveBackup();
+ if(ds.appBackupLoad!=null)return loadAppBackup();
+ if(ds.appBackupSave!=null)return runAppBackup('create',{packageId:appBackupView.picked});
+ if(ds.appBackupRestore!=null)return askAppBackup('restore',ds.appBackupRestore);
+ if(ds.appBackupRemove!=null)return askAppBackup('remove',ds.appBackupRemove);
+ if(ds.appBackupConfirm!=null)return appBackupView.ask&&runAppBackup(appBackupView.ask.action,{name:appBackupView.ask.name});
+ if(ds.appBackupCancel!=null){appBackupView.ask=null;return renderAppBackup()}
  if(ds.backupAsk!=null){backupView.confirm=true;renderBackup();var bc=document.querySelector('[data-backup-confirm]');if(bc)bc.focus();return}
  if(ds.backupCancel!=null){backupView.confirm=false;renderBackup();var ba=document.querySelector('[data-backup-ask]');if(ba)ba.focus();return}
  if(ds.backupConfirm!=null)return runBackup();
@@ -1780,6 +1788,44 @@ function renderBackup(){
  var r=v.result;
  if(r&&r.length)html+='<h4>Last load</h4><ul class="member-list">'+r.map(function(s){return '<li><span><strong>'+esc(s.label)+'</strong><br><span class="muted">'+esc(s.message)+'</span></span>'+chip(s.ok?'Done':'Failed',s.ok?'on':'partial')+'</li>'}).join('')+'</ul>';
  replaceControls($('quickBackup'),html,['data-backup-save','data-backup-file','data-backup-ask','data-backup-confirm','data-backup-cancel']);
+}
+// --- App data (app-backup.js): one app's own data, saved on the TV. A restore is checked by the service and keeps an undo copy. ---
+var appBackupView={data:null,loading:false,busy:'',error:null,note:'',picked:'',ask:null};
+function renderAppBackup(){
+ if(!$('quickAppBackup'))return;
+ var v=appBackupView,d=v.data,off=v.busy||v.loading||quickBusy?' disabled':'',names={};
+ var html='<p class="section-note">Saves what one app keeps on this TV (sign-in, settings, playlists), to put it back later. The app is closed first. Backups stay on the TV until you download them. They can hold account access: keep them private.</p>';
+ if(!d)html+='<div class="quick-actions"><button data-app-backup-load'+off+'>'+(v.loading?'Reading the TV…':'Show apps and backups')+'</button></div>';
+ else{
+  d.apps.forEach(function(a){names[a.packageId]=a.name});
+  html+=d.apps.length?'<div class="quick-actions"><label>App <select data-app-backup-pick'+off+'>'+d.apps.map(function(a){return '<option value="'+esc(a.packageId)+'"'+(a.packageId===v.picked?' selected':'')+'>'+esc(a.name)+'</option>'}).join('')+'</select></label><button data-app-backup-save'+off+'>Save its data</button></div>':'<p class="section-note">No app on this TV can be saved.</p>';
+  html+=d.backups.length?'<ul class="member-list">'+d.backups.map(function(b){
+   var when=new Date(b.createdAt).toLocaleString('en-GB'),label=(names[b.packageId]||b.packageId)+', '+when;
+   return '<li><span><strong>'+esc(names[b.packageId]||b.packageId)+'</strong><br><span class="muted">'+esc(when)+' · '+memory(b.size)+(b.kind==='undo'?' · before a restore':'')+(names[b.packageId]?'':' · app not installed')+'</span></span><span class="row">'
+    +'<a href="/app-backup/download?name='+encodeURIComponent(b.name)+'" download aria-label="Download '+esc(label)+'">Download</a>'
+    +(names[b.packageId]?'<button data-app-backup-restore="'+esc(b.name)+'" aria-label="Restore '+esc(label)+'"'+off+'>Restore…</button>':'')
+    +'<button data-app-backup-remove="'+esc(b.name)+'" aria-label="Delete '+esc(label)+'"'+off+'>Delete…</button></span></li>'}).join('')+'</ul>':'<p class="section-note">No backup yet.</p>';
+  if(v.ask){var what=esc((names[v.ask.packageId]||v.ask.packageId)+', '+new Date(v.ask.createdAt).toLocaleString('en-GB'));
+   html+='<div class="inline-confirm" role="group" aria-label="Confirm"><p>'+(v.ask.action==='restore'?'<strong>Restore '+what+'?</strong> The app is closed and its data replaced by this backup. What it has now is saved first.':'<strong>Delete the backup '+what+'?</strong> It cannot be brought back.')+'</p><div class="row"><button class="primary" data-app-backup-confirm>'+(v.ask.action==='restore'?'Restore':'Delete')+'</button><button data-app-backup-cancel>Cancel</button></div></div>';}
+ }
+ if(v.busy||v.note)html+='<p class="section-note" role="status">'+esc(v.busy||v.note)+'</p>';
+ if(v.error)html+='<p class="section-note" role="alert">'+esc(v.error)+'</p>';
+ replaceControls($('quickAppBackup'),html,['data-app-backup-load','data-app-backup-pick','data-app-backup-save','data-app-backup-restore','data-app-backup-remove','data-app-backup-confirm','data-app-backup-cancel']);
+}
+function loadAppBackup(){
+ var v=appBackupView;if(v.loading)return Promise.resolve();v.loading=true;v.error=null;renderAppBackup();
+ return api('/app-backup').then(function(d){if(!Array.isArray(d.apps)||!Array.isArray(d.backups))throw Error('Unexpected answer from the TV.');v.data=d;if(!d.apps.some(function(a){return a.packageId===v.picked}))v.picked=d.apps.length?d.apps[0].packageId:''})
+  .catch(function(e){v.error=e.message}).finally(function(){v.loading=false;renderAppBackup()});
+}
+function askAppBackup(action,name){var v=appBackupView,b=v.data&&v.data.backups.filter(function(x){return x.name===name})[0];if(!b||v.busy)return;v.ask={action:action,name:name,packageId:b.packageId,createdAt:b.createdAt};renderAppBackup();var c=document.querySelector('[data-app-backup-confirm]');if(c)c.focus()}
+function runAppBackup(action,body){
+ var v=appBackupView;if(v.busy)return;
+ if(quickBusy||winsBusy||keepBusy||uiOperationBusy.restore){say('Wait for the current action to finish.');return}
+ var words={create:['Save app data','Saving…','Saved on the TV.'],restore:['Restore app data','Checking the backup and restoring…','Restored. What the app had before is in the list.'],remove:['Delete an app backup','Deleting…','Deleted.']}[action];
+ v.ask=null;v.error=null;v.note='';v.busy=words[1];renderAppBackup();
+ return runUiOperation('appBackup',words[0],'TV',null,function(mark){
+  return api('/app-backup',Object.assign({action:action},body),330000).then(function(){mark(words[2],'Done');v.note=words[2];return {resultLabel:'Done',message:words[2]}},function(e){v.error=e.message;throw e});
+ }).finally(function(){var failed=v.error;v.busy='';return loadAppBackup().then(function(){if(failed){v.error=failed;renderAppBackup()}})});
 }
 function saveBackup(){
  if(backupView.busy)return;backupView.busy=true;backupView.error=null;backupView.note='Reading the settings…';renderBackup();
