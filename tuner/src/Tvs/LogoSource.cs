@@ -100,7 +100,7 @@ namespace Tuner.Tvs
         {
             LogoIndex index = _index;
             if (index == null || c == null) return null;
-            long now = Environment.TickCount64;
+            long now = Tuner.Core.MonotonicClock.Milliseconds;
             KeyValuePair<string, long> memo;
             if (_seen.TryGetValue(c.Id, out memo) && (memo.Key != null || now - memo.Value < RecheckMs)) return memo.Key;
             string path = null;

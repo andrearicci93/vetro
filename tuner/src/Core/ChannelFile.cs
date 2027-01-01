@@ -102,7 +102,12 @@ namespace Tuner.Core
             {
                 if (json == null) { File.Delete(path); return true; }
                 File.WriteAllText(temp, json + "\n", new UTF8Encoding(false));
+#if NETCOREAPP2_0
+                if (File.Exists(path)) File.Replace(temp, path, null);
+                else File.Move(temp, path);
+#else
                 File.Move(temp, path, true);
+#endif
                 return true;
             }
             catch (Exception) { try { File.Delete(temp); } catch (Exception) { } return false; }

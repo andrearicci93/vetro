@@ -2082,7 +2082,7 @@ namespace Launcher
         private static ReceiverVolume _receiver;
         private static VolumePill Pill()
         {
-            if (_pill == null) _pill = new VolumePill(Path.Combine(AppContext.BaseDirectory, "res"), Log, _pillScreenW, _pillScreenH, _volumeEdge);
+            if (_pill == null) _pill = new VolumePill(ResourceDirectory, Log, _pillScreenW, _pillScreenH, _volumeEdge);
             return _pill;
         }
         private static VolumeEdge _volumeEdge = VolumeEdge.Left;
@@ -2111,7 +2111,7 @@ namespace Launcher
             double keyAt = _perf ? Efl.ecore_time_get() : 0;
             bool first = _pad == null;
             if (_pad == null)
-                _pad = new NumberPad(Path.Combine(AppContext.BaseDirectory, "res"), Log, _pillScreenW, _pillScreenH,
+                _pad = new NumberPad(ResourceDirectory, Log, _pillScreenW, _pillScreenH,
                     delegate (PadResult kind, string what)
                     {
                         string cmd = kind == PadResult.Send ? NumberPadModel.SendCommand(what, KeyTool) : NumberPadModel.SendKeyCommand(what, KeyTool);
@@ -2677,8 +2677,14 @@ namespace Launcher
             if (_ecoreKeyDown >= 0) return;
             try
             {
+#if NETCOREAPP2_0
+                IntPtr lib = Libc.dlopen("libecore_input.so.1", 1);
+                IntPtr symbol = lib == IntPtr.Zero ? IntPtr.Zero : Libc.dlsym(lib, "ECORE_EVENT_KEY_DOWN");
+                if (symbol != IntPtr.Zero) _ecoreKeyDown = Marshal.ReadInt32(symbol);
+#else
                 IntPtr lib = System.Runtime.InteropServices.NativeLibrary.Load("libecore_input.so.1");
                 _ecoreKeyDown = Marshal.ReadInt32(System.Runtime.InteropServices.NativeLibrary.GetExport(lib, "ECORE_EVENT_KEY_DOWN"));
+#endif
             }
             catch (Exception ex) { Log("home: preload key event: " + ex.Message); }
         }
@@ -2973,6 +2979,11 @@ namespace Launcher
             return true;
         }
 
+    #if NETCOREAPP2_0
+        private static readonly string ResourceDirectory = Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location), "res");
+    #else
+        private static readonly string ResourceDirectory = Path.Combine(AppContext.BaseDirectory, "res");
+    #endif
         private const string KeyTool = "/usr/bin/input_keyevent ";
         private static readonly Efl.TaskCb KeyTimerCb = OnKeyTimer;
         private static AppEntry _pendingKey;
@@ -3201,10 +3212,10 @@ namespace Launcher
                 Log("screen reported " + sw + "x" + sh + ", layout " + screenW + "x" + screenH);
                 _pillScreenW = screenW; _pillScreenH = screenH;
 
-                _appsPath = Arg(args, "--apps") ?? Path.Combine(AppContext.BaseDirectory, "res", "apps.tsv");
-                _inputsPath = Arg(args, "--inputs") ?? Path.Combine(AppContext.BaseDirectory, "res", "inputs.tsv");
+                _appsPath = Arg(args, "--apps") ?? Path.Combine(ResourceDirectory, "apps.tsv");
+                _inputsPath = Arg(args, "--inputs") ?? Path.Combine(ResourceDirectory, "inputs.tsv");
                 _allAppsWatch = Arg(args, "--all-apps");
-                _allAppsPath = _allAppsWatch ?? Path.Combine(AppContext.BaseDirectory, "res", "allapps.tsv");
+                _allAppsPath = _allAppsWatch ?? Path.Combine(ResourceDirectory, "allapps.tsv");
                 _apps = LoadApps(_appsPath);
                 _mountsPath = Arg(args, "--mounts") ?? _mountsPath;
                 _usbSysPath = Arg(args, "--usb-sys") ?? _usbSysPath;
@@ -3217,7 +3228,7 @@ namespace Launcher
                 _cards = ControlCenter.Parse(Arg(args, "--cards"), Flag(args, "--no-tasks"));
                 _allApps = LoadList(_allAppsPath, Catalog.BuiltInAllApps);
                 _screenW = screenW; _screenH = screenH;
-                _res = Path.Combine(AppContext.BaseDirectory, "res");
+                _res = ResourceDirectory;
                 DockLayout layout = PageLayouts();
                 int band = layout.BelowBand ? DockLayout.HintH : 0;
                 _taskLayout = new TaskLayout(screenW, screenH, layout.WinW, band, Math.Max(1, _cards.Length), 0);
@@ -3267,7 +3278,7 @@ namespace Launcher
                 // volume and 123 keys to the TV itself, and they must not wait for the start-up instead.
                 SetupInput(args);
 
-                string res = Path.Combine(AppContext.BaseDirectory, "res");
+                string res = ResourceDirectory;
                 string dumpIcons = Arg(args, "--dump-icons");
                 if (dumpIcons != null && Directory.Exists(dumpIcons)) Dock.DumpIconsTo = dumpIcons;
                 // Only what this run can show is built: in custom launcher mode the dock is never drawn (no pages, no cards), and of the

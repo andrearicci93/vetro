@@ -1,8 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <VetroLauncherTfm Condition="'$(VetroLauncherTfm)' == ''">netcoreapp3.1</VetroLauncherTfm>
+    <TargetFramework>$(VetroLauncherTfm)</TargetFramework>
     <AssemblyName>tvlauncher-dotnet</AssemblyName>
+    <AssemblyName Condition="'$(TargetFramework)' == 'netcoreapp2.0'">tvlauncher-dotnet-2.0</AssemblyName>
+    <LangVersion Condition="'$(TargetFramework)' == 'netcoreapp2.0'">8.0</LangVersion>
     <!-- Keep local workspace paths out of the shipped CodeView record. -->
     <PathMap Condition="'$(Configuration)' == 'Release'">$(MSBuildProjectDirectory)=/_/dock</PathMap>
     <RootNamespace>Launcher</RootNamespace>

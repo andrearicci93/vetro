@@ -9,6 +9,10 @@ namespace Launcher.Native
     /// </summary>
     internal static class Libc
     {
+    #if NETCOREAPP2_0
+        [DllImport("libdl.so.2")] public static extern IntPtr dlopen(string name, int flags);
+        [DllImport("libdl.so.2")] public static extern IntPtr dlsym(IntPtr handle, string symbol);
+    #endif
         private const string C = "libc.so.6";
         public const int O_RDONLY = 0;
         public const int O_CLOEXEC = 0x80000;

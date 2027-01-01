@@ -97,7 +97,8 @@ namespace Tuner.Tvs
             var api = TVServiceAPI.Instance();
             long tConnect = sw.ElapsedMilliseconds;
             Channel result = null;
-            using (IServiceNavigation nav = api.CreateServiceNavigation(Profile.Main, 0))
+            IServiceNavigation nav = api.CreateServiceNavigation(Profile.Main, 0);
+            using (nav as IDisposable)
             {
                 var cur = new ServiceData();
                 int r = nav.GetCurrentServiceInfo(Columns(), cur);
@@ -112,7 +113,8 @@ namespace Tuner.Tvs
         {
             var channels = new List<Channel>();
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            using (IServiceNavigation nav = TVServiceAPI.Instance().CreateServiceNavigation(Profile.Main, 0))
+            IServiceNavigation nav = TVServiceAPI.Instance().CreateServiceNavigation(Profile.Main, 0);
+            using (nav as IDisposable)
             {
                 var list = new List<ServiceData>();
                 int r = nav.GetServiceList(Columns(), list);
@@ -168,7 +170,8 @@ namespace Tuner.Tvs
             TuneNote = null;
             if (!_isTv)
             {
-                using (ISourceControl s0 = api.CreateSourceControl(Profile.Main, 0))
+                ISourceControl s0 = api.CreateSourceControl(Profile.Main, 0);
+                using (s0 as IDisposable)
                 {
                     Source cur = Source.TV;
                     if (s0.GetCurrentSourceInfo(ref cur) == 1 && cur == Source.TV) _isTv = true;
@@ -197,7 +200,8 @@ namespace Tuner.Tvs
                     TuneNote = "SetService cannot be called (" + ex.GetType().Name + "): SetSource from now on";
                 }
             }
-            using (ISourceControl src = api.CreateSourceControl(Profile.Main, 0))
+            ISourceControl src = api.CreateSourceControl(Profile.Main, 0);
+            using (src as IDisposable)
                 return src.SetSource(Source.TV, serviceId, "NoAppId");
         }
 
@@ -234,7 +238,8 @@ namespace Tuner.Tvs
         public bool ReadPresent(ulong serviceId, out long start, out long duration)
         {
             start = 0; duration = 0;
-            using (IServiceGuide g = TVServiceAPI.Instance().CreateServiceGuide())
+            IServiceGuide g = TVServiceAPI.Instance().CreateServiceGuide();
+            using (g as IDisposable)
             {
                 var p = new ProgramData();
                 if (g.GetPresentProgram(serviceId, p) != 1) return false;
@@ -254,7 +259,8 @@ namespace Tuner.Tvs
         public string[] ReadPresentTexts(ulong serviceId)
         {
             var api = TVServiceAPI.Instance();
-            using (IServiceGuide g = api.CreateServiceGuide())      // waits for the interface to exist
+            IServiceGuide g = api.CreateServiceGuide();
+            using (g as IDisposable)      // waits for the interface to exist
                 return RawPresent(api, serviceId);
         }
 
@@ -312,7 +318,8 @@ namespace Tuner.Tvs
         {
             events = new List<GuideEvent>();
             var api = TVServiceAPI.Instance();
-            using (IServiceGuide g = api.CreateServiceGuide()) { }               // waits for the interface to exist
+            IServiceGuide g = api.CreateServiceGuide();
+            using (g as IDisposable) { }               // waits for the interface to exist
             Assembly asm = typeof(TVServiceAPI).Assembly;
             if (_conn == null)
             {
@@ -369,7 +376,8 @@ namespace Tuner.Tvs
         [MethodImpl(MethodImplOptions.NoInlining)]
         public string ReadSource()
         {
-            using (IServiceNavigation nav = TVServiceAPI.Instance().CreateServiceNavigation(Profile.Main, 0))
+            IServiceNavigation nav = TVServiceAPI.Instance().CreateServiceNavigation(Profile.Main, 0);
+            using (nav as IDisposable)
             {
                 var mode = new TvMode();
                 if (nav.GetTvMode(mode) != 1) return "";
@@ -388,7 +396,8 @@ namespace Tuner.Tvs
         public string ReadAudio(out int index)
         {
             index = -1;
-            using (IAVControl av = TVServiceAPI.Instance().CreateAVControl(Profile.Main, 0))
+            IAVControl av = TVServiceAPI.Instance().CreateAVControl(Profile.Main, 0);
+            using (av as IDisposable)
             {
                 LanguageCode lc = LanguageCode.Unknown; int idx = -1;
                 if (av.GetCurrentAudioInfo(ref lc, ref idx) != 1) return "";
@@ -404,7 +413,8 @@ namespace Tuner.Tvs
         [MethodImpl(MethodImplOptions.NoInlining)]
         public string NextAudio(out int index)
         {
-            using (IAVControl av = TVServiceAPI.Instance().CreateAVControl(Profile.Main, 0))
+            IAVControl av = TVServiceAPI.Instance().CreateAVControl(Profile.Main, 0);
+            using (av as IDisposable)
             {
                 LanguageCode lc = LanguageCode.Unknown; int idx = -1;
                 index = -1;
@@ -427,7 +437,8 @@ namespace Tuner.Tvs
         [MethodImpl(MethodImplOptions.NoInlining)]
         public string SelectSubtitleTrack(int index)
         {
-            using (IDataControl data = TVServiceAPI.Instance().CreateDataControl(Profile.Main, 0))
+            IDataControl data = TVServiceAPI.Instance().CreateDataControl(Profile.Main, 0);
+            using (data as IDisposable)
             {
                 int result = data.SetCurrentHybridSBT((uint)index);
                 if (result != 1) return "select index=" + index + " r=" + result;
@@ -449,7 +460,8 @@ namespace Tuner.Tvs
         public bool ReadSubtitles(ulong serviceId, out List<SubtitleTrack> tracks, out string detail)
         {
             tracks = new List<SubtitleTrack>();
-            using (IServiceDataAux aux = TVServiceAPI.Instance().CreateServiceDataAux(Profile.Main, 0))
+            IServiceDataAux aux = TVServiceAPI.Instance().CreateServiceDataAux(Profile.Main, 0);
+            using (aux as IDisposable)
             {
                 uint size = 0;
                 int r = aux.SizeOfHybridSBT(serviceId, ref size);

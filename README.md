@@ -146,7 +146,7 @@ Vetro is developed on a **Samsung Q80A**. The table also draws on community repo
 | **6** (2021) | Reported working | Reported working; one TV needs the Host PC IP step to be confirmed ([#134](https://github.com/andrearicci93/vetro/issues/134)) | Q80A, Q70A, Q60A, QN85A, QN95A, AU7000, AU7170, AU7172 |
 | **5.5** (2020) | Reported working | Not available | TU7090, T4300 |
 | **5.0** (2019) | Not with the stock package | One Q80R works with a personal port ([#35](https://github.com/andrearicci93/vetro/issues/35)) | Q80R |
-| **4** (2018) | Reported working | Not available | NU7090 |
+| **4** (2018) | Reported working | Not with the stock package. Q6FN and Q7FN work with [community builds](https://github.com/GiuseppeFiorillo/vetro-tizen4#compatibility-and-limits) on already rooted Kant-M2 TVs. | NU7090, Q6FN, Q7FN |
 
 <details>
 <summary>Reports by model</summary>
@@ -208,6 +208,8 @@ Vetro is developed on a **Samsung Q80A**. The table also draws on community repo
 | UE43TU7090 UE43TU7090UXZT (2020) · [#132](https://github.com/andrearicci93/vetro/issues/132) | T-KTSU2DEUC-2501.1 | Dashboard, app list and diagnostics reported working; features that need root access are unavailable |
 | UN32T4300 UN32T4300AGXZD (2020) · [#128](https://github.com/andrearicci93/vetro/issues/128) | T-KTS2UABC-2743.0 | Dashboard, app list and diagnostics reported working; features that need root access are unavailable |
 | UE43NU7090 (2018, Tizen 4) · [#2](https://github.com/andrearicci93/vetro/issues/2) | 1400.2 | Dashboard, app list and diagnostics reported working; features that need root access are unavailable |
+| QE49Q6FNA (2018, Tizen 4) · [#387](https://github.com/andrearicci93/vetro/pull/387) | T-KTM2DEUC-1400.2 | Live TV, channel switching and Guide reported working with the community port |
+| QE65Q7FNA (2018, Tizen 4) · [#557](https://github.com/andrearicci93/vetro/pull/557) | T-KTM2DEUC-REL-202606052034 | Dashboard, launcher, tuner and remote interception reported working with a local Vetro 0.7.9 build on a USB-rooted TV; cold boot not tested |
 
 </details>
 
