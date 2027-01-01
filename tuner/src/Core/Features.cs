@@ -18,7 +18,7 @@ namespace Tuner.Core
         private HashSet<string> _off = new HashSet<string>();
         private long _readAt = long.MinValue;
 
-        public Features(string path, Func<long> clock = null) { _path = path; _clock = clock ?? (() => Environment.TickCount64); }
+        public Features(string path, Func<long> clock = null) { _path = path; _clock = clock ?? (() => MonotonicClock.Milliseconds); }
 
         public static HashSet<string> Parse(string text)
         {

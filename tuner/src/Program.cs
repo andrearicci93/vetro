@@ -263,7 +263,11 @@ namespace Tuner
                 Efl.evas_object_show(back);
             }
             long mWin = _clock.ElapsedMilliseconds;
+#if NETCOREAPP2_0
+            BuildViews(Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location), "res"));
+#else
             BuildViews(Path.Combine(AppContext.BaseDirectory, "res"));
+#endif
             long mViews = _clock.ElapsedMilliseconds;
             try { _utcOffset = TimeZoneInfo.Local.GetUtcOffset(DateTimeOffset.UtcNow); } catch (Exception) { }
             Log("utc offset " + _utcOffset + (_epgLocal ? ", guide times in local time" : ""));
@@ -743,13 +747,13 @@ namespace Tuner
         private static long _drawnStart = long.MinValue;                // the grid's window at the last draw (see DrawGuideNow)
         private static int _drawnFirst = -1;
         private static bool _guideDrawn;                               // --perf: the first opening still fills every object for the first time
-        private static long _inputAt = Environment.TickCount64;       // the last key or command
+        private static long _inputAt = MonotonicClock.Milliseconds;       // the last key or command
         private static readonly Efl.TaskCb OnGuideBuild = d => { _guideBuildTimer = IntPtr.Zero; try { MakeGuideWhenIdle(); } catch (Exception ex) { Log("guide build: " + ex.Message); } return 0; };
 
         private static void MakeGuideWhenIdle()
         {
             bool onScreen = _banner.Visible || _listView.Visible || _padView.Visible || InfoOpen || ToastVisible;
-            switch (IdleWork.Ask(_features.On("guide"), _guideView != null, _list != null && _list.Count > 0, onScreen, Anim.Busy, (Environment.TickCount64 - _inputAt) / 1000.0))
+            switch (IdleWork.Ask(_features.On("guide"), _guideView != null, _list != null && _list.Count > 0, onScreen, Anim.Busy, (MonotonicClock.Milliseconds - _inputAt) / 1000.0))
             {
                 case IdleWork.Answer.Later: Restart(ref _guideBuildTimer, IdleWork.RetryDelay, OnGuideBuild); return;
                 case IdleWork.Answer.Never: return;
@@ -879,7 +883,7 @@ namespace Tuner
         private static readonly Efl.TaskCb OnHoldFirst = d => { _holdTimer = IntPtr.Zero; StartHoldRepeat(); return 0; };
         private static readonly Efl.TaskCb OnHoldTick = d =>
         {
-            if (_holdCode == 0 || Environment.TickCount64 - _holdStarted > HoldMaxSeconds * 1000 || !_active || LauncherOpen() || !KeysAreOurs()) { _holdTimer = IntPtr.Zero; _holdCode = 0; return 0; }
+            if (_holdCode == 0 || MonotonicClock.Milliseconds - _holdStarted > HoldMaxSeconds * 1000 || !_active || LauncherOpen() || !KeysAreOurs()) { _holdTimer = IntPtr.Zero; _holdCode = 0; return 0; }
             HoldStep();
             return 1;
         };
@@ -896,7 +900,7 @@ namespace Tuner
             if (!_active || (code != KeyUp && code != KeyDown && !channel && !(GuideOpen && (code == KeyLeft || code == KeyRight)))) return;
             if (channel) { if (!GuideOpen && (_listView.Visible || _padView.Visible || InfoOpen)) return; }     // CH+/- repeat while watching and in the guide
             else if (!GuideOpen && !_listView.Visible) return;
-            _holdCode = code; _holdStarted = Environment.TickCount64;
+            _holdCode = code; _holdStarted = MonotonicClock.Milliseconds;
             if (_releasesSeen) _holdTimer = Efl.ecore_timer_add(HoldFirst, OnHoldFirst, IntPtr.Zero);
         }
 
@@ -950,7 +954,7 @@ namespace Tuner
         /// </summary>
         private static int GuideStep(int code)
         {
-            long now = Environment.TickCount64;
+            long now = MonotonicClock.Milliseconds;
             if (code == _streakCode && now - _streakAt < 450) _streak++; else _streak = 0;
             _streakCode = code; _streakAt = now;
             return _streak < 5 ? 1 : _streak < 14 ? 2 : 3;
@@ -1099,7 +1103,7 @@ namespace Tuner
 
         private static void HandleKey(int code, string from)
         {
-            _inputAt = Environment.TickCount64;
+            _inputAt = MonotonicClock.Milliseconds;
             // Another key after TTX (not TTX itself: a second TTX reaches Samsung's app and the check then finds the page open) is the viewer's
             // own next step: the teletext key is not passed on behind it.
             if (_ttxTimer != IntPtr.Zero && !Teletext.IsKey(code)) { Efl.ecore_timer_del(_ttxTimer); _ttxTimer = IntPtr.Zero; }
@@ -1770,7 +1774,7 @@ namespace Tuner
 
         private static void HandleCommand(string line)
         {
-            _inputAt = Environment.TickCount64;
+            _inputAt = MonotonicClock.Milliseconds;
             Log("command " + line);
             Anim.FinishAll();
             string[] p = line.Split(' ');
@@ -2286,7 +2290,7 @@ namespace Tuner
                     return;
                 }
                 catch (Exception ex) { ok = false; Log("front: " + ex.Message); }
-                lock (FrontLock) { _frontOk = ok; _frontPid = pid; _frontAppId = app; _frontAt = Environment.TickCount64; }
+                lock (FrontLock) { _frontOk = ok; _frontPid = pid; _frontAppId = app; _frontAt = MonotonicClock.Milliseconds; }
             }
         }
 
@@ -2297,7 +2301,7 @@ namespace Tuner
             bool ok; int pid; string app; long at;
             lock (FrontLock) { ok = _frontOk; pid = _frontPid; app = _frontAppId; at = _frontAt; }
             if (at == 0) return FrontApp.Kind.Unknown;
-            FrontApp.Kind kind = FrontApp.Judge(ok, pid, app, (Environment.TickCount64 - at) / 1000.0, _ownPid, _takeoverApp);
+            FrontApp.Kind kind = FrontApp.Judge(ok, pid, app, (MonotonicClock.Milliseconds - at) / 1000.0, _ownPid, _takeoverApp);
             // The log line is made only when what it says changes (this runs twice a second for weeks): same kind, same app, same pid when there is no app.
             if (kind != _frontLoggedKind || !string.Equals(app, _frontLoggedApp) || (app == null && (ok ? pid : 0) != _frontLoggedPid) || _frontLogged == null)
             {

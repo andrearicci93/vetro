@@ -193,6 +193,12 @@ namespace Launcher.Core
             int close = text.LastIndexOf(')');
             int open = text.IndexOf(' ');
             if (close < 0 || open <= 0) return false;
+#if NETCOREAPP2_0
+            if (!int.TryParse(text.Substring(0, open), NumberStyles.None, CultureInfo.InvariantCulture, out pid)) return false;
+            string[] fields = text.Substring(close + 1).Trim().Split(new[] { ' ' }, 14);
+            if (fields.Length < 13) return false;
+            string fPpid = fields[1], fUtime = fields[11], fStime = fields[12];
+#else
             if (!int.TryParse(text.AsSpan(0, open), NumberStyles.None, CultureInfo.InvariantCulture, out pid)) return false;
             ReadOnlySpan<char> rest = text.AsSpan(close + 1).Trim();
             // Field 0 of the rest = state (field 3), so field n is rest field n - 3: ppid is 1, utime 11, stime 12.
@@ -209,6 +215,7 @@ namespace Launcher.Core
                 rest = rest.Slice(space + 1);
                 field++;
             }
+#endif
             long ut, st;
             if (!int.TryParse(fPpid, NumberStyles.Integer, CultureInfo.InvariantCulture, out ppid)) return false;
             if (!long.TryParse(fUtime, NumberStyles.Integer, CultureInfo.InvariantCulture, out ut)) return false;
