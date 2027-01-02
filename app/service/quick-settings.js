@@ -1,4 +1,5 @@
 'use strict';
+var systemdLib = require('./systemd-lib.js');
 // Regular expressions compiled once at module load, not on every call.
 // (state() is also sent to the dashboard as text, so it keeps its own literals.)
 var EXIT_CODES_RE = /^(\S+) (\d+)$/;
@@ -126,7 +127,8 @@ find('voice-all').markerUnits = GROUPS.filter(function (g) { return g.section ==
     .reduce(function (all, g) { return all.concat(g.markerUnits); }, []);
 var ID = /^[A-Za-z0-9_.-]{1,180}$/;
 
-function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base64 -d | sh'; }
+// systemd-lib.js adds its route to a script that names busctl or systemctl, where this TV needs one.
+function wrap(s) { return 'echo ' + Buffer.from(systemdLib.script(s)).toString('base64') + ' | base64 -d | sh'; }
 function find(id) { return GROUPS.filter(function (g) { return g.id === id; })[0] || null; }
 
 // "on": every installed member enabled; "off": every one disabled and none of them left on boot or auto-restart.

@@ -14,7 +14,7 @@ function call(method,body,remote){return new Promise(resolve=>{const req=new Eve
  connected=true;
  h.context.debloatBusy=true;assert.equal((await call('POST',{confirm:true})).code,409,'not while an app change is running');h.context.debloatBusy=false;assert.equal(commands.length,0);
  const ok=await call('POST',{confirm:true});assert.equal(ok.code,200);assert.equal(ok.body.restarting,true);
- assert.equal(commands.length,1);assert.match(commands[0],/^setsid sh -c "sleep 2; sync; systemctl reboot \|\| reboot" <\/dev\/null >\/dev\/null 2>&1 &$/,'detached, delayed, the firmware\'s own restart');
+ assert.equal(commands.length,1);assert.match(commands[0],/^setsid sh -c "sleep 2; sync; \$\{VETRO_SYSTEMCTL:-systemctl\} reboot \|\| dbus-send --system [^|"]*deviced\.power\.Reboot string: \|\| reboot" <\/dev\/null >\/dev\/null 2>&1 &$/,'detached, delayed, the firmware\'s own restart, then deviced\'s');
  reply={exit_code:1,stdout:'',stderr:'nope'};assert.equal((await call('POST',{confirm:true})).code,503,'a refused command is reported');
  console.log('PASS Restart the TV API: auth, confirmation, root agent, busy lock and the detached command');
 })().catch(e=>{console.error(e);process.exitCode=1;});

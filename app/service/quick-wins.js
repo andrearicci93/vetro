@@ -92,6 +92,7 @@
 // HbbTV has its own module (hbbtv.js) because its menu value must be restored exactly.
 var execError = require('./exec-error.js');
 var fs = require('fs');
+var systemdLib = require('./systemd-lib.js');
 // Regular expressions compiled once at module load, not on every call.
 var DOT_RE = /\./g;
 var CR_END_RE = /\r$/;
@@ -270,7 +271,8 @@ var READ_UNITS = FWUNITS.concat(TELEMETRY_MASK).concat(MASK_IDS.reduce(function 
 var DELIVERY_APPS_SQL = MASK_WINS.delivery.apps.map(function (id) { return "'" + id + "'"; }).join(',');
 var BOOT_POLL_MS = 10000, BOOT_POLLS = 36, TELEMETRY_RETRY_MS = 45000, FIRMWARE_RETRY_MS = 30000;
 
-function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base64 -d | sh'; }
+// systemd-lib.js adds its route to a script that names busctl or systemctl, where this TV needs one.
+function wrap(s) { return 'echo ' + Buffer.from(systemdLib.script(s)).toString('base64') + ' | base64 -d | sh'; }
 function check(r) {
     if (r.exit_code || r.timed_out) throw execError.failed(r, r.stderr || r.stdout || 'TV unavailable');
     return r.stdout || '';

@@ -137,6 +137,15 @@ const execError = require('../service/exec-error');
   assert.equal(sysd.libShm, true);
   assert.equal(sysd.libShmKind, 'symlink');
   assert.equal(report.projectors.firmware({libShmKind: secret}).systemd.libShmKind, null);
+  // The route busctl and systemctl took, as fixed words: the command line itself never reaches the report.
+  const routed = report.projectors.firmware({sdRoute: 'loader', sdStaged: '1', busCallRc: '0', systemctlBusRc: '1',
+    sdLoader: 'env DBUS_SYSTEM_BUS_ADDRESS=kernel:path=/sys/fs/kdbus/0-system/bus /lib/ld-linux.so.3 --library-path /dev/shm/vetro-sysd'}).systemd;
+  assert.deepStrictEqual([routed.route, routed.copyStaged, routed.loader, routed.kdbusAddress, routed.busCallRc, routed.systemctlBusRc],
+    ['loader', true, 'ld-linux.so.3', true, 0, 1]);
+  const plain = report.projectors.firmware({sdRoute: 'path', sdStaged: '0', sdLoader: 'none'}).systemd;
+  assert.deepStrictEqual([plain.route, plain.copyStaged, plain.loader, plain.kdbusAddress], ['path', false, null, false]);
+  const odd = report.projectors.firmware({sdRoute: secret, sdLoader: secret, busCallRc: secret}).systemd;
+  assert.deepStrictEqual([odd.route, odd.loader, odd.busCallRc], [null, null, null]);
   assert.equal(report.projectors.platform({vdProfile: secret}).vdProfile, null);
   // The root channel: why each agent was lost, late answers and busy refusals; numbers and fixed words only.
   const channel = report.projectors.platform({timing: {losses: 2}, channel: {lateAnswers: 3, lateMaxMs: 12400, busyRefusals: 1,

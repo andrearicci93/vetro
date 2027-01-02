@@ -22,6 +22,7 @@ var os = require('os');
 var path = require('path');
 var atomicFile = require('./atomic-file.js');
 var dotnet = require('./dotnet.js');
+var systemdLib = require('./systemd-lib.js');
 // Regular expressions compiled once at module load, not on every call.
 var QUOTE_RE = /'/g;
 var PROBE_TUNER_RE = /^tuner=(\d+)$/m;
@@ -57,7 +58,8 @@ var QUICK_DEATH_MS = 60000;
 // What a dashboard may ask a running tuner to do: each word is a command of its control pipe, nothing else gets through.
 var COMMANDS = {show: 'show', hide: 'hide', toggle: 'toggle', guide: 'guide'};
 
-function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base64 -d | sh'; }
+// systemd-lib.js adds its route to a script that names busctl or systemctl, where this TV needs one.
+function wrap(s) { return 'echo ' + Buffer.from(systemdLib.script(s)).toString('base64') + ' | base64 -d | sh'; }
 function q(s) { return "'" + String(s).replace(QUOTE_RE, "'\\''") + "'"; }
 
 // The cheap "is it running" check, the same one-line, builtins-only check as the launcher's (dock.js runningCheck): one shell
