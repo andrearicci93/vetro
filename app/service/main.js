@@ -14,7 +14,9 @@ var Updater = require('./updater.js').Updater;
 var debloat = require('./debloat.js');
 var control = require('./control.js');
 var dotnet = require('./dotnet.js');
-require('./systemd-lib.js').ensure();
+var systemdLib = require('./systemd-lib.js');
+systemdLib.ensure();
+systemdLib.stage();
 var inputSources = require('./input-sources.js');
 var packageInfo = require('./package-info.js');
 var platform = require('./platform.js');
@@ -579,6 +581,13 @@ function downloadDiagnostics(res, withComponents, keyHash, keyRaw, full) {
                 'libShmKind|$([ -L /dev/shm/libsystemd-shared-244.so ] && echo symlink || { [ -f /dev/shm/libsystemd-shared-244.so ] && echo file || echo none; })',
                 'busctlRc|$(LD_LIBRARY_PATH=/dev/shm busctl --system --timeout=2 status >/dev/null 2>&1; echo $?)',
                 'systemctlRc|$(LD_LIBRARY_PATH=/dev/shm systemctl --version >/dev/null 2>&1; echo $?)',
+                // Which route the commands of this report took (systemd-lib.js), and whether systemd answers through it. busctlRc and
+                // systemctlRc do not say that: on T-PTMUABC-1722.1 `busctl status` exits 1 on a bus that works (it cannot read the bus
+                // owner's credentials in the container), and `systemctl --version` exits 0 where systemctl reaches nothing.
+                'sdRoute|${VETRO_SD:-path}', 'sdStaged|' + (systemdLib.available() ? 1 : 0),
+                'sdLoader|${VETRO_LD:-none}',
+                'busCallRc|$(LD_LIBRARY_PATH=/dev/shm busctl --system --timeout=2 get-property org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager Version >/dev/null 2>&1; echo $?)',
+                'systemctlBusRc|$(LD_LIBRARY_PATH=/dev/shm systemctl show -p Version >/dev/null 2>&1; echo $?)',
                 'dbusSock|$([ -S /run/dbus/system_bus_socket ] && echo 1 || echo 0)',
                 'kdbusSock|$([ -e /sys/fs/kdbus/0-system/bus ] && echo 1 || echo 0)',
                 'uptime|$(cut -d. -f1 /proc/uptime 2>/dev/null)',
@@ -587,7 +596,7 @@ function downloadDiagnostics(res, withComponents, keyHash, keyRaw, full) {
             ].concat(compositorLines());
             var script = lines.map(function (l) { var i = l.indexOf('|'); return 'echo "' + l.slice(0, i) + '|' + l.slice(i + 1) + '"'; }).join('\n') +
                 '\n' + require('./quick-wins.js').bootFactsScript();
-            return agentExecute('echo ' + Buffer.from(script).toString('base64') + ' | base64 -d | sh', 25000).then(function (r) {
+            return agentExecute('echo ' + Buffer.from(systemdLib.script(script)).toString('base64') + ' | base64 -d | sh', 25000).then(function (r) {
                 var out = {};
                 String(r && r.stdout || '').split('\n').forEach(function (l) { var i = l.indexOf('|'); if (i > 0) out[l.slice(0, i)] = l.slice(i + 1).trim(); });
                 return out;
@@ -1077,14 +1086,17 @@ function sdbAccess() {
 // Restart the TV (#6). Its own route, a body that says confirm:true, and the root agent: never a shortcut through /exec. `systemctl reboot`
 // is the firmware's own way (a Q80A restarted with it in 104 s, 2026-11-20). The command runs detached after a short wait, so the answer
 // reaches the browser before the TV goes down; the dashboard then waits for the service and the root agent to come back.
-var REBOOT_COMMAND='setsid sh -c "sleep 2; sync; systemctl reboot || reboot" </dev/null >/dev/null 2>&1 &';
+// Where systemctl cannot reach systemd from the container and there is no `reboot` program (T-PTMUABC-1722.1, #558), deviced's own
+// restart is asked instead: it answered 0 and the TV came back with a new boot id (2027-01-02). The child shell has no functions,
+// so it takes systemctl's route (systemd-lib.js) from the exported variable.
+var REBOOT_COMMAND='setsid sh -c "sleep 2; sync; ${VETRO_SYSTEMCTL:-systemctl} reboot || dbus-send --system --print-reply --reply-timeout=6000 --dest=org.tizen.system.deviced /Org/Tizen/System/DeviceD/Power org.tizen.system.deviced.power.Reboot string: || reboot" </dev/null >/dev/null 2>&1 &';
 function handleReboot(req,res) {
     if(req.method!=='POST')return serveJson(res,{error:'Use POST'},405);
     readJsonBody(req,res,function(p){
         if(!p||p.confirm!==true)return serveJson(res,{error:'Restarting the TV needs {"confirm": true}'},400);
         if(!platform.status().agent.connected)return serveJson(res,{error:'Restarting the TV needs the root agent, which is not connected'},503);
         if(debloatBusy||updater&&updater.busy)return serveJson(res,{error:'Another change is in progress; wait for it to finish'},409);
-        agentExecute(REBOOT_COMMAND,8000).then(function(r){
+        agentExecute(systemdLib.script(REBOOT_COMMAND),8000).then(function(r){
             if(r.exit_code||r.timed_out)return serveJson(res,{error:r.stderr||'The restart command was not accepted'},503);
             serveJson(res,{ok:true,restarting:true,afterSeconds:2});
         }).catch(function(e){serveJson(res,{error:e.message},503);});
@@ -1272,7 +1284,7 @@ function sendShortcutKey(key, dispatchGuard) {
 // when. The key that wakes the screen again never reaches a rule: the input helper drops it (decision wake) and the rules run on held keys only.
 var screenOffRun=null;
 function turnScreenOff(dispatchGuard){
-    return agentExecute(control.SCREEN_OFF_COMMAND,5000,dispatchGuard).then(function(r){
+    return agentExecute(systemdLib.script(control.SCREEN_OFF_COMMAND),5000,dispatchGuard).then(function(r){
         var ok=!!r&&!r.exit_code&&!r.timed_out&&String(r.stdout||'').trim()==='i 0';
         screenOffRun={result:ok?'ok':'refused',at:Date.now()};return ok;
     },function(e){screenOffRun={result:'failed',at:Date.now()};throw e;});
@@ -1963,7 +1975,7 @@ bridge.setTopics(remapStore.rules.filter(function(r){return r.enabled&&r.trigger
 // Self-update (docs/UPDATING.md): a bundle signed with the Vetro release key replaces the package files in place.
 // Nothing is checked or downloaded here; the dashboard fetches the bundle in the browser and sends it to /update/apply.
 var updater = new Updater({publicKey: require('./update-key.js'), installDir: path.resolve(__dirname, '..'),
-    workDir: process.env.VETRO_UPDATE_DIR || '/opt/usr/home/owner/share/vetro-update', buildInfo: buildInfo, execute: agentExecute, dockStopCommand: dock.stopLines() + '\n' + tuner.stopLines(),
+    workDir: process.env.VETRO_UPDATE_DIR || '/opt/usr/home/owner/share/vetro-update', buildInfo: buildInfo, execute: agentExecute, dockStopCommand: systemdLib.script(dock.stopLines() + '\n' + tuner.stopLines()),
     source: process.env.VETRO_UPDATE_SOURCE || 'https://raw.githubusercontent.com/andrearicci93/vetro/updates/'});
 // Once the root agent has connected, a freshly updated version restarts the launcher if the update changed its files,
 // then tells the watchdog it is up (otherwise the old version comes back). The dock is a separate process: a service

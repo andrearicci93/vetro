@@ -25,6 +25,7 @@ var catalog = require('./dock-catalog.js');
 var atomicFile = require('./atomic-file.js');
 var remap = require('./remap.js');
 var dotnet = require('./dotnet.js');
+var systemdLib = require('./systemd-lib.js');
 // Regular expressions compiled once at module load, not on every call.
 var QUOTE_RE = /'/g;
 var AUTORUN_VALUE_RE = /value = (\d+)/;
@@ -82,7 +83,8 @@ var CUSTOM_MAX_FAILURES = 6;
 var APP_CHECK_MS = 60000;                              // the chosen app is looked up about once a minute (by time: the supervision slows down)
 var APP_GONE_ROUNDS = 2;                               // and given up on when two lookups in a row say it is gone
 
-function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base64 -d | sh'; }
+// systemd-lib.js adds its route to a script that names busctl or systemctl, where this TV needs one.
+function wrap(s) { return 'echo ' + Buffer.from(systemdLib.script(s)).toString('base64') + ' | base64 -d | sh'; }
 function q(s) { return "'" + String(s).replace(QUOTE_RE, "'\\''") + "'"; }
 
 // The cheap "is it running" check: the pid file, then the command line of that pid, read with shell builtins only (no
@@ -428,7 +430,7 @@ Dock.prototype.probe = function () {
 // Only "is it running": {running, pid, other, cheap: true}. See runningCheck().
 Dock.prototype.check = function () {
     var self = this;
-    return this.execute(runningCheck(PID_FILE, DLL, 'dock') + '; (' + HOME_PICTURE_SCRIPT + ') 2>/dev/null | sed -n "s/^cleared$/homepicture=cleared/p"; true', 6000).then(function (r) {
+    return this.execute(systemdLib.script(runningCheck(PID_FILE, DLL, 'dock') + '; (' + HOME_PICTURE_SCRIPT + ') 2>/dev/null | sed -n "s/^cleared$/homepicture=cleared/p"; true'), 6000).then(function (r) {
         var out = check(r, 'Status');
         if (/^homepicture=cleared$/m.test(out)) { self.homePictureClears = (self.homePictureClears || 0) + 1; self.homePictureAt = self.now(); }
         return parseCheck(out, PROBE_DOCK_RE);

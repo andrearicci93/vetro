@@ -204,6 +204,7 @@ function loaderFacts(v){
     String(v||'').split(',').forEach(function(p){var m=/^(cli|launcher|shm|loader|hydra)=(-?\d{1,3})$/.exec(p.trim());if(m)out[m[1]]=intIn(m[2],-99,255);});
     return out;
 }
+function systemdLoader(v){var m=/(?:^|\s)\/lib\/(ld-linux(?:-armhf)?\.so\.3)\s/.exec(String(v||''));return m?m[1]:null;}
 function firmwareSection(d){
     var pm=/^ii (\d{1,7}) (-?\d{1,4})$/.exec(String(d.pictureMode||'')),nc=/(\d{1,2}\.\d{1,2}\.\d{1,3})\/?$/.exec(String(d.netcoreapp||''));
     return {rootApp:bit(d.rootApp),rootColdBoot:intIn(d.rootColdBoot,0,9),homeApp:d.homeApp?(['com.samsung.tv.csfs','org.tizen.tv-viewer'].indexOf(d.homeApp)>=0?d.homeApp:'other'):null,
@@ -217,7 +218,10 @@ function firmwareSection(d){
         dotnetRuntime:nc?nc[1]:null,inputKeyevent:bit(d.inputKeyevent),volumeApp:bit(d.volumeApp),functionOsd:bit(d.functionOsd),quicklaunch:bit(d.quicklaunch),
         hbbtvApp:bit(d.hbbtvApp),inputHelpers:intIn(d.inputHelpers,0,99),uptimeMinutes:intIn(d.uptime,0,99999999)!==null?Math.round(+d.uptime/60):null,
         boot:bootFacts(d),compositor:compositorFacts(d),
-        systemd:{libShm:bit(d.libShm),libShmKind:choice(d.libShmKind,['file','symlink','none']),busctlRc:intIn(d.busctlRc,-1,255),systemctlRc:intIn(d.systemctlRc,-1,255),dbusSock:bit(d.dbusSock),kdbusSock:bit(d.kdbusSock)},
+        systemd:{libShm:bit(d.libShm),libShmKind:choice(d.libShmKind,['file','symlink','none']),busctlRc:intIn(d.busctlRc,-1,255),systemctlRc:intIn(d.systemctlRc,-1,255),dbusSock:bit(d.dbusSock),kdbusSock:bit(d.kdbusSock),
+            // How busctl and systemctl were started (systemd-lib.js) and whether systemd answered each of them.
+            route:choice(d.sdRoute,['path','loader']),copyStaged:bit(d.sdStaged),loader:systemdLoader(d.sdLoader),kdbusAddress:d.sdLoader?/^env DBUS_SYSTEM_BUS_ADDRESS=kernel:/.test(String(d.sdLoader)):null,
+            busCallRc:intIn(d.busCallRc,-1,255),systemctlBusRc:intIn(d.systemctlBusRc,-1,255)},
         serviceApp:{svcProc:intIn(d.svcProc,0,99),agentLockAlive:bit(d.agentLockAlive),rootReport:d.svcReport?/ROOT=YES/.test(String(d.svcReport)):null,serviceReport:d.svcReport?/SERVICE=physmap-svc/.test(String(d.svcReport)):null,daemonReport:d.svcReport?/DAEMON=INSTALLED/.test(String(d.svcReport)):null,agentReport:d.svcReport?/AGENT=/.test(String(d.svcReport)):null} };
 }
 var KEY_NAME_RE=/^[A-Z][A-Z0-9_]{1,31}$/, SCAN_RE=/^0x[0-9A-F]{8}$/;

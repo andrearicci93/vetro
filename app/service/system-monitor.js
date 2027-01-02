@@ -1,9 +1,11 @@
 'use strict';
 var execError = require('./exec-error.js');
+var systemdLib = require('./systemd-lib.js');
 // Regular expressions compiled once at module load, not on every call.
 var SECTIONS_RE = /^__(\w+)__$/;
 var PROCESS_STAT_RE = /^(\d+) \((.*)\) (\S+) (.*)$/;
 var WHITESPACE_RE = /\s+/;
+var WHITESPACE_ALL_RE = /\s+/g;
 var CPU_LINE_RE = /^(cpu\d*)\s+(.+)$/;
 var MEMINFO_LINE_RE = /^(\w+):\s+(\d+)/;
 var NET_LINE_RE = /^\s*([^:]+):\s*(.*)$/;
@@ -21,6 +23,12 @@ var STORAGE = "echo '__DISK__'; df -k /opt";
 // answered, and a Q70A, a Q65S95C and a QN55S95B reported "command timed out" for the whole listing.
 var UNITS_RUNNING = 'systemctl list-units --all --type=service --no-legend --plain --no-pager';
 var UNITS_FILES = 'systemctl list-unit-files --type=service --no-legend --no-pager';
+// Where systemd-lib.js runs systemctl through the loader, the container also hides /run/systemd/system: systemctl then refuses
+// list-units ("Host is down") and list-unit-files reads the container's own empty folders and answers nothing with exit 0
+// (T-PTMUABC-1722.1, 2027-01-02). systemd itself answers on the bus, so the same two lists are read with busctl, as JSON.
+var UNITS_BUS = '--system --json=short call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager ';
+var USE_BUS = '[ "$VETRO_SD" = loader ] && [ ! -d /run/systemd/system ]';
+var UNITS_RUNNING_ROUTED = 'if ' + USE_BUS + '; then busctl ' + UNITS_BUS + 'ListUnitsByPatterns asas 0 1 "*.service"; else ' + UNITS_RUNNING + '; fi';
 var MAX_DELTA_MS = 60000;
 function sections(text) {var out={},key=null;String(text||'').split('\n').forEach(function(l){var m=SECTIONS_RE.exec(l);if(m){key=m[1];out[key]=[];}else if(key)out[key].push(l);});return out;}
 function processStat(line,page) {
@@ -53,8 +61,13 @@ function parse(text,previous,now) {
     var paging={swapInPagesPerSecond:counterRate(vm.pswpin,previous&&previous.vm&&previous.vm.pswpin),swapOutPagesPerSecond:counterRate(vm.pswpout,previous&&previous.vm&&previous.vm.pswpout),majorFaultsPerSecond:counterRate(vm.pgmajfault,previous&&previous.vm&&previous.vm.pgmajfault),source:'/proc/vmstat',scope:'Global VM events; unavailable counters stay null. Block I/O and process faults are separate proxies.'};
     return {sample:{ts:now,bootId:boot,vm:vm,block:block,cpu:cpu,net:net,processes:byPid},data:{ts:now,bootId:boot,paging:paging,io:io,intervalSeconds:elapsed||null,cpu:{percent:(metrics.find(function(c){return c.name==='cpu';})||{}).percent,cores:metrics.filter(function(c){return c.name!=='cpu';})},memory:{totalBytes:mem.MemTotal||null,availableBytes:mem.MemAvailable===undefined?null:mem.MemAvailable,freeBytes:mem.MemFree===undefined?null:mem.MemFree,swapTotalBytes:mem.SwapTotal||null,swapFreeBytes:mem.SwapFree===undefined?null:mem.SwapFree},zram:z.length>=3?{logicalBytes:z[0],compressedBytes:z[1],physicalBytes:z[2]}:null,storage:disk,network:interfaces,uptimeSeconds:parseFloat((s.UPTIME||[]).join(' '))||null,processes:processes,processCount:processes.length}};
 }
+// busctl --json=short: {"type":"a(...)","data":[[row,...]]}. Anything else is returned as it came (systemctl's own text).
+function busRows(text){var t=String(text||'').trim();if(t.charAt(0)!=='{')return null;var rows=JSON.parse(t).data[0];if(!Array.isArray(rows))throw Error('unexpected reply');return rows;}
+// A unit: name, description, load, active, sub, ... A unit file: path, state.
+function runningText(text){var rows=busRows(text);return rows?rows.map(function(u){return [u[0],u[2],u[3],u[4],String(u[1]).replace(WHITESPACE_ALL_RE,' ')].join(' ');}).join('\n'):text;}
+function filesText(text){var rows=busRows(text);return rows?rows.map(function(f){return String(f[0]).split('/').pop()+' '+f[1];}).join('\n'):text;}
 function parseUnits(text){var split=String(text||'').split('__FILES__'),units={},states={};(split[1]||'').split('\n').forEach(function(l){var m=UNIT_FILE_RE.exec(l);if(m)states[m[1]]=m[2];});(split[0]||'').split('\n').forEach(function(l){var m=UNIT_LINE_RE.exec(l);if(m)units[m[1]]={name:m[1],load:m[2],active:m[3],sub:m[4],description:m[5],bootState:states[m[1]]||null};});Object.keys(states).forEach(function(k){if(!units[k])units[k]={name:k,active:'not-loaded',sub:null,description:'',bootState:states[k]};});return Object.keys(units).sort().map(function(k){return units[k];});}
-function Monitor(execute){this.execute=execute;this.streams={};this.storage=null;this.storageAt=0;this.unitsAt=0;this.units=null;this.unitsPending=null;}
+function Monitor(execute){this.execute=function(cmd,timeoutMs){return execute(systemdLib.script(cmd),timeoutMs);};this.streams={};this.storage=null;this.storageAt=0;this.unitsAt=0;this.units=null;this.unitsPending=null;}
 // Separate deltas and in-flight requests prevent summary reads from corrupting
 // per-process rates. Default full preserves the existing diagnostic API.
 Monitor.prototype.snapshot=function(scope,force){var self=this;scope=scope||'full';if(scope!=='full'&&scope!=='summary')return Promise.reject(Error('Unsupported monitor scope'));var stream=this.streams[scope]||(this.streams[scope]={});if(force){if(stream.pending){
@@ -77,23 +90,30 @@ var UNITS_CACHE = '/tmp/vetro-unit-files.txt';
 var UNITS_LOCK = '/tmp/vetro-unit-files.lock';
 var UNITS_CACHE_MAX_AGE = 600;
 var UNITS_AGE_RE = /^AGE\|(\d+)$/;
-var UNITS_READ = 'a=999999; [ -f ' + UNITS_CACHE + ' ] && a=$(( $(date +%s) - $(stat -c %Y ' + UNITS_CACHE + ') )); echo "AGE|$a"; [ -f ' + UNITS_CACHE + ' ] && cat ' + UNITS_CACHE + '; ' +
+// files: the command that lists the boot states, run by the detached child shell.
+function unitsRead(files) { return 'a=999999; [ -f ' + UNITS_CACHE + ' ] && a=$(( $(date +%s) - $(stat -c %Y ' + UNITS_CACHE + ') )); echo "AGE|$a"; [ -f ' + UNITS_CACHE + ' ] && cat ' + UNITS_CACHE + '; ' +
  'if [ "$a" -gt ' + UNITS_CACHE_MAX_AGE + ' ]; then l=' + UNITS_LOCK + '; if [ ! -e $l ] || [ $(( $(date +%s) - $(stat -c %Y $l) )) -gt 180 ]; then touch $l; ' +
- "setsid sh -c 'nice -n 19 " + UNITS_FILES + ' > ' + UNITS_CACHE + '.tmp 2>/dev/null && mv -f ' + UNITS_CACHE + '.tmp ' + UNITS_CACHE + "; rm -f $0' " + UNITS_LOCK + ' >/dev/null 2>&1 </dev/null & fi; fi; true';
+ "setsid sh -c 'nice -n 19 " + files + ' > ' + UNITS_CACHE + '.tmp 2>/dev/null && mv -f ' + UNITS_CACHE + '.tmp ' + UNITS_CACHE + "; rm -f $0' " + UNITS_LOCK + ' >/dev/null 2>&1 </dev/null & fi; fi; true'; }
+var UNITS_READ = unitsRead(UNITS_FILES);
+// The child shell has no functions of the prelude, only its exported variables.
+var UNITS_READ_ROUTED = 'if ' + USE_BUS + '; then ' + unitsRead('$VETRO_BUSCTL ' + UNITS_BUS + 'ListUnitFilesByPatterns asas 0 1 "*.service"') + '; else ' + UNITS_READ + '; fi';
 function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
 // options.wait: poll the cache for up to that many ms when the job has not produced it yet (the diagnostic report).
 Monitor.prototype.startup=function(options){var self=this,wait=options&&options.wait||0;
  // Complete listings stay a minute; one without boot states is only kept briefly so the next call picks them up.
  if(this.units&&Date.now()-this.unitsAt<(this.unitsComplete?60000:3000))return Promise.resolve(this.units);
  if(this.unitsPending)return this.unitsPending;
- this.unitsPending=this.execute(UNITS_RUNNING,15000).then(function(r){if(r.exit_code||r.timed_out)throw execError.failed(r,'service inventory unavailable');
+ var routed=systemdLib.available();
+ this.unitsPending=this.execute(routed?UNITS_RUNNING_ROUTED:UNITS_RUNNING,15000).then(function(r){if(r.exit_code||r.timed_out)throw execError.failed(r,'service inventory unavailable');
+  var running;try{running=runningText(r.stdout);}catch(e){throw execError.coded('incomplete','service inventory unreadable');}
   var deadline=Date.now()+wait;
   function read(){
    // Without the boot states the listing is still useful: bootState stays null (unknown) instead of the whole section failing.
-   return self.execute(UNITS_READ,10000).then(function(f){return f.exit_code||f.timed_out?'':String(f.stdout||'');},function(){return '';}).then(function(out){
-    var lines=out.split('\n'),m=UNITS_AGE_RE.exec(lines[0]||''),files=m?lines.slice(1).join('\n'):'';
+   return self.execute(routed?UNITS_READ_ROUTED:UNITS_READ,10000).then(function(f){return f.exit_code||f.timed_out?'':String(f.stdout||'');},function(){return '';}).then(function(out){
+    var lines=out.split('\n'),m=UNITS_AGE_RE.exec(lines[0]||''),files='';
+    try{files=m?filesText(lines.slice(1).join('\n')):'';}catch(e){}
     if(!files.trim()&&Date.now()<deadline)return sleep(3000).then(read);
-    self.units=parseUnits(r.stdout+'\n__FILES__\n'+files);self.unitsAt=Date.now();self.unitsComplete=!!files.trim();return self.units;});
+    self.units=parseUnits(running+'\n__FILES__\n'+files);self.unitsAt=Date.now();self.unitsComplete=!!files.trim();return self.units;});
   }
   return read();
  }).finally(function(){self.unitsPending=null;});return this.unitsPending;};

@@ -1,5 +1,6 @@
 'use strict';
 var execError = require('./exec-error.js');
+var systemdLib = require('./systemd-lib.js');
 // Regular expressions compiled once at module load, not on every call.
 var DECODE_REPLY_RE = /^([iyu]{2})\s+(-?\d+)\s+(-?\d+)\s*$/;
 var DOT_RE = /\./g;
@@ -66,7 +67,7 @@ function inputSignature(args){return String(args||'').replace(SIGNATURE_COUNT_RE
 // Compares an item with what this TV exposes; null when nothing was introspected.
 function confirm(x,probe){if(!probe||!probe.count)return null;var g=probe.methods[x.get],s=x.set&&probe.methods[x.set];if(!g||(x.set&&!s))return 'missing';if(g.input!==inputSignature(x.args)||(x.set&&s.input!==x.signature))return 'signature-mismatch';return 'confirmed';}
 function check(r){if(r.exit_code||r.timed_out)throw execError.failed(r,r.stderr||'TV read failed');return r.stdout;}
-function Store(execute){this.execute=execute;this.busy=false;this.cached=null;this.pending=null;}
+function Store(execute){this.execute=function(cmd,timeoutMs){return execute(systemdLib.script(cmd),timeoutMs);};this.busy=false;this.cached=null;this.pending=null;}
 // The method list only changes with firmware, so one successful introspection is kept; a failure is retried on the next read.
 Store.prototype.introspect=function(){var self=this;if(this.probe&&this.probe.count)return Promise.resolve(this.probe);
  function run(command,parse){return self.execute(command,8000).then(function(r){return r.exit_code||r.timed_out?{methods:{},count:0}:parse(r.stdout);},function(){return {methods:{},count:0};});}
